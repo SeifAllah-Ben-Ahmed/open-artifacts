@@ -1,0 +1,65 @@
+# seifhub (PATCHES.md): keeps this fork on upstream. Daily, `main` is set to upstream's `main` and the `seifhub`
+# branch (upstream plus our patches) is rebased onto it, built and checked like upstream CI (`npm ci`,
+# `npm run build`, `npm run check`), then pushed. A conflict or a failing check stops it before anything is pushed
+# to `seifhub`, and GitHub emails the failure; rebase by hand then (`git rebase main` on `seifhub`).
+#
+# Needs a `SYNC_TOKEN` secret (a fine-grained token on this repository with Contents and Workflows write): the
+# built-in token may not push commits that change files in .github/workflows, which upstream sometimes does.
+name: Sync upstream (seifhub)
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: seifhub-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: seifhub
+          fetch-depth: 0
+          token: ${{ secrets.SYNC_TOKEN || github.token }}
+
+      - name: Rebase the patches onto upstream
+        id: rebase
+        run: |
+          git config user.name "seifhub-sync"
+          git config user.email "seifhub-sync@users.noreply.github.com"
+          git remote add upstream https://github.com/openartifactsai/open-artifacts.git
+          git fetch upstream main
+          git push origin upstream/main:refs/heads/main
+          if git merge-base --is-ancestor upstream/main HEAD; then
+            echo "Already on the latest upstream."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            git rebase upstream/main
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@v7
+        if: steps.rebase.outputs.changed == 'true'
+        with:
+          node-version: 24
+          cache: npm
+
+      - if: steps.rebase.outputs.changed == 'true'
+        run: npm ci
+
+      - if: steps.rebase.outputs.changed == 'true'
+        run: npm run build
+
+      - if: steps.rebase.outputs.changed == 'true'
+        run: npm run check
+
+      - if: steps.rebase.outputs.changed == 'true'
+        run: git push --force-with-lease origin seifhub
