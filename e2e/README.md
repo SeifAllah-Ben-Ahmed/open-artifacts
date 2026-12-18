@@ -57,7 +57,9 @@ lists the requests made there (`contentRequests`). The daemon's unit tests, `she
 `share-copy.test.mjs`, `share-restore.test.mjs` and `library-import-link.test.mjs` use it. Nothing calls the real service.
 A test can give it a discovery document to serve (`discovery`, as a site that says what it offers) and the
 `capabilities` its `/api/v1/me` sends (`setCapabilities` changes them later: a plan that changed); by default it has
-neither, as the share service today. It keeps where a snapshot's page redirects (`live_url`, set with a `PATCH` when a
+neither, as the share service today. With `accountLiveFeature` it sends their `live` only to a `/api/v1/me` whose
+`X-Open-Artifacts-Features` names `account-live`, as a site that names the account's Link address does for clients
+that read it; `requests` records each request's header (`features`). It keeps where a snapshot's page redirects (`live_url`, set with a `PATCH` when a
 snapshot is turned into a live artifact); `liveUrl: false` makes it a service from before that field (a `PATCH` with it
 is 400 `invalid_request`).
 
@@ -693,7 +695,7 @@ line has them). `lib/fake-agent-bin.mjs` runs it as a program and appends its ar
 
 - A real daemon, started in the test's own process from source in a temporary home, whose official site is a fake share service (`OPEN_ARTIFACTS_OFFICIAL_SITE_URL`; its discovery document offers read-only snapshots, with comments and edits to come), a second fake share service (Team Share), and a fake Link host (a live site).
 - `/#settings/sharing` is the first section; it lists this network (no switch, no menu) and the official site (the default, signed out), each with what it offers in words (`Read-only snapshots · Coming soon: comment, edit`), the official site's **Manage my shares** link, and below the list the default site, automatic sharing (off and disabled: the default site takes snapshots only) and sharing to the web.
-- **Add a site**: the fake's address, then its name, what it offers, its terms and privacy links and the upload sentence from its discovery document; a name of the person's own; the code to approve, the same one the fake holds; a change in the library while it waits (the list read again, the sign-in still under way); once the fake approves it the dialog closes and the site is listed third, signed in, and kept in `settings.json` (`sharing.sites.team.url`); "team was added." stays, with no error and no second wait on the finished sign-in.
+- **Add a site**: the fake's address, then its name, what it offers, its terms and privacy links and the upload sentence from its discovery document; the short name suggested from the site's own name (`team-share`), and the **Make this the default site** checkbox laid out beside its words (not as wide as the dialog); a name of the person's own; the code to approve, the same one the fake holds; a change in the library while it waits (the list read again, the sign-in still under way); once the fake approves it the dialog closes and the site is listed third, signed in, and kept in `settings.json` (`sharing.sites.team.url`); "team was added." stays, with no error and no second wait on the finished sign-in.
 - The official site's **Sign in** shows the code in its row and, approved at the fake, the account; **Sign out** and **Sign in** from the `…` menu do the same.
 - **Make default** in the menu, and the Default site select (the sites one can share to), move the Default mark and write `sharing.defaultSite`.
 - An artifact shared only on the official site (`shares.start`): the library's Sharing filter offers **On Open Artifacts** with its count; **Shared** lists that artifact only, and the list view's mark says `Shared on Open Artifacts`.
@@ -1032,6 +1034,7 @@ line has them). `lib/fake-agent-bin.mjs` runs it as a program and appends its ar
 - The real Node host with `OA_SHARE_PEOPLE=email` and one imported doc; the owner signs in with the printed address. The Shell's boot says `cloud.people: ['email']`.
 - The Share panel's field says it takes email addresses only; `@example.com` is refused with no request but GETs sent; `bob@example.com` is added.
 - A library folder made through the Library API: `folder.share` answers `people: ['email']`; on the folder's page (`/f/<id>`) its Share dialog's field says the same, refuses `@example.com` with no request but GETs, and adds `cat@example.com`.
+- Added by address, then signed in: `pat@example.com` added as a commenter with the panel's field, its role menu and Add (the row says "Invited: has not signed in yet"); Pat, a verified user with a session written to the host's database (`PRAGMA busy_timeout`, as the host writes to it too), opens it as a commenter. The owner opens the artifact again, and the panel names "Pat Reviewer" with the address under it, one row; the row's menu set to Viewer changes that grant: still one row (`email:pat@example.com`, viewer, not pending) and Pat's role is viewer. Before the fix the change made a second grant to Pat's account and Pat kept commenting.
 - With `OA_E2E_SHOTS=<folder>`, a screenshot goes there.
 
 **Making a copy from a copy link** (`share-copy.test.mjs`; the last case in Chrome)

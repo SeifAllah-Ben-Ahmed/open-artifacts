@@ -16,6 +16,11 @@ export interface FakeShareOptions {
   discovery?: unknown | ((origin: string) => unknown);
   /** Send this as `capabilities` in `GET /api/v1/me`; none by default (`setCapabilities` changes it). */
   capabilities?: unknown;
+  /**
+   * Send `live` in those capabilities only to a request whose `X-Open-Artifacts-Features` names `account-live`; to one
+   * without it, the rest of them (an account without live artifacts). Off by default: every request gets them all.
+   */
+  accountLiveFeature?: boolean;
   /** `false`: an older service, without `live_url` (a PATCH with it is 400 `invalid_request`, answers lack it). Default true. */
   liveUrl?: boolean;
   /**
@@ -43,6 +48,8 @@ export interface FakeShareRequest {
   path: string;
   /** It carried a bearer token. */
   auth: boolean;
+  /** Its `X-Open-Artifacts-Features` header, or null. */
+  features: string | null;
 }
 
 /** A request to a content origin (the files a copy link names). */
@@ -92,6 +99,8 @@ export interface FakeShareServer {
   folderCalls: Array<{ method: string; path: string; body: unknown }>;
   /** `capabilities` in `GET /api/v1/me` from now on (`undefined`: none). */
   setCapabilities(capabilities: unknown): void;
+  /** The account a sign-in approved from now on is (another account on the same computer). */
+  setUser(user: { id: string; name: string; email?: string }): void;
   /** Approves the sign-in waiting (false when none waits). */
   approve(): boolean;
   deny(): boolean;

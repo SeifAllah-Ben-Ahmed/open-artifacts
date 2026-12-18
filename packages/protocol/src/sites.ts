@@ -146,10 +146,15 @@ export interface SiteDiscovery {
  * What a site says for the signed-in account, as `capabilities` in `GET /api/v1/me` (snapshot) and `link.hello`
  * (live). A key that is there replaces the discovery document's (`null`: this account does not have it); a key that is
  * absent leaves it.
+ *
+ * `live` may also name the Link protocol's version and API prefix (`protocol`, `api`), as the discovery document's
+ * `live` does, by the same rule (the site's own origin or a subdomain of its host): a site that offers live artifacts to
+ * some accounts only keeps `live` out of its public document and says where they are here
+ * ({@link accountLiveApi}). A discovery document's own `live.api` wins over it.
  */
 export interface SiteAccountCaps {
   snapshot?: SyncCaps | null;
-  live?: SyncCaps | null;
+  live?: (SyncCaps & { protocol?: number; api?: string }) | null;
   upgrade?: SiteLock & { url: string };
 }
 
@@ -360,6 +365,36 @@ export function withAccountCaps(caps: SiteCaps, account: unknown, siteUrl: strin
   return next;
 }
 
+/**
+ * The request header in which a client names the optional parts of the protocols it understands, as a comma-separated
+ * list of tokens. A server ignores tokens it does not know. It states what the client can read, nothing more: it
+ * authorizes nothing, and a server still decides from the signed-in account what that account has.
+ */
+export const CLIENT_FEATURES_HEADER = 'X-Open-Artifacts-Features';
+
+/**
+ * The token of {@link CLIENT_FEATURES_HEADER} that says the client reads the Link address in an account's
+ * `capabilities.live` ({@link accountLiveApi}). A client sends it with `GET /api/v1/me`. A site that offers live
+ * artifacts to some accounts only, and keeps `live` out of its discovery document, puts `live` in an account's
+ * capabilities only when the request names it: an older client, which would take `live` from there and look for Link at
+ * the site's own address, is answered as for an account without live artifacts.
+ */
+export const ACCOUNT_LIVE_FEATURE = 'account-live';
+
+/**
+ * Where the signed-in account's live artifacts are, as its `capabilities` say ({@link SiteAccountCaps.live}): the
+ * Link protocol's version and API prefix, checked as a discovery document's are (the API on the site's own origin or
+ * a subdomain of its host; `https`, or `http` on this computer). `null` when the account has no live artifacts, or
+ * says nothing of where they are, or names an address that fails the rule (the rest of its capabilities still count).
+ */
+export function accountLiveApi(account: unknown, siteUrl: string): { protocol: number; api: string } | null {
+  const origin = siteOrigin(siteUrl);
+  if (!origin || !isRecord(account) || !isRecord(account.live) || !readSyncCaps(account.live)) return null;
+  const api = onOrigin(account.live.api, origin);
+  const protocol = Number(account.live.protocol);
+  return api && Number.isInteger(protocol) && protocol >= 1 ? { protocol, api } : null;
+}
+
 /** Whether an option is there, and why not when it is not. */
 export type OptionStanding =
   /** The site offers it. */
@@ -511,15 +546,27 @@ export function sharingOf(settings: Pick<OpenArtifactsSettings, 'share' | 'cloud
   };
 }
 
-/** A name for a site at `address` that none of `taken` has: its host's first label, then with a number. */
-export function siteNameFor(address: string, taken: readonly string[]): string {
+/** A site's own name as a site name's start: lower case, one `-` between words, at most 24 characters. */
+const nameSlugOf = (text: string): string =>
+  text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+/, '').slice(0, 24).replace(/-+$/, '');
+
+/**
+ * A name for a site at `address` that none of `taken` has: from the site's own name (`siteName`, its discovery
+ * document's: "Open Artifacts" is `open-artifacts`) when that has letters or digits of its own, else its host's first
+ * label; then with a number.
+ */
+export function siteNameFor(address: string, taken: readonly string[], siteName?: string | null): string {
   let base = 'site';
-  try {
-    const host = new URL(address).hostname;
-    const label = (host.split('.').find((part) => part && part !== 'www') ?? host).toLowerCase().replace(/[^a-z0-9_-]/g, '-').replace(/^[^a-z0-9]+/, '').slice(0, 24);
-    if (label) base = label;
-  } catch {
-    // Not an address: the fallback name.
+  const own = typeof siteName === 'string' ? nameSlugOf(siteName) : '';
+  if (own.length >= 2) base = own;
+  else {
+    try {
+      const host = new URL(address).hostname;
+      const label = (host.split('.').find((part) => part && part !== 'www') ?? host).toLowerCase().replace(/[^a-z0-9_-]/g, '-').replace(/^[^a-z0-9]+/, '').slice(0, 24);
+      if (label) base = label;
+    } catch {
+      // Not an address: the fallback name.
+    }
   }
   const used = new Set([...taken, ...RESERVED_SITE_NAMES].map((name) => name.toLowerCase()));
   if (!used.has(base)) return base;

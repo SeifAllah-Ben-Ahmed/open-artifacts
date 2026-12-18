@@ -52,7 +52,7 @@ across modules must be accessible to the declaration emitter, even inside a libr
 | Sheets | `packages/sheets-core`, `packages/sheets-editor` |
 | Data | `packages/data-core`, `packages/data-editor` |
 | Docs | `packages/docs-core`, `packages/docs-editor` |
-| Motion | `packages/motion-core`, `packages/motion-stage`, `packages/motion-audio`, `packages/motion-export`, `packages/motion-editor` (`motion-core`'s `./film-store` entry, the store's names, shapes, limits and split, is what the daemon reads a film's source ZIP with; its `./ink` entry, how a drawing on a comment is read into marks, is shared with `slides-editor` and `whiteboard-editor`) |
+| Motion | `packages/motion-core`, `packages/motion-stage`, `packages/motion-audio`, `packages/motion-export`, `packages/motion-editor` (`motion-core`'s `./film-store` entry, the store's names, shapes, limits and split, is what the daemon reads a film's source ZIP with; its `./ink` entry, how a drawing on a comment is read into marks, is shared with `slides-editor` and `whiteboard-editor`). Core reads timed cards. The stage draws them in the player and in `motion-tools.html`, which carries the fonts for offline stills. |
 
 ### Shared UI, canvas, export & WASM
 
@@ -246,7 +246,7 @@ remember goes to its SQLite or a socket's attachment, never only to a field.
 ### Desktop app
 
 `apps/desktop/` is Open Artifacts Desktop, an Electron app with no agent: a sidebar, a tab bar, the library page as
-its home tab (its settings view too), one view per artifact tab, a service panel, runtime updates and a servers switcher.
+its home tab (its settings view too), one view per artifact tab, a service panel, runtime updates and a site switcher.
 It is a Harness API host like the examples, built on `@openartifactsai/harness-kit`:
 
 - **Source development**: root `npm run desktop` (`scripts/dev-desktop.mjs`) builds the local runtime/skill and app
@@ -366,24 +366,27 @@ It is a Harness API host like the examples, built on `@openartifactsai/harness-k
   dialog (` (2)` when the name is taken), and cancels a download from anywhere the views may not show; an editor's
   export reaches the app as the Shell's `saved_file`. Both show a notice, a transparent `WebContentsView` of its own
   page above the tab's view, with Show in Finder.
-- **Servers** (`apps/desktop/src/servers.ts`, `renderer/src/ServerSwitcher.tsx`): the switcher in the home tab's
-  heading (and in Settings, Service and updates) shows the daemon's `remotes` (name, address, account, reachable) and
-  `cloud` settings; the app keeps no copy. Adding one is `remotes.add` with `browse: false`, then `remotes.add.wait`
-  in a loop (the code and the site's approval page shown in the app, Cancel as `remotes.add.cancel`); an `http://`
-  address is asked about first and sent with `insecureHttp`. Choosing one sets only `cloud.settings {default}`; the
-  automatic-publishing switch is `cloud.settings {publish: 'auto'|'manual'}`, asked about once when a server first
-  becomes the default (`autoPublishAsked` in the app's settings). "This Mac" is a state, not a choice: automatic publishing off, whatever the default (the button shows it then, the
-  default's name when publishing is automatic). Removing
-  is `remotes.remove` (asked first; `force` offered on a conflict). There is no daemon event for these, so the main
-  process reads `remotes` every 3 s while connected (and when the panel opens or a site's page fails): changes made on
-  the command line show within that. A published artifact's `/a/<id>` (the daemon's redirect to its site) and a
-  site's home page open in a view of a partition of their own (`persist:open-artifacts-servers`: no preload, no daemon
-  channel, never the token, only `remotes` origins at the top level). For a sign-in that redirects off site,
+- **Sites** (`apps/desktop/src/servers.ts`, `src/sites.ts`, `renderer/src/SiteSwitcher.tsx`, its logic
+  `renderer/src/site-switcher.ts`): the site switcher in the home tab's heading names the default site (`GET sites`,
+  the same answer as Settings → Sharing; "Only on this computer" when there is none). There is no current site: the
+  library is always this computer's, and switching is choosing the default (`sites.default`; this network's row clears
+  it). A site that is not signed in is signed in first (`sites.signin`, then `sites.add.wait`). Its "Add a site…" and
+  File → Add Site… (the page command `add-site`) show the library page's `AddSiteDialog`; "Manage sites…" opens
+  Settings → Sharing. Adding, signing in, the default site and removing are the `sites.*` routes, which the page calls
+  through `library.settings`; the page reads `sites` when the panel opens, after each change, on focus and every 5 s
+  while the window is on screen. The main process reads the daemon's `remotes` and `sites` every 3 s while connected,
+  and at once when the page calls `window.desktop.sites.changed()`. Site tabs (`persist:open-artifacts-servers`, no
+  preload, no daemon channel, never the token) may load only the remotes' addresses and the live address of each
+  enabled site (https, or http on this computer). `window.desktop.sites.open(id)` reads `sites` again and opens that
+  site's live address in a tab, or else its account page (or its address) in the system browser; this network, a
+  turned-off site and an unknown id are refused, and the page never passes an address. A published artifact's `/a/<id>`
+  (the daemon's redirect to its site) opens in such a tab too. For a sign-in that redirects off site,
   `guardSiteNavigation` sends the system browser to the site's sign-in page with the return path. The browser
   handles the entire sign-in, including the callback, in its own session. Other external links go straight to the
   browser. A site tab has no saved state or place and closes without asking. When the site cannot be reached, the same tab loads the
   local working copy (editable). An open local tab of an artifact that just got published (nothing unsaved) is loaded
-  again so it shows the site's page.
+  again so it shows the site's page. The library page's `PageEnv.openSite` (Desktop: `window.desktop.sites.open`) adds
+  **Open site** to each site's menu in Settings → Sharing, and `PageEnv.sitesChanged` hears of each change made there.
 - **Agents' artifacts in the app**: the settings switch "Open agents' artifacts in this app" is the daemon's
   `desktop.settings {openInDesktop}` (`settings.json`, off by default; refused from another origin or inside an
   agent's session). With it on, `HarnessHub.show`'s browser step (a harness whose profile says `open: "browser"`)
@@ -1562,7 +1565,7 @@ on a site (`ShareTarget`, `SharesView`) and the two route families. The discover
 
 | Module (`packages/daemon/src/`) | Responsibility |
 | --- | --- |
-| `sites.ts` | `SiteRegistry`: the one list of sites, always `local`, `official`, then the added ones in the order added. It is read each time from three places and none is moved into another: the settings through `sharingOf` (the `sharing` keys, and the older `share`, `cloud` and `remotes` keys), `remotes.json` (the sites connected through Link, with address and tokens, presets among them) and `share-accounts.json` (sign-ins to share services); a site's address (its origin) ties them together. `readSiteOffer` reads what a site offers (its discovery document, else `GET /api/v1/meta` for a share service and `/__open-artifacts/health` for a Link site, never following a redirect, with size and time limits) and keeps it a day, in memory and in `site-offers.json`; `capabilities` in `GET /api/v1/me` and `link.hello` change it for the account. The default site (`defaultId`), the site a first snapshot goes to when none is named (`defaultSnapshotEndpoint`), `add`, `signIn`, `signOut`, `remove`, `setDefault`, `setSite`. |
+| `sites.ts` | `SiteRegistry`: the one list of sites, always `local`, `official`, then the added ones in the order added. It is read each time from three places and none is moved into another: the settings through `sharingOf` (the `sharing` keys, and the older `share`, `cloud` and `remotes` keys), `remotes.json` (the sites connected through Link, with address and tokens, presets among them) and `share-accounts.json` (sign-ins to share services); a site's address (its origin) ties them together. `readSiteOffer` reads what a site offers (its discovery document, else `GET /api/v1/meta` for a share service and `/__open-artifacts/health` for a Link site, never following a redirect, with size and time limits) and keeps it a day, in memory and in `site-offers.json`; `capabilities` in `GET /api/v1/me` and `link.hello` change it for the account. A site whose document offers no live artifacts may name the account's Link endpoint in `GET /api/v1/me`'s `capabilities.live.api` (`accountLiveApi`): `liveOriginOf` uses it as the site's `liveUrl` while that account (`account.meUser` in `site-offers.json`) is signed in for snapshots; `sites.signout` drops it, and a snapshot sign-in as an account the site was not asked about yet reads the site again in the background. `GET /api/v1/me` (`web-share-client.ts`) says the client reads that address with `X-Open-Artifacts-Features: account-live` (`CLIENT_FEATURES_HEADER`, `ACCOUNT_LIVE_FEATURE`), so a site can leave `live` out for an older client; the header authorizes nothing. The default site (`defaultId`), the site a first snapshot goes to when none is named (`defaultSnapshotEndpoint`), `add`, `signIn`, `signOut`, `remove`, `setDefault`, `setSite`. |
 | `shares.ts` | `Shares`: an artifact's shares on the sites, over three drivers that it wraps and adds nothing to: `local` (the type server's `/__open-artifacts/share`, kept in `.sharing.json`), `snapshot` (`WebShareHub`, the record's `share`) and `live` (`LinkHub`, the record's `remote`). At most one snapshot and one live share on the web per artifact; a second on another site is refused naming the first. `view`, `facts`, `start`, `update`, `settings`, `stop`, `refresh`, `stopAll`, `list`; what a site offers decides which `access`, `role` and `sync` are accepted (`unsupported`). `ArtifactView.shares` summarizes them. |
 | `cli-share.ts` | The `site` and `share --site` commands and their text. `share` without a site-only option is the older path through `webshare.*`. |
 
