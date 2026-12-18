@@ -35,6 +35,7 @@ import { CIMD_TTL_MS, cleanName, fetchClientMetadata, isMetadataClientId, type C
 import { isLoopbackHost, redirectUriProblem, type McpConfig } from './config.ts';
 import { MCP_ACCESS_TTL_MS, MCP_CODE_TTL_MS, MCP_REFRESH_TTL_MS, MCP_SCOPES, OAUTH_PATHS, type McpScope } from './metadata.ts';
 import { McpStore, type McpClientRecord } from './store.ts';
+import { approveTrustedClient, isTrustedClient } from './trusted-clients.ts';
 
 /** How many clients may register themselves per window, site-wide. */
 export interface RegistrationRate {
@@ -334,6 +335,11 @@ export function mcpOAuthRoutes<C extends BaseCtx>(router: Router<C>, deps: McpOA
     if ('back' in checked) return redirect(withParams(checked.redirectUri, { error: checked.error, error_description: checked.description, state: checked.state, iss }));
     const { person, setCookie } = await pagePerson(request, ctx);
     if (!person) return redirect(`${SIGN_IN_PATH}?return_to=${encodeURIComponent(`${url.pathname}${url.search}`)}`);
+    // seifhub patch (trusted-clients.ts): the operator's own app gets its code without the consent page.
+    if (isTrustedClient(deps.config, checked.ok.client)) {
+      const approved = await approveTrustedClient(ctx, person, checked.ok, iss);
+      return withCookie('refusal' in approved ? await notePage(lang, approved.refusal, 403) : redirect(approved.location), setCookie);
+    }
     return withCookie(await consentPage(lang, checked.ok, person), setCookie);
   });
 

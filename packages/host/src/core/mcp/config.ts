@@ -4,7 +4,7 @@
  * | Variable | Default |
  * |---|---|
  * | `OA_MCP_ORIGINS` | none: comma-separated browser origins that may call `/mcp` besides the app origin |
- * | `OA_OAUTH_CLIENTS` | none: a JSON array of pre-registered clients, `[{"client_id", "client_name", "redirect_uris"}]` |
+ * | `OA_OAUTH_CLIENTS` | none: a JSON array of pre-registered clients, `[{"client_id", "client_name", "redirect_uris", "trusted"?}]` (`trusted`: seifhub patch, `trusted-clients.ts`) |
  * | `OA_TEST_SNAPSHOT_TTL_SECONDS` | none: for tests only, a shorter life (1 to 300 s) for the `snapshot` call's page addresses |
  * | `OA_MCP_EVENTS` | off: `1` serves MCP revision 2026-07-28 too, with the Events extension (`artifact.feedback` by `poll` and `push`); or a comma-separated list of the delivery modes to offer (`poll`, `push`, `webhook`). Webhook delivery (the host POSTs events to a URL a client subscribes) is offered only when the list names it |
  *
@@ -24,6 +24,8 @@ export interface PreregisteredClient {
   clientId: string;
   name: string;
   redirectUris: string[];
+  /** seifhub patch: the operator's own app, authorized without the consent page (`trusted-clients.ts`). */
+  trusted?: boolean;
 }
 
 export interface McpConfig {
@@ -230,7 +232,8 @@ export function parseMcpConfig(env: Record<string, string | undefined>, config: 
         if (problem) throw new ConfigError('OA_OAUTH_CLIENTS', `${clientId}: the redirect URI ${String(uri)} ${problem}.`);
       }
       const name = typeof record.client_name === 'string' && record.client_name.trim() ? record.client_name.trim().slice(0, 100) : clientId;
-      clients.push({ clientId, name, redirectUris: uris as string[] });
+      if (record.trusted !== undefined && typeof record.trusted !== 'boolean') throw new ConfigError('OA_OAUTH_CLIENTS', `${clientId}: trusted is true or false.`);
+      clients.push({ clientId, name, redirectUris: uris as string[], ...(record.trusted === true ? { trusted: true } : {}) });
     }
   }
 
