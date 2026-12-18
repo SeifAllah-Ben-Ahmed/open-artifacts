@@ -3,6 +3,9 @@
 # `npm run build`, `npm run check`), then pushed. A conflict or a failing check stops it before anything is pushed
 # to `seifhub`, and GitHub emails the failure; rebase by hand then (`git rebase main` on `seifhub`).
 #
+# GitHub runs schedules (and lists Run workflow) only from the default branch, so `seifhub` must be this fork's
+# default branch, and Actions must be enabled on the fork.
+#
 # Needs a `SYNC_TOKEN` secret (a fine-grained token on this repository with Contents and Workflows write): the
 # built-in token may not push commits that change files in .github/workflows, which upstream sometimes does.
 name: Sync upstream (seifhub)
