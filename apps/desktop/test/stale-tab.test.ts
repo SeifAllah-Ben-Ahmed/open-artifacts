@@ -26,8 +26,13 @@ const js = (value: unknown) => JSON.stringify(value);
 function chmodTree(dir: string, fileMode: number, dirMode: number) {
   for (const name of readdirSync(dir)) {
     const path = join(dir, name);
-    if (statSync(path).isDirectory()) chmodTree(path, fileMode, dirMode);
-    else chmodSync(path, fileMode);
+    try {
+      if (statSync(path).isDirectory()) chmodTree(path, fileMode, dirMode);
+      else chmodSync(path, fileMode);
+    } catch (error) {
+      // The daemon writes beside this: a temporary file listed here may have been renamed into place since.
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
   }
   chmodSync(dir, dirMode);
 }
