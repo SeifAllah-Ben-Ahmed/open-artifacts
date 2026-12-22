@@ -9,6 +9,7 @@
 import { ARTIFACT_ID, SHELL_PARAMS, shellPath } from '@openartifactsai/protocol';
 import { escapeHtml, htmlPage, pageLanguage, type PageSite } from '../auth/pages.ts';
 import { redirect } from '../auth/flow.ts';
+import { KEEP_PLACE, KEEP_PLACE_SCRIPT } from '../auth/return-place.ts';
 import { SIGN_IN_PATH, SIGN_OUT_PATH } from '../auth/routes.ts';
 import type { Router } from '../http.ts';
 import { pageSite, pageSiteName, withTitle } from '../site-identity.ts';
@@ -67,12 +68,12 @@ export async function noAccessPage(request: Request, principal: Principal, path:
   const signInPath = `${SIGN_IN_PATH}?${new URLSearchParams({ return_to: path })}`;
   const action = person
     ? `<p>${escapeHtml(w.signedInAs(person.email ?? person.name))}</p>` +
-      `<form method="post" action="${SIGN_OUT_PATH}"><input type="hidden" name="return_to" value="${escapeHtml(signInPath)}">` +
+      `<form method="post" action="${SIGN_OUT_PATH}"><input type="hidden" ${KEEP_PLACE} name="return_to" value="${escapeHtml(signInPath)}">` +
       `<button type="submit">${escapeHtml(w.switchAccount)}</button></form><p class="note"><a href="/">${escapeHtml(w.home)}</a></p>`
-    : `<p><a href="${escapeHtml(signInPath)}">${escapeHtml(w.signIn)}</a></p>`;
+    : `<p><a ${KEEP_PLACE} href="${escapeHtml(signInPath)}">${escapeHtml(w.signIn)}</a></p>`;
   // A permission plugin that failed: say so (the person may simply try again), rather than "not shared with you".
   const text = options.checkFailed && person ? w.checkFailed : options.folder ? w.noFolderAccess : w.noAccess;
-  return htmlPage({ title: w.noAccessTitle, ...(options.site ? { site: options.site } : {}), lang, status: 403, body: `<h1>${escapeHtml(w.noAccessTitle)}</h1><p>${escapeHtml(text)}</p>${action}` });
+  return htmlPage({ title: w.noAccessTitle, ...(options.site ? { site: options.site } : {}), lang, status: 403, scripts: [KEEP_PLACE_SCRIPT], body: `<h1>${escapeHtml(w.noAccessTitle)}</h1><p>${escapeHtml(text)}</p>${action}` });
 }
 
 /** The page an artifact's owner sees at its address while it is in their trash: what happened and the way back. */

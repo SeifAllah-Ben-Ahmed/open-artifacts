@@ -413,7 +413,7 @@ describe('share links', () => {
 
   // #212: kept on a phone's home screen from the name form, a design's preview opens as an app of its own. The script
   // runs only at `#preview-…`; its manifest is a `data:` address, which no other of these pages may load.
-  it('a design’s name form can make its preview a home-screen app; another type’s has no script', async () => {
+  it('a design’s name form can make its preview a home-screen app; another type’s cannot', async () => {
     const canvas = await app.artifact(ada.user, { type: 'design', title: 'Checkout', generalAccess: 'link' });
     const { token } = await app.catalog.createLink(canvas.id, 'viewer', { enabled: true });
     const form = await app.fetch(`/s/${token}`);
@@ -422,10 +422,10 @@ describe('share links', () => {
     assert.match(html, /<script>[^<]*#preview-[^<]*<\/script>/);
     assert.match(html, /viewport-fit=cover/);
     assert.doesNotMatch(html.slice(0, html.indexOf('<script>')), /viewport-fit|manifest|apple-mobile/, 'nothing in the page itself');
-    assert.match(csp, /script-src 'sha256-[^']+';/);
+    assert.match(csp, /script-src( 'sha256-[^']+')+;/);
     assert.match(csp, /manifest-src data:;/);
     const plain = await app.fetch(`/s/${tokens.commenter}`);
-    assert.doesNotMatch(await plain.text(), /<script>/);
+    assert.doesNotMatch(await plain.text(), /<script>[^<]*#preview-/);
     assert.doesNotMatch(plain.headers.get('content-security-policy') ?? '', /manifest-src/);
   });
 

@@ -573,6 +573,9 @@ agent reads of a comment with marks is in [Connecting agents](connecting-agents.
   or GitHub provider, or one plugin's button), its sign-in page goes straight there and comes back to where the person
   was going. `/auth/sign-in?choose=1` shows the page anyway. A sign-in that fails lands on the sign-in page with the
   reason and a "Try again" button, never on another round trip.
+- **Back to the place.** A link can name a place in an artifact after its `#`: a page, a slide, a screen's preview.
+  Someone who has to sign in first comes back to that place. On a site that goes straight to its one way in, someone
+  who has to sign in there lands at the start of the artifact instead; opening the link again goes to the place.
 - **Linking accounts by email** (`OA_ACCOUNT_LINKING`). By default (`email`), a new identity joins an active account
   only when both have verified the same address. If the account has that address unverified, the site checks
   `OA_SIGNUP` first. If allowed, it moves the address to a separate new account and records `user.email_moved`.

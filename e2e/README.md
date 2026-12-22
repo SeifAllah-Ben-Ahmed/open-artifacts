@@ -643,6 +643,12 @@ line has them). `lib/fake-agent-bin.mjs` runs it as a program and appends its ar
 - In Chrome: a signed-out person opens the crafted sign-in link with the key in the fragment and signs in, landing on the site's front page. Signed in, each crafted link shows "Continue", whose address is the site's front page, and pressing it goes there. A form on the site's own page posts sign-out with each value and ends on the site's sign-in page. No page asked another host for anything, and the other server was never reached.
 - Before the fix, the value was checked before it was resolved and not after: sign-in and sign-out answered `Location: //host/x`, and "Continue" took a signed-in person to the other server.
 
+**Signing in to a site comes back to the place** (`host-sign-in-place.test.mjs`, Chrome only)
+
+- Two real hosts, each with one canvas whose phone screen is the place (`#play-phone`, `#preview-phone`): one signs people in with the owner key or a plugin's button (`fixtures/host-plugins/login-page.mjs`), which goes through a login page on another origin; the other has `OA_GUESTS=false`.
+- Each way ends at the artifact with the place in the address and the screen shown: the owner key from the artifact's own address, a wrong key first; the login page, then **Switch account** to the owner, for someone it is not shared with; "Sign in instead" on an invitation through the login page; **Sign in** in the artifact a guest has open; the invitation of the site without guests.
+- The owner key in the printed address (`#key=…`) is not a place: `return_to` stays as it was and the key is nowhere in the page's source.
+
 **A whiteboard reloads on a slow cloud host** (`host-refresh.test.mjs`, Chrome only)
 
 - The same host with an imported whiteboard, behind a small proxy that holds `_api/db` and `_api/session` requests for 800 ms. Every load gets a new page token in its path (`/whiteboard/v1.<token>/`).

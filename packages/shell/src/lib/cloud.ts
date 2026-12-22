@@ -266,11 +266,16 @@ export function cloudAgentBadge(agent: CloudAgentView | null | undefined): 'idle
 
 // ---- the account ---------------------------------------------------------------------------------------------------
 
+/** The longest `return_to` a host takes (`auth/flow.ts`): a longer one loses the whole address. */
+const RETURN_TO_MAX = 2048;
+
 /**
  * Where "Sign in" goes: the host's sign-in address with `return_to` set to `path` (the Shell's or the home page's own
- * path), unless the host already put one there. Same-origin paths only.
+ * path), unless the host already put one there. Same-origin paths only. `place` is the address bar's fragment, which
+ * the host never sees: it joins `return_to`, so signing in comes back to the page, screen or paragraph being read
+ * (left out when the host would refuse the whole address for it: a backslash, or too long).
  */
-export function signInHref(signInUrl: string, path: string, origin: string): string {
+export function signInHref(signInUrl: string, path: string, origin: string, place = ''): string {
   let url: URL;
   try {
     url = new URL(signInUrl, origin);
@@ -278,6 +283,8 @@ export function signInHref(signInUrl: string, path: string, origin: string): str
     return signInUrl;
   }
   if (!url.searchParams.has('return_to') && path.startsWith('/') && !path.startsWith('//')) url.searchParams.set('return_to', path);
+  const to = url.searchParams.get('return_to');
+  if (to && place.length > 1 && !to.includes('#') && !place.includes('\\') && to.length + place.length <= RETURN_TO_MAX) url.searchParams.set('return_to', to + place);
   return url.origin === origin ? `${url.pathname}${url.search}${url.hash}` : url.href;
 }
 

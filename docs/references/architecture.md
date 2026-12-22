@@ -1814,6 +1814,13 @@ when its controller is released, another replaces it or the page reloads.
   `features.share` (registered only with `LinkServices.share`, which the Node host gives from `rooms.connected` and the
   Worker from `ctx.connected`; the hub, which serves only the event stream, has none). MCP tokens never carry `link`, so
   the site's MCP still cannot change sharing.
+- **The place through a sign-in** (`core/auth/return-place.ts`): the server never sees an address's fragment, but a
+  browser carries it along a redirect whose `Location` has none. `KEEP_PLACE_SCRIPT`, on the sign-in page, a link's name
+  form and the no-access page, adds the address bar's to every `return_to` marked `data-keep-place`; the Shell's **Sign
+  in** does the same (`signInHref`). From there it is part of `return_to` (`safeReturnTo`, the flow cookie, a plugin's
+  `returnTo`). Not `#key=`, and nothing `safeReturnTo` would refuse the whole address for (a backslash, over 2048
+  characters). `soleRedirect` shows no page, so a place it is given only in the address bar is lost at a provider's page
+  that asks for something.
 - **Guests switch** (`OA_GUESTS`, default on): off, `/s/<token>` (an artifact's link) answers 303 to sign
   in with `return_to` the same link, for GET and the name form's POST, writing no guest and no cookie; `authenticate`,
   the Library stream and `sharedRole`'s guest line ignore guests (`guestsOn` in `core/auth/session.ts`); a role for a

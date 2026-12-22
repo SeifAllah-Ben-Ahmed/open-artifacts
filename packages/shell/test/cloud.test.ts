@@ -74,6 +74,18 @@ describe('cloud mode', () => {
     // Never a protocol-relative return address.
     assert.equal(signInHref('/in', '//evil.example', 'https://oa.example'), '/in');
   });
+
+  it('signing in from an artifact comes back to the place being read', () => {
+    const from = (place: string, at = '/auth/sign-in?return_to=%2Fa%2Fart_x') => new URL(signInHref(at, '/a/art_x', 'https://oa.example', place), 'https://oa.example').searchParams.get('return_to');
+    assert.equal(from('#page=2'), '/a/art_x#page=2');
+    assert.equal(from('#page=2', '/auth/sign-in'), '/a/art_x#page=2');
+    assert.equal(from(''), '/a/art_x');
+    assert.equal(from('#'), '/a/art_x');
+    // The host's own place stays; one it would refuse the whole address for is left out.
+    assert.equal(from('#page=2', '/auth/sign-in?return_to=%2Fa%2Fart_x%23top'), '/a/art_x#top');
+    assert.equal(from('#a\\b'), '/a/art_x');
+    assert.equal(from(`#${'a'.repeat(3000)}`), '/a/art_x');
+  });
 });
 
 describe('roles', () => {

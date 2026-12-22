@@ -22,9 +22,10 @@ import { createServer } from 'node:net';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { findChrome, launch, screenshots } from './lib/browser.mjs';
+import { checkoutCanvas } from './lib/checkout-canvas.mjs';
 import { clickOn } from './lib/host-page.mjs';
 import { until } from './lib/http.mjs';
-import { browserOff, copyFixture, removeTmp, repoRoot, tmpDir } from './lib/target.mjs';
+import { browserOff, removeTmp, repoRoot, tmpDir } from './lib/target.mjs';
 
 const T = { timeout: 180000 };
 const MAIN = path.join(repoRoot, 'packages', 'host', 'src', 'node', 'main.ts');
@@ -50,18 +51,6 @@ function freePort() {
       server.close(() => resolve(port));
     });
   });
-}
-
-/** The design fixture with a phone screen, Checkout, that links to its Main artboard. */
-function checkoutCanvas(root) {
-  copyFixture('design', root);
-  const file = path.join(root, 'project', 'canvas.json');
-  const canvas = JSON.parse(fs.readFileSync(file, 'utf8'));
-  canvas.boards['Phone.dc.html'] = { x: 960, y: 0, w: 390, h: 844, radius: 40, is_interactive: true };
-  canvas.order.push('Phone.dc.html');
-  fs.writeFileSync(file, JSON.stringify(canvas));
-  const source = fs.readFileSync(path.join(root, 'project', 'Main.dc.html'), 'utf8');
-  fs.writeFileSync(path.join(root, 'project', 'Phone.dc.html'), source.replace('>Smoke canvas</h1>', '>Checkout</h1><a href="Main.dc.html">Pay now</a>'));
 }
 
 describe('one screen of a canvas on a phone, from a site', { skip: skip() }, () => {

@@ -20,6 +20,7 @@ import { capRole, grantActive, peopleKindOf, peopleKindOn, roleAtLeast } from '.
 import { readForm } from '../auth/owner-key.ts';
 import { escapeHtml, htmlPage, pageLanguage, type PageLanguage, type PageSite } from '../auth/pages.ts';
 import { redirect } from '../auth/flow.ts';
+import { KEEP_PLACE, KEEP_PLACE_SCRIPT } from '../auth/return-place.ts';
 import { authenticate, guestCookie, guestsOn } from '../auth/session.ts';
 import { SIGN_IN_PATH } from '../auth/routes.ts';
 import { fetchSite, httpError, isTopLevelNavigation, json, readJson, serializeCookie, type Router } from '../http.ts';
@@ -784,13 +785,13 @@ export function linkRoutes(router: Router<AppCtx>): void {
         title: artifact.title,
         site: pageSite(ctx),
         lang,
-        ...(artifact.type === 'design' ? { scripts: [HOME_SCREEN_SCRIPT], manifest: true } : {}),
+        ...(artifact.type === 'design' ? { scripts: [KEEP_PLACE_SCRIPT, HOME_SCREEN_SCRIPT], manifest: true } : { scripts: [KEEP_PLACE_SCRIPT] }),
         body:
           `<h1>${escapeHtml(artifact.title)}</h1><p>${escapeHtml(w.invited(w.roles[role]))}</p>` +
           `<form method="post"><label for="n">${escapeHtml(w.yourName)}</label>` +
           `<input id="n" name="name" maxlength="${MAX_GUEST_NAME}" value="${escapeHtml(name)}" required autofocus autocomplete="name">` +
           `<button type="submit">${escapeHtml(w.open)}</button></form>` +
-          `<p class="note">${escapeHtml(w.note)}</p><p class="note"><a href="${escapeHtml(signIn)}">${escapeHtml(w.signIn)}</a></p>`,
+          `<p class="note">${escapeHtml(w.note)}</p><p class="note"><a ${KEEP_PLACE} href="${escapeHtml(signIn)}">${escapeHtml(w.signIn)}</a></p>`,
       });
     }
 

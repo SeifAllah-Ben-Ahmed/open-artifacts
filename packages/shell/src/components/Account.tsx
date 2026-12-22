@@ -88,7 +88,7 @@ export function Account({ cloud }: { cloud: Pick<HomeCloud, 'user' | 'signInUrl'
   if (!user) {
     const here = `${location.pathname}${location.search}`;
     return (
-      <Button size="lg" variant="ghost" className="gap-1.5 px-2 font-normal" icon={<LogIn className="size-4" />} onClick={() => goToSite(signInHref(cloud.signInUrl, here, location.origin), cloud)}>
+      <Button size="lg" variant="ghost" className="gap-1.5 px-2 font-normal" icon={<LogIn className="size-4" />} onClick={() => goToSite(signInHref(cloud.signInUrl, here, location.origin, location.hash), cloud)}>
         <span className="max-sm:hidden">{t('signIn')}</span>
       </Button>
     );
