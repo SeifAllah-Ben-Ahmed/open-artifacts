@@ -19,6 +19,9 @@
 //  (g) The plan ended: a live share's card says the site keeps it read-only, with Upgrade and "Turn back into a
 //      snapshot", which turns it back.
 //  (h) The same panel in Chinese.
+//  (i) A design canvas shared live, one screen playing (#212): the card's ⋯ has a QR code and Copy preview link, both
+//      the viewer invitation at the screen's preview; Copy link stays the invitation alone, and so is the QR code of
+//      another role. The site is at a loopback address here, which no phone can open: there the card has no QR code.
 //
 // With OA_E2E_SHOTS=<folder>, screenshots of the panel go there.
 import assert from 'node:assert/strict';
@@ -29,7 +32,8 @@ import { after, before, describe, it } from 'node:test';
 import { findChrome, launch, screenshots } from './lib/browser.mjs';
 import { startFakeShareServer } from './lib/fake-share-server.mjs';
 import { byText, clickOn } from './lib/host-page.mjs';
-import { browserOff, removeTmp, repoRoot, tmpDir } from './lib/target.mjs';
+import { until } from './lib/http.mjs';
+import { browserOff, copyFixture, removeTmp, repoRoot, tmpDir } from './lib/target.mjs';
 
 const T = { timeout: 120000 };
 // A refusal the panel says in its own words (`upgrade_required`, `scope_missing`) is still a 403 in the console.
@@ -454,6 +458,80 @@ describe('the Share panel and a site with both ways of sharing', { skip: skip() 
       assert.ok(await page.waitFor(`!!${q('[data-share-convert="snapshot"]')}`, 15000), await body(page));
       await click(page, '[data-share-convert-ok="snapshot"]');
       assert.ok(await page.waitFor(`${q(inCard('official'))}?.dataset.shared === 'snapshot'`, 30000), await body(page));
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('a canvas shared live, one screen playing: a QR code and a preview link of that screen', T, async () => {
+    const root = path.join(ctx.workspace, 'checkout');
+    fs.mkdirSync(root, { recursive: true });
+    copyFixture('design', root);
+    const file = path.join(root, 'project', 'canvas.json');
+    const canvas = JSON.parse(fs.readFileSync(file, 'utf8'));
+    canvas.boards['Main.dc.html'].is_interactive = true;
+    fs.writeFileSync(file, J(canvas));
+    const made = await ctx.daemon.tools.call('Artifact', { action: 'adopt', folder: root, type_url: 'open-artifacts://type/design' }, { harness: 'e2e-share-live', session: 's1', workspace: ctx.workspace });
+    assert.equal(made.error, undefined, J(made.error));
+    const { id } = ctx.daemon.store.require(made.url);
+    // The site as a phone reaches it: the panel hears its links at a public name while `window.publicSite` is set.
+    const published = `(() => {
+      const fetched = window.fetch;
+      window.publicSite = true;
+      window.fetch = async (input, init) => {
+        const response = await fetched(input, init);
+        if (!window.publicSite || !/\\/api\\/open-artifacts\\.shares\\b/.test(String(input?.url ?? input)) || !response.ok) return response;
+        return new Response((await response.text()).replaceAll(${J(`${ctx.host.url}/s/`)}, 'https://live.example/s/'), { status: 200, headers: { 'content-type': 'application/json' } });
+      };
+    })()`;
+    // Opened before it is shared: afterwards this computer goes to its web address on the site.
+    const page = await ctx.browser.load(`${ctx.daemon.origin}/a/${id}#play-main`, { ready: `!!document.querySelector(${J(SHARE_BUTTON)})`, ignore: IGNORE, beforeLoad: published });
+    try {
+      assert.ok(await page.waitFor(`!!${q('[data-play-control="back"]')}`, 20000), 'the address plays the screen');
+      await ok('shares.start', { id, site: 'official', sync: 'live', access: 'link', role: 'viewer' });
+      const links = Object.fromEntries(Object.entries(ctx.host.sharing.get(id).links).map(([role, link]) => [role, `https://live.example/s/${link.token}`]));
+      await page.evaluate(`document.querySelector(${J(SHARE_BUTTON)}).click()`);
+      assert.ok(await page.waitFor(`${q(inCard('official'))}?.dataset.shared === 'live'`, 15000), await body(page));
+      await openCardOf(page, 'official');
+      await page.evaluate(`Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: async text => { window.copied = text } })`);
+      const items = `[...document.querySelectorAll('[data-share-menu] [data-share-item]')].map(e => e.dataset.shareItem)`;
+      const more = async () => {
+        await clickOn(page, q(inCard('official', '[data-share-copy-more]')), 'More');
+        assert.ok(await page.waitFor(`${items}.length > 0`), await body(page));
+        return page.evaluate(items);
+      };
+      // Asked of the Shell alone: `waitFor` takes any frame's answer, and the editor's frame never has these.
+      const gone = async (selector, what, ms = 5000) => assert.ok(await until(() => page.evaluate(`!${q(selector)}`), ms), what);
+      const pick = async key => {
+        await clickOn(page, q(`[data-share-menu] [data-share-item=${key}]`), key);
+        await gone('[data-share-menu]', `the menu stays after ${key}`);
+      };
+      const copied = async (what, address) => assert.ok(await page.waitFor(`window.copied === ${J(address)}`, 5000), `${what}: ${await page.evaluate('window.copied')}`);
+      assert.ok(await page.waitFor(`${q(inCard('official', '[data-share-role]'))}?.dataset.shareRole === 'viewer'`, 15000), await body(page));
+      const offered = await more();
+      assert.ok(offered.includes('qr') && offered.includes('preview'), `a QR code and a preview link: ${offered}`);
+      await pick('preview');
+      await copied('Copy preview link', `${links.viewer}#preview-main`);
+      await more();
+      await pick('qr');
+      const code = role => `${q(`[data-share-qr=${role}] svg`)}?.dataset.shareQrCode`;
+      assert.ok(await page.waitFor(`${code('viewer')} === ${J(`${links.viewer}#preview-main`)}`), `the QR code opens the preview: ${await page.evaluate(code('viewer'))}`);
+      await panelShot(page, 'live-card-qr.png');
+      await clickOn(page, q(inCard('official', '[data-share-copy-button] button')), 'Copy link');
+      await copied('Copy link', links.viewer);
+      // Another role's code is what Copy link copies for it: the invitation alone.
+      await ok('shares.settings', { id, site: 'official', sharing: { links: { commenter: true } } });
+      await clickOn(page, q(inCard('official', '[data-share-role]')), 'the role picker');
+      await pick('commenter');
+      assert.ok(await page.waitFor(`${code('commenter')} === ${J(links.commenter)}`, 10000), `a commenter's QR code: ${await page.evaluate(code('commenter'))}`);
+      assert.equal((await more()).includes('preview'), false, 'no preview link for a commenter');
+      await page.press('Escape');
+      await gone('[data-share-menu]', 'Escape closes the menu');
+      // At its real address, on this computer alone, there is nothing for a phone to open.
+      await page.evaluate('window.publicSite = false');
+      await gone('[data-share-qr]', 'no QR code of an address only this computer has', 15000);
+      assert.equal((await more()).includes('qr'), false);
+      assert.deepEqual(page.problems, []);
     } finally {
       await page.close();
     }

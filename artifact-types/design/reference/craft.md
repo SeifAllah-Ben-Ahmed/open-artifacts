@@ -252,10 +252,11 @@ The same applies in a desktop device-frame artboard: no fake status
 bar inside the phone rectangle.
 
 To try it on a real phone, the person shares it (you never turn
-sharing on): in the Share panel's network card, with **Can view**
-picked and the screen playing (`#play-<name>`), **Show QR code** in
-the ⋯ beside **Copy link** opens its preview on the phone, and
-**Copy preview link** gives the same link to send. A preview,
+sharing on): in the Share panel, on the network's card or a site's,
+with **Can view** picked and the screen playing (`#play-<name>`),
+**Show QR code** in the ⋯ beside **Copy link** opens its preview on
+the phone, and **Copy preview link** gives the same link to send. A
+preview,
 `#preview-<name>`, shows that screen alone at its own size, with no
 bar or editor controls, its links working.
 

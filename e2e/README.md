@@ -830,6 +830,11 @@ line has them). `lib/fake-agent-bin.mjs` runs it as a program and appends its ar
 - An artifact created through the CLI's Artifact tool is answered with its local `view_url` and a note that it is being published by itself. A later `read` gives its web address on the LAN name. The token is not in the daemon's log.
 - In Chrome, the owner signs in with the printed key and opens that web address: the Shell frames the page on its `*.oa-content.lan` origin, and it draws.
 
+**One screen of a canvas on a phone, from a site** (`host-phone.test.mjs`, Chrome only)
+
+- The real host at `http://oa.lan:<port>` (as above, mapped for Chrome only) with one canvas whose 390 × 844 screen links to a second artboard, viewer and commenter links on; the owner signs in with the printed key.
+- The site's own Share panel at `#play-phone` (#212): with Can view, the ⋯ has a QR code of the viewer invitation at `#preview-phone`, "Scan with a phone" with no word of a network; with Can comment, the commenter invitation at `#play-phone`.
+
 **Harness compatibility** (`harness-compat.test.mjs`; the Chrome cases are skipped, and say so, with `--no-browser`)
 
 - A real daemon (`open-artifacts daemon run` from source, in a temporary `OPEN_ARTIFACTS_HOME`) with two user types: `note`, a static page, and `farstub`, a URL type at `http://0.0.0.0:<port>/far/{id}`. It counts as remote because 0.0.0.0 is not a loopback name, but a stub on this computer answers it.
@@ -1142,6 +1147,7 @@ line has them). `lib/fake-agent-bin.mjs` runs it as a program and appends its ar
 - Picking the other way on a card with a confirmation open swaps it for that way's, and back.
 - `upgrade_required` (the host's plan for the account changes while the confirmation is open): "Sharing live on Open Artifacts needs another plan." with Upgrade to the site's page; nothing is published, and Live is greyed with Upgrade.
 - The plan ended on a live share: the card says the site keeps it read-only, with the daemon's words, Upgrade and "Turn back into a snapshot", whose confirmation says it is shared at a new link; confirmed, it is a snapshot and gone from the host.
+- A canvas shared live while one of its artboards plays (#212): the card's ⋯ has a QR code and Copy preview link, both the viewer invitation at `#preview-<name>`; Copy link stays the invitation alone, and so is a commenter's QR code. The fake site is on this computer, so the panel hears its links at a public name; heard at their real loopback address, the QR code goes.
 - In Chinese (`--lang=zh-CN`): 我更新的版本 / 实时, and the conversion's 改为实时？.
 - With `OA_E2E_SHOTS=<folder>`, pictures of the panel at each step go there.
 

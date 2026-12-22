@@ -40,6 +40,12 @@ same daemon routes, so what you set in one shows in the other.
   **Share on LAN and copy**: copying is what starts sharing. Once it is on, the ⋯ also has **Show QR code** (a phone on
   the same network scans it and opens the same invitation, place included: the slide, page or screen in view) and, on
   a tailnet, **Copy Tailscale link**.
+- A site's links have **Show QR code** in the same ⋯, both in the site's own Share panel and on its card on your
+  computer, while the picked role's link is on: a phone on any network that reaches the site scans it. From the site's
+  own panel it opens the place in view, as **Copy link** there does; from the card on your computer it opens the
+  invitation, as that card's **Copy link** does. A site at `localhost` has none, as no phone can open that address.
+  With **Can view** picked, while one screen of a design is shown on its own, the QR code opens that screen's
+  [preview](types/design.md#edit-preview--export) and the ⋯ has **Copy preview link**, on every card.
 - Access from a folder is listed separately. Restricting this artifact or removing a direct grant leaves folder
   access in place. A folder invitation covers the whole folder, including subfolders. Other collaborators see
   the details and links they may use, without controls to change them.

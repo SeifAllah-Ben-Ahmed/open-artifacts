@@ -245,7 +245,7 @@ function SharingBlocks({ card, sync }: { card: ShareSiteView; sync: SyncMode | n
   const shown = currentAccess(card);
   const signedIn = signedInOnly(card, sync);
   const name = siteName(card.site);
-  const copy = (which: string, url: string): void => void copySiteLink(which, url);
+  const copy = (which: string, url: string, place?: string): void => void copySiteLink(which, url, place);
   const address = card.live?.view_url ?? card.target.url ?? null;
   const plan = copyPlan({ access: shown, address, choices: siteChoices(lines, !!editable), picked });
   return (
@@ -267,6 +267,7 @@ function SharingBlocks({ card, sync }: { card: ShareSiteView; sync: SyncMode | n
           plan={plan}
           which={`${site}:${plan.role ?? 'url'}`}
           copy={copy}
+          site
           send={editable ? change : undefined}
           address={address ? { label: t('copyArtifactAddress'), url: address, which: `${site}:url` } : undefined}
           open={address}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { copyPlan, viewChoices, type RoleChoice } from '../src/lib/share-link.ts';
+import { copyPlan, phoneCanOpen, viewChoices, type RoleChoice } from '../src/lib/share-link.ts';
 
 const ADDRESS = 'https://site.example/a/1';
 const on = (role: RoleChoice['role'], manage = true): RoleChoice => ({ role, usable: true, on: true, url: `${ADDRESS}?invite=${role}`, manage });
@@ -85,5 +85,12 @@ describe('viewChoices', () => {
       { role: 'viewer', usable: true, on: true, url: 'v', manage: true },
       { role: 'editor', usable: true, on: false, url: null, manage: true },
     ]);
+  });
+});
+
+describe('phoneCanOpen', () => {
+  it('is true for a site a phone can reach, and false for one that is only on this computer', () => {
+    for (const url of ['https://site.example/s/x', 'http://192.168.1.20:4900/s/x', 'http://artifacts.lan/s/x']) assert.equal(phoneCanOpen(url), true, url);
+    for (const url of ['http://localhost:4900/s/x', 'http://oa.localhost/s/x', 'http://127.0.0.1:4900/s/x', 'http://[::1]:4900/s/x', 'nowhere']) assert.equal(phoneCanOpen(url), false, url);
   });
 });

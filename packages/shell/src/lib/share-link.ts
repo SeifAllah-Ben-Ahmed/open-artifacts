@@ -10,7 +10,7 @@
  * {@link RoleChoice}s from its own state and draws the {@link CopyPlan} this returns.
  */
 
-import type { GeneralAccess, ShareRole, ShareView } from '@openartifactsai/protocol';
+import { isLoopbackHostName, type GeneralAccess, type ShareRole, type ShareView } from '@openartifactsai/protocol';
 import type { MessageKey } from './i18n.ts';
 
 /** The roles in the picker: the narrowest first, as "Can view" is what most people send. */
@@ -87,6 +87,18 @@ export function copyPlan({ access, address, choices, picked }: {
     choices: listed,
     line: !chosen.on ? 'linkOff' : access === 'public' && chosen.role === 'viewer' ? 'copyLinePublic' : LINE[chosen.role],
   };
+}
+
+/**
+ * Whether a phone can open a site's link, so a QR code of it is worth showing: any address but one of this computer's
+ * own (a site being tried out at `localhost`).
+ */
+export function phoneCanOpen(url: string): boolean {
+  try {
+    return !isLoopbackHostName(new URL(url).hostname);
+  } catch {
+    return false;
+  }
 }
 
 /** This network's links, or a site's managed here: every role offered, turned on and off here. */

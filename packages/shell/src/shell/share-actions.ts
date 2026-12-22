@@ -343,9 +343,12 @@ export async function copyNetworkLink(role: string, url: string, openNetwork: bo
 
 let copiedTimer: ReturnType<typeof setTimeout> | null = null;
 
-/** Copies a site's link as it is, and shows "Copied" on the button named `which` for a moment (or says it failed). */
-export async function copySiteLink(which: string, url: string): Promise<void> {
-  if (!(await copyText(url))) {
+/**
+ * Copies a site's link as it is, or at `place` (a preview), and shows "Copied" on the button named `which` for a moment
+ * (or says it failed).
+ */
+export async function copySiteLink(which: string, url: string, place = ''): Promise<void> {
+  if (!(await copyText(url + place))) {
     errorToast(t('linkNotCopied'));
     return;
   }
