@@ -58,6 +58,7 @@ import { ArtifactsIcon, BETA, Doodle, Drawn, Icon, ICON, inTypeOrder, svg, TileI
 import { usePage } from '../store.ts';
 import { ChangelogFooter, ChangelogView, closeChangelog, useChangelog, VersionBadge } from '../changelog.tsx';
 import { UpdatePanel } from '../updates.tsx';
+import { StatisticsNotice, useStatisticsOpened } from '../statistics.tsx';
 import { SettingsView, type SettingsSectionEntry } from '../settings/SettingsView.tsx';
 import { GalleryView } from '../gallery/Gallery.tsx';
 import { HomeTemplateRows, HomeTemplates, useOfficialTemplates } from '../gallery/HomeTemplates.tsx';
@@ -934,7 +935,7 @@ export interface ArtifactsPageProps {
   cardActions?: readonly CardAction[];
   /**
    * The settings view's sections, in order: the shared ones by id and the host's own (default
-   * `['sharing', 'models', 'access', 'usage', 'types', 'language', 'about']`). The view is there only with `PageEnv.settings`.
+   * `['sharing', 'models', 'access', 'usage', 'types', 'statistics', 'language', 'about']`). The view is there only with `PageEnv.settings`.
    */
   settingsSections?: readonly SettingsSectionEntry[];
   /**
@@ -1112,6 +1113,7 @@ export function ArtifactsPage({ canCreate, theme, platform, searchButton = true,
   // With the gallery, the tiles are the built-in types only: the templates (installed ones and the person's own types,
   // the ones used last first, then the official marketplace's not installed yet) are the Templates shelf under them.
   // While the shelf shows, its Browse all templates → stands for the Browse templates… tile.
+  useStatisticsOpened(settingsRoutes);
   const official = useOfficialTemplates(settingsRoutes, hasGallery && showTiles && !inView, t('time.locale'));
   const shelf = useMemo(
     () => (hasGallery && showTiles && !inView ? templateShelf(tiles, artifacts, official.cards, t('time.locale')) : null),
@@ -1587,6 +1589,7 @@ export function ArtifactsPage({ canCreate, theme, platform, searchButton = true,
   const narrowHomeBody = (
     <div className="oa-nhome" data-testid="narrow-home">
       <UpdatePanel />
+      <StatisticsNotice />
       {newSection && (
         <section className="oa-nsection" data-testid="narrow-new" aria-labelledby="oa-narrow-new-title">
           <h2 id="oa-narrow-new-title" className="oa-nsection-title">
@@ -1803,6 +1806,7 @@ export function ArtifactsPage({ canCreate, theme, platform, searchButton = true,
           ) : (
             <>
               {!inFolder && !narrow && <UpdatePanel />}
+              {!inFolder && !narrow && <StatisticsNotice />}
               {!inFolder && !narrow && canCreate && tiles.length > 0 && (
                 <div className="oa-tiles-box">
                   {tileGroups === undefined ? (

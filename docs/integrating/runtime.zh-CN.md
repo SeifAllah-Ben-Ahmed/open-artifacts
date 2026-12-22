@@ -161,6 +161,16 @@ const status = await oa.runtime.status();
 - 压缩包最大 256 MiB，解压后最大 1 GiB。保留三份共享运行时。
 - daemon 在空闲时（没有打开的页面，没有正在运行的工具调用或长操作）、人点击**立即重启切换**（`POST /api/open-artifacts.runtime.restart`，仅限本人触发），或在下次启动时切换到新运行时。更新记录写到 `<home>/logs/daemon.log`。
 
+## 匿名统计
+
+daemon 会统计官方模板的安装次数，并每天统计一次几个使用计数；开始之前会先告诉用户，用户可以随时关掉。具体内容见
+[匿名统计](../statistics.zh-CN.md)。如果想为你的用户关掉它，启动 daemon 时在环境里设置 `OPEN_ARTIFACTS_STATISTICS=off`
+（kit 和 stdio 桥会把你的环境传过去）。这样就不计数、不发送、也不读取，不显示提示，设置 → 匿名统计里会写明是环境变量关掉的。
+
+daemon 沿用它启动时的环境，而且由电脑上的所有应用共用。所以这只管得到你的应用启动的 daemon，或者它自己的 daemon
+（`OPEN_ARTIFACTS_HOME`）；其他应用启动的那个，由用户自己的选择决定。不要替用户改 `statistics` 设置；除非你的界面真的给用户
+看过这条提示，否则不要调用 `statistics.notice`。[站点](../hosting.zh-CN.md)从不计数，也不发送。
+
 ## 会下载运行时的启动器
 
 带不了运行时的插件（豆包工作的：它的插件只能带 skill，最大 16 MB；MiniMax Code 的：它不加载超过 1024 个文件或名字超出纯 ASCII 的插件）改带一个启动器，即 skill 里的 `scripts/open-artifacts.mjs`：由 `packages/daemon/src/light-launcher.ts` 和插件自己的设置打包而成（`plugins/doubao/src/`、`plugins/minimax/src/`），MiniMax Code 的 MCP 服务器和 hook 也运行它。每次调用时，它运行这里版本最高的运行时（登记过的或共享的），版本不低于插件的版本（插件的 SKILL.md 是这个版本渲染的），Harness API 版本也要满足它自己的，并且在锁定范围内。一个都没有时，它下载正好是插件版本的那一份，从不跟最新版，用的是和更新相同的代码（`packages/daemon/src/runtime-download.ts`：npm 配置、sha512 校验、压缩包读取器、先解到临时文件夹再改名成 `<home>/runtime/<version>/`）。它先用 npm 配置里的注册表，那里没有这个版本时再用 `registry.npmjs.org`；设了 `$OPEN_ARTIFACTS_REGISTRY` 或 `runtime.registry` 时只用它。

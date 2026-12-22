@@ -83,6 +83,7 @@ documentation in the same change—both English (`*.md`) and Simplified Chinese 
 | Agent app plugins or install steps | `plugins/<app>/README.md`, `plugins/README.md`, `README.md` & `README.zh-CN.md`. |
 | The `open-artifacts agents` command (its subcommands, states, drivers, messages, variables) or Desktop's Agent plugins page | `plugins/README.md` (Install and upgrade), the app's `plugins/<app>/README.md`, `docs/agent-guide.md` & `.zh-CN.md`, `docs/settings.md` & `.zh-CN.md`, `README.md` & `README.zh-CN.md`, `docs/references/architecture.md`, `docs/references/build-test-release.md`, `e2e/README.md`. |
 | Where new artifacts go, a settings key, `open-artifacts config`, or a shipped profile's `policy.artifacts` | `docs/settings.md` & `.zh-CN.md`, `plugins/README.md` and the app's `plugins/<app>/README.md`, `docs/spec/profile.md` & `.zh-CN.md`, `docs/references/architecture.md`. |
+| Anything counted, sent or shown by the anonymous statistics (fields, names, when, the switch, the notice) | `docs/statistics.md` & `.zh-CN.md` first (it promises exactly what is sent), then `docs/settings.md`, `docs/templates.md`, `docs/agent-guide.md`, `docs/integrating/runtime.md` & their `.zh-CN.md`, `docs/references/architecture.md`. |
 | Self-hosting, remotes, or host plugins | `docs/hosting*.md`, `docs/connecting-agents*.md`, `docs/plugins*.md` (both EN & zh-CN), `packages/host/README.md`. |
 | Build scripts, workspace packages, or release workflow | `AGENTS.md`, `docs/references/build-test-release.md`, `docs/references/architecture.md` (and `CONTRIBUTING.md` when local setup or issue guidelines change). |
 
@@ -107,6 +108,10 @@ verified candidates, especially if the publisher has already uploaded assets.
 
 Keep Copilot's Agent Plugins 1.0.0 paths in sync with `scripts/publish-plugin-repo.mjs` when changing its
 [package layout](plugins/copilot/README.md#what-it-adds).
+
+The first release with the anonymous statistics (`docs/statistics.md`) needs the service first: do not tag it before
+<https://open-artifacts.ai/api/v1/stats/templates> answers 200 and <https://open-artifacts.ai/plugins/privacy/> says what
+is sent. Until then the published policy says that nothing is.
 
 1. Raise the version everywhere it is kept (`@openartifactsai/*` packages, `plugins/dsh`, `plugins/pi`, `plugins/omp`, `plugins/opencode`, `plugins/hermes`, every plugin
    manifest including `plugins/orca/orca-plugin.json`, `plugins/doubao/plugin.json`, `plugins/grok-bot/plugin.json`, `plugins/kimi/kimi.plugin.json`, `plugins/minimax/.minimax-plugin/plugin.json` and `plugins/gemini/plugin.json`, the marketplaces, and `apps/desktop/package.json` with

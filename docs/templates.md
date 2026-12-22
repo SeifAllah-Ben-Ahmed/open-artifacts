@@ -159,6 +159,11 @@ instructions in full (what agents will be told). A `.oatype` file from before 0.
 yourself in Finder or Explorer works too: the files may be at its top, and `__MACOSX/` and `.DS_Store` are left out.
 When the repository is a marketplace, you are told to add it as one instead.
 
+The official templates, on the home page and in **Templates**, show how often each was installed. Installing one that is
+not on your computer yet adds one to that count: the dialog and the command line say so first, and only its name and
+version are sent. Templates from anywhere else are never counted. See [Anonymous statistics](statistics.md), which also
+says how to turn it off.
+
 A template someone else made can do less than one of your own: see
 [Install someone else's type](custom-types.md#install-someone-elses-type).
 

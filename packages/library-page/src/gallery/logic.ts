@@ -255,6 +255,7 @@ export function galleryEntryOf(value: unknown): GalleryEntry | null {
     ...(i18n ? { i18n } : {}),
     standing: (SITE_TYPE_STANDINGS as readonly unknown[]).includes(v.standing) ? (v.standing as SiteTypeStanding) : 'new',
     local: localOf(v.local),
+    installs: typeof v.installs === 'number' && Number.isSafeInteger(v.installs) && v.installs >= 0 ? v.installs : null,
   };
 }
 
@@ -394,6 +395,8 @@ export interface GalleryCard {
   templates: ManifestTemplate[];
   /** How many files it has and their size ({@link GalleryEntry.files}): an entry's when its marketplace says; else null. */
   files: { count: number; bytes: number } | null;
+  /** How often it was installed ({@link GalleryEntry.installs}): an official template's, when it is known; else null. */
+  installs: number | null;
   entry?: GalleryEntry;
   site?: TypesSiteType;
   type?: TypeView;
@@ -441,6 +444,7 @@ export function entryCard(entry: GalleryEntry, market?: Pick<MarketplaceView, 'o
     inputs: entry.inputs,
     templates: entry.templates,
     files: entry.files,
+    installs: market?.official === true ? entry.installs : null,
     entry,
   };
 }
@@ -469,6 +473,7 @@ export function siteCard(type: TypesSiteType, site: Pick<TypesSite, 'remote' | '
     inputs: [],
     templates: [],
     files: null,
+    installs: null,
     site: type,
   };
 }
@@ -503,6 +508,7 @@ export function localCard(type: TypeView, lang = 'en'): GalleryCard {
     network: type.network ?? [],
     ...startFieldsOf(type),
     files: null,
+    installs: null,
     type,
   };
 }

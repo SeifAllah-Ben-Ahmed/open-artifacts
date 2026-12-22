@@ -97,6 +97,7 @@ const browserRoutes = new Set<string>([
   R.typesNew, R.typesFrom, R.typesEnable, R.typesDisable, R.typesTrust, R.typesPreview, R.typesPack, R.typesInstall,
   R.typesUninstall, R.typesUpdate, R.typesSites, R.marketplaces, R.marketplacesEntries, R.marketplacesSearch,
   R.marketplacesImage, R.marketplacesAdd, R.marketplacesRemove, R.marketplacesUpdate,
+  R.statistics, R.statisticsNotice, R.statisticsSet, R.statisticsClear,
   R.runtimeStatus, R.runtimeCheck, R.runtimeChangelog, R.runtimeUpdate, R.runtimePolicy, R.runtimeRestart,
   ...Object.values(SITES_ROUTES), ...Object.values(SHARES_ROUTES), ...Object.values(WEB_SHARE_ROUTES),
   ...Object.values(SAMPLE_LIBRARY_ROUTES), ...Object.values(MEDIA_LIBRARY_ROUTES), 'type.icon', 'remotes', 'cloud.settings', 'remotes.add',

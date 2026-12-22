@@ -515,6 +515,8 @@ export interface ToolsOptions {
   moveToFolder?: (id: string, to: string | null, from: string | null | undefined) => { moved: boolean };
   /** A new artifact was made (folders that follow its source file it or suggest it, `folder-shares.ts`). */
   created?: (record: ArtifactRecord) => void;
+  /** A new artifact was made (not one adopted, copied or imported): by whom, of which type, from which template. */
+  made?: (made: { caller: SessionRef; type: ListedType; template: ListedType | null }) => void;
   /** The daemon's library (home) page address, shown when `ShowArtifact` is launched with no `url` (e.g. sidebar entrypoint). */
   homeUrl?: () => string;
   /** What a page artifact says it is (its `<meta name="description">`): `list` and quickstart match it besides the title. */
@@ -1640,6 +1642,7 @@ export class Tools {
     const outside = !!caller.workspace && caller.harness !== HOME_HARNESS && !inFolder(root, caller.workspace);
     const auto = this.o.link?.created?.(record) === true;
     this.o.created?.(record);
+    this.o.made?.({ caller, type, template });
     const actions = await this.knownActions(type, false);
     const status = await this.mediaStatus(type, record.id, 'artifact', caller);
     const check = this.hasCheck(type, actions);

@@ -2,7 +2,8 @@
  * The home page's Templates shelf, between the new tiles and the artifacts: one row on a tinted band of its own, first
  * the templates on this computer (installed ones and the person's own types, the ones used last first), then the
  * official marketplace's templates not installed yet (`templateShelf`). Each is a small card: its picture, its name,
- * its line, how it stands (with Official for the official marketplace's entries), and Use. The card opens its
+ * its line, how it stands (with Official for the official marketplace's entries, and how often one was installed),
+ * and Use. The card opens its
  * details in Templates; Use starts it (installs an official one first, in the same dialog).
  *
  *   Templates  4 installed · 6 more official              [‹] [›]  Browse all templates →
@@ -26,10 +27,11 @@ import type { SettingsApi } from '../api.ts';
 import { usePageEnv } from '../env.tsx';
 import type { Translate } from '../i18n.ts';
 import { Icon, ICON, isKnownType, tileLook, TypeIcon, typeStyle } from '../look.tsx';
+import { installsText } from '../statistics-view.ts';
 import { usePage } from '../store.ts';
 import { GalleryImage } from './GalleryImage.tsx';
 import { entriesAnswerOf, marketplacesOf, officialCards, rowColumns, type GalleryCard, type ShelfItem } from './logic.ts';
-import { basedOnText, OfficialMark } from './TemplateCard.tsx';
+import { basedOnText, InstallCount, OfficialMark } from './TemplateCard.tsx';
 
 /** The official marketplace's cards for the home page; null while unread, and when there are none to show. */
 export function useOfficialTemplates(api: SettingsApi | undefined, enabled: boolean, lang: string): { cards: GalleryCard[] | null; title: string | null } {
@@ -113,6 +115,8 @@ function standing(item: ShelfItem, t: Translate): string {
 
 /** One card of the shelf. */
 function ShelfCard({ item, t, canUse, after, onOpen, onUse }: { item: ShelfItem; t: Translate; canUse: boolean; after: boolean; onOpen(): void; onUse(): void }) {
+  // The line has room for one of the two: how often it is installed says more here than what it is built on.
+  const counted = installsText(item.card?.installs, t) !== '';
   return (
     <li
       className="oa-shelf-card"
@@ -136,13 +140,17 @@ function ShelfCard({ item, t, canUse, after, onOpen, onUse }: { item: ShelfItem;
           <span className="oa-shelf-line" dir="auto">
             {item.summary}
           </span>
-          {/* Official beside how it stands, not beside the name: the name keeps the card's width. */}
-          <span className="oa-shelf-meta">
+          {/* Official beside how it stands, not beside the name: the name keeps the card's width. The line runs on under
+              Use; a count that still does not fit is left out whole, not cut. */}
+          <span className="oa-shelf-meta" {...(counted ? { 'data-counted': 'true' } : {})}>
             {item.official && <OfficialMark t={t} />}
-            <span className="oa-shelf-state" data-testid="gallery-card-standing" data-state={item.state ?? 'none'}>
-              {item.state === 'installed' && <Icon d={ICON.tick} size={11} />}
-              <span className="oa-shelf-state-text">{standing(item, t)}</span>
-            </span>
+            {(item.state || !counted) && (
+              <span className="oa-shelf-state" data-testid="gallery-card-standing" data-state={item.state ?? 'none'}>
+                {item.state === 'installed' && <Icon d={ICON.tick} size={11} />}
+                <span className="oa-shelf-state-text">{standing(item, t)}</span>
+              </span>
+            )}
+            <InstallCount installs={item.card?.installs} t={t} />
           </span>
         </span>
       </button>
@@ -282,8 +290,11 @@ export function HomeTemplateRows({ items, title, t, canCreate }: { items: ShelfI
                   <span dir="auto">{item.name}</span>
                   {item.official && <OfficialMark t={t} />}
                 </span>
-                <span className="oa-ntemplate-line" dir="auto">
-                  {item.summary}
+                <span className="oa-ntemplate-sub">
+                  <span className="oa-ntemplate-line" dir="auto">
+                    {item.summary}
+                  </span>
+                  <InstallCount installs={item.card?.installs} t={t} />
                 </span>
               </span>
             </button>

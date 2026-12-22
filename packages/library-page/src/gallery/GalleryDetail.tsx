@@ -1,7 +1,7 @@
 /**
  * A template's details, two columns: its pictures, large, with the previous and next and a strip of them; then its
  * name (marked Official for the official marketplace's), one line of where it comes from, its version and license and
- * what it is based on, what it does, what its start form will ask, and a box of facts: whether it reaches any site,
+ * what it is based on, how often an official one was installed, what it does, what its start form will ask, and a box of facts: whether it reaches any site,
  * the capabilities it uses (the package's own, once it is read), the line every agent session is told, and its SKILL.md
  * behind Show (read when the details open, `types.preview`, which also stages the package). Under the box, what an
  * update changes from the installed copy and the package's warnings; at the foot, a note when it is not installed yet
@@ -39,11 +39,12 @@ import { errorText, useSettings } from '../settings/shared.tsx';
 import { Changes } from '../settings/TypeDialogs.tsx';
 import { useTypeExport } from '../settings/TypeExport.tsx';
 import { fileSizeText } from '../start-form.ts';
+import { InstallCounted, useInstallCounted } from '../statistics.tsx';
 import { usePage } from '../store.ts';
 import { GalleryImage } from './GalleryImage.tsx';
 import { askedOf, cardOffer, cardStartView, isInstalledCard, previewBody, removalOf, templateFlow, type GalleryCard } from './logic.ts';
 import { cardTypeUrl } from './template-prompt.ts';
-import { basedOnText, CardArt, filesText, OfficialMark, standingText } from './TemplateCard.tsx';
+import { basedOnText, CardArt, filesText, InstallCount, OfficialMark, standingText } from './TemplateCard.tsx';
 import type { MarketState } from './useGallery.ts';
 
 export { builtinName, standingText } from './TemplateCard.tsx';
@@ -196,6 +197,8 @@ export function GalleryDetail({
   const exportable = now.local?.scope === 'user' && (card.source.kind === 'local' || now.standing === 'published-here');
   const exporter = useTypeExport((said) => showToast(said.text));
   const official = card.source.kind === 'marketplace' && card.source.official;
+  // Whether Install adds one to its public count: the line under the box says so before the click.
+  const counted = useInstallCounted(official, now.standing);
   const [asId, setAsId] = useState(() => (offer === 'install-as' ? otherId(card) : ''));
   const [skill, setSkill] = useState<SkillRead>({ status: 'loading' });
   const [showSkill, setShowSkill] = useState(false);
@@ -258,7 +261,7 @@ export function GalleryDetail({
       if (!preview) throw new Error(t('gallery.noSkillHere'));
       step = 'couldNotInstall';
       spent.current = true;
-      await api.call('types.install', { body: { sha256: preview.sha256, ...(as ? { as } : {}) } });
+      await api.call('types.install', { body: { sha256: preview.sha256, ...(as ? { as } : {}), ...(counted ? { counted } : {}) } });
       // Use starts from it at once: its start form says enough.
       if (what === 'install') showToast(t('typeInstalled', { type: preview.name, version: preview.version }));
       setSettled({ standing: 'installed', local: { id: preview.id, version: preview.version, scope: 'installed' } });
@@ -495,6 +498,7 @@ export function GalleryDetail({
           })}
         </p>
       )}
+      {counted && (offer === 'install' || offer === 'install-as') && <InstallCounted t={t} />}
       {!official && <p className="oa-gdetail-note">{t('packageThirdParty')}</p>}
     </>
   );
@@ -554,6 +558,7 @@ export function GalleryDetail({
             {version && <span data-testid="gallery-detail-version">{version}</span>}
             {card.entry?.license && <span data-testid="gallery-detail-license">{card.entry.license}</span>}
             <span data-testid="gallery-detail-base">{basedOnText(card.base, t)}</span>
+            <InstallCount installs={card.installs} t={t} />
           </p>
           {(card.description || card.summary) && (
             <p className="oa-gdetail-text" data-testid="gallery-detail-description" dir="auto">

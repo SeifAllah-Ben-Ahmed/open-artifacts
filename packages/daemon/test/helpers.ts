@@ -54,6 +54,10 @@ process.env.OPEN_ARTIFACTS_OFFICIAL_SITE_URL = 'http://127.0.0.1:9';
 // the real one. A test of marketplaces points them at a server of its own.
 process.env.OPEN_ARTIFACTS_GITHUB_API = 'http://127.0.0.1:9';
 process.env.OPEN_ARTIFACTS_GITHUB_RAW = 'http://127.0.0.1:9';
+// Anonymous statistics (`statistics.ts`): off, so no test counts anything or reaches the service. A test of them takes
+// this out and names a server of its own.
+process.env.OPEN_ARTIFACTS_STATISTICS = 'off';
+delete process.env.OPEN_ARTIFACTS_STATISTICS_ENDPOINT;
 process.env.OPEN_ARTIFACTS_MACHINE_POLICY = join(TEST_HOME, 'no-machine-policy.json');
 process.env.NPM_CONFIG_USERCONFIG = join(TEST_HOME, 'no-npmrc');
 delete process.env.OPEN_ARTIFACTS_RUNTIME_UPDATE;

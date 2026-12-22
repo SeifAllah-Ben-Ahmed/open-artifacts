@@ -117,6 +117,8 @@ export interface WakeRouterOptions {
   delivered?: (session: SessionRef, artifactId: string) => void;
   /** The request ledger: told what an adapter took live or drafted (the inbox tells it the rest). */
   requests?: Pick<RequestLedger, 'waiting' | 'taken' | 'drafted' | 'failed'>;
+  /** The person sent a comment to the agent: for the anonymous statistics (`statistics.ts`). */
+  commented?: () => void;
 }
 
 /** One queued item. */
@@ -185,6 +187,7 @@ export class WakeRouter {
     if ('thread' in item) pending.threads.set(item.thread.id, item.thread);
     // A type server may be anyone's (installed, remote, a hosted page's): what an app shows is checked here, once.
     else pending.requests.push(withRequestParts(item.request));
+    if ('thread' in item) this.options.commented?.();
     // Accepted: it waits for a session from here on, and its page can read that by its id at once.
     this.options.requests?.waiting([{ artifactId: id, source: 'thread' in item ? { threads: [item.thread] } : { requests: [item.request] } }]);
     clearTimeout(pending.timer);

@@ -9,7 +9,7 @@
  *   own form with the values that still apply (the store's `startInstalled`). A failure stays in the dialog with what
  *   was typed. Above the form, the way round it: a box with the prompt that has the person's agent make an artifact
  *   with it (template-prompt.ts, PromptBox.tsx), whose Install and copy installs it the same way and copies what is in
- *   the box.
+ *   the box. Over its buttons, when the install adds one to the template's public count, one line that says so.
  * - A third party's (another marketplace's entry, a connected site's type), from its card: what it would install, all
  *   of it read from its files (`types.preview`): where it comes from, what it makes, the sites it reaches, the
  *   capabilities it uses, its files (whether they are the ones its marketplace lists) and its SKILL.md, since nothing of
@@ -33,6 +33,7 @@ import { Icon, ICON } from '../look.tsx';
 import { SettingsNote } from '../settings/primitives.tsx';
 import { errorText, useSettings } from '../settings/shared.tsx';
 import { fileSizeText, startFormView } from '../start-form.ts';
+import { InstallCounted, useInstallCounted } from '../statistics.tsx';
 import { usePage } from '../store.ts';
 import { confirmFacts, entryTile, previewBody, type ConfirmFacts, type GalleryCard } from './logic.ts';
 import { basedOnText, builtinName, CardArt, filesText, OfficialMark } from './TemplateCard.tsx';
@@ -61,20 +62,21 @@ export function makesText(base: readonly string[] | null, t: Translate): string 
 /**
  * Installs a card's package: the one read already (`ready`, staged by its preview), else read now; a staged one that is
  * gone meanwhile (an hour old, or installed since) is read again, and installed only when it is the same bytes. Answers
- * the preview of what was installed.
+ * the preview of what was installed. `counted`: the person was shown that this adds one to the template's public count
+ * (statistics.tsx).
  */
-export async function installCard(api: SettingsApi, card: Pick<GalleryCard, 'entry' | 'site'>, ready?: TypePackagePreview | null): Promise<TypePackagePreview> {
+export async function installCard(api: SettingsApi, card: Pick<GalleryCard, 'entry' | 'site'>, ready?: TypePackagePreview | null, counted = false): Promise<TypePackagePreview> {
   const body = previewBody(card);
   if (!body) throw new Error('Nothing to install.');
   const preview = ready ?? (await api.call<TypePackagePreview>('types.preview', { body }));
   try {
-    await api.call('types.install', { body: { sha256: preview.sha256 } });
+    await api.call('types.install', { body: { sha256: preview.sha256, ...(counted ? { counted } : {}) } });
     return preview;
   } catch (failure) {
     if (!ready || errorCode(failure) !== 'not_found') throw failure;
     const again = await api.call<TypePackagePreview>('types.preview', { body });
     if (again.sha256 !== preview.sha256) throw failure;
-    await api.call('types.install', { body: { sha256: again.sha256 } });
+    await api.call('types.install', { body: { sha256: again.sha256, ...(counted ? { counted } : {}) } });
     return again;
   }
 }
@@ -92,6 +94,7 @@ function InstallStart({ card, onClose }: { card: GalleryCard; onClose(): void })
   const root = useRef<HTMLFormElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const counted = useInstallCounted(card.source.kind === 'marketplace' && card.source.official, card.standing);
   // Installed already by an earlier try: a retry only starts.
   const installed = useRef<string | null>(null);
   const hasForm = view.fields.length > 0 || view.prompts.length > 1 || view.bases.length > 1;
@@ -106,7 +109,7 @@ function InstallStart({ card, onClose }: { card: GalleryCard; onClose(): void })
     setBusy(true);
     setError('');
     try {
-      const id = installed.current ?? (await installCard(api, card)).id;
+      const id = installed.current ?? (await installCard(api, card, null, counted)).id;
       installed.current = id;
       templatesChanged();
       onClose();
@@ -123,7 +126,7 @@ function InstallStart({ card, onClose }: { card: GalleryCard; onClose(): void })
     setBusy(true);
     setError('');
     try {
-      installed.current = installed.current ?? (await installCard(api, card)).id;
+      installed.current = installed.current ?? (await installCard(api, card, null, counted)).id;
       templatesChanged();
       if (await copyPrompt(text)) {
         onClose();
@@ -156,6 +159,7 @@ function InstallStart({ card, onClose }: { card: GalleryCard; onClose(): void })
       </span>
     </div>
   );
+  const countLine = counted && <InstallCounted t={t} />;
   const failure = error && (
     <SettingsNote tone="danger" data-testid="template-start-error">
       {error}
@@ -196,6 +200,7 @@ function InstallStart({ card, onClose }: { card: GalleryCard; onClose(): void })
               {failure}
             </div>
             <footer className="oa-pfoot">
+              {countLine}
               <p className="oa-start-note">{t('start.note')}</p>
               {submitButton}
             </footer>
@@ -218,6 +223,7 @@ function InstallStart({ card, onClose }: { card: GalleryCard; onClose(): void })
             </div>
             {failure}
             <p className="oa-start-note">{t('start.note')}</p>
+            {countLine}
             <div className="oa-dialog-actions">
               <button type="button" className="oa-btn" onClick={onClose}>
                 {t('dialog.cancel')}

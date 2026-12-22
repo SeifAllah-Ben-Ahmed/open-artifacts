@@ -1606,6 +1606,23 @@ when its controller is released, another replaces it or the page reloads.
   `openArtifacts.network` added/removed, SKILL.md's changed lines by an LCS diff, at most 300, `base` when it moved),
   which `previewText` shows.
 
+- **Anonymous statistics** (`docs/statistics.md` is the public description; `packages/protocol/src/statistics.ts` for the
+  shapes, the closed lists of names and the pure arithmetic, `packages/daemon/src/statistics.ts`, `cli-statistics.ts`):
+  `Statistics.sending()` is the one gate (`statisticsEnvironment`: `DO_NOT_TRACK`, `OPEN_ARTIFACTS_STATISTICS=off`, `CI`,
+  redirected GitHub addresses without `OPEN_ARTIFACTS_STATISTICS_ENDPOINT`; then the setting; then the notice), asked
+  before every count, request and read. Counted where each thing happens: `Tools`' `made` (an artifact created, never
+  adopted, copied or imported), `WakeRouter`'s `commented` (a thread queued for an agent), `used` (`shellPage`, a tool
+  call, `GET statistics?opened=1` from the home page), and `types.install` for an install (`Marketplaces.officialInstall`,
+  no type of that uid here before, `counted` in the request or the notice shown). A name outside the lists becomes
+  `other` before it is written. Files in `<home>/statistics/`, each changed under `withFileLock` (`file-lock.ts`, shared
+  with `agent-plugins/installs.json`): `state.json` (notice, last day counted, who is sending), `days.json` (deleted when
+  turned off) and `sent.json` (the last 100 requests); the counts on the cards in
+  `<home>/marketplaces/open-artifacts/installs.json`. A day's counts leave `days.json` before they are sent, so two
+  daemons of one home never send a day twice. Routes `statistics`, `.notice`, `.set`, `.clear`: this computer's own pages
+  and command line only; the notice and the record never from an agent's session. A new name in a list (a type, a
+  harness profile: `packages/protocol/test/statistics.test.ts` compares them) is `other` at the service until it knows it
+  too. Tests turn them off with `OPEN_ARTIFACTS_STATISTICS=off` in every shared environment; `OPEN_ARTIFACTS_STATISTICS_DELAY_MS`
+  shortens the waiting only beside `OPEN_ARTIFACTS_STATISTICS_ENDPOINT`. Sites (`packages/host`, Cloudflare) have none of it.
 - **Marketplaces** (`packages/protocol/src/marketplace.ts` for the shapes, `packages/daemon/src/marketplaces.ts`,
   `marketplace-build.ts`, `cli-marketplace.ts`): `settings.marketplaces` (the official `open-artifacts` by default: `OFFICIAL_MARKETPLACE`, the repository
   openartifactsai/open-artifacts-templates)

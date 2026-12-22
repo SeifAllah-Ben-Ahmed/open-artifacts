@@ -7,6 +7,7 @@
 // OPEN_ARTIFACTS_GITHUB_API, OPEN_ARTIFACTS_GITHUB_RAW  set to a port nobody listens on unless you set them: see below
 // OPEN_ARTIFACTS_HOME_WORKSPACE, OPEN_ARTIFACTS_APP_HOME  empty temporary folders unless you set them: see below
 // OPEN_ARTIFACTS_PASEO, OPEN_ARTIFACTS_ORCA, OPEN_ARTIFACTS_RELEASE_NOTES  `off` unless you set them: see below
+// OPEN_ARTIFACTS_STATISTICS  always `off`: see below
 //
 // These are set here, which every suite imports, rather than in run.mjs: a suite run by hand
 // (`node --test e2e/<suite>.test.mjs`) is kept from this computer's own folders, apps and the web as one run there is.
@@ -45,6 +46,10 @@ process.env.OPEN_ARTIFACTS_GITHUB_RAW ??= 'http://127.0.0.1:9/raw';
 // Nor the release notes of a newer runtime on offer, which the library page would ask of the web: `off` asks nowhere.
 // The installed version's notes still come from the CHANGELOG.md the daemon carries.
 process.env.OPEN_ARTIFACTS_RELEASE_NOTES ??= 'off';
+
+// Nor the anonymous statistics: nothing is counted or sent, and no page shows their notice. The suite that tests them
+// (statistics.test.mjs) gives its daemon a server of its own.
+process.env.OPEN_ARTIFACTS_STATISTICS = 'off';
 
 /** Folders made for this file's whole process (processDir), removed as it exits: removeTmp in a suite's `after` leaves them. */
 const processDirs = [];

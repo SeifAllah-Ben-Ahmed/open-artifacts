@@ -43,7 +43,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { resolve as resolvePath, sep } from 'node:path';
 import { createInterface } from 'node:readline';
 import { endProcess } from '@openartifactsai/server-sdk/child';
-import { LIBRARY_ROUTES, MCP_PROTOCOL_VERSIONS, currentArtifactsUrl, parseEntryKey, parseGithubTypeSource, modernRequestHeaders, readSse, requestEra, withLegacyHeaderNames, type McpMessage, type ConfigScope, type ConfigSetRequest, type ConfigSetResponse, type DaemonState, type SessionRef, type ToolCallResult, type TypesFromResponse, type TypesNewResponse, type TypePackagePreview, type TypesSettingResponse, type TypesPublishResponse, type TypesUnpublishResponse } from '@openartifactsai/protocol';
+import { LIBRARY_ROUTES, MCP_PROTOCOL_VERSIONS, currentArtifactsUrl, parseEntryKey, parseGithubTypeSource, modernRequestHeaders, readSse, requestEra, withLegacyHeaderNames, type McpMessage, type ConfigScope, type ConfigSetRequest, type ConfigSetResponse, type DaemonState, type SessionRef, type StatisticsView, type ToolCallResult, type TypesFromResponse, type TypesNewResponse, type TypePackagePreview, type TypesSettingResponse, type TypesPublishResponse, type TypesUnpublishResponse } from '@openartifactsai/protocol';
 import type { OwnerStatus } from '../owner-access.ts';
 import { agentSessionOf, dataChoice, dataLeftOut, DATA_QUESTION, personOnlyRefusal, saidYes, type AgentSession, type PersonAct, type PluginAct } from '../agent-session.ts';
 import { api, ensureDaemon, readDaemon, restartDaemon } from '../client.ts';
@@ -65,6 +65,7 @@ import { checkType, typeDirOf } from '../type-authoring.ts';
 import { installedLookup, isAddress, loadTypePackage, packType, previewText, typeSourceOf } from '../type-packages.ts';
 import { marketplaceCommand, typesSearchCommand } from '../cli-marketplace.ts';
 import { skillCommand } from '../cli-skill.ts';
+import { installCounting, statisticsCommand, terminalNotice } from '../cli-statistics.ts';
 import { runtimeCommand } from '../cli-runtime.ts';
 import { agentsCommand } from '../agent-apps/cli.ts';
 import { accountCommand, shareCommand, siteCommand, type ShareCommandIo } from '../cli-share.ts';
@@ -182,7 +183,7 @@ open-artifacts config [list] [--workspace <dir>] [--harness <name>]   the settin
 open-artifacts config get <key> [--workspace <dir>]   one value in effect
 open-artifacts config set <key> <value> [--project | --local]   set artifactsLocation (home | workspace), artifactsDir,
                                                      homeWorkspace, serverPort, agentAccess (protected|sharing|full),
-                                                     share.endpoint (the share service's
+                                                     statistics (on | off), share.endpoint (the share service's
                                                      https address), share.enabled (true | false: sharing to the web
                                                      at all), orca.wakeIdleAgents (auto | on | off: type a line to wake
                                                      an idle agent in an Orca terminal) or orca.wakeLine (that line)
@@ -190,6 +191,8 @@ open-artifacts config set <key> <value> [--project | --local]   set artifactsLoc
                                                      this project's .agents/open-artifacts/settings.json (for everyone
                                                      who uses the repository); --local: for you, in this project only
 open-artifacts config unset <key> [--project | --local]   remove it there, so the next source decides
+open-artifacts statistics [show] [--json] | on | off   the anonymous statistics: whether they are on, the counts sent
+                                                     next and the requests sent, word for word; turn them on or off
 open-artifacts skill render [--command <name>] [--harness <name>] [--form entry|full] [--workspace <dir>] [--json]
                                                      the /open-artifacts skill as that harness gets it (its command, rules…)
 open-artifacts skill install --command <name> --dir <skills folder> [--harness <name>] [--form entry|full] [--force]
@@ -1361,11 +1364,18 @@ async function types(sub: string | undefined): Promise<void> {
         preview = await daemonUpload<TypePackagePreview>(LIBRARY_ROUTES.typesPreview, loaded.bytes, { name: loaded.source, ...(as ? { as } : {}) });
       }
       process.stderr.write(`${previewText(preview)}\n`);
+      // An official template not here yet: whether this adds one to its public count, said before the question.
+      const asking = !yes && !AGENT && !!process.stdin.isTTY && !!process.stdout.isTTY;
+      const counting = sub === 'install' && preview.marketplace?.official ? installCounting(preview, await daemonCall<StatisticsView>(LIBRARY_ROUTES.statistics), asking) : { line: null };
+      if (counting.line) process.stderr.write(`\n${counting.line}\n`);
       if (!yes) {
         if (!process.stdin.isTTY || !process.stdout.isTTY) die(`Nothing was ${sub === 'install' ? 'installed' : 'updated'}: there is no terminal to ask at. Read the above, then run ${command} --yes.`);
         if (!saidYes(await ask(`${sub === 'install' ? 'Install' : 'Update'} ${preview.name} ${preview.version} as ${preview.id}? [y/N] `))) return out('Nothing was changed.');
       }
-      const done = await daemonCall<object>(sub === 'install' ? LIBRARY_ROUTES.typesInstall : LIBRARY_ROUTES.typesUpdate, { sha256: preview.sha256, ...(sub === 'install' ? (as ? { as } : {}) : { id: target }) });
+      const done = await daemonCall<object>(sub === 'install' ? LIBRARY_ROUTES.typesInstall : LIBRARY_ROUTES.typesUpdate, {
+        sha256: preview.sha256,
+        ...(sub === 'install' ? { ...(as ? { as } : {}), ...(counting.counted !== undefined ? { counted: counting.counted } : {}) } : { id: target }),
+      });
       return out(done);
     }
     case 'publish':
@@ -1521,6 +1531,18 @@ async function ownerAccess(action = 'status'): Promise<void> {
 
 async function main(): Promise<void> {
   const [command, sub] = argv.splice(0, 2);
+  // The anonymous statistics' notice, once, at a person's own terminal. Not where it would say nothing new, or be in
+  // the way: help, the version, and the commands that turn them on or off.
+  const decides = (command === 'statistics' && (sub === 'off' || sub === 'on')) || (command === 'config' && argv[0] === 'statistics');
+  if (command && !/^(help|--help|-h|--version|-v|mcp|hook|watch)$/.test(command) && !decides) {
+    terminalNotice({
+      interactive: !!process.stdin.isTTY && !!process.stdout.isTTY && !!process.stderr.isTTY,
+      agent: AGENT !== null,
+      json: argv.includes('--json') || sub === '--json',
+      version: pkg.version,
+      say: (text) => void process.stderr.write(`${text}\n`),
+    });
+  }
   switch (command) {
     case 'daemon':
       return daemon(sub);
@@ -1569,6 +1591,11 @@ async function main(): Promise<void> {
         return config('list');
       }
       return config(sub);
+    case 'statistics': {
+      const code = await statisticsCommand(sub, shareIo()).catch(shareFailed);
+      if (code) process.exitCode = code;
+      return;
+    }
     case 'skill':
       return out(
         skillCommand(sub, (name) => flag(name), (name) => {

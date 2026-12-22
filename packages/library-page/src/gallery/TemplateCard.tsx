@@ -2,7 +2,8 @@
  * A template's card, in Templates' grid and in the home page's row of official templates: its picture (its first
  * preview through the daemon, else the look of the type it is built on), its name (marked Official for the official
  * marketplace's entries only), two lines of what it does, and a footer: the built-in type it is based on, where a third
- * party's comes from, and how it stands here (installed, an update waiting). Then Use.
+ * party's comes from, how it stands here (installed, an update waiting), and how often an official one was installed.
+ * Then Use.
  *
  * The card opens its details; Use is a button of its own beside it (never a button in a button), so the keyboard and a
  * screen reader reach both. Everything a publisher wrote is text.
@@ -11,6 +12,7 @@ import { useId } from 'react';
 import { isKey, type Translate } from '../i18n.ts';
 import { Icon, ICON, isKnownType, TypeIcon, typeStyle } from '../look.tsx';
 import { GalleryImage } from './GalleryImage.tsx';
+import { installsText, installsTitle } from '../statistics-view.ts';
 import type { GalleryCard, TemplateCardView } from './logic.ts';
 
 /** How many templates, in the page's words ("1 template", "3 templates"). */
@@ -57,6 +59,17 @@ export function OfficialMark({ t }: { t: Translate }) {
   );
 }
 
+/** How often an official template was installed ("1,234 installs"); nothing when that is not known, or never. */
+export function InstallCount({ installs, t }: { installs: number | null | undefined; t: Translate }) {
+  const text = installsText(installs, t);
+  if (!text) return null;
+  return (
+    <span className="oa-ginstalls" data-testid="template-installs" data-installs={installs ?? undefined} title={installsTitle(installs, t)}>
+      {text}
+    </span>
+  );
+}
+
 /** "Based on Slides", or "Own page" for a type with a page of its own. */
 export const basedOnText = (base: readonly string[] | null, t: Translate): string =>
   base?.length ? t('template.basedOn', { base: base.map((id) => builtinName(t, id)).join(', ') }) : t('gallery.ownPage');
@@ -96,6 +109,7 @@ export function TemplateCard({ card, view, t, canUse, onOpen, onUse }: {
             <span className="oa-gcard-line" dir="auto">
               {card.summary}
             </span>
+            <InstallCount installs={card.installs} t={t} />
             <span className="oa-gcard-foot">
               <span className="oa-gcard-base" data-testid="template-card-base">
                 {basedOnText(card.base, t)}

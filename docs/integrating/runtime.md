@@ -237,6 +237,19 @@ Open Artifacts runtime this computer runs.`) when the daemon does not list the f
 - The daemon switches to the new runtime once it is idle (no open page, no tool call or long action running), when the person clicks **Restart now** (`POST /api/open-artifacts.runtime.restart`, person-only), or at the
   next start. Updates are logged to `<home>/logs/daemon.log`.
 
+## Anonymous statistics
+
+The daemon counts installs of official templates and, once a day, a few numbers about its use, after telling the person
+and until they turn it off: [Anonymous statistics](../statistics.md) says exactly what. To keep them off for your users,
+start the daemon with `OPEN_ARTIFACTS_STATISTICS=off` in its environment (the kit and the stdio bridge pass yours on).
+Then nothing is counted, sent or asked for, the notice is not shown, and Settings → Statistics says that the environment
+turned them off.
+
+The daemon keeps the environment it was started with, and every app on the computer shares it. So this covers a daemon
+your app starts, or one of its own (`OPEN_ARTIFACTS_HOME`); one that another app started goes by the person's own choice.
+Do not change the person's `statistics` setting for them, and do not call `statistics.notice` unless your interface
+showed them the notice itself. A [site](../hosting.md) never counts or sends anything.
+
 ## A launcher that downloads its runtime
 
 A plugin that cannot carry the runtime (Doubao Work's: its plugins hold only skills, at most 16 MB; MiniMax Code's: it

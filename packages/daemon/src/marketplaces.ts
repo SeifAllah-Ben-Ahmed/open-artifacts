@@ -972,17 +972,25 @@ export interface EntryPackage {
   verified: boolean;
 }
 
-/**
- * The marketplaces of this computer (see the module comment). `settings` reads the settings in effect (default: from
- * disk); `changed` is called once they were written; `locals` lists the types of this computer, for how each entry
- * stands here.
- */
+/** What {@link Marketplaces} is made with. */
+export interface MarketplacesOptions {
+  /** Reads the settings in effect (default: from disk). */
+  settings?: () => OpenArtifactsSettings;
+  /** Called once the settings were written. */
+  changed?: () => void;
+  /** The types of this computer, for how each entry stands here. */
+  locals?: () => LocalType[];
+  /** How often each official template was installed (`statistics.ts`): `kept` as last read, `read` asking when it is time. */
+  installs?: { kept(): Record<string, number> | null; read(): Promise<Record<string, number> | null> };
+}
+
+/** The marketplaces of this computer (see the module comment). */
 export class Marketplaces {
   private readonly reading = new Map<string, Promise<CachedRead>>();
 
-  private readonly o: { settings?: () => OpenArtifactsSettings; changed?: () => void; locals?: () => LocalType[] };
+  private readonly o: MarketplacesOptions;
 
-  constructor(o: { settings?: () => OpenArtifactsSettings; changed?: () => void; locals?: () => LocalType[] } = {}) {
+  constructor(o: MarketplacesOptions = {}) {
     this.o = o;
   }
 
@@ -1221,7 +1229,17 @@ export class Marketplaces {
     return { standing, local: local ? { id: local.id, version: local.version, scope: local.scope, ...(local.installedFrom ? { installedFrom: local.installedFrom } : {}) } : null };
   }
 
-  private galleryEntry(name: string, entry: CachedEntry, locals: readonly LocalType[], installed: Readonly<Record<string, InstalledTypeEntry>>): GalleryEntry {
+  /**
+   * Whether a type was installed from the official marketplace. Its name is its own (`nameHolder`), so it still is once
+   * the person removed the marketplace; one of that name written into the settings by hand, with another source, is not.
+   */
+  officialInstall(from: InstalledTypeEntry['marketplace'] | undefined): boolean {
+    if (from?.name !== OFFICIAL_MARKETPLACE.name) return false;
+    const setting = configuredMarketplaces(this.settings()).find((m) => m.name === from.name)?.setting;
+    return !setting || isOfficial(from.name, setting.source);
+  }
+
+  private galleryEntry(name: string, entry: CachedEntry, locals: readonly LocalType[], installed: Readonly<Record<string, InstalledTypeEntry>>, installs: Record<string, number> | null = null): GalleryEntry {
     const image = (path: string): string => `${LIBRARY_ROUTES.marketplacesImage}?name=${encodeURIComponent(name)}&slug=${encodeURIComponent(entry.slug)}&path=${encodeURIComponent(path)}`;
     const g = entry.gallery;
     return {
@@ -1252,12 +1270,15 @@ export class Marketplaces {
       icon: entry.icon ? image(entry.icon) : null,
       ...(entry.i18n ? { i18n: entry.i18n } : {}),
       ...this.standing(entry, locals, installed),
+      installs: installs && Object.hasOwn(installs, entry.slug) ? installs[entry.slug]! : null,
     };
   }
 
   /** `GET marketplaces.entries?name=[&refresh=1]`: what was read last (read now when never, or `refresh`). */
   async entries(name: string, refresh: boolean): Promise<MarketplaceEntriesResponse & { notes?: string[] }> {
     const setting = this.setting(name);
+    // Asked for beside the reading of the marketplace, and never waited for long (`Statistics.installs`).
+    const counting = isOfficial(name, setting.source) ? this.o.installs?.read().catch(() => null) : null;
     let read = cachedRead(name, setting.source);
     if (refresh || !read) {
       try {
@@ -1266,11 +1287,12 @@ export class Marketplaces {
         // Its view says why; the entries read before (if any) are still listed.
       }
     }
+    const installs = (await counting) ?? null;
     const locals = this.o.locals?.() ?? [];
     const installed = installedIndex().types;
     return {
       marketplace: this.view(name, setting),
-      entries: read ? read.entries.map((e) => this.galleryEntry(name, e, locals, installed)) : [],
+      entries: read ? read.entries.map((e) => this.galleryEntry(name, e, locals, installed, installs)) : [],
       notice: MARKETPLACE_NOTICE,
       ...(read?.notes.length ? { notes: read.notes } : {}),
     };
@@ -1295,6 +1317,7 @@ export class Marketplaces {
     const want = q.trim().toLowerCase();
     const terms = want.split(/\s+/).filter(Boolean);
     const unread: string[] = [];
+    const installs = this.o.installs?.kept() ?? null;
     const found: Array<{ score: number; official: boolean; entry: GalleryEntry }> = [];
     for (const { name, setting, read } of this.reads()) {
       if (!read) {
@@ -1304,7 +1327,8 @@ export class Marketplaces {
       for (const e of read.entries) {
         const score = searchScore(e, want, terms);
         if (want && score === 0) continue;
-        found.push({ score, official: isOfficial(name, setting.source), entry: this.galleryEntry(name, e, locals, installed) });
+        const official = isOfficial(name, setting.source);
+        found.push({ score, official, entry: this.galleryEntry(name, e, locals, installed, official ? installs : null) });
       }
     }
     found.sort((a, b) => b.score - a.score || Number(b.official) - Number(a.official) || a.entry.key.localeCompare(b.entry.key));

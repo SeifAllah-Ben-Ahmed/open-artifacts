@@ -57,6 +57,13 @@ export const SETTINGS_ROUTES = Object.freeze({
   'marketplaces.add': 'POST',
   'marketplaces.remove': 'POST',
   'marketplaces.update': 'POST',
+  // The anonymous statistics (`STATISTICS_*` in the protocol): the state with what is sent next and what was sent, that
+  // the notice was shown, the switch, and emptying the record. The writes are the person's: refused from inside an
+  // agent's session.
+  statistics: 'GET',
+  'statistics.notice': 'POST',
+  'statistics.set': 'POST',
+  'statistics.clear': 'POST',
   // Settings → Sharing: the sites artifacts are shared to (`SITES_ROUTES` in the protocol).
   sites: 'GET',
   'sites.probe': 'POST',

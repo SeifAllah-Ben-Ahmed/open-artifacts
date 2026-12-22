@@ -34,6 +34,10 @@ process.env.OPEN_ARTIFACTS_ORCA ??= 'off';
 // Tests never fetch release notes from the web unless a test sets its own source.
 process.env.OPEN_ARTIFACTS_RELEASE_NOTES ??= 'off';
 
+// Anonymous statistics (`packages/daemon/src/statistics.ts`) are off: no test counts anything or reaches the service.
+// Set, not defaulted: a test of them takes this out and names a server of its own (OPEN_ARTIFACTS_STATISTICS_ENDPOINT).
+process.env.OPEN_ARTIFACTS_STATISTICS = 'off';
+
 if (!process.env.OPEN_ARTIFACTS_HOME_WORKSPACE) {
   const dir = mkdtempSync(join(tmpdir(), 'open-artifacts-home-workspace-'));
   process.env.OPEN_ARTIFACTS_HOME_WORKSPACE = dir;

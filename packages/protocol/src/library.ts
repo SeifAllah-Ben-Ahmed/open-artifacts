@@ -1002,7 +1002,9 @@ export const LIBRARY_ROUTES = {
   /**
    * Type packages (`type-package.ts`). `types.preview`: a package's bytes (`Content-Type: application/octet-stream`,
    * `?name=`) or `{ url }`, read and checked and kept by sha256: {@link TypePackagePreview}. `types.install`:
-   * `{ sha256, as? }`, the bytes the preview kept, never fetched again. `types.uninstall`: `{ id }`, or `{ id, scope: 'user' }`
+   * `{ sha256, as?, counted? }`, the bytes the preview kept, never fetched again. `counted` is about a template of the
+   * official marketplace: true, the person was shown that this install adds one to its public count; false, it must not;
+   * left out, whatever the statistics say (`statistics.ts`). `types.uninstall`: `{ id }`, or `{ id, scope: 'user' }`
    * for a type of the person's own types folder that a marketplace or a site lists ("Published from this computer"):
    * its folder goes to `<home>/trash/types/`, never deleted. `types.update`:
    * `{ id }` previews the recorded source again; `{ id, sha256 }` installs that preview. Install, uninstall and update
@@ -1105,6 +1107,18 @@ export const LIBRARY_ROUTES = {
    * route but the list is refused from another origin and inside an agent's session, and none answers a key.
    */
   ...MEDIA_LIBRARY_ROUTES,
+  /**
+   * Anonymous statistics (bodies in statistics.ts). `statistics` (`GET`): whether anything is sent and why not, what goes
+   * next, and what was sent ({@link StatisticsView}); the others answer the same. `statistics.notice` (`POST { where }`):
+   * the notice is before a person now (the home page, or a terminal), which is what lets counting begin.
+   * `statistics.set` (`POST { on }`): the person's switch; off drops what was not sent. `statistics.clear` (`POST {}`):
+   * empties the list of what was sent. The person's: the writes are refused from another origin and inside an agent's
+   * session.
+   */
+  statistics: 'statistics',
+  statisticsNotice: 'statistics.notice',
+  statisticsSet: 'statistics.set',
+  statisticsClear: 'statistics.clear',
 } as const;
 
 /** `POST /api/open-artifacts.runtime.policy` body. */

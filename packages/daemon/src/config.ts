@@ -70,6 +70,11 @@ const KEYS: Record<string, { project: boolean; parse(value: string, scope: Confi
     project: false,
     parse: (value) => AGENT_ACCESS.find((level) => level === value) ?? fail('agentAccess is protected, sharing or full.'),
   },
+  // Anonymous statistics (statistics.ts): the person's own only, so no repository turns them on or off for them.
+  statistics: {
+    project: false,
+    parse: (value) => onOff(value, 'statistics'),
+  },
   serverPort: {
     project: false,
     parse: (value) => {
@@ -301,6 +306,9 @@ export function configList(workspace: string | null, harness: string | null, har
     },
     agentAccess: { value: settings.agentAccess, source: from('agentAccess') },
     language: { value: settings.language ?? 'browser', source: from('language') },
+    // What the person chose. Whether anything is sent also needs the notice, and the environment can say no:
+    // `open-artifacts statistics` tells.
+    statistics: { value: settings.statistics !== false, source: from('statistics') },
     serverPort: { value: settings.serverPort, source: process.env.OPEN_ARTIFACTS_PORT ? 'environment' : from('serverPort') },
     'share.endpoint': { value: snapshotEndpoint, source: endpointSet ? 'user' : 'default' },
     'share.enabled': { value: sharing.enabled, source: enabledSet ? 'user' : 'default' },

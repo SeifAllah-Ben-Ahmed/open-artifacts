@@ -11,8 +11,7 @@
  * writes the file, and none of them loses another's record.
  */
 
-import { closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { withFileLock } from '../file-lock.ts';
 import { agentInstallsOf, writeJson } from '../paths.ts';
 import type { AgentMethod, SkillInstall } from './contract.ts';
 import type { AgentsContext } from './context.ts';
@@ -99,64 +98,5 @@ export function updateLedger(ctx: AgentsContext, change: (ledger: Ledger) => voi
   });
 }
 
-/** How long a change waits for another's (they take milliseconds), and when a lock is left over from a crash. */
-const LOCK_WAIT_MS = 10_000;
-const LOCK_STALE_MS = 30_000;
-
-/** Waits `ms` without giving up the thread (the ledger is written synchronously). */
-const pause = (ms: number): void => void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-
-/** Whether the lock at `lock` was left by a process that is gone, or long ago. */
-function staleLock(lock: string): boolean {
-  try {
-    if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS) return true;
-    const pid = Number(readFileSync(lock, 'utf8'));
-    if (!Number.isInteger(pid) || pid <= 0) return false;
-    process.kill(pid, 0);
-    return false;
-  } catch (error) {
-    // No such process (ESRCH) is stale; one of another user (EPERM) is alive. A lock gone meanwhile is not stale: it
-    // was let go, and taking the next try is enough; removing it then could remove the lock another change has just
-    // taken (two changes would write at once, one losing the other's record: seen on Windows).
-    return (error as NodeJS.ErrnoException).code === 'ESRCH';
-  }
-}
-
-/** What identifies one taking of the lock: its holder's pid and the time it was made; null when there is none. */
-function lockStamp(lock: string): string | null {
-  try {
-    return `${readFileSync(lock, 'utf8')}@${statSync(lock).mtimeMs}`;
-  } catch {
-    return null;
-  }
-}
-
-/** Runs `run` holding `<file>.lock` (made with O_EXCL, holding this process's pid). */
-export function withLedgerLock<T>(file: string, run: () => T): T {
-  const lock = `${file}.lock`;
-  mkdirSync(dirname(lock), { recursive: true });
-  const deadline = Date.now() + LOCK_WAIT_MS;
-  for (;;) {
-    try {
-      const fd = openSync(lock, 'wx', 0o600);
-      writeSync(fd, String(process.pid));
-      closeSync(fd);
-      break;
-    } catch (error) {
-      // EPERM on Windows: the lock is being removed while another process still reads it (a file pending deletion).
-      const code = (error as NodeJS.ErrnoException).code;
-      if (code !== 'EEXIST' && !(code === 'EPERM' && process.platform === 'win32')) throw error;
-      // A lock nobody holds any more, or one held past all reason, is taken over: only when it is still the very lock
-      // found so (same pid, same time). Its holder may have let it go and ended meanwhile, and another change taken
-      // the lock again: removing that one would let two changes write at once (seen on Windows, actions side by side).
-      const seen = lockStamp(lock);
-      if (seen !== null && (staleLock(lock) || Date.now() > deadline) && lockStamp(lock) === seen) rmSync(lock, { force: true });
-      else pause(20);
-    }
-  }
-  try {
-    return run();
-  } finally {
-    rmSync(lock, { force: true });
-  }
-}
+/** Runs `run` holding `<file>.lock` (`file-lock.ts`). */
+export const withLedgerLock = <T>(file: string, run: () => T): T => withFileLock(file, run);

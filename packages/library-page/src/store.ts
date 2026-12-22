@@ -20,6 +20,7 @@ import {
   type FolderShareProgress,
   type FolderShareStatus,
   type StartValues,
+  type StatisticsView,
 } from '@openartifactsai/protocol';
 import { artifactActs, folderActs } from './access.ts';
 import type { PageApi, PendingWindow } from './api.ts';
@@ -160,8 +161,18 @@ export interface PageState {
    * installs an official template and starts it; `confirm`, what a third party's would install, to confirm first.
    */
   templateUse: TemplateUse | null;
-  /** Counts the installs the template dialogs made: the gallery and the home page's row read how their cards stand again. */
+  /**
+   * Counts the installs the template dialogs made, and the changes of the types and of the templates' install counts the
+   * library told of (`types/changed`): the gallery and the home page's row read their cards again.
+   */
   templateChanges: number;
+  /**
+   * The anonymous statistics as last read (statistics.tsx): null before that, and where there are none to read (an
+   * older daemon, a site's page).
+   */
+  statistics: StatisticsView | null;
+  /** Their one-time notice is on the home page, until the person answers it or the page is loaded again. */
+  statisticsNotice: boolean;
   error: string;
   /** The artifact being opened. */
   opening: string | null;
@@ -271,6 +282,9 @@ export interface PageActions {
   startInstalled(id: string, filled?: { view: StartFormView; state: StartFormState }, card?: GalleryCard): Promise<void>;
   /** A template dialog installed something: the cards read how they stand again. */
   templatesChanged(): void;
+  /** The anonymous statistics were read, or changed: the notice opens when the person was not told yet. */
+  setStatistics(view: StatisticsView | null): void;
+  closeStatisticsNotice(): void;
   pin(artifact: PageArtifact, pinned: boolean): Promise<void>;
   /** Makes a design system the person's own default, or (`on: false`) stops it being theirs ({@link PageApi.designDefault}). */
   setDesignDefault(artifact: PageArtifact, on: boolean): Promise<void>;
@@ -672,6 +686,8 @@ export function createPageStore({ api, host, t, eventDelayMs = 300 }: PageStoreO
       startCard: null,
       templateUse: null,
       templateChanges: 0,
+      statistics: null,
+      statisticsNotice: false,
       toast: null,
       filters: NO_FILTERS,
       query: '',
@@ -805,6 +821,9 @@ export function createPageStore({ api, host, t, eventDelayMs = 300 }: PageStoreO
       endTemplate: () => set({ templateUse: null }),
 
       templatesChanged: () => set({ templateChanges: get().templateChanges + 1 }),
+      // Told meanwhile (this page said so itself): the notice stays until it is answered. Off: there is nothing to tell.
+      setStatistics: (view) => set({ statistics: view, statisticsNotice: view?.reason === 'notice' || (get().statisticsNotice && view?.on === true) }),
+      closeStatisticsNotice: () => set({ statisticsNotice: false }),
 
       async startInstalled(id, filled, card) {
         // A read under way may have started before the install: the next one lists it.
@@ -929,6 +948,8 @@ export function createPageStore({ api, host, t, eventDelayMs = 300 }: PageStoreO
 
       watchEvents() {
         let timer: ReturnType<typeof setTimeout> | undefined;
+        // The types changed, or the templates' install counts did: the templates' cards are read again with the list.
+        let types = false;
         const stop = api.events(
           (event) => {
             // A send of a folder moved on: its progress, not a reload (the folder changes come as `folders/changed`).
@@ -939,8 +960,13 @@ export function createPageStore({ api, host, t, eventDelayMs = 300 }: PageStoreO
               return;
             }
             set({ changes: get().changes + 1, ...(get().live ? {} : { live: true }) });
+            types ||= (event as { type?: unknown } | null | undefined)?.type === 'types/changed';
             clearTimeout(timer);
-            timer = setTimeout(() => void get().reload(), eventDelayMs);
+            timer = setTimeout(() => {
+              if (types) get().templatesChanged();
+              types = false;
+              void get().reload();
+            }, eventDelayMs);
           },
           () => set({ live: false }),
         );

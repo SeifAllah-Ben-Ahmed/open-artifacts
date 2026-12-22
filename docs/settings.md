@@ -147,6 +147,12 @@ The marketplaces Templates (on the home page) and `types search` list types from
 | `marketplaces` | the official one, `open-artifacts` | The marketplaces added, by name: `{"my-kits": {"source": {"source": "github", "repo": "owner/repo", "path": "templates", "ref": "main"}, "addedAt": "…"}}` (a `source` is `github`, `url` with its `url`, or `directory` with an absolute `path`). Written by `open-artifacts marketplace add` and `remove` (and Templates' **Add marketplace** and **Remove**); written once, it holds all of them, the official one too, which `marketplace remove` can remove (Templates has no **Remove** for it). What each was read as is kept in `<OPEN_ARTIFACTS_HOME>/marketplaces/<name>/`, not here. |
 | `allowedMarketplaces` | unset | When set, a list of the only sources that may be added or read, as `marketplace list` writes them (`owner/repo/path#ref`, an address, a folder); a GitHub one without `#ref` allows any branch or tag of it. For a computer someone manages: one added before that is not on the list stays listed, with an error, and is not read. `[]` allows none. |
 
+The [anonymous statistics](statistics.md):
+
+| Key | Default | Means |
+| --- | --- | --- |
+| `statistics` | unset | `false`: nothing is counted or sent, and the installs of official templates are not read. `true`, or unset: on, once you were told of them. The same switch as **Settings → Statistics** and `open-artifacts statistics on` / `off`. `DO_NOT_TRACK=1` and `OPEN_ARTIFACTS_STATISTICS=off` in the environment turn them off whatever it says. What was counted and sent is in `statistics/` in the home folder, not here. |
+
 The home folder also holds `agent-plugins/`, which is not a setting: the plugin folders `open-artifacts agents install`
 assembles for the agent apps (laid out as a marketplace, the apps' own commands install from it; for Hermes and Devin,
 the folder the app is given, which `agents install` makes and `agents update` replaces; for ZCode, the folder
@@ -216,7 +222,7 @@ open-artifacts config unset artifactsLocation [--local | --project]
 
 - **Keys:** `artifactsLocation`, `artifactsDir`, `homeWorkspace`, `serverPort`, `agentAccess`, `sharing.enabled`,
   `sharing.defaultSite`, `sharing.autoShare`, the older `share.endpoint` and `share.enabled` (written as the
-  `sharing` keys that replaced them), `orca.wakeIdleAgents`, `orca.wakeLine` and `language` (the [pages' language](library.md): `en`, `zh-CN` or `pt-BR`). `--project` and `--local` take the
+  `sharing` keys that replaced them), `orca.wakeIdleAgents`, `orca.wakeLine`, `language` (the [pages' language](library.md): `en`, `zh-CN` or `pt-BR`) and `statistics` (the [anonymous statistics](statistics.md): `on` or `off`). `--project` and `--local` take the
   first two. The `sharing` keys are about [sharing an artifact to the web](sharing.md#settings), the `orca` keys about
   [waking agents in Orca's terminals](#your-file); only your own file has them.
 - **Which project:** the one the current folder is in; `--workspace <dir>` names another. `--harness <name>` makes
@@ -301,6 +307,7 @@ open **Configurações** and choose a section such as **Compartilhamento** (Shar
 | **Access & limits** | [Agent permissions](#agent-permissions) and [Remote access](#open-your-library-over-https) for the local library, then, under **Model use by pages**, **Always allow** and the source it uses, the types you allowed as a whole (each can be taken back), the calls per artifact per hour and the output tokens per answer. |
 | **Usage** | Text model calls, tokens and media use for each artifact today, this month and in all. Sorting by **Calls** includes both text and media. **Export JSON** and **Export CSV** keep the counts separate. |
 | **Types** | Where types are found, **Install type**, **New type**, turning a type on or off, updating or uninstalling an installed type, trusting a project's types ([Your own types](custom-types.md)). The types on the sites you connected are in **Templates**, which this section links to. |
+| **Statistics** | The [anonymous statistics](statistics.md) of this computer (not **Usage**, which is what pages asked of models): the switch, and why they are off when the environment turns them off; what is sent and what never is; what will be sent next and what was sent, word for word; **Clear** empties that record. |
 | **Language** | The language of the home page, the toolbar and the editors: **Same as the browser**, English, 简体中文 or Português (Brasil) ([which editors have which](library.md)). The page loads again in it. Your content stays as written. |
 | **About** | The version running, **Check for updates**, the update mode (**Automatic**, **Notify me**, or **Off**), an update or **Restart now** when a newer version is offered or waiting, and the changelog. Clicking the `v…` badge next to the home page title opens the same update controls above the changelog. |
 

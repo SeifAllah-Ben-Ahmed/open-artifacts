@@ -141,6 +141,12 @@ export const files = {
   typesStaging: (): string => join(openArtifactsHome(), 'types-staging'),
   /** What each marketplace was last read as, a folder per name: its entries, its state and its pictures (`marketplaces.ts`). */
   marketplaces: (): string => join(openArtifactsHome(), 'marketplaces'),
+  /** Anonymous statistics (`statistics.ts`): when the person was told and the last day reported. */
+  statisticsState: (): string => join(openArtifactsHome(), 'statistics', 'state.json'),
+  /** What was counted and not sent yet, by UTC day; gone once statistics are off. */
+  statisticsDays: (): string => join(openArtifactsHome(), 'statistics', 'days.json'),
+  /** The last requests sent, word for word. */
+  statisticsSent: (): string => join(openArtifactsHome(), 'statistics', 'sent.json'),
   /** The agent apps' plugins the `agents` command installed, as the marketplace folder they come from (`agent-apps/`). */
   agentPlugins: (): string => agentPluginsOf(openArtifactsHome()),
   /** What the `agents` command installed, and where (`installs.json`). */

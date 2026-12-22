@@ -25,7 +25,7 @@ const CLI = path.join(repoRoot, 'packages', 'daemon', 'src', 'bin', 'open-artifa
 const skip = spawnSync('git', ['--version']).status === 0 ? false : 'git is not installed';
 // What of the runner's environment a case keeps: the rest of our variables (by either name) would name a home, a
 // daemon or a session.
-const KEEP = new Set(['OPEN_ARTIFACTS_APP_HOME', 'OPEN_ARTIFACTS_PASEO', 'OPEN_ARTIFACTS_ORCA']);
+const KEEP = new Set(['OPEN_ARTIFACTS_APP_HOME', 'OPEN_ARTIFACTS_PASEO', 'OPEN_ARTIFACTS_ORCA', 'OPEN_ARTIFACTS_STATISTICS']);
 
 /** A TCP port nobody listens on now. */
 function freePort() {

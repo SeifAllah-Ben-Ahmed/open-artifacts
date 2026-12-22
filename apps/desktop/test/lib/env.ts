@@ -132,6 +132,8 @@ export function cleanEnv(profile: TestProfile, port: number, extra: NodeJS.Proce
     OPEN_ARTIFACTS_REGISTRY: 'http://127.0.0.1:9',
     // Never the web for the library page's release notes: the copy the app carries only.
     OPEN_ARTIFACTS_RELEASE_NOTES: 'off',
+    // Never the anonymous statistics: nothing is counted, sent or asked for, and no page shows their notice.
+    OPEN_ARTIFACTS_STATISTICS: 'off',
     // Never the computer's policy file.
     OPEN_ARTIFACTS_MACHINE_POLICY: join(profile.tmp, 'no-machine-policy.json'),
     // Never this computer's browser, and never Open Artifacts Desktop started by its link, from a test's daemon.

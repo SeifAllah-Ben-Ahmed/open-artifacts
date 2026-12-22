@@ -44,6 +44,7 @@ export function loadSettings(preset: Pick<CloudPreset, 'publish'> = {}): OpenArt
     agentAccess: agentAccessOf(saved.agentAccess),
     // Written on the pages the daemon serves: a value nothing knows is as if unset.
     language: uiLanguageOf(saved.language),
+    statistics: statisticsOf(saved.statistics),
     typeRoots: { ...DEFAULT_SETTINGS.typeRoots, ...(saved.typeRoots ?? {}) },
     wake: { ...DEFAULT_SETTINGS.wake, ...(saved.wake ?? {}) },
   };
@@ -85,6 +86,12 @@ export function loadSettings(preset: Pick<CloudPreset, 'publish'> = {}): OpenArt
   if (Object.keys(orca).length) merged.orca = orca;
   else delete merged.orca;
   return merged;
+}
+
+/** `statistics` as saved: unset stays unset; written by hand, only `true` (or "on") is on, so a slip never turns it on. */
+function statisticsOf(value: unknown): boolean | undefined {
+  if (value === undefined || value === null) return undefined;
+  return value === true || (typeof value === 'string' && /^\s*(true|on)\s*$/i.test(value));
 }
 
 /** Changes `cloud` in the saved file: a value sets its key, `null` removes it (the default or the preset applies again). */

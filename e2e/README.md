@@ -59,6 +59,10 @@ fails at once and no official template is shown. A suite that needs a marketplac
 tree, a file at the commit, answered from folders; `push(repo, dir)` publishes one, `slow(repo, ms)` makes its commit
 answer late) and points them at it.
 
+No suite sends the anonymous statistics (`docs/statistics.md`). `lib/target.mjs` sets `OPEN_ARTIFACTS_STATISTICS=off`,
+and a daemon that reads its marketplaces from an address other than GitHub's sends nothing either. Only
+`statistics.test.mjs` turns them on, against a server of its own.
+
 `lib/fake-share-server.mjs` is a fake of the share service behind `open-artifacts share` and the Share panel's
 "Anyone with the link" (on `127.0.0.1`, with `approve` for a sign-in, `failNext` to make one request fail, `holdUploads` to keep an upload
 under way, `takeDown` for a share the service removes, keeping its live revision's files aside, and `restore` for one it
@@ -1756,6 +1760,19 @@ suite becomes a source and the first dialog has none.
 - A page in Chinese: 新建, 更多…, 模板, 全部模板 ›, 最近, 全部作品 ›, 官方, 使用, 搜索作品, 返回, "…，尚未安装。" and "…，已安装。"; at 420 and 360 px, light and dark, the home, the start form, Templates and the add panel fit.
 - What spills: the document no wider than the window, no element past its edges (unless a box of its own inside the window cuts it off, as a line ending in … is; the drag picture waits off screen on purpose), and nothing scrolling sideways (Settings' row of sections and the wide page's Templates shelf do, on purpose).
 - `OA_E2E_SHOTS=<folder>`: the narrow home, the whole library, a search, Settings, Templates, its marketplaces, the add panel, a third party's confirmation, a template's details, install-and-start and the start form at 420 px; the home, install-and-start, Templates and the add panel at 360 px, light and dark; the Chinese home, start form, Templates and add panel at 420 and 360 px, light and dark (`narrow-*.png`); the wide shelf at 1024 px, light and dark (`home-shelf-1024*.png`).
+
+**The anonymous statistics** (`statistics.test.mjs`, Chrome only)
+
+- A real daemon, started in the test's own process from source in a temporary home, with the official marketplace on the stand-in for GitHub (`lib/fake-github.mjs`), a team's marketplace in a folder, and a server of the test's own in the service's place (`OPEN_ARTIFACTS_STATISTICS_ENDPOINT`), which keeps every request word for word. `OPEN_ARTIFACTS_STATISTICS_DELAY_MS` stands for the minutes the daemon waits before it sends; the daemon reads it only together with the endpoint. This is the one suite that takes `OPEN_ARTIFACTS_STATISTICS=off` (below) away.
+- **Turn off** in the home page's notice: `statistics` is false in `settings.json`, no request was made and none is, the cards have no counts, and the notice does not come back.
+- Nothing is counted or asked for before the notice was on screen for a second. Then the cards have their installs ("1,233 installs", "12.3K installs" with every digit in the tooltip, "1 install", nothing for 0). OK closes the notice, and it is not shown again.
+- At 1280 and 375 px every count is whole: inside its card and clear of its Use. On the home page's shelf an installed template's count is left out when Official, Installed and the count do not fit on one line.
+- **Install and start** on an official template says that installing adds one to its public count. The server gets exactly `{"schema":1,"marketplace":"open-artifacts","template":"one-pager","version":"1.0.0"}`, with no cookie and no `authorization`, and the card has one more. The details have the count, and the line only while the template is not installed; a third party's template has neither, and installing it sends nothing.
+- **Settings → Statistics** shows what is sent next and what was sent, word for word, and none of the third party's names.
+- A day later (the dates in the daemon's files are moved and it starts again), the day's report is sent once, exactly as Settings showed it.
+- Off: what was waiting is deleted, the counts leave the cards, nothing more is sent, and the record stays until **Clear**. On again counts anew.
+- With `DO_NOT_TRACK` the switch is off, cannot be used and says why. The notice, the cards, the install line and the settings are in Chinese on a Chinese page.
+- `OA_E2E_SHOTS=<folder>`: the notice, the home page, the install dialog, the details, Templates and the settings, light and dark, at 1280 and 375 px, some in Chinese too.
 
 **Marketplaces from the command line** (`marketplaces.test.mjs`, no browser)
 

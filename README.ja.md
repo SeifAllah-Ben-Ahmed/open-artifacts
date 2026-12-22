@@ -37,6 +37,7 @@ https://github.com/user-attachments/assets/0d141d5a-5176-4ddd-af0d-51c0df259363
 - [Artifact タイプの概要](docs/artifact-types.md) — 9 つのタイプの比較、選び方、保存モデル。
 - [エージェントによる Open Artifacts の使い方](docs/agent-guide.md) — MCP ツール、CLI でのフォールバック、ワークフローのライフサイクル、コメント、安全上のルール。
 - [設定と Artifact の保存場所](docs/settings.md) — プロジェクト内か `~/OpenArtifacts` か、その選び方、そして `open-artifacts config`。
+- [匿名の統計](docs/statistics.md) — 何を数え、何を送るか（送る内容そのまま）、決して送らないもの、オフにする方法（`open-artifacts statistics off`）。
 - [ライブラリページとフォルダー](docs/library.md) — ライブラリページで Artifact をフォルダーに分け、フォルダーをサイトで共有します（このフォルダーはディスク上のフォルダーではありません）。
 
 ### エージェント製品を作っていますか？

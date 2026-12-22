@@ -178,6 +178,11 @@ export interface OpenArtifactsSettings {
    */
   language?: UiLanguage;
   /**
+   * Anonymous statistics (`statistics.ts`, `docs/statistics.md`): `false` sends nothing, and does not ask for the
+   * templates' install counts either. Unset (and `true`): on once the person was told, on the home page or in a terminal.
+   */
+  statistics?: boolean;
+  /**
    * Sharing to the web (the share service, `share.ts`): where, and whether at all. Read where {@link sharing} does
    * not set the same thing (`sharingOf`); a change is written to {@link sharing}.
    */

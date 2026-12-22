@@ -186,6 +186,7 @@ import { openPageInOrca } from './orca-open.ts';
 import { OrcaKindProbe, orcaPaneKey } from './orca-cli.ts';
 import { OrcaWaker, type OrcaWakerOptions } from './orca-wake.ts';
 import { HOME_HARNESS, Ownership, ownerGoneMs } from './ownership.ts';
+import { Statistics } from './statistics.ts';
 import { ensureDir, expandHome, files, homeResolution, inside, openArtifactsHome, readJson, realInside, writeJson } from './paths.ts';
 import { ACTION_CALL_MS, TypeServers } from './servers.ts';
 import { proxyRequest, proxyUpgrade, type ProxyTarget } from './local-proxy.ts';
@@ -737,6 +738,8 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
   readonly types: TypeRegistry;
   /** The marketplaces the gallery lists types from (`marketplaces.ts`): read only when asked, kept for later. */
   readonly marketplaces: Marketplaces;
+  /** Anonymous statistics (`statistics.ts`): what is counted here and what is sent of it, once the person was told. */
+  readonly statistics: Statistics;
   readonly store: ArtifactStore;
   /** The library's folders (`folders.json`): how the person organizes the library. */
   readonly folders: FolderStore;
@@ -852,11 +855,19 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
     this.logFile = files.daemonLog();
     const log = (line: string): void => this.log(line);
     this.types = new TypeRegistry(() => this.settings, options.builtinTypesDir !== undefined ? { builtinDir: options.builtinTypesDir } : {});
+    this.statistics = new Statistics({
+      settings: () => loadSettings(this.preset),
+      version: VERSION,
+      log,
+      // The home page reads the marketplaces' entries again: their cards show the counts.
+      changed: () => !this.closed && this.broadcast({ type: 'types/changed' }),
+    });
     this.marketplaces = new Marketplaces({
       // Read from the file each time: an `allowedMarketplaces` written there by hand is in effect at once.
       settings: () => loadSettings(this.preset),
       changed: () => (this.settings = loadSettings(this.preset)),
       locals: () => this.localTypes(),
+      installs: { kept: () => this.statistics.kept(), read: () => this.statistics.installs() },
     });
     this.workspaceFoldersOnly = options.workspaceFoldersOnly === true;
     this.store = new ArtifactStore(this.workspaceFoldersOnly);
@@ -1030,6 +1041,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
         return ok;
       },
       delivered: (session, artifactId) => this.harnesses?.touch(session, artifactId, 'wake'),
+      commented: () => this.statistics.commented(),
     });
     this.servers = new TypeServers({ daemonUrl: () => this.origin, tokenFor: (typeId) => this.typeToken(typeId), log, changed: () => this.harnesses?.embed.originsChanged() });
     const browse = options.browse === undefined ? systemBrowse : options.browse;
@@ -1177,6 +1189,17 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
         return { moved };
       },
       created: (record) => this.folderShares.created(record),
+      made: ({ caller, type, template }) => {
+        // An entry of the official marketplace may be a type with a page of its own, not a template on another type.
+        const from = (template ?? type).scope === 'installed' ? installedIndex().types[(template ?? type).id]?.marketplace : undefined;
+        const official = from && this.marketplaces.officialInstall(from) ? from.slug : null;
+        this.statistics.created({
+          type: type.id,
+          builtin: type.scope === 'builtin',
+          agent: caller.harness === HOME_HARNESS ? null : caller.harness,
+          ...(template || official ? { template: official } : {}),
+        });
+      },
       descriptionOf: (record) => this.pageMetaOf(record)?.description ?? null,
       // quickstart's `available`: what the marketplaces were last read as, never the network.
       available: (intent) => this.marketplaces.available(intent, new Set(this.localTypes().map((t) => t.uid).filter((u): u is string => !!u))),
@@ -1530,6 +1553,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
     this.link.start(this.preset);
     this.webShare.start();
     this.data.start();
+    this.statistics.start();
     return this;
   }
 
@@ -1635,6 +1659,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
     });
     this.tools.call = async (name, args, caller, options) => {
       this.toolCalls += 1;
+      this.statistics.used();
       try {
         return await guard.call(name, args, caller, options ? (n, a, c) => call(n, a, c, options) : call);
       } finally {
@@ -1748,6 +1773,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
     this.closed = true;
     clearInterval(this.timer);
     this.stopAppWatch?.();
+    this.statistics.close();
     this.runtime.close();
     this.orcaWaker.stop();
     this.servers.closeAll();
@@ -2268,6 +2294,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
     }
     const record = this.touchOpened(found);
     this.shellsServed.add(record.id);
+    this.statistics.used();
     let template: string | null = null;
     try {
       template = readFileSync(join(this.shellDir, 'index.html'), 'utf8');
@@ -2970,10 +2997,17 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         if (name === R.typesUpdate && pkg.preview.id !== id) throw new OpenArtifactsError('invalid_argument', `That package installs ${pkg.preview.id}, not ${id}.`);
         // Its folder is about to be replaced: the server working in it ends first (the next open starts the new one).
         await this.servers.release(pkg.preview.id);
+        const had = Object.values(installedIndex().types).some((t) => t.uid === pkg.preview.uid);
         const installed = await installTypePackage(pkg, { ...(expectUid ? { expectUid } : {}), ...(staged.marketplace ? { marketplace: staged.marketplace } : {}) });
         unstagePackage(hash);
         this.log(`audit: ${name === R.typesUpdate ? 'updated' : installed.replaced ? 'installed again' : 'installed'} the type ${installed.id} ${installed.version} (uid ${installed.uid}, sha256 ${installed.sha256}) from ${installed.source} at ${installed.dir}, asked by ${this.askedBy(req, name)}`);
         changed();
+        // A template of the official marketplace that was not here yet adds one to its public count (statistics.ts).
+        // `counted`: what the person was shown before they confirmed it, which an agent's session cannot say for them.
+        if (name === R.typesInstall && !had && this.marketplaces.officialInstall(staged.marketplace)) {
+          const said = typeof body.counted === 'boolean' && !(body.counted && req.headers['x-open-artifacts-agent']) ? body.counted : undefined;
+          this.statistics.installed(staged.marketplace!.slug, installed.version, said);
+        }
         return sendJson(res, 200, installed);
       }
       case R.typesPublish:
@@ -3027,6 +3061,51 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
     }
     stagePackage(got.bytes, got.source, { marketplace: got.marketplace });
     return { ...pkg.preview, marketplace: { ...got.marketplace, sourceText: got.sourceText, official: got.official, verified: got.verified } };
+  }
+
+  /**
+   * The `statistics*` routes (`statistics.ts`), all answered with the state as it is then ({@link StatisticsView}). From
+   * the command line or this daemon's own pages only. The writes are the person's: the switch as any setting (an agent
+   * needs full access), and the notice and the record never an agent's, whatever its access, since they stand for what a
+   * person saw. `GET statistics?opened=1`: a home page a person is looking at, which counts as using Open Artifacts.
+   */
+  private async statisticsCall(req: IncomingMessage, res: ServerResponse, name: string, url: URL, get: boolean): Promise<void> {
+    const R = LIBRARY_ROUTES;
+    if (get !== (name === R.statistics)) {
+      req.resume();
+      throw new OpenArtifactsError('invalid_argument', `${name} is a ${get ? 'write (POST)' : 'read (GET)'}.`, { status: 405 });
+    }
+    const agent = !!req.headers['x-open-artifacts-agent'];
+    const refusal =
+      this.originRefusal(req, name) ??
+      (!get && (name === R.statisticsSet ? this.agentDenied(req, 'config-set') : agent)
+        ? 'The anonymous statistics are for the person to decide on: they use Settings → Statistics on the home page, or run open-artifacts statistics in their own terminal.'
+        : null);
+    if (refusal) {
+      req.resume();
+      return sendJson(res, 403, { code: 'not_granted', message: refusal });
+    }
+    if (get) {
+      if (url.searchParams.get('opened') === '1' && !agent) this.statistics.used();
+      return sendJson(res, 200, this.statistics.view());
+    }
+    const body = await readJsonBody<Record<string, unknown>>(req);
+    if (name === R.statisticsNotice) {
+      const where = (['home', 'terminal', 'settings'] as const).find((place) => place === body.where);
+      if (!where) throw new OpenArtifactsError('invalid_argument', 'where: home, terminal or settings.');
+      this.statistics.told(where);
+    } else if (name === R.statisticsSet) {
+      if (typeof body.on !== 'boolean') throw new OpenArtifactsError('invalid_argument', 'on: true or false.');
+      const where = body.where === 'terminal' ? 'terminal' : 'settings';
+      saveSettings({ statistics: body.on });
+      this.settings = loadSettings(this.preset);
+      this.log(`audit: turned the anonymous statistics ${body.on ? 'on' : 'off'}, asked by ${this.askedBy(req, name)}`);
+      this.statistics.settingChanged(body.on && !agent ? where : null);
+    } else {
+      this.statistics.clear();
+      this.log(`audit: emptied the record of the statistics sent, asked by ${this.askedBy(req, name)}`);
+    }
+    return sendJson(res, 200, this.statistics.view());
   }
 
   /** The types of this computer (every root, shadowed ones too, and the projects it knows): how an entry stands is read against them. */
@@ -4662,9 +4741,16 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         }
         const done = configSet(request as ConfigSetRequest);
         this.settings = loadSettings(this.preset);
+        // Set to on in the person's own terminal is being told; by an agent they gave full access, it is not.
+        if (done.key === 'statistics') this.statistics.settingChanged(done.value === true && !req.headers['x-open-artifacts-agent'] ? 'terminal' : null);
         this.log(`audit: ${done.value === null ? 'removed' : 'set'} ${done.key}${done.value === null ? '' : ` = ${JSON.stringify(done.value)}`} in ${done.file}${done.scope === 'local' ? ` (for ${done.project})` : ''}, asked by ${this.askedBy(req, name)}`);
         return sendJson(res, 200, done);
       }
+      case R.statistics:
+      case R.statisticsNotice:
+      case R.statisticsSet:
+      case R.statisticsClear:
+        return this.statisticsCall(req, res, name, url, get);
       case R.embed: {
         // Where pages are served from, and the origins hosts embed the Shell from (the Shell answers only those).
         const answer: EmbedResponse = { ...this.harnesses.embed.origins(), hosts: this.harnesses.embed.hostOrigins() };

@@ -69,7 +69,7 @@ const store = createPageStore({ api, host, t });
 | `headingTools` | none | A node the host puts first among the heading's tools (before filter and layout), such as a status button of its own. |
 | `cardActions` | none | The host's own items in each card's More menu, after Share: `{ id, label, icon?, run(artifact) }` (a desktop app's Show in Finder and Move To…). |
 | `pinToSidebar` | `false` | With `PageApi.folders`: a folder's pin is a place in the host's sidebar, so its menu says **Pin to sidebar** / **Unpin from sidebar** instead of **Pin** / **Unpin**. |
-| `settingsSections` | `DEFAULT_SETTINGS_SECTIONS` | The settings view's sections, in order: a shared one by id (`sharing`, `models`, `access`, `usage`, `types`, `about`), or a host's own, `{ id, label, icon?, description?, render() }`, drawn with the `Settings*` blocks. |
+| `settingsSections` | `DEFAULT_SETTINGS_SECTIONS` | The settings view's sections, in order: a shared one by id (`sharing`, `models`, `access`, `usage`, `types`, `statistics`, `about`), or a host's own, `{ id, label, icon?, description?, render() }`, drawn with the `Settings*` blocks. |
 | `gallery` | `false` | With `PageEnv.settings` reaching this computer's daemon (its marketplaces): the **Templates** tab between Artifacts and Settings (see [Templates](#templates)), and and the home page's **Templates** shelf under the new tiles (installed templates, then the official ones not installed); the new tiles are then the built-in types only, ending with **Browse templates…** only while the shelf has nothing. The daemon's page, Desktop and DSH turn it on; a site's home page does not. |
 
 The store's `focusSearch()` (in `PageActions`) asks the page to show its search box and put the keyboard in it; each
@@ -206,8 +206,9 @@ so it shows what it counts) and the categories present. Each marketplace is read
 (`marketplaces.entries`): one that is slow or cannot be read is marked on its chip and says why where its cards would
 be, with Retry, and the others show. A card (`gallery/TemplateCard.tsx`) shows its first picture,
 its name (an **Official** mark only for the official marketplace's) and summary in the page's language (else its own),
-the built-in type a template is based on (or **Own page**), where a third party's comes from, and **Installed** or
-**Update available**; the card opens its details and **Use** beside it calls the store's `startTemplate`. The details
+the built-in type a template is based on (or **Own page**), where a third party's comes from, **Installed** or
+**Update available**, and for an official one how often it was installed ("1,234 installs", `GalleryEntry.installs`;
+nothing when the daemon does not know, or it is 0); the card opens its details and **Use** beside it calls the store's `startTemplate`. The details
 (`gallery/GalleryDetail.tsx`) add the pictures (large, with a strip of them), a line with the source, version, license
 and base, the description, the start form's fields (**You'll be asked**), and a box with whether it reaches any site
 and the capabilities it uses (the package's own once it is read), the line every agent session is told, and its
@@ -294,7 +295,7 @@ routes again when it moves. Installing, uninstalling and the like ask in the pag
 line in the section, never a toast.
 
 The view calls no route outside `SETTINGS_ROUTES`: `sites` and `sites.*`, `models.*`, `grants.*`, `usage.summary`,
-`runtime.status`, `runtime.check`, `runtime.policy`, `types` and `types.*`, `marketplaces` and `marketplaces.*` (Templates), plus `runtime.update` and `runtime.restart`
+`runtime.status`, `runtime.check`, `runtime.policy`, `types` and `types.*`, `marketplaces` and `marketplaces.*` (Templates), `statistics` and `statistics.*`, plus `runtime.update` and `runtime.restart`
 for a host whose update offer runs through it. A host that forwards the view's calls through `settingsRouteOf` forwards
 the `sites.*` routes with no change of its own. The `shares.*` routes are not in the table: the Share panel is the
 Shell's, which calls the daemon itself.

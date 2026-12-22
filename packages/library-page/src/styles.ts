@@ -140,7 +140,8 @@ export const NARROW_CSS = `
 .oa-ntemplate-name{display:flex;align-items:center;gap:6px;min-width:0;font-size:14px;font-weight:600;line-height:20px}
 .oa-ntemplate-name>span[dir]{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .oa-ntemplate .oa-gofficial{padding:0 6px 0 4px;font-size:10px;line-height:15px}
-.oa-ntemplate-line{overflow:hidden;color:var(--oa-page-text-secondary);font-size:12px;line-height:17px;text-overflow:ellipsis;white-space:nowrap}
+.oa-ntemplate-sub{display:flex;align-items:baseline;gap:8px;min-width:0}
+.oa-ntemplate-line{min-width:0;overflow:hidden;color:var(--oa-page-text-secondary);font-size:12px;line-height:17px;text-overflow:ellipsis;white-space:nowrap}
 .oa-ntemplate-use{flex:none;height:28px;padding:0 12px;border:0;border-radius:8px;background:none;box-shadow:inset 0 0 0 .5px var(--oa-page-border-strong,var(--oa-page-border));color:var(--oa-page-text-primary);font:inherit;font-size:13px;font-weight:500;cursor:pointer}
 .oa-ntemplate-use:hover{background:var(--oa-page-hover-bg)}
 .oa-nrow{box-sizing:border-box;display:flex;align-items:center;gap:10px;width:calc(100% + 16px);min-height:44px;margin:0 -8px;padding:6px 8px;border:0;border-radius:8px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
@@ -659,6 +660,7 @@ textarea.oa-set-input.oa-set-textarea{height:auto;min-height:72px;padding:8px 10
 .oa-set-fact>span:first-child{color:var(--oa-page-text-tertiary)}
 .oa-set-fact>span:last-child{overflow-wrap:anywhere}
 .oa-set-pre{max-height:240px;margin:0;padding:10px 12px;overflow:auto;border-radius:8px;background:var(--oa-page-hover-bg);font-size:12px;line-height:18px;white-space:pre-wrap;overflow-wrap:anywhere}
+.oa-set-row .oa-set-pre{align-self:stretch}
 .oa-dialog .oa-set-preview-name{color:var(--oa-page-text-primary);font-weight:600}
 .oa-dialog .oa-set-hint,.oa-dialog .oa-set-note{margin:0;font-size:12px;line-height:18px}
 .oa-dialog .oa-set-hint,.oa-dialog .oa-set-note[data-tone=info]{color:var(--oa-page-text-tertiary)}
@@ -725,6 +727,9 @@ export const UPDATE_CSS = `
 .oau-title{font-weight:500;overflow-wrap:anywhere}
 .oau-text{color:var(--oa-page-text-secondary);overflow-wrap:anywhere}
 .oau-actions{flex:none;display:flex;gap:8px}
+.oa-snotice .oau-actions{margin-left:auto}
+.oa-snotice .oa-btn{background:var(--oa-page-bg);box-shadow:inset 0 0 0 .5px var(--oa-page-border-strong,var(--oa-page-border))}
+.oa-snotice .oa-btn:hover:not(:disabled){background:color-mix(in srgb,var(--oa-page-text-primary) 6%,var(--oa-page-bg))}
 .oau-line{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:0 0 20px;color:var(--oa-page-text-secondary);font-size:13px;line-height:20px}
 .oau-show{padding:0;border:0;background:none;color:var(--oa-page-accent);font:inherit;cursor:pointer}
 .oau-show:hover{text-decoration:underline}

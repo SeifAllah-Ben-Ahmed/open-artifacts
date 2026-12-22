@@ -341,6 +341,12 @@ export interface GalleryEntry {
   standing: SiteTypeStanding;
   /** The type of this computer it was matched with (as {@link TypesSiteType.local}), or null for `new`. */
   local: { id: string; version: string | null; scope: TypeScope; installedFrom?: string } | null;
+  /**
+   * How often it was installed, from the public counts of the official marketplace's templates (`statistics.ts`); null
+   * for another marketplace's entry, one with no count yet, and while the counts are not read (statistics off, nobody
+   * told yet, the service not reached).
+   */
+  installs: number | null;
 }
 
 /** `GET /api/open-artifacts.marketplaces.entries?name=[&refresh=1]`: one marketplace's entries, or why there are none. */

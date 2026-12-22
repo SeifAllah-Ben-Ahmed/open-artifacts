@@ -582,8 +582,9 @@ marketplaces and the sites you are connected to offer, with the types you have i
 - **A card**: its first picture, its name (only the official marketplace's entries are marked **Official**) and two
   lines in the page's language when its publisher wrote them (otherwise its own words); under them the built-in type a
   template is based on (**Based on Slides**) or **Own page** for a type with a page of its own, where a third party's
-  comes from (its marketplace's title, or the connected site), and **Installed** or **Update available** once it is on
-  this computer. **Use** sits beside the card; the card itself opens the details.
+  comes from (its marketplace's title, or the connected site), **Installed** or **Update available** once it is on
+  this computer, and, for an official one, how often it was installed ("1,234 installs": the public count, shown while
+  the [anonymous statistics](statistics.md) are on). **Use** sits beside the card; the card itself opens the details.
 - **Its details**: the pictures, large, with the previous and next and a strip of them; its name, then one line with
   where it comes from (the marketplace's repository or folder and the commit it was read at show when you point at it),
   its version, its license and what it is based on; the description; **You'll be asked**, the fields of its start form
@@ -664,7 +665,7 @@ Use these buttons yourself or ask an agent with full access to run the correspon
 **The Templates shelf.** Under the **New** tiles (the built-in types only), the home page has a **Templates**
 shelf: your installed templates first (the ones you used last first), then the official marketplace's templates not
 installed yet, each a card with its picture, name, line, how it stands (**Installed**, **Update available**, or
-**Based on Docs** for one not installed) and **Use**. Its heading counts them ("2 installed · 5 more official"). The
+**Based on Docs** for one not installed), how often an official one was installed, and **Use**. Its heading counts them ("2 installed · 5 more official"). The
 shelf is one row: when more cards than fit, **‹** and **›** beside the heading move it a row at a time (so do a
 trackpad's sideways swipe and Shift with the wheel), and its last card, like **Browse all templates →** in the heading,
 opens Templates. A card itself opens that template's details. The official templates are there only while the official
