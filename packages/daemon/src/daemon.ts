@@ -1054,6 +1054,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
     });
     this.servers = new TypeServers({ daemonUrl: () => this.origin, tokenFor: (typeId) => this.typeToken(typeId), log, changed: () => this.harnesses?.embed.originsChanged() });
     const browse = options.browse === undefined ? systemBrowse : options.browse;
+    this.browse = browse;
     this.link = new LinkHub({
       store: this.store,
       inbox: this.inbox,
@@ -2619,14 +2620,26 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
   /**
    * A local type server can render its page under a short-lived read-only credential. `since` is the stamp of the
    * preview a card shows: while the artifact's content is still that, the answer is `{ unchanged: true }` and no browser
-   * starts. The errors a card tells apart are {@link CARD_PREVIEW_ERRORS}; any other is `unavailable`, worth a retry.
+   * starts. `comments` asks for no picture but how many open comment threads and requests not taken yet there are; `open`
+   * for none either, but the person pressed Open in browser in a host that does not open this computer's pages. The
+   * errors a card tells apart are {@link CARD_PREVIEW_ERRORS}; any other is `unavailable`, worth a retry.
    */
-  private async cardPreview({ url, page, since }: PreviewRequest): Promise<Record<string, unknown>> {
+  private async cardPreview({ url, page, since, comments, open }: PreviewRequest, caller: SessionRef): Promise<Record<string, unknown>> {
     try {
       const record = this.store.require(url);
+      if (open !== undefined) {
+        // ChatGPT's connector is for ChatGPT anywhere: its person may not be at this computer.
+        const opened = caller.harness !== 'chatgpt' && !!this.browse?.(this.viewUrl(record.id) + open);
+        this.log(`open ${url}: ${opened ? 'in the browser' : 'not opened'}, asked from its card`);
+        return { opened };
+      }
       const type = this.typeOf(record);
       if (url !== artifactUrl(record.id) || !type || (type.scope !== 'builtin' && type.runtime !== 'frame') || typeLocation(type).remote) {
         throw new OpenArtifactsError('unsupported', 'No local preview for this artifact.');
+      }
+      if (comments) {
+        const threads = await this.tools.openThreads(record);
+        return threads === null ? {} : { comments: threads + this.requests.waitingCount(record.id) };
       }
       if (since && this.contentStamp(record, 0).stamp === since) return { unchanged: true, stamp: since };
       const take = this.viewPictures.then(async () => {
@@ -2646,6 +2659,9 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       return { error: message ? { code, message } : { code: 'unavailable', message: 'No preview available. Open the artifact in your browser.' } };
     }
   }
+
+  /** Opens a page in this computer's browser ({@link DaemonOptions.browse}). */
+  private readonly browse: ((url: string) => boolean) | null;
 
   /** One picture at a time for card previews and "Use current view": each is a headless Chrome of its own. */
   private viewPictures: Promise<unknown> = Promise.resolve();
@@ -5835,7 +5851,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
     const one = (message: McpMessage): Promise<McpReply | null> => {
       const caller = callerFromRequest(req, this.harnesses, message?.params?._meta, this.workspaceFoldersOnly);
       if (message?.method === 'initialize') sampling = this.mcpSampling.initialize(message, caller.harness) ?? sampling;
-      return handleMcp(message, { tools: this.tools, resolvedCaller: caller, version: VERSION, ui, preview: (request) => this.cardPreview(request), origin: this.origin });
+      return handleMcp(message, { tools: this.tools, resolvedCaller: caller, version: VERSION, ui, preview: (request, from) => this.cardPreview(request, from), origin: this.origin });
     };
     if (Array.isArray(body)) {
       const out = (await Promise.all(body.map(one))).filter((reply): reply is McpReply => reply !== null);
@@ -5867,7 +5883,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       if (era.era === 'modern' && era.supported) return this.mcpEventStream(req, res, message);
     }
     const caller = callerFromRequest(req, this.harnesses, message.params?._meta, this.workspaceFoldersOnly);
-    const out = await handleMcp(message, { tools: this.tools, resolvedCaller: caller, version: VERSION, ui, preview: (request) => this.cardPreview(request), origin: this.origin, events: this.mcpEvents });
+    const out = await handleMcp(message, { tools: this.tools, resolvedCaller: caller, version: VERSION, ui, preview: (request, from) => this.cardPreview(request, from), origin: this.origin, events: this.mcpEvents });
     if (!out) {
       res.writeHead(202).end();
       return;

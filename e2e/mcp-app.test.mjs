@@ -166,7 +166,10 @@ ${opencode ? `view.srcdoc = ${inScript(openCodeDocument(card.text))};` : ''}
 </script>`;
 }
 
-/** OpenCode 2.5.1 prepends the policy to the supplied HTML. This card declares no external origins. */
+/**
+ * OpenCode 2.5.1 prepends the policy to the supplied HTML. This card declares no external origins. Scroll bars take
+ * room, as they do on Windows, and on a Mac with a mouse.
+ */
 function openCodeDocument(html) {
   const policy = [
     "default-src 'none'", "script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: data:",
@@ -174,7 +177,7 @@ function openCodeDocument(html) {
     "media-src 'self' data: blob:", "worker-src 'self' blob:", "connect-src 'none'", "frame-src 'none'",
     "object-src 'none'", "form-action 'none'", "base-uri 'self'",
   ].join('; ');
-  return `<!doctype html><meta http-equiv="Content-Security-Policy" content="${policy}">${html}`;
+  return `<!doctype html><meta http-equiv="Content-Security-Policy" content="${policy}"><style>::-webkit-scrollbar{width:15px;height:15px}</style>${html}`;
 }
 
 /** The view's CSP, as a host builds it from `_meta.ui.csp`. */
@@ -443,6 +446,29 @@ describe('the MCP App view in a host on a public address', { skip: skip() }, () 
       assert.deepEqual(await page.evaluate('window.calls'), [1, 2, 2, 1].map(page => ({
         name: 'ArtifactPreview', arguments: { url: cards.slides.url, page },
       })));
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  // OpenCode's frame starts 160px high and then takes the height the card says. Where scroll bars take room, a card
+  // measured beside one asked for too little, and kept the bar.
+  it('OpenCode shows the card without a scroll bar once its frame has the height the card asks for', T, async () => {
+    const page = await openHost('ok', imageReady, [], 'opencode', 'slides');
+    try {
+      // As wide as a real page: the picture's height follows the card's width.
+      await page.evaluateAll(`${IN_VIEW} ? new Promise(drawn => {
+        const image = document.getElementById('image');
+        image.onload = () => drawn(true);
+        image.src = Object.assign(document.createElement('canvas'), { width: 1280, height: 800 }).toDataURL();
+      }) : undefined`);
+      await page.evaluate(`Object.assign(document.getElementById('view').style, { width: '480px', height: '160px' })`);
+      assert.ok(await page.waitFor(`document.getElementById('view')?.offsetHeight > 300`, 5000), 'the card asked for no height');
+      await new Promise(done => setTimeout(done, 300));
+      const [room] = (await page.evaluateAll(`${IN_VIEW} ? [[innerWidth - document.documentElement.clientWidth,
+        document.documentElement.scrollHeight - innerHeight]] : undefined`)).filter(Boolean).flat();
+      assert.deepEqual(room, [0, 0], 'width a scroll bar takes, and height left out of the frame');
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();

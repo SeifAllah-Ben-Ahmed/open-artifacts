@@ -12,11 +12,12 @@ import { startDaemon, type Daemon } from '../src/daemon.ts';
 let daemon: Daemon;
 let server: Server;
 let base: string;
+const browsed: string[] = [];
 const workspace = tempDir('open-artifacts-chatgpt-ws-');
 
 before(async () => {
   const shellDir = tempDir('open-artifacts-shell-');
-  daemon = await startDaemon({ port: 0, quiet: true, shellDir, homeDir: shellDir });
+  daemon = await startDaemon({ port: 0, quiet: true, shellDir, homeDir: shellDir, browse: (url) => (browsed.push(url), true) });
   const state = (await readDaemon()) as DaemonState;
   const secret = chatgptSecret();
   server = await serveChatGpt({ port: 0, workspace, secret, daemon: async () => state, log: () => undefined });
@@ -82,4 +83,7 @@ test('chatgpt: publish with files, read, and ShowArtifact as harness chatgpt in 
   const missing = (await call('ArtifactPreview', { url: 'open-artifacts://artifact/art_missing' })) as { isError?: boolean; content: Array<{ text: string }> };
   assert.equal(missing.isError, true);
   assert.equal(JSON.parse(missing.content[0]!.text).error.code, 'not_found');
+  // Its person may be at another device: a card's Open in browser opens nothing on this computer.
+  const opened = await call('ArtifactPreview', { url: made.url, open: '' });
+  assert.deepEqual([opened.structuredContent, browsed], [{ opened: false }, []]);
 });

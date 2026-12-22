@@ -277,13 +277,13 @@ export function App() {
                 <EndCard />
               </div>
               {/* Below the corner cards: the toolbar when it sits at the top, find, the restore offer. */}
-              <div className="pointer-events-none absolute inset-x-0 top-[56px] flex flex-col items-center gap-2 px-2">
+              <div data-canvas-tools="" className="pointer-events-none absolute inset-x-0 top-[56px] flex flex-col items-center gap-2 px-2">
                 <div data-focus-region="find" className="contents">
                   <FindBar />
                 </div>
                 <RecoveryBanner />
               </div>
-              <div className={cn('pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center gap-2 px-2 pb-3', sheetOpen && 'fixed z-50')}>
+              <div data-canvas-tools="" className={cn('pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center gap-2 px-2 pb-3', sheetOpen && 'fixed z-50')}>
                 <PeerFollowChip />
                 <FollowChip />
                 <div data-focus-region="composer" className="contents">
@@ -298,13 +298,13 @@ export function App() {
             </TipGroup>
           ) : (
             <>
-              <div className="pointer-events-none absolute inset-x-0 top-[56px] flex flex-col items-center gap-2 px-2">
+              <div data-canvas-tools="" className="pointer-events-none absolute inset-x-0 top-[56px] flex flex-col items-center gap-2 px-2">
                 <div data-focus-region="find" className="contents">
                   <FindBar />
                 </div>
                 <RecoveryBanner />
               </div>
-              <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
+              <div data-canvas-tools="" className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
                 <Composer />
               </div>
             </>

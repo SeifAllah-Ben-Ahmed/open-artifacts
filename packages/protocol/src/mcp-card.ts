@@ -46,8 +46,12 @@ export function withCardPageReady(html: string): string {
 /** A value inside a `<script>`. */
 const inScript = (value: unknown): string => JSON.stringify(value).replaceAll('<', '\\u003c');
 
-/** The colours of every card: the host's when it names them, else ours; light or dark as the host says. */
-export const CARD_THEME_CSS = `:root{color-scheme:light dark;
+/**
+ * The colours of every card: the host's when it names them, else ours; light or dark as the host says. A card shows no
+ * scroll bar of its own (it still scrolls): a host that starts the frame short would keep it, since the bar narrows the
+ * picture, the card says a height that only fits beside the bar, and the bar stays for good.
+ */
+export const CARD_THEME_CSS = `:root{color-scheme:light dark;scrollbar-width:none;
 --ink:var(--color-text-primary,light-dark(#1f2328,#f0f6fc));--muted:var(--color-text-secondary,light-dark(#59636e,#9198a1));
 --bg:var(--color-background-primary,light-dark(#fff,#151b23));--sub:var(--color-background-secondary,light-dark(#f6f8fa,#0d1117));
 --edge:var(--color-border-primary,light-dark(#d1d9e0,#3d444d));
@@ -70,9 +74,10 @@ export const CARD_ICON_SVG =
  * - `rpc(method, params, ms)`: a request. It fails on an error, on a result with `isError`, and after `ms`.
  * - `ask(…)`: the same, through ChatGPT's `window.openai` while its host has not answered `ui/initialize`.
  * - `connect(capabilities)`: `ui/initialize`, then the host's context and `ui/notifications/initialized`.
- * - `sendComments(data, refused)`: the message that asks the agent to read the comments. It says "Sent" only when the
- *   host took it; `refused` gets the text to copy when the host did not (`null` when it did). The host may ask the
- *   person first, so a slow answer is not a refusal.
+ * - `sendComments(data, refused, waiting)`: the message that asks the agent to read the comments. It says "Sent" only
+ *   when the host took it; `refused` gets the text to copy when the host did not (`null` when it did). The host may ask
+ *   the person first, so a slow answer is not a refusal. `waiting()`, when the card can ask, says how much there is to
+ *   read: at 0 the button says so and no turn is spent; without an answer the message goes.
  * - `tellModel(text)`: what the person looks at, for the model's next turn, when the host takes it.
  * - `keepView(state)`: what the host keeps for the next time it draws this card, when it keeps any.
  */
@@ -81,7 +86,7 @@ export function cardKitJs(version: string, agent: string): string {
 const VERSION = ${inScript(version)}, AGENT = ${inScript(agent)};
 const $ = id => document.getElementById(id);
 const post = message => parent.postMessage({jsonrpc:'2.0', ...message}, '*');
-const host = {ready:false, caps:null, context:{}};
+const host = {ready:false, caps:null, info:null, context:{}};
 const heard = {}, waiting = new Map();
 let serial = 0;
 function rpc(method, params, ms) {
@@ -143,6 +148,7 @@ function connect(appCapabilities) {
   return rpc('ui/initialize', {appInfo:{name:'open-artifacts', version:VERSION}, appCapabilities, protocolVersion:'${CARD_PROTOCOL}'}).then(answer => {
     host.ready = true;
     host.caps = answer?.hostCapabilities || null;
+    host.info = answer?.hostInfo || null;
     context(answer?.hostContext || {});
     post({method:'ui/notifications/initialized', params:{}});
     sized();
@@ -165,20 +171,27 @@ addEventListener('message', event => {
 let sending = '';
 function sendLabel() {
   const button = $('send');
-  button.textContent = sending === 'busy' ? tr('Sending…','正在发送…') : sending === 'done' ? tr('Sent','已发送') : tr('Send comments','发送评论');
+  button.textContent = sending === 'busy' ? tr('Sending…','正在发送…') : sending === 'done' ? tr('Sent','已发送') : sending === 'none' ? tr('No comments yet','还没有评论') : tr('Send comments','发送评论');
   button.title = tr('Ask the agent to read the comments you left on the page','让 agent 阅读你在页面上留下的评论');
   button.disabled = !!sending;
 }
-async function sendComments(data, refused) {
+async function sendComments(data, refused, waiting) {
   if (!data?.url || sending) return;
   const text = '[Artifact comments sent to ' + AGENT + '] Read the comments and requests on the artifact "' + (data.title || data.url) + '" (' + data.url + ') with ArtifactComments {action: "read", url: "' + data.url + '"}, handle them, and reply to each.';
+  const settle = () => setTimeout(() => { sending = ''; sendLabel(); }, 4000);
   sending = 'busy';
   sendLabel();
+  if (waiting && await waiting().catch(() => undefined) === 0) {
+    sending = 'none';
+    refused(null);
+    sendLabel();
+    return settle();
+  }
   try {
     await ask('ui/message', {role:'user', content:[{type:'text', text}]}, 60000);
     sending = 'done';
     refused(null);
-    setTimeout(() => { sending = ''; sendLabel(); }, 4000);
+    settle();
   } catch {
     sending = '';
     refused(text);

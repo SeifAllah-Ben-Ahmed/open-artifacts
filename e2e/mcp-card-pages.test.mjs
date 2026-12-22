@@ -6,7 +6,9 @@
 // A design goes from its whole canvas to each artboard, a whiteboard through its pages, a spreadsheet through its tabs, a
 // film through its scenes, and a doc, a design system and a page by the screen. A check of a picture whose artifact has
 // not changed costs none; taking a picture is no change. The card remembers its page for a host that keeps view state,
-// tells the model what is on screen, and sends the comments.
+// tells the model what is on screen, and sends the comments, when there are any. Its Open in browser works in the ChatGPT
+// app too, which drops this computer's addresses. The pictures hold the artifact and not the editor's bars, and a doc's
+// chart is drawn in them.
 //
 // Skipped (with the reason) with E2E_BROWSER=0, without Chrome, or before `npm run build`. OA_E2E_SHOTS=<folder> keeps pictures.
 import assert from 'node:assert/strict';
@@ -29,7 +31,7 @@ const PAGES = {
   whiteboard: { sample: 'whiteboard/pages', count: 8, first: ['Overview', '#page-p1'], second: ['Details', '#page-p2'] },
   sheets: { sample: 'sheets/sales', count: 2 },
   motion: { sample: 'motion/captions', count: 3, first: ['Talk', '#t2'], second: ['Talk, part 2', '#t6'] },
-  docs: { sample: 'docs/review', count: 2, first: [undefined, undefined], second: [undefined, undefined] },
+  docs: { sample: 'docs/review', count: 3, first: [undefined, undefined], second: [undefined, undefined] },
   'design-system': { sample: 'design-system/tidepool', count: null, first: [undefined, undefined], second: [undefined, undefined] },
   page: { sample: null, count: 2, first: [undefined, undefined], second: [undefined, undefined] },
 };
@@ -39,8 +41,19 @@ function skip() {
   return fs.existsSync(path.join(repoRoot, 'dist', 'daemon', 'shell', 'index.html')) ? false : 'the Shell is not built (npm run build)';
 }
 
-/** A chat app's page: frames the card and answers it, passing its tool calls on to the daemon. */
-function chatPage(result, viewState) {
+/** Where an editor's bars stand on its page and page one has nothing of its own, `[x, y, width, height]`: all is even there. */
+const BARS = {
+  design: [[12, 12, 34, 36], [867, 12, 221, 36], [341, 628, 418, 40]],
+  whiteboard: [[12, 12, 160, 376], [925, 12, 163, 36], [284, 624, 532, 44]],
+  docs: [[900, 6, 190, 36], [14, 50, 34, 30], [1020, 50, 70, 30]],
+  sheets: [[307, 597, 534, 34], [1060, 4, 36, 20]],
+};
+
+/**
+ * A chat app's page: frames the card and answers it, passing its tool calls on to the daemon. It takes every link the card
+ * asks it to open and opens none, which is what the ChatGPT app does with this computer's addresses.
+ */
+function chatPage(result, viewState, hostInfo) {
   return `<!doctype html><meta charset="utf-8"><title>Chat</title><style>body{margin:0}iframe{display:block;border:0;width:760px;height:640px}</style>
 <iframe id="card" sandbox="allow-scripts allow-same-origin" src="/card.html"></iframe>
 <script>
@@ -51,7 +64,7 @@ addEventListener('message', async (e) => {
   if (e.source !== card.contentWindow || m?.jsonrpc !== '2.0' || m.method === undefined) return;
   const post = (message) => card.contentWindow.postMessage({ jsonrpc: '2.0', ...message }, '*');
   if (m.id !== undefined) window.asked.push({ method: m.method, params: m.params });
-  if (m.method === 'ui/initialize') post({ id: m.id, result: { protocolVersion: m.params.protocolVersion, hostInfo: { name: 'chat', version: '1' },
+  if (m.method === 'ui/initialize') post({ id: m.id, result: { protocolVersion: m.params.protocolVersion, hostInfo: ${inScript(hostInfo)},
     hostCapabilities: { serverTools: {}, openLinks: {}, message: {}, updateModelContext: { text: {} }, viewState: { maxBytes: 65536 } },
     hostContext: { theme: 'light', locale: 'en-US', ...(${inScript(viewState)} ? { viewState: ${inScript(viewState)} } : {}) } } });
   else if (m.method === 'ui/notifications/initialized') post({ method: 'ui/notifications/tool-result', params: ${inScript(result)} });
@@ -76,7 +89,7 @@ describe('the preview card turns through every type', { skip: skip() }, () => {
       OPEN_ARTIFACTS_TYPE_SERVER_HOME: path.join(tmp, 'servers'),
     });
     const { startDaemon } = await import('../packages/daemon/src/daemon.ts');
-    ctx.daemon = await startDaemon({ port: await freePort(), idleMs: 0, quiet: true, browse: null });
+    ctx.daemon = await startDaemon({ port: await freePort(), idleMs: 0, quiet: true, browse: url => ctx.browse?.(url) ?? false });
     for (const [type, { sample }] of Object.entries(PAGES)) {
       const root = path.join(tmp, type);
       if (sample) fs.cpSync(path.join(repoRoot, 'test-artifacts', sample), root, { recursive: true });
@@ -105,7 +118,9 @@ describe('the preview card turns through every type', { skip: skip() }, () => {
       if (req.url === '/card.html') {
         return res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:" }).end(card.text);
       }
-      if (req.url === '/chat') return res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(chatPage(ctx.shown, ctx.viewState));
+      if (req.url === '/blank') return res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end('<!doctype html><title>Blank</title>');
+      if (req.url === '/chat') return res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(chatPage(ctx.shown, ctx.viewState, { name: 'chat', version: '1' }));
+      if (req.url === '/chatgpt') return res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(chatPage(ctx.shown, null, { name: 'chatgpt', client_type: 'codex_desktop' }));
       res.writeHead(404).end();
     });
     await new Promise((resolve, reject) => { ctx.server.once('error', reject); ctx.server.listen(0, '127.0.0.1', resolve); });
@@ -145,6 +160,61 @@ describe('the preview card turns through every type', { skip: skip() }, () => {
     });
   }
 
+  /** Runs `code` (`px(x, y)`: the pixel's red, green and blue) on a picture, in the browser's canvas. */
+  const looksAt = async (image, code) => {
+    ctx.browser ??= await launch({ width: 900, height: 720 });
+    const page = await ctx.browser.load(`${ctx.chat.replace(/chat$/, 'blank')}`, { ready: 'true', ignore: [/favicon\.ico/] });
+    try {
+      return await page.evaluate(`(async () => {
+        const img = new Image(); img.src = ${JSON.stringify(image)}; await img.decode();
+        const canvas = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height });
+        const drawing = canvas.getContext('2d'); drawing.drawImage(img, 0, 0);
+        const data = drawing.getImageData(0, 0, img.width, img.height).data;
+        const px = (x, y) => data.slice((y * img.width + x) * 4, (y * img.width + x) * 4 + 3);
+        ${code}
+      })()`);
+    } finally {
+      await page.close();
+    }
+  };
+
+  for (const [type, boxes] of Object.entries(BARS)) {
+    it(`${type}: the picture leaves the editor's bars out`, T, async () => {
+      const { image } = (await picture(type, 1)).structuredContent;
+      const uneven = await looksAt(image, `return ${JSON.stringify(boxes)}.map(([left, top, width, height]) => {
+        const levels = [];
+        for (let y = top; y < top + height; y++) for (let x = left; x < left + width; x++) { const [r, g, b] = px(x, y); levels.push((r + g + b) / 3); }
+        const middle = [...levels].sort((a, b) => a - b)[levels.length >> 1];
+        return levels.filter(level => Math.abs(level - middle) > 40).length / levels.length;
+      });`);
+      assert.ok(uneven.every(share => share < 0.02), `something is drawn where the bars were: ${uneven}`);
+    });
+  }
+
+  it('a doc\'s chart is in its picture', T, async () => {
+    const { image } = (await picture('docs', 1)).structuredContent;
+    const blue = await looksAt(image, 'let n = 0; for (let y = 0; y < img.height; y++) for (let x = 0; x < img.width; x++) { const [r, g, b] = px(x, y); if (b > 150 && b - r > 100) n++; } return n / (img.width * img.height);');
+    assert.ok(blue > 0.03, `its bars cover ${blue} of the picture`);
+  });
+
+  it('counts the comments a card would ask the agent to read, and changes nothing by asking', T, async () => {
+    const count = async () => (await ctx.rpc('tools/call', { name: 'ArtifactPreview', arguments: { url: ctx.urls.whiteboard, comments: true } })).structuredContent;
+    assert.deepEqual(await count(), { comments: 0 });
+    ctx.browser ??= await launch({ width: 900, height: 720 });
+    const id = ctx.urls.whiteboard.split('/').at(-1);
+    const board = "/^\\/whiteboard\\/[^/]+\\/$/.test(location.pathname)";
+    const page = await ctx.browser.load(`${ctx.daemon.origin}/a/${id}`, { ready: `${board} && document.readyState === 'complete'`, ignore: [/favicon\.ico/] });
+    try {
+      const made = (await page.evaluateAll(`${board} ? fetch('_api/comments/create', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ input: { anchor: '{"point":[40,40]}', label: 'Board', text: 'Which station?' } }) }).then(r => r.status) : undefined`)).find(v => v !== undefined);
+      assert.equal(made, 200);
+    } finally {
+      await page.close();
+    }
+    const { stamp } = (await picture('whiteboard', 1)).structuredContent;
+    assert.deepEqual(await count(), { comments: 1 });
+    assert.equal((await picture('whiteboard', 1, stamp)).structuredContent.unchanged, true);
+  });
+
   it('a change on disk makes the next check take a new picture', T, async () => {
     const before = (await picture('page', 1)).structuredContent;
     fs.writeFileSync(path.join(ctx.roots.page, 'index.html'), '<!doctype html><meta charset="utf-8"><title>Bands</title><body style="background:#ffb300">');
@@ -155,7 +225,7 @@ describe('the preview card turns through every type', { skip: skip() }, () => {
   });
 
   it('the card turns a whiteboard\'s pages, tells the model, sends comments, and comes back at its page', T, async () => {
-    ctx.browser = await launch({ width: 900, height: 720 });
+    ctx.browser ??= await launch({ width: 900, height: 720 });
     const at = (position, title) => `${IN_CARD} && document.getElementById('position').textContent.trim() === '${position}' && document.getElementById('caption').textContent.includes('${title}') && document.getElementById('image').naturalWidth > 0 && !document.getElementById('refresh').disabled`;
     const asked = async (page, method) => (await page.evaluate('window.asked')).filter(m => m.method === method).map(m => m.params);
     const click = async (page, id) => {
@@ -178,6 +248,7 @@ describe('the preview card turns through every type', { skip: skip() }, () => {
       assert.match((await asked(page, 'ui/open-link'))[0].url, /#page-p2$/);
       await click(page, 'send');
       assert.ok(await page.waitFor(`${IN_CARD} && document.getElementById('send').textContent === 'Sent'`, 5000));
+      assert.ok((await asked(page, 'tools/call')).some(call => call.arguments.comments === true), 'it did not ask whether there are comments');
       assert.match((await asked(page, 'ui/message'))[0].content[0].text, new RegExp(ctx.urls.whiteboard));
       assert.deepEqual(page.problems, []);
     } finally {
@@ -189,6 +260,36 @@ describe('the preview card turns through every type', { skip: skip() }, () => {
       assert.ok(await page.waitFor(at('2 / 8', 'Details'), 20000), 'the card did not come back at its page');
       assert.deepEqual((await asked(page, 'tools/call')).map(call => call.arguments.page), [2], 'it asked for another page first');
     } finally {
+      await page.close();
+    }
+  });
+
+  it('Open in browser works in the ChatGPT app, which says it opened this computer\'s address and does not', T, async () => {
+    ctx.browser ??= await launch({ width: 900, height: 720 });
+    const address = `${ctx.daemon.origin}/a/${ctx.urls.whiteboard.split('/').at(-1)}#page-p1`;
+    const ready = `${IN_CARD} && document.getElementById('image').naturalWidth > 0 && !document.getElementById('refresh').disabled`;
+    const offered = `${IN_CARD} && document.getElementById('address').getClientRects().length > 0`;
+    const page = await ctx.browser.load(ctx.chat.replace(/chat$/, 'chatgpt'), { ready, ignore: [/favicon\.ico/], settle: 200 });
+    const open = async () => {
+      const point = (await page.evaluateAll(`${IN_CARD} ? (() => { const r = document.getElementById('open').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })() : undefined`)).find(v => v !== undefined);
+      await page.click(...point);
+    };
+    const opened = [];
+    try {
+      // The daemon on this computer opens the page, at the place the card shows.
+      ctx.browse = url => { opened.push(url); return true; };
+      await open();
+      assert.ok(await until(async () => opened.length > 0, 5000), 'nothing opened the page');
+      assert.deepEqual(opened, [address]);
+      assert.equal(await page.waitFor(offered, 500), false, 'it offers the address although the page opened');
+      assert.deepEqual((await page.evaluate('window.asked')).filter(m => m.method === 'ui/open-link'), []);
+      // No browser to open it in: the address is there to copy.
+      ctx.browse = null;
+      await open();
+      assert.ok(await page.waitFor(`${offered} && document.getElementById('address').value === ${inScript(address)}`, 5000), 'the address is not offered');
+      assert.deepEqual(page.problems, []);
+    } finally {
+      ctx.browse = null;
       await page.close();
     }
   });

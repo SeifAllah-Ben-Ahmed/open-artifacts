@@ -150,12 +150,17 @@ test('The desktop hosts share a frame-free card and one app-only helper', async 
 test('Card calls do not consume feedback, duplicate image data as text or accept browser parameters', async () => {
   const { rpc, calls, previews } = client('preview');
   const preview = (args: Record<string, unknown>) => rpc('tools/call', { name: 'ArtifactPreview', arguments: args });
-  for (const args of [{}, { url, page: 0 }, { url, page: 1.5 }, { url, page: null }, { url, read: 'location.href' }, { url, since: 7 }, { url, since: 'x'.repeat(65) }]) {
+  for (const args of [{}, { url, page: 0 }, { url, page: 1.5 }, { url, page: null }, { url, read: 'location.href' }, { url, since: 7 }, { url, since: 'x'.repeat(65) }, { url, comments: 1 }]) {
     assert.equal((await preview(args))!.isError, true);
   }
   assert.deepEqual((await preview({ url }))!.content, []);
   assert.deepEqual((await preview({ url, page: 2 }))!.structuredContent, { image, page: 2 });
   await preview({ url, page: 2, since: 's1' });
-  assert.deepEqual(previews, [{ url, page: 1 }, { url, page: 2 }, { url, page: 2, since: 's1' }]);
+  await preview({ url, comments: true });
+  await preview({ url, comments: false });
+  await preview({ url, open: '' });
+  await preview({ url, open: "#artboard-Trail%20map-(2)'.jsx" });
+  assert.deepEqual(previews, [{ url, page: 1 }, { url, page: 2 }, { url, page: 2, since: 's1' }, { url, page: 1, comments: true }, { url, page: 1 },
+    { url, page: 1, open: '' }, { url, page: 1, open: "#artboard-Trail%20map-(2)'.jsx" }]);
   assert.deepEqual(calls, []);
 });

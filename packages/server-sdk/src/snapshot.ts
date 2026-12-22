@@ -168,7 +168,8 @@ const PREVIEW_SCREENS = 20;
 
 /**
  * A bounded preview for chat, with how many screens there are when it asks for one ({@link SnapshotRequest.screen}).
- * Slides opt into the editor's single-page thumbnail surface before it starts.
+ * `frameCapture` marks the page (`data-frame-capture="still"` on its root) before it starts: an editor then leaves out its bars
+ * and panels, and slides show their single-page thumbnail surface.
  */
 export async function snapshotPreview(request: SnapshotRequest, frameCapture = false): Promise<{ image: string; read: unknown; screens?: number }> {
   const chrome = findChrome();
@@ -356,7 +357,7 @@ async function capturePage(
     if (frameCapture) {
       await page.send('Page.addScriptToEvaluateOnNewDocument', {
         source: `if (window === window.top) document.addEventListener('readystatechange', () => {
-          document.documentElement?.setAttribute('data-frame-capture', '');
+          document.documentElement?.setAttribute('data-frame-capture', 'still');
         }, { once: true });`,
       });
     }

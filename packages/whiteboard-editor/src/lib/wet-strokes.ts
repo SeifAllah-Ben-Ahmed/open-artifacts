@@ -31,9 +31,11 @@ export function paintsWet({ brush, place, paused, capture, engine }: WetWay): bo
   return !paused || (place === 'drawing' && brush !== 'pencil');
 }
 
-/** True when the page is being captured frame by frame. */
+/** True when the page is being captured frame by frame. One still picture of it (`still`) can wait for its paint. */
 export function inFrameCapture(): boolean {
-  return typeof document !== 'undefined' && document.documentElement.hasAttribute('data-frame-capture');
+  if (typeof document === 'undefined') return false;
+  const capture = document.documentElement.getAttribute('data-frame-capture');
+  return capture !== null && capture !== 'still';
 }
 
 /** The fields a wet painting is made from. */

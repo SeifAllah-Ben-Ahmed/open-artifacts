@@ -2852,6 +2852,12 @@ export class Tools {
 
   // ---- ArtifactComments --------------------------------------------------------------------------------------------
 
+  /** How many comment threads of an artifact are open, for its card in chat: nothing counts as read by the agent. */
+  async openThreads(record: ArtifactRecord): Promise<number | null> {
+    const { threads } = await this.action(record, 'open-artifacts.comments.read', { all: false });
+    return Array.isArray(threads) ? threads.length : null;
+  }
+
   private async comments(args: ArtifactCommentsArgs, caller: SessionRef): Promise<ToolCallResult> {
     if (args.action === 'wait') {
       const key = sessionKeyOf(caller);

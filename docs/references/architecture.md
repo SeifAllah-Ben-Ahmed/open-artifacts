@@ -615,9 +615,14 @@ when its controller is released, another replaces it or the page reloads.
   - The model calls `ShowArtifact {url}`. In preview mode it points to `ui://open-artifacts/preview.html`
     (`packages/daemon/src/mcp-preview.ts`). The daemon also serves this card at the earlier `copilot.html`
     and `view.html` resource addresses for cached tool definitions. Only the card calls
-    `ArtifactPreview {url, page?, since?}` (`_meta.ui.visibility: ["app"]`) through `tools/call`. Refreshes and page
-    changes leave the agent's inbox and session ownership alone.
-    Local Chromium renders preview images. The type server resolves slide numbers
+    `ArtifactPreview {url, page?, since?, comments?, open?}` (`_meta.ui.visibility: ["app"]`) through `tools/call`. Refreshes
+    and page changes leave the agent's inbox and session ownership alone, and so does `comments: true`, which counts what
+    Send comments would ask the agent to read (`openThreads` in `tools.ts`, and the requests not taken yet).
+    `open` is Open in browser in the ChatGPT app: its cards may open `https:`, `codex:` and `codex-dev:` addresses only,
+    and it answers success for the others, so the card (`drops` in `mcp-preview.ts`, by `hostInfo.name`) has the daemon
+    open `view_url` plus a checked fragment through `DaemonOptions.browse`, never for the web connector (`chatgpt`).
+    Local Chromium renders preview images. The page has `data-frame-capture` on its root from before it starts
+    (`snapshotPreview`), and each editor's styles leave its bars, panels and selection out under it. The type server resolves slide numbers
     in presentation order (`packages/type-server/src/preview-slides.ts`) and the pages of the other types in
     `preview-pages.ts` (`previewPlaces`: a design's canvas and artboards in reading order, a whiteboard's pages, a film's
     scenes at their middle, tabs), each with the fragment that opens the editor there; a doc with one tab, a design system
@@ -628,7 +633,8 @@ when its controller is released, another replaces it or the page reloads.
     dashboard scripts. The browser link opens the full editor for comments and changes, or the library when `url`
     is absent.
   - The cards share one script, `cardKitJs` in `packages/protocol/src/mcp-card.ts` (no imports, so the host can serve it
-    too): MCP Apps over `postMessage` or ChatGPT's `window.openai`, language, theme, height, Send comments and the message
+    too): MCP Apps over `postMessage` or ChatGPT's `window.openai`, language, theme, height (with no scroll bar of the card's own:
+    beside one the picture is narrower, and the height it says would keep the bar), Send comments and the message
     to copy when it is refused, `ui/update-model-context`, `ui/set-view-state`. `packages/daemon/src/mcp-pane.ts` is the
     preview (picture, chart, pager) in both `mcp-preview.ts` and the live view, which shows it in the page's place when the
     page did not appear and the host has `serverTools`; so `ArtifactPreview` is listed for live clients too. The ChatGPT

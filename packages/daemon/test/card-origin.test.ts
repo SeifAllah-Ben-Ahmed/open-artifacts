@@ -371,9 +371,77 @@ describe('the preview card and the MCP App view', () => {
     assert.equal(failed.get('status').textContent, 'No artifact here.');
   });
 
+  it('the card keeps the picture\'s room while the first one loads, and only then', async () => {
+    const card = previewCard();
+    await card.connect();
+    card.host('ui/notifications/tool-result', result.params);
+    const status = card.get('status');
+    assert.deepEqual([status.hidden, status.classes.has('first')], [false, true]);
+    await card.answer('tools/call', { result: { structuredContent: PICTURE } });
+    assert.deepEqual([status.hidden, status.classes.has('first')], [true, false]);
+    const failed = previewCard();
+    await failed.connect();
+    failed.host('ui/notifications/tool-result', result.params);
+    await failed.answer('tools/call', { result: { isError: true, content: [] } });
+    assert.deepEqual([failed.get('status').hidden, failed.get('status').classes.has('first')], [false, false]);
+  });
+
+  it('Send comments spends no turn when there are none, and sends when there are or nobody knows', async () => {
+    const card = await shownCard();
+    card.click('send');
+    assert.deepEqual(asked(card).at(-1), { url: ARTIFACT.url, comments: true });
+    await card.answer('tools/call', { result: { structuredContent: { comments: 0 } } });
+    assert.deepEqual([card.get('send').textContent, card.get('send').disabled], ['No comments yet', true]);
+    assert.equal(card.sent('ui/message').length, 0);
+    card.fire(4000);
+    assert.deepEqual([card.get('send').textContent, card.get('send').disabled], ['Send comments', false]);
+
+    const answers = [
+      { result: { structuredContent: { comments: 2 } } },
+      // A daemon from before this, which knows no such question; one that cannot tell.
+      { result: { isError: true, content: [{ type: 'text', text: '{"error":{"code":"invalid_argument","message":"x"}}' }] } },
+      { result: { structuredContent: {} } },
+    ];
+    for (const [i, answer] of answers.entries()) {
+      card.click('send');
+      await card.answer('tools/call', answer);
+      assert.equal(card.sent('ui/message').length, i + 1);
+      await card.answer('ui/message', { result: {} });
+      assert.equal(card.get('send').textContent, 'Sent');
+      card.fire(4000);
+    }
+  });
+
+  it('the card has the daemon open the page where ChatGPT would drop its address, and offers it to copy when nothing opened', async () => {
+    const shown = async (view_url: string) => {
+      const card = previewCard();
+      await card.connect({ openLinks: {} }, {}, { name: 'chatgpt', version: '1', client_type: 'codex_desktop' });
+      card.host('ui/notifications/tool-result', { structuredContent: { ...ARTIFACT, view_url } });
+      await card.answer('tools/call', { result: { structuredContent: { ...PICTURE, count: 2, title: 'One', place: '#slide-~a' } } });
+      return card;
+    };
+    const card = await shown(ARTIFACT.view_url);
+    card.click('open');
+    assert.deepEqual(asked(card).at(-1), { url: ARTIFACT.url, open: '#slide-~a' });
+    await card.answer('tools/call', { result: { structuredContent: { opened: true } } });
+    assert.deepEqual([card.sent('ui/open-link').length, card.get('copy').hidden], [0, true]);
+    // No screen here, nothing may open, or a daemon from before this.
+    for (const answer of [{ structuredContent: { opened: false } }, { isError: true, content: [{ type: 'text', text: '{}' }] }]) {
+      card.click('open');
+      assert.equal(card.get('copy').hidden, true);
+      await card.answer('tools/call', { result: answer });
+      assert.deepEqual([card.get('copy').hidden, card.get('address').value], [false, `${ARTIFACT.view_url}#slide-~a`]);
+    }
+    // It opens a site's own address.
+    const site = await shown('https://site.example/a/art_1');
+    site.click('open');
+    assert.deepEqual([site.sent('ui/open-link').at(-1)!.params.url, asked(site).length], ['https://site.example/a/art_1#slide-~a', 1]);
+  });
+
   it('the card sends the comments, and offers the message to copy when the host refuses it', async () => {
     const card = await shownCard();
     card.click('send');
+    await card.answer('tools/call', { result: { structuredContent: { comments: 1 } } });
     await card.answer('ui/message', { error: { code: -32601, message: 'no' } });
     assert.deepEqual([card.get('copy').hidden, card.get('send').textContent], [false, 'Send comments']);
     assert.match(card.get('address').value, /art_1/);

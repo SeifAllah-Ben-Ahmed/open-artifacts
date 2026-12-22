@@ -47,7 +47,8 @@ the native tools. Only the card calls `ArtifactPreview`.
 
 - **Pages** turn with the buttons or arrow keys: a deck's slides, a design's canvas and then each artboard, a
   whiteboard's pages, a spreadsheet's or a doc's tabs, a film's scenes. A doc with one tab, a design system and a page go
-  by the screen, up to 20. **Open in browser** opens the current slide, artboard, page, tab or scene.
+  by the screen, up to 20. **Open in browser** opens the current slide, artboard, page, tab or scene. A picture shows the
+  artifact without the editor's bars; a doc keeps the comments beside its text.
 - **Data** lets you switch datasets and numeric columns or select a bar to inspect a value. The card checks the
   first 24 saved dataset declarations for local CSV, TSV or JSON files and shared tables. It shows up to six
   datasets, six numeric columns per dataset and the first 50 rows. The 256 KiB limit applies to each file or
@@ -56,14 +57,15 @@ the native tools. Only the card calls `ArtifactPreview`.
 - **Changes** show by themselves: while the card is on screen it asks whether the artifact changed (after 20 seconds,
   then less and less often, down to every 5 minutes) and takes a new picture only when it did. **Refresh** asks for one
   now.
-- **Send comments** asks you, in the conversation, to read the comments left on the page. Where the app takes no message
-  from a card, the card shows it to copy.
+- **Send comments** asks you, in the conversation, to read the comments left on the page. With no open comments the
+  button says **No comments yet** and sends nothing. Where the app takes no message from a card, the card shows it to copy.
 - **What is on screen** reaches you with the person's next message where the app supports it (`ui/update-model-context`):
   "this slide" is the one in that note. Apps that keep a card's state reopen it at the same page.
 
-Pictures need Chrome, Chromium or Edge on this computer; without one the card says so. For the full dashboard, editing or
-comments, choose **Open in browser**. With no `url`, the card offers to open the library in the browser. CLI clients
-without MCP Apps get neither preview tool.
+Pictures need Chrome, Chromium or Edge on this computer; without one the card says so. For the full dashboard, editing
+or comments, choose **Open in browser**. The ChatGPT app opens no page of this computer from a card, so there Open
+Artifacts opens it in the default browser itself; when nothing opens, the card shows the address to copy. With no `url`,
+the card offers to open the library in the browser. CLI clients without MCP Apps get neither preview tool.
 
 On a site ([remote MCP](connecting-agents.md#remote-mcp)) and in
 [ChatGPT](../plugins/chatgpt/README.md), `ShowArtifact {url}` shows a card of the artifact too: read-only pages from the

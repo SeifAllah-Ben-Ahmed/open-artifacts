@@ -108,8 +108,8 @@ export function bootCard(html: string, extra: Record<string, unknown> = {}) {
       await new Promise((resolve) => setImmediate(resolve));
     },
     /** Answers `ui/initialize`. */
-    async connect(hostCapabilities: unknown = {}, hostContext: unknown = {}) {
-      await this.answer('ui/initialize', { result: { protocolVersion: '2026-01-26', hostCapabilities, hostContext } });
+    async connect(hostCapabilities: unknown = {}, hostContext: unknown = {}, hostInfo?: unknown) {
+      await this.answer('ui/initialize', { result: { protocolVersion: '2026-01-26', hostCapabilities, hostContext, ...(hostInfo ? { hostInfo } : {}) } });
     },
     click: (id: string) => get(id).onclick?.(),
   };

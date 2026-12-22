@@ -167,6 +167,8 @@ It also opens `view_url` in the built-in browser when available and includes the
   Open the full dashboard for its own charts, scripts, live queries and filters.
 
 Choose **Open in browser** to edit or comment, even if local Chromium cannot render an image. Then **Send comments** on
-the card asks Codex to read them; if Codex does not take the message, the card shows it to copy. Codex uses its
-*Local URL open destination* setting. If opening the link fails, copy the address from the card.
+the card asks Codex to read them; if there are none, the button says **No comments yet**, and if Codex does not take the
+message, the card shows it to copy. The card's button opens your default browser: the app does not open this computer's
+addresses from a card, so Open Artifacts does. If nothing opens, copy the address from the card. Links in the
+conversation follow Codex's *Local URL open destination* setting.
 With no `url`, `ShowArtifact` offers to open the library. CLI sessions without MCP Apps use the page link.

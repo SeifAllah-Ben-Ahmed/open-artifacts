@@ -26,13 +26,18 @@ export const PREVIEW_SHOW = {
   _meta: { ui: { resourceUri: PREVIEW_VIEW.uri } },
 };
 
-/** The cards' own tool: `since` is the stamp of what a card shows, answered `{ unchanged: true }` while it still holds. */
+/**
+ * The cards' own tool: `since` is the stamp of what a card shows, answered `{ unchanged: true }` while it still holds;
+ * `comments` asks only how much there is for the agent to read, answered `{ comments: <number> }`; `open`, the fragment
+ * of the page shown (`''` for none), only opens the artifact there in this computer's browser, answered
+ * `{ opened: <boolean> }`, for a host that cannot open the address itself.
+ */
 export const PREVIEW_TOOL = {
   name: 'ArtifactPreview',
   description: 'Load a read-only preview, or one page of it, for the Open Artifacts card.',
   inputSchema: {
     type: 'object',
-    properties: { url: { type: 'string' }, page: { type: 'integer', minimum: 1 }, since: { type: 'string', maxLength: 64 } },
+    properties: { url: { type: 'string' }, page: { type: 'integer', minimum: 1 }, since: { type: 'string', maxLength: 64 }, comments: { type: 'boolean' }, open: { type: 'string', maxLength: 400 } },
     required: ['url'],
     additionalProperties: false,
   },
@@ -44,14 +49,21 @@ export interface PreviewRequest {
   url: string;
   page: number;
   since?: string;
+  comments?: true;
+  open?: string;
 }
+
+/** A place on a page as its address has it; it reaches a command line on Windows, so nothing else gets through. */
+const PLACE = /^(?:#[\w.~%:=/+!'()*-]{1,399})?$/;
 
 /** The arguments of an `ArtifactPreview` call, or null when they are not ones a card sends. */
 export function previewRequest(args: Record<string, unknown>): PreviewRequest | null {
-  const { url, page = 1, since, ...rest } = args;
+  const { url, page = 1, since, comments = false, open, ...rest } = args;
   if (typeof url !== 'string' || typeof page !== 'number' || !Number.isSafeInteger(page) || page < 1 || Object.keys(rest).length) return null;
   if (since !== undefined && (typeof since !== 'string' || since.length > 64)) return null;
-  return { url, page, ...(since ? { since } : {}) };
+  if (typeof comments !== 'boolean') return null;
+  if (open !== undefined && (typeof open !== 'string' || !PLACE.test(open))) return null;
+  return { url, page, ...(since ? { since } : {}), ...(comments ? { comments } : {}), ...(open !== undefined ? { open } : {}) };
 }
 
 /** The card, whose comments go to `agent`. */
@@ -134,13 +146,24 @@ heard['ui/notifications/tool-cancelled'] = () => {
   if (!data) pane.status(tr('Showing the artifact was cancelled.','显示作品的操作已取消。'));
 };
 $('refresh').onclick = pane.refresh;
-$('send').onclick = () => sendComments(data, messageRefused);
+/* How much there is for the agent to read; undefined when the daemon does not say. */
+const waitingComments = async () => (await ask('tools/call',{name:'ArtifactPreview',arguments:{url:data.url,comments:true}},5000)).structuredContent?.comments;
+$('send').onclick = () => sendComments(data, messageRefused, waitingComments);
 $('address').onclick = () => $('address').select();
+/* ChatGPT opens https addresses only. It drops a page of this computer and says that it opened, so the daemon opens it. */
+const drops = link => link.protocol === 'http:' && (host.ready ? host.info?.name === 'chatgpt' : !!window.openai);
+async function openHere(link) {
+  const reply = await ask('tools/call',{name:'ArtifactPreview',arguments:{url:data.url,open:link.hash}},5000).catch(() => null);
+  if (reply?.structuredContent?.opened) return;
+  linkRefused(link.href);
+  ask('ui/open-link',{url:link.href},5000).catch(() => {});
+}
 $('open').onclick = () => {
   const link = new URL(data.view_url);
   if (pane.place()) link.hash = pane.place();
   offerCopy('', null);
-  ask('ui/open-link',{url:link.href},5000).catch(() => linkRefused(link.href));
+  if (drops(link)) openHere(link);
+  else ask('ui/open-link',{url:link.href},5000).catch(() => linkRefused(link.href));
 };
 /* ChatGPT gives an app its result here as well. */
 const chatgptShows = () => { if (!host.ready && window.openai?.toolOutput) show(window.openai.toolOutput); };

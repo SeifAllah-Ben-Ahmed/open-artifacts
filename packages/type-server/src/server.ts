@@ -2478,7 +2478,7 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
     const charts = artifact.type === 'data' && artifact.db ? await previewData(artifact.db, artifact.store) : [];
     try {
       const { image, screens = 1 } = await withSnapshotPage(artifact, ({ url, ready }) =>
-        snapshotPreview({ url: url + hash, ready, width: 1100, height: 680, settleMs: 450, ...shot, ...(byScreen ? { screen: page } : {}) }));
+        snapshotPreview({ url: url + hash, ready, width: 1100, height: 680, settleMs: 450, ...shot, ...(byScreen ? { screen: page } : {}) }, true));
       const count = byScreen ? screens : places.length;
       return { image, ...(charts.length ? { charts } : {}), ...(count > 1 ? { page, count, ...(title ? { title } : {}), ...(place ? { place } : {}) } : {}) };
     } catch (error) {
@@ -3151,8 +3151,8 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
 
     // A page loaded for a snapshot must not change anything (its view context is not the person's).
     if (rel.startsWith('_api/') && snapshot && req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS') {
-      // The sheet reads both its workbook and chart projections with POST. Widget writes are refused for a viewer.
-      if (req.method === 'POST' && [SHEET_API.read, SHEET_API.widget, DOC_API.session, DOC_API.read, DOC_API.history, DOC_API.version].some(route => route === rel))
+      // Sheets and docs read with POST, their charts and other widgets too. What such a call would write is refused for a viewer.
+      if (req.method === 'POST' && [SHEET_API.read, SHEET_API.widget, DOC_API.session, DOC_API.read, DOC_API.call, DOC_API.history, DOC_API.version].some(route => route === rel))
         return handleApi(artifact, rel, req, res, url, { ...who, role: 'viewer' });
       req.resume();
       return sendJson(res, 200, { ok: true });

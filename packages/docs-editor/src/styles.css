@@ -247,3 +247,11 @@ body {
   font-family: var(--doc-sans);
   -webkit-font-smoothing: antialiased;
 }
+
+/* A picture of the doc, for a card in chat: its page and the comments beside it, without the bars. */
+html[data-frame-capture] :is([data-doc-top-bar], [data-doc-page-card], [data-doc-foot], [data-edge-lines], [data-tabs-aside]) {
+  display: none;
+}
+html[data-frame-capture] [data-tabs-mode] {
+  --doc-bar-height: 0px !important;
+}

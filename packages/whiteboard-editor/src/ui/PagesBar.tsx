@@ -114,6 +114,7 @@ export function PagesBar() {
   // While the list stays open beside the board, the board's view leaves room for it.
   const room = shown && !pops ? LIST_ROOM : 0;
   useLayoutEffect(() => {
+    if (document.documentElement.hasAttribute('data-frame-capture')) return;
     const camera = useCamera.getState();
     const left = Math.max(16, room);
     if (camera.insets.left !== left) camera.setInsets({ ...camera.insets, left });

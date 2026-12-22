@@ -36,7 +36,7 @@ viewer 两个都能用。Docs 和 Sheets 自己管版本（doc 用 `call read` �
 
 启用 MCP Apps 后，如果 `clientInfo.name` 是 `codex-mcp-client`（Codex 桌面应用）或 `github/autopilot`（GitHub Copilot 桌面应用），
 daemon 会提供只读卡片。请加载工具的 `_meta.ui.resourceUri` 指定的 `ui://open-artifacts/preview.html`。
-卡片通过 MCP `tools/call` 调用 `ArtifactPreview {url, page?, since?}`，获取某一页（从 1 开始）的图片或 Data 图表的数值。
+卡片通过 MCP `tools/call` 调用 `ArtifactPreview {url, page?, since?}`，获取某一页（从 1 开始）的图片或 Data 图表的数值；发送评论之前，用 `{url, comments: true}` 询问有没有评论。ChatGPT 应用（`hostInfo.name` 是 `chatgpt`）对本机的 `http:` 地址会回应 `ui/open-link`，却不打开；在那里卡片改为调用 `{url, open: "#page-p2"}`，由 daemon 用默认浏览器打开页面。
 请遵守 `_meta.ui.visibility: ["app"]` 声明，只向模型提供 `ShowArtifact`。
 卡片会链接到完整编辑器，供用户修改和评论。省略 `url` 时，链接指向作品库。为了兼容缓存的工具定义，
 此模式下 daemon 也接受旧地址 `ui://open-artifacts/copilot.html` 和 `ui://open-artifacts/view.html`。
@@ -50,6 +50,8 @@ daemon 会提供只读卡片。请加载工具的 `_meta.ui.resourceUri` 指定�
 | `title`、`place` | 这一页的名字，以及能让作品打开到这里的片段（`#slide-~intro`、`#page-p2`） |
 | `charts` | 仅 Data：已保存数据集的名字、标签和数列 |
 | `stamp` | 作品内容的标记；下次作为 `since` 传回，内容没变就只回答 `{unchanged: true, stamp}`，不生成图片 |
+| `comments` | 仅在传 `comments: true` 时返回，且只有这一项：未解决的评论串和还没被取走的请求共有多少；不知道时没有这一项 |
+| `opened` | 仅在传 `open`（`place` 那样的片段，或空字符串）时返回，且只有这一项：daemon 是否已在这台电脑的浏览器里打开页面 |
 
 失败时返回 `isError`，文本里有 `error.code`：`no_page`、`no_browser`（电脑上没有 Chrome、Chromium 或 Edge）、`unsupported`、`not_found`，或者 `unavailable`，只有最后一种值得重试。
 
@@ -57,11 +59,12 @@ daemon 会提供只读卡片。请加载工具的 `_meta.ui.resourceUri` 指定�
 
 | 你的应用 | 卡片 |
 | --- | --- |
-| 会回应 `ui/message`（不论是否声明） | **发送评论**发出一条消息，请 Agent 阅读评论。返回错误或 `isError: true` 时，改为显示这条消息供复制 |
+| 会回应 `ui/message`（不论是否声明） | **发送评论**发出一条消息，请 Agent 阅读评论；没有评论时，预览卡片不发消息。返回错误或 `isError: true` 时，改为显示这条消息供复制 |
 | `updateModelContext` | 发送用户正在看的内容：作品和页，或者数据集和列 |
 | `viewState` | 用 `ui/set-view-state` 保存当前页，再从 `hostContext.viewState` 回到那一页 |
 | 发送 `ui/notifications/tool-cancelled`，或带 `isError` 的工具结果 | 在作品的位置说明原因 |
 | `theme`、`locale` | 浅色或深色；`zh…` 用中文，其他用英文 |
+| `ui/notifications/size-changed` | 需要的高度一变就上报。卡片自己不显示滚动条，框架比它矮时仍可滚动 |
 
 `ShowArtifact` 不带参数也能打开，所以它的 `_meta.ui.entrypoints` 声明了 `global` 和 `thread` 两个入口。
 

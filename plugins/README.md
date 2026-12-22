@@ -702,8 +702,9 @@ told it may write the Open Artifacts folder. The whole of it, with what was meas
   tools when you enable `experimental.mcp_apps` and the plugin's `options.preview`.
   The agent calls `ShowArtifact {url}`. Only the card calls `ArtifactPreview`, for a picture of each page (slides,
   artboards, whiteboard pages, tabs, scenes, or a screen at a time) and for chart data; it takes a new one when the
-  artifact changed. **Send comments** asks the agent to read the comments, and shows the message to copy where the app
-  takes none. Use **Open in browser** for editing, comments and the full dashboard.
+  artifact changed. **Send comments** asks the agent to read the comments when there are any, and shows the message to
+  copy where the app takes none. Use **Open in browser** for editing, comments and the full dashboard; in the ChatGPT app, which
+  opens no page of this computer from a card, the daemon opens it.
   Clients that do not declare MCP Apps, including CLI sessions without a UI, get neither tool.
 - [VS Code local chat](copilot/README.md#vs-code-local-chat), [Grok Build's classic IDE](cursor/README.md#grok-build-3354)
   and [Antigravity](antigravity/README.md) can embed the live editor; an app that keeps the page out but passes the

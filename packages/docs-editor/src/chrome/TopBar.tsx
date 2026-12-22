@@ -83,7 +83,7 @@ export function TopBar(): ReactNode {
 
   if (framed) return <span className="sr-only" role="status">{spoken}</span>;
   return (
-    <header ref={blockTrackpadZoom} className="flex h-12 flex-none items-center gap-3 border-b border-chrome-line bg-chrome px-3">
+    <header ref={blockTrackpadZoom} data-doc-top-bar="" className="flex h-12 flex-none items-center gap-3 border-b border-chrome-line bg-chrome px-3">
       <DocTitle />
       <div className="flex-1" />
       <div className="text-xs text-chrome-muted" data-save-status={chip}>

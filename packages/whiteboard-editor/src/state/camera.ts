@@ -40,11 +40,17 @@ export function zoomRange(): { min: number; max: number } {
   return { min: MIN_ZOOM, max: MAX_ZOOM };
 }
 
+/** The room the bars over the board take; none in a picture of it, which leaves them out. */
+const chromeInsets = (): ViewportInsets =>
+  typeof document !== 'undefined' && document.documentElement.hasAttribute('data-frame-capture')
+    ? { top: 0, right: 0, bottom: 0, left: 0 }
+    : { top: 56, right: 16, bottom: 88, left: 16 };
+
 export const useCamera = create<CameraState>()((set, get) => ({
   camera: DEFAULT_CAMERA,
   width: 1,
   height: 1,
-  insets: { top: 56, right: 16, bottom: 88, left: 16 },
+  insets: chromeInsets(),
   pointer: null,
   setCamera(camera) {
     const { min, max } = zoomRange();

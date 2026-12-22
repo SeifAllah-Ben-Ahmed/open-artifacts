@@ -150,3 +150,8 @@ body,
     box-shadow: var(--dc-card-shadow);
   }
 }
+
+/* A picture of the canvas, for a card in chat: the artboards without the tools around them. */
+html[data-frame-capture] :is([data-focus-region="top"], [data-canvas-tools], [data-board-actions]) {
+  display: none;
+}

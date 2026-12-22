@@ -22,6 +22,8 @@ nav button,#pane button,#pane select{font:inherit;color:inherit;background:var(-
 #caption{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #caption,#status,#total{color:var(--muted)}
 #status{padding:14px;text-align:center;overflow-wrap:anywhere}
+/* The room of the picture to come, so that the conversation does not move when it does. */
+#status.first{display:grid;place-items:center;aspect-ratio:1100/680;max-height:430px}
 #status,#image,#plot,#pager{border-top:1px solid var(--edge)}
 #status,#image{background:var(--sub)}
 #image{display:block;width:100%;max-height:430px;object-fit:contain}
@@ -80,9 +82,10 @@ function previewPane({shown, failed, busy}) {
   let wait = WATCH_MS, watchTimer = 0, asked = 0, misses = 0, onScreen = true, wanted = null, tables = null;
   const pages = new Map();
 
-  function status(text) {
+  function status(text, first) {
     $('status').textContent = text;
     $('status').hidden = !text;
+    $('status').classList.toggle('first', !!first);
   }
   /* Only a passing failure is worth a refresh. */
   function why(code) {
@@ -219,7 +222,7 @@ function previewPane({shown, failed, busy}) {
     clearTimeout(watchTimer);
     controls();
     // Keep the pager in place while the next image loads.
-    status($('image').hidden && $('plot').hidden ? tr('Loading preview…','正在加载预览…') : '');
+    status($('image').hidden && $('plot').hidden ? tr('Loading preview…','正在加载预览…') : '', true);
     try {
       let result = pages.get(number);
       if (!result) {

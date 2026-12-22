@@ -601,3 +601,6 @@ html[data-dash-comment-layer] #dash-root * {
 :where(#dash-root:not([data-page-direction])) :where(h1, h2, h3, h4, p, figcaption):dir(ltr):where(:not([dir], #dash-root [dir] *, li *, td *, th *)) {
   unicode-bidi: plaintext;
 }
+
+/* A picture of the dashboard, for a card in chat: the page without its toolbar. */
+html[data-frame-capture] .dash-toolbar { display: none; }

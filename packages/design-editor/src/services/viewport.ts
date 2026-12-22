@@ -71,6 +71,9 @@ export function fitRect(rect: Rect, margin = 64, maxZoom = 1, top = 0, bottom = 
   };
 }
 
+/** A picture is being taken of the canvas, without the tools over it. */
+const inCapture = (): boolean => typeof document !== 'undefined' && document.documentElement.hasAttribute('data-frame-capture');
+
 /** Fits the current page (in Prototype view: its screen). */
 export function zoomToFit(): void {
   const { canvas } = useDocument.getState();
@@ -81,7 +84,7 @@ export function zoomToFit(): void {
     return;
   }
   const rect = unionRect(pageRects(canvas, view.page));
-  if (rect) view.setCamera(fitRect(rect, 48, 2, toolbarInset(), footInset()));
+  if (rect) view.setCamera(inCapture() ? fitRect(rect, 32, 2) : fitRect(rect, 48, 2, toolbarInset(), footInset()));
   else view.setCamera({ x: viewportSize.width / 2, y: viewportSize.height / 2, zoom: 1 });
 }
 

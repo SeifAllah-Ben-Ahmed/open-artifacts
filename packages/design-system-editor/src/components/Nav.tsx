@@ -128,7 +128,7 @@ export function Nav() {
   const close = () => setExpanded(false);
 
   return (
-    <nav aria-label={uiText('Sections')} className="relative z-20 flex shrink-0 flex-col border-b border-line bg-surface md:w-60 md:border-r md:border-b-0">
+    <nav data-system-sections="" aria-label={uiText('Sections')} className="relative z-20 flex shrink-0 flex-col border-b border-line bg-surface md:w-60 md:border-r md:border-b-0">
       <div className="flex items-center">
         <button className="ml-2 rounded border border-line px-2 py-1 text-sm md:hidden" aria-controls={listId} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{uiText('Sections')}</button>
         <div className="relative flex-1 p-2">

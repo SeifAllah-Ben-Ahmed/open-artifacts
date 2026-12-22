@@ -179,7 +179,7 @@ export async function handleMcp(
     version: string;
     /** The client shows MCP Apps ({@link MCP_HEADERS}`.ui`); `initialize` also reads it from the client's capabilities. */
     ui?: McpAppMode;
-    preview?: (request: PreviewRequest) => Promise<ToolCallResult>;
+    preview?: (request: PreviewRequest, caller: SessionRef) => Promise<ToolCallResult>;
     /** The daemon's origin, which the MCP App's view frames. */
     origin?: string;
     /** The event hub: revision 2026-07-28 is served, with the Events extension. */
@@ -212,8 +212,8 @@ export async function handleMcp(
       // A card refresh must not mark the artifact as touched or consume the agent's pending messages.
       if (cards && name === PREVIEW_TOOL.name && context.preview) {
         const request = previewRequest(args);
-        if (!request) return { error: { code: 'invalid_argument', message: 'Expected an artifact URL, an optional positive page number and the stamp of the preview shown.' } };
-        return context.preview(request);
+        if (!request) return { error: { code: 'invalid_argument', message: 'Expected an artifact URL, an optional positive page number, the stamp of the preview shown, and whether to count comments or where to open it instead.' } };
+        return context.preview(request, caller);
       }
       // A client that takes the Events extension gets feedback as events: its tool results leave it out.
       const asEvents = !!events && declaresExtension((meta as Record<string, unknown>)[MCP_META.clientCapabilities], MCP_EVENTS_EXTENSION);

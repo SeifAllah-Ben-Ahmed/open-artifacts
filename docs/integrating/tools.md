@@ -45,9 +45,11 @@ within 3 seconds, the view points to the address to copy.
 With MCP Apps enabled, `clientInfo.name` selects a read-only card for `codex-mcp-client` (Codex Desktop) and
 `github/autopilot` (GitHub Copilot desktop app). Read `ui://open-artifacts/preview.html` from the tool's
 `_meta.ui.resourceUri`. The card uses MCP `tools/call` to call `ArtifactPreview {url, page?, since?}` for an image of a
-page (numbered from 1) or Data chart values. Honor `_meta.ui.visibility: ["app"]` and expose only
-`ShowArtifact` to the model. The card links to the full editor for changes and comments, or to
-the library if `url` is omitted. In this mode, the daemon also accepts the earlier
+page (numbered from 1) or Data chart values, and `{url, comments: true}` before it sends the comments. In the ChatGPT
+app (`hostInfo.name` is `chatgpt`), which answers `ui/open-link` for this computer's `http:` addresses and opens none,
+it calls `{url, open: "#page-p2"}` instead, and the daemon opens the page in the default browser. Honor
+`_meta.ui.visibility: ["app"]` and expose only `ShowArtifact` to the model. The card links to the full editor for
+changes and comments, or to the library if `url` is omitted. In this mode, the daemon also accepts the earlier
 `ui://open-artifacts/copilot.html` and `ui://open-artifacts/view.html` addresses for cached tool definitions.
 
 `ArtifactPreview` answers in `structuredContent`:
@@ -59,6 +61,8 @@ the library if `url` is omitted. In this mode, the daemon also accepts the earli
 | `title`, `place` | the page's name, and the fragment that opens the artifact there (`#slide-~intro`, `#page-p2`) |
 | `charts` | Data only: the saved datasets' names, labels and series |
 | `stamp` | what the artifact's content was; pass it as `since` and an unchanged artifact answers `{unchanged: true, stamp}` with no picture taken |
+| `comments` | only for `comments: true`, and then alone: how many open comment threads and requests not taken yet there are; absent when that is not known |
+| `opened` | only for `open` (a fragment as in `place`, or empty), and then alone: whether the daemon opened the page in this computer's browser |
 
 A failure is `isError` with `error.code` in its text: `no_page`, `no_browser` (no Chrome, Chromium or Edge on the
 computer), `unsupported`, `not_found`, or `unavailable`, the only one worth a retry.
@@ -67,11 +71,12 @@ Both cards use what your app declares in `hostCapabilities` and `hostContext`:
 
 | Your app | The card |
 | --- | --- |
-| answers `ui/message` (declared or not) | **Send comments** posts a message asking the agent to read them. An error or `isError: true` shows the message to copy instead |
+| answers `ui/message` (declared or not) | **Send comments** posts a message asking the agent to read them; the preview card posts none when there are no comments. An error or `isError: true` shows the message to copy instead |
 | `updateModelContext` | sends what the person is looking at: the artifact and its page, or the dataset and column |
 | `viewState` | keeps the page with `ui/set-view-state` and returns to it from `hostContext.viewState` |
 | sends `ui/notifications/tool-cancelled`, or a tool result with `isError` | says so in place of the artifact |
 | `theme`, `locale` | light or dark; Chinese for `zh…`, English otherwise |
+| `ui/notifications/size-changed` | says the height it needs whenever that changes. It shows no scroll bar of its own, and scrolls when your frame is shorter |
 
 `ShowArtifact` can be opened without arguments, so its `_meta.ui.entrypoints` offers it as `global` and `thread`.
 
