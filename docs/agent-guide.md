@@ -36,22 +36,38 @@ The card can embed the live page in [VS Code local chat](../plugins/copilot/READ
 Agents Window, share `view_url` because only the tool call appears. Antigravity's left sidebar and side-pane `+` menu open
 the same library as DSH and Desktop. Choose a type to create an artifact or a card to open one in place. The home
 icon returns to the library and the title menu offers **Open in browser**. If the host blocks the frame, the card
-offers **Open in browser** and the address to copy.
+shows pictures of the artifact's pages in its place when the host lets it call tools, with **Open in browser**; otherwise
+it offers **Open in browser** and the address to copy.
 
 In [Claude Desktop](../plugins/claude-code/README.md#claude-desktop), [Codex Desktop](../plugins/codex/README.md#the-card-in-the-conversation)
 and the [GitHub Copilot desktop app](../plugins/copilot/README.md#github-copilot-desktop-app), `ShowArtifact {url}`
 shows a read-only preview. In [OpenCode Desktop](../plugins/opencode/README.md#optional-preview-cards-in-opencode-desktop),
 enable `experimental.mcp_apps` and the plugin's `options.preview` to use `open_artifacts_ShowArtifact {url}` alongside
-the native tools. Only the card calls `ArtifactPreview`. Choose **Refresh** to see changes.
+the native tools. Only the card calls `ArtifactPreview`.
 
-- **Slides** supports paging with buttons or arrow keys. **Open in browser** opens the current slide.
+- **Pages** turn with the buttons or arrow keys: a deck's slides, a design's canvas and then each artboard, a
+  whiteboard's pages, a spreadsheet's or a doc's tabs, a film's scenes. A doc with one tab, a design system and a page go
+  by the screen, up to 20. **Open in browser** opens the current slide, artboard, page, tab or scene.
 - **Data** lets you switch datasets and numeric columns or select a bar to inspect a value. The card checks the
   first 24 saved dataset declarations for local CSV, TSV or JSON files and shared tables. It shows up to six
   datasets, six numeric columns per dataset and the first 50 rows. The 256 KiB limit applies to each file or
   the first 50 rows of each shared table.
 
-For the full dashboard, editing or comments, choose **Open in browser**. With no `url`, the card offers to open
-the library in the browser. CLI clients without MCP Apps get neither preview tool.
+- **Changes** show by themselves: while the card is on screen it asks whether the artifact changed (after 20 seconds,
+  then less and less often, down to every 5 minutes) and takes a new picture only when it did. **Refresh** asks for one
+  now.
+- **Send comments** asks you, in the conversation, to read the comments left on the page. Where the app takes no message
+  from a card, the card shows it to copy.
+- **What is on screen** reaches you with the person's next message where the app supports it (`ui/update-model-context`):
+  "this slide" is the one in that note. Apps that keep a card's state reopen it at the same page.
+
+Pictures need Chrome, Chromium or Edge on this computer; without one the card says so. For the full dashboard, editing or
+comments, choose **Open in browser**. With no `url`, the card offers to open the library in the browser. CLI clients
+without MCP Apps get neither preview tool.
+
+On a site ([remote MCP](connecting-agents.md#remote-mcp)) and in
+[ChatGPT](../plugins/chatgpt/README.md), `ShowArtifact {url}` shows a card of the artifact too: read-only pages from the
+site, or the same pictures as above from the connector.
 
 ### B. CLI fallback (any agent without MCP tools)
 

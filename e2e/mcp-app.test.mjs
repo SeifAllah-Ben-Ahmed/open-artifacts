@@ -10,7 +10,8 @@
 //
 // The desktop hosts use the same preview card. Codex filters out HTTP frame origins, Copilot and Claude block
 // child frames, and OpenCode uses a sandboxed srcdoc with an opaque origin. The host answers ArtifactPreview
-// from fixtures for UI checks. A separate test calls the real tool.
+// from fixtures for UI checks. A separate test calls the real tool (and mcp-card-pages.test.mjs, for every type).
+// The generic view gets the same pictures from a host that passes tool calls on (`pictures`), where it keeps the page out.
 // `?csp=codex-live` exercises the generic view's fallback under the same restrictions as Codex Desktop.
 //
 import assert from 'node:assert/strict';
@@ -93,12 +94,19 @@ const PREVIEWS = {
     ],
   }],
 };
+/** The generic view's pictures. */
+const PICTURES = [
+  { image: PIXEL, page: 1, count: 2, title: 'First', place: '#first' },
+  { image: PIXEL, page: 2, count: 2, title: 'Second', place: '#second' },
+];
 
 /**
  * The host page: frames the view from `viewOrigin` and answers it as an MCP Apps host. `links`: how it answers
- * `ui/open-link` — `ok`, `error` (`isError`), `silent` (never), `none` (it offers no `openLinks`).
+ * `ui/open-link` — `ok`, `error` (`isError`), `silent` (never), `none` (it offers no `openLinks`). `how`, the rest of what
+ * it does: `pictures` (passes ArtifactPreview on), `message` (`refused`: answers `isError`; `undeclared`: takes it, and
+ * does not say so in its capabilities), `result` (an answer of ShowArtifact in place of the artifact) and `cancelled`.
  */
-function hostPage(viewOrigin, result, links, csp, card) {
+function hostPage(viewOrigin, result, links, csp, card, how = {}) {
   const desktop = Object.hasOwn(DESKTOPS, csp);
   const opencode = csp === 'opencode';
   const frame = opencode
@@ -110,7 +118,7 @@ function hostPage(viewOrigin, result, links, csp, card) {
 <script>
 const LINKS = ${inScript(links)}, RESULT = ${inScript(result)};
 const OPENCODE = ${opencode};
-const previews = ${inScript(desktop ? PREVIEWS[result.type] ?? [] : null)};
+const previews = ${inScript(desktop ? PREVIEWS[result.type] ?? [] : how.pictures ? PICTURES : null)}, HOW = ${inScript(how)};
 window.calls = [];
 window.opened = [];
 window.sent = [];
@@ -126,14 +134,15 @@ addEventListener('message', (e) => {
     const hostContext = { theme: 'light', locale: 'en-US', displayMode: 'inline', availableDisplayModes: ['inline'] };
     const hostCapabilities = OPENCODE
       ? { serverResources: {}, logging: {}, sandbox: { permissions: {}, csp: ${inScript(opencode ? card._meta.ui.csp : {})} } }
-      : { message: {} };
+      : HOW.message === 'undeclared' ? {} : { message: {} };
     if (OPENCODE) Object.assign(hostContext, { platform: 'desktop', containerDimensions: { maxHeight: 640 } });
     if (LINKS !== 'none') hostCapabilities.openLinks = {};
     if (previews) hostCapabilities.serverTools = {};
     reply({ result: { protocolVersion: m.params.protocolVersion, hostInfo, hostCapabilities, hostContext } });
   } else if (m.method === 'ui/notifications/initialized') {
     if (OPENCODE) view.contentWindow.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/tool-input', params: { arguments: RESULT.url ? { url: RESULT.url } : {} } }, '*');
-    view.contentWindow.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { content: [], structuredContent: RESULT } }, '*');
+    if (HOW.cancelled) view.contentWindow.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/tool-cancelled', params: { reason: 'stopped' } }, '*');
+    else view.contentWindow.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: HOW.result || { content: [], structuredContent: RESULT } }, '*');
   } else if (OPENCODE && m.method === 'ui/notifications/size-changed') {
     view.style.height = Math.min(640, Math.max(0, Math.ceil(m.params.height))) + 'px';
   } else if (OPENCODE && ['ui/message', 'ui/update-model-context'].includes(m.method)) {
@@ -146,7 +155,7 @@ addEventListener('message', (e) => {
     else reply({ error: { code: -32602, message: 'Unexpected preview request' } });
   } else if (m.method === 'ui/message') {
     window.sent.push(m.params.content.map((c) => c.text).join(''));
-    reply({ result: {} });
+    reply({ result: HOW.message === 'refused' ? { isError: true } : {} });
   } else if (m.method === 'ui/open-link') {
     window.opened.push(m.params.url);
     if (LINKS === 'ok') reply({ result: {} });
@@ -234,10 +243,10 @@ describe('the MCP App view in a host on a public address', { skip: skip() }, () 
 
   /**
    * Opens the host page. `csp` selects the desktop preview or a restricted generic view.
-   * `show` selects the artifact, with `library` for ShowArtifact's result without a URL.
+   * `show` selects the artifact, with `library` for ShowArtifact's result without a URL. `how`: see hostPage.
    */
-  function openHost(links, ready, ignore = [], csp = '', show = '') {
-    return ctx.browser.load(`${ctx.hostOrigin}/host?links=${links}${csp ? `&csp=${csp}` : ''}${show ? `&show=${show}` : ''}`, { ready, ignore: [/favicon\.ico/, ...ignore], settle: 200 });
+  function openHost(links, ready, ignore = [], csp = '', show = '', how = null) {
+    return ctx.browser.load(`${ctx.hostOrigin}/host?links=${links}${csp ? `&csp=${csp}` : ''}${show ? `&show=${show}` : ''}${how ? `&how=${encodeURIComponent(JSON.stringify(how))}` : ''}`, { ready, ignore: [/favicon\.ico/, ...ignore], settle: 200 });
   }
 
   /** The view's bar: whether it shows, its title, and whether its Library button shows. */
@@ -301,12 +310,15 @@ describe('the MCP App view in a host on a public address', { skip: skip() }, () 
     };
     const live = await rpc('tools/list', {});
     assert.equal(live.tools.find(tool => tool.name === 'ShowArtifact')?._meta?.ui?.resourceUri, 'ui://open-artifacts/view.html');
-    assert.ok(!live.tools.some(tool => tool.name === 'ArtifactPreview'));
+    // Offered to the live view too: it shows the picture where the app keeps the page out.
+    assert.deepEqual(live.tools.find(tool => tool.name === 'ArtifactPreview')?._meta?.ui?.visibility, ['app']);
     ctx.view = (await rpc('resources/read', { uri: 'ui://open-artifacts/view.html' })).contents[0];
     const shown = await rpc('tools/call', { name: 'ShowArtifact', arguments: { url: `open-artifacts://artifact/${id}` } });
     assert.equal(shown.isError, false);
     ctx.result = shown.structuredContent;
     assert.equal(ctx.result.view_url, `${ctx.daemon.origin}/a/${id}`);
+    ctx.missing = await rpc('tools/call', { name: 'ShowArtifact', arguments: { url: 'open-artifacts://artifact/art_0000000000000000000000' } });
+    assert.equal(ctx.missing.isError, true);
     // Launched from an app's sidebar or side pane: no url, the library.
     const library = await rpc('tools/call', { name: 'ShowArtifact', arguments: {} });
     assert.equal(library.isError, false);
@@ -365,7 +377,7 @@ describe('the MCP App view in a host on a public address', { skip: skip() }, () 
       const show = url.searchParams.get('show');
       const desktop = ctx.desktops.get(mode);
       const result = desktop?.cards[show] ?? (show === 'library' ? ctx.library : ctx.result);
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(hostPage(ctx.viewOrigin, result, url.searchParams.get('links') ?? 'ok', mode, desktop?.view));
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(hostPage(ctx.viewOrigin, result, url.searchParams.get('links') ?? 'ok', mode, desktop?.view, JSON.parse(url.searchParams.get('how') ?? '{}')));
     });
     ctx.hostOrigin = `http://127.0.0.1:${hostServer.address().port}`;
     ctx.servers = [viewServer, hostServer];
@@ -487,6 +499,27 @@ describe('the MCP App view in a host on a public address', { skip: skip() }, () 
     }
   });
 
+  onEachDesktop('sends the comments, or offers the message to copy where the app takes none', async harness => {
+    const page = await openHost('ok', imageReady, [], harness, 'slides');
+    try {
+      await clickInView(page, 'send');
+      if (harness === 'opencode') {
+        assert.ok(await page.waitFor(`${IN_VIEW} && document.getElementById('address').getClientRects().length > 0`, 5000), 'the refused message is not offered');
+        const offered = (await page.evaluateAll(`${IN_VIEW} ? [document.getElementById('address').value, document.getElementById('send').textContent] : undefined`)).find(Boolean);
+        assert.ok(offered[0].includes(ctx.desktops.get(harness).cards.slides.url), offered[0]);
+        assert.equal(offered[1], 'Send comments');
+      } else {
+        assert.ok(await page.waitFor(`${IN_VIEW} && document.getElementById('send').textContent === 'Sent'`, 5000));
+        const sent = await page.evaluate('window.sent');
+        assert.equal(sent.length, 1);
+        assert.ok(sent[0].includes(ctx.desktops.get(harness).cards.slides.url), sent[0]);
+      }
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
   onEachDesktop('offers the library link without fetching a preview and shows the address if opening fails', async harness => {
     const page = await openHost('error', `${IN_VIEW} && document.getElementById('open')?.getClientRects().length > 0`, [], harness, 'library');
     try {
@@ -597,6 +630,81 @@ describe('the MCP App view in a host on a public address', { skip: skip() }, () 
       await page.close();
     }
   });
+
+  it('shows a picture of the artifact where the host keeps the page out, and the page itself on Retry once allowed', T, async () => {
+    const inPicture = `${imageReady} && document.body.classList.contains('preview') && document.getElementById('image').getClientRects().length > 0`;
+    await permit('denied');
+    let page = await openHost('ok', inPicture, BLOCKED, '', '', { pictures: true });
+    try {
+      let state = await viewState(page);
+      assert.match(state.why, /picture/);
+      assert.deepEqual([state.notice, state.retry, state.where, state.close], [true, true, false, false]);
+      await clickInView(page, 'next');
+      assert.ok(await page.waitFor(`${inPicture} && document.getElementById('position').textContent.trim() === '2 / 2'`, 5000));
+      await clickInView(page, 'open');
+      assert.ok(await page.waitFor('window.opened.length === 1', 5000));
+      assert.deepEqual(await page.evaluate('window.opened'), [`${ctx.result.view_url}#second`]);
+
+      await permit('granted');
+      await clickInView(page, 'retry');
+      assert.ok(await page.waitFor(IN_PAGE, 20000), 'Retry did not show the page');
+      assert.ok(await page.waitFor(`${IN_VIEW} && !document.body.classList.contains('preview') && document.getElementById('notice').hidden`, 5000), 'the picture stayed over the page');
+      await assertFrameFills(page, 'after the picture');
+    } finally {
+      await page.close();
+    }
+    // A policy that refuses the frame: the picture at once, and no Retry.
+    page = await openHost('ok', inPicture, REFUSED, 'codex-live', '', { pictures: true });
+    try {
+      const state = await viewState(page);
+      assert.match(state.why, /picture/);
+      assert.deepEqual([state.blocked, state.retry, state.where], [true, false, false]);
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('says that showing the artifact failed or was cancelled', T, async () => {
+    const reason = JSON.parse(ctx.missing.content[0].text).error.message;
+    for (const [how, said] of [[{ result: ctx.missing }, reason], [{ cancelled: true }, 'cancelled']]) {
+      const page = await openHost('ok', `${IN_VIEW} && !document.getElementById('meta').textContent.startsWith('Loading')`, [], '', '', how);
+      try {
+        assert.ok((await viewMeta(page)).includes(said), `${await viewMeta(page)} does not say: ${said}`);
+        assert.deepEqual(page.problems, []);
+      } finally {
+        await page.close();
+      }
+    }
+  });
+
+  it('offers the message to copy when the host refuses it, and sends it where the host does not declare messages', T, async () => {
+    await permit('granted');
+    const label = `${IN_VIEW} ? document.getElementById('send').textContent : undefined`;
+    let page = await openHost('ok', IN_PAGE, [], '', '', { message: 'refused' });
+    try {
+      await clickInView(page, 'send');
+      assert.ok(await page.waitFor(`${IN_VIEW} && !document.getElementById('notice').hidden`, 5000), 'the refused message is not offered');
+      const state = await viewState(page);
+      assert.equal(state.addr, (await page.evaluate('window.sent'))[0]);
+      assert.deepEqual([state.where, state.close, state.retry], [true, true, false]);
+      assert.equal((await page.evaluateAll(label)).find(Boolean), 'Send comments', 'it says Sent');
+      await clickInView(page, 'close');
+      assert.ok(await page.waitFor(`${IN_VIEW} && document.getElementById('notice').hidden`, 3000));
+      assert.ok(await pageShows(page));
+    } finally {
+      await page.close();
+    }
+    page = await openHost('ok', IN_PAGE, [], '', '', { message: 'undeclared' });
+    try {
+      await clickInView(page, 'send');
+      assert.ok(await page.waitFor(`${IN_VIEW} && document.getElementById('send').textContent === 'Sent'`, 5000));
+      assert.equal((await page.evaluate('window.sent')).length, 1);
+    } finally {
+      await page.close();
+    }
+  });
+
   it('shows the library page from a sidebar, opens an artifact in the view, goes back, and makes one from the Templates shelf', { ...T, skip: LIBRARY_BUILT ? false : 'the library page is not built (npm run build)' }, async () => {
     assert.equal(ctx.library.view_url, `${ctx.daemon.origin}/_open-artifacts/home/library/`);
     await permit('granted');

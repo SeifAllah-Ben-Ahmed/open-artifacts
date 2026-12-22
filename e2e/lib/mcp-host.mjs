@@ -68,7 +68,9 @@ function request(method, params) {
     params: { ...params, _meta: { 'io.modelcontextprotocol/protocolVersion': MCP_VERSION, 'io.modelcontextprotocol/clientCapabilities': { extensions: { [EVENTS_EXTENSION]: {} } }, 'io.modelcontextprotocol/clientInfo': { name: 'e2e', version: '1' } } },
   };
   const headers = { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': MCP_VERSION, 'Mcp-Method': method };
-  if (typeof params.name === 'string') headers['Mcp-Name'] = params.name;
+  // A tool's or an event's name, a resource's address.
+  const named = params.name ?? params.uri;
+  if (typeof named === 'string') headers['Mcp-Name'] = named;
   return { message, headers };
 }
 

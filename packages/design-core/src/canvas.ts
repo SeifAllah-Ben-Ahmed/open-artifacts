@@ -449,6 +449,28 @@ export function boardsOnPage(canvas: Canvas, page: string | null): string[] {
   return canvas.order.filter((path) => page === null || pageOf(canvas, canvas.boards[path]!) === page);
 }
 
+/** Artboards top to bottom in rows, each row left to right (a row: those starting above the middle of its first). */
+export function readingOrder(canvas: Canvas, paths: readonly string[]): string[] {
+  return readingRows(paths, path => canvas.boards[path]!);
+}
+
+/** The same order for a page that mixes artboards and annotations. */
+export function readingRows<T>(items: readonly T[], rect: (item: T) => { x: number; y: number; h: number }): T[] {
+  const sorted = [...items].sort((a, b) => rect(a).y - rect(b).y || rect(a).x - rect(b).x);
+  const out: T[] = [], row: T[] = [];
+  const flush = () => {
+    out.push(...row.sort((a, b) => rect(a).x - rect(b).x));
+    row.length = 0;
+  };
+  for (const item of sorted) {
+    const first = row.length ? rect(row[0]!) : undefined;
+    if (first && rect(item).y >= first.y + first.h / 2) flush();
+    row.push(item);
+  }
+  flush();
+  return out;
+}
+
 /**
  * Restacks artboards: `order` is their stacking order, back to front on each
  * page. One step moves each past the next artboard on its page that is not

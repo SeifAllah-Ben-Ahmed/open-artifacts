@@ -2,18 +2,21 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { base64urlDecode, base64urlEncode } from '../src/core/crypto.ts';
 import {
-  PAGE_TOKEN_API_GRACE_SECONDS,
-  PAGE_TOKEN_TTL_SECONDS,
-  SNAPSHOT_TOKEN_TTL_SECONDS,
   artifactOfContentHost,
+  CARD_TOKEN_TTL_SECONDS,
+  cardTokenClaims,
   checkPageToken,
   contentOriginOf,
+  PAGE_TOKEN_API_GRACE_SECONDS,
+  PAGE_TOKEN_TTL_SECONDS,
   pageTokenClaims,
   principalClaims,
   signPageToken,
+  SNAPSHOT_TOKEN_TTL_SECONDS,
+  snapshotOf,
   snapshotTokenClaims,
-  verifyPageToken,
   type PageTokenClaims,
+  verifyPageToken,
 } from '../src/core/page-token.ts';
 import type { Principal } from '../src/core/types.ts';
 
@@ -113,6 +116,14 @@ test('a snapshot token is a viewer for five minutes, marked `s`, with no api gra
   assert.equal((await verifyPageToken(await signPageToken({ ...claims, v: 4 }, KEYS), KEYS))?.v, undefined, 'a person\'s page is never of a version');
   assert.equal(await verifyPageToken(await forge({ ...claims, v: 4 }), KEYS), null);
   for (const v of [0, 1.5, '4']) assert.equal(await verifyPageToken(await forge({ ...snap, v }), KEYS), null, JSON.stringify(v));
+  // A chat card's: `c` last, half an hour at most; never on a person's token, nor with a version.
+  const ofCard = cardTokenClaims({ artifact: ID, principal: agent, grantsVersion: 3, epoch: 1, now: NOW });
+  assert.equal(ofCard.exp, Math.floor(NOW.getTime() / 1000) + CARD_TOKEN_TTL_SECONDS);
+  assert.equal(cardTokenClaims({ artifact: ID, principal: agent, grantsVersion: 3, epoch: 1, now: NOW, ttlSeconds: 1e9 }).exp, ofCard.exp);
+  assert.deepEqual(await verifyPageToken(await signPageToken(ofCard, KEYS), KEYS), ofCard);
+  assert.deepEqual([snapshotOf(ofCard).framed, snapshotOf(snap).framed, snapshotOf(ofVersion)], [true, undefined, { until: ofVersion.exp * 1000, at: 4 }]);
+  assert.equal((await verifyPageToken(await signPageToken({ ...claims, c: 1 }, KEYS), KEYS))?.c, undefined);
+  for (const odd of [{ ...claims, c: 1 }, { ...ofCard, c: 2 }, { ...ofCard, v: 4 }, { ...ofCard, r: 'editor' }]) assert.equal(await verifyPageToken(await forge(odd), KEYS), null);
   // No grace: an api call stops at exp like the page.
   const at = (seconds: number): Date => new Date(snap.exp * 1000 + seconds * 1000);
   for (const use of ['document', 'socket', 'api'] as const) {

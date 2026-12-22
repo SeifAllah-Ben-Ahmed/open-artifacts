@@ -45,6 +45,9 @@ import {
   PUBLISH_FILES_FIX,
   publishFilesOfList,
   ANNOTATION_DIR,
+  CARD_PAGE_META,
+  INLINE_VIEW_FRAGMENT,
+  type CardPage,
   findCommentThread,
   HISTORY_ACTIONS,
   requestBlock,
@@ -86,7 +89,7 @@ import { principalRef } from '../authz/access.ts';
 import { mayDownloadSiteType, mayListSiteType, SiteTypes, type SiteTypeRow } from '../catalog/site-types.ts';
 import { base64urlDecode, base64urlEncode, sha256Hex } from '../crypto.ts';
 import { httpError, type BaseCtx } from '../http.ts';
-import { contentOriginOf, signPageToken, snapshotTokenClaims, SNAPSHOT_TOKEN_TTL_SECONDS } from '../page-token.ts';
+import { cardTokenClaims, contentOriginOf, signPageToken, snapshotTokenClaims, SNAPSHOT_TOKEN_TTL_SECONDS, type PageTokenClaims } from '../page-token.ts';
 import { LINK_REFUSED_ACTIONS } from '../link/routes.ts';
 import type { LinkWrite } from '@openartifactsai/protocol';
 import { MEDIA_ACTION } from '@openartifactsai/protocol';
@@ -188,6 +191,9 @@ export const SNAPSHOT_LINK_ACTION: McpTypeAction = {
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 /** The type the frame engine runs: a free page, with no version history. */
 const PAGE_TYPE_ID = 'page';
+
+/** Types with a view made for another page's frame (`INLINE_VIEW_FRAGMENT`): one slide or scene at a time, with its pager. */
+const INLINE_VIEW_TYPES: ReadonlySet<string> = new Set(['slides', 'data', 'motion']);
 const cleanPath = (rel: unknown): string => String(rel).replace(/\\/g, '/').replace(/^\/+/, '');
 
 /** Normalizes an artifact write path and rejects empty, quoted, or control-character paths. */
@@ -1205,7 +1211,32 @@ export class HostTools {
 
   async #show(args: ArtifactArgs): Promise<ToolCallResult> {
     const { artifact } = await this.#reach(args.url, 'viewer', 'artifacts.read', 'show it');
-    return { url: artifactUrl(artifact.id), title: artifact.title, type: artifact.type, view_url: this.#viewUrl(artifact.id) };
+    const page = await this.#cardPage(artifact);
+    return { url: artifactUrl(artifact.id), title: artifact.title, type: artifact.type, view_url: this.#viewUrl(artifact.id), ...(page ? { _meta: { [CARD_PAGE_META]: page } } : {}) };
+  }
+
+  /**
+   * The page a chat card frames: read-only, as this agent's `viewer`, under a card's snapshot token (`page-token.ts`).
+   * It goes to the card in `_meta`, not to the model. None for what has no editor of the site's own: a page, and a
+   * type published here. Audited as a snapshot address is (`mcp.snapshot_link`, `card`).
+   */
+  async #cardPage(artifact: ArtifactRow): Promise<CardPage | null> {
+    if (artifact.type === PAGE_TYPE_ID || !this.#s.types.get(artifact.type)) return null;
+    const claims = cardTokenClaims({ ...(await this.#tokenFor(artifact)), ttlSeconds: this.#config.snapshotTtlSeconds });
+    const url = await this.#pageAddress(artifact, claims);
+    await this.#ctx.catalog.appendAudit({ actorKind: 'agent', actorId: this.#agent.id, artifactId: artifact.id, action: 'mcp.snapshot_link', detail: { via: 'mcp', card: true, expiresAt: new Date(claims.exp * 1000).toISOString() } });
+    return { url: INLINE_VIEW_TYPES.has(artifact.type) ? url + INLINE_VIEW_FRAGMENT : url, until: claims.exp * 1000 };
+  }
+
+  /** What a snapshot token for this agent on `artifact` is made from. */
+  async #tokenFor(artifact: ArtifactRow): Promise<Pick<Parameters<typeof snapshotTokenClaims>[0], 'artifact' | 'principal' | 'grantsVersion' | 'epoch' | 'now'>> {
+    return { artifact: artifact.id, principal: this.#agent, grantsVersion: artifact.grantsVersion, epoch: await this.#ctx.catalog.siteEpoch(), now: this.#ctx.now() };
+  }
+
+  /** The artifact's page under a token, on its content origin. */
+  async #pageAddress(artifact: ArtifactRow, claims: PageTokenClaims): Promise<string> {
+    const { config } = this.#ctx;
+    return new URL(`${artifact.type}/${encodeURIComponent(await signPageToken(claims, config.signingKeys))}/`, `${contentOriginOf(config, artifact.id)}/`).href;
   }
 
   async #share(args: ArtifactArgs): Promise<ToolCallResult> {
@@ -1374,11 +1405,10 @@ export class HostTools {
       // The version is kept (else not_found, with the versions kept), and the type keeps its versions here.
       await this.#historyCall(artifact, HISTORY_ACTIONS.read, { n: at });
     }
-    const { config, catalog } = this.#ctx;
+    const { catalog } = this.#ctx;
     const ttl = Math.min(this.#config.snapshotTtlSeconds ?? SNAPSHOT_TOKEN_TTL_SECONDS, SNAPSHOT_TOKEN_TTL_SECONDS);
-    const claims = snapshotTokenClaims({ artifact: artifact.id, principal: this.#agent, grantsVersion: artifact.grantsVersion, epoch: await catalog.siteEpoch(), now: this.#ctx.now(), ttlSeconds: ttl, ...(at !== undefined ? { at } : {}) });
-    const token = await signPageToken(claims, config.signingKeys);
-    const pageUrl = new URL(`${artifact.type}/${encodeURIComponent(token)}/`, `${contentOriginOf(config, artifact.id)}/`).href;
+    const claims = snapshotTokenClaims({ ...(await this.#tokenFor(artifact)), ttlSeconds: ttl, ...(at !== undefined ? { at } : {}) });
+    const pageUrl = await this.#pageAddress(artifact, claims);
     const expiresAt = new Date(claims.exp * 1000).toISOString();
     await catalog.appendAudit({ actorKind: 'agent', actorId: this.#agent.id, artifactId: artifact.id, action: 'mcp.snapshot_link', detail: { via: 'mcp', expiresAt, ...(at !== undefined ? { at } : {}) } });
     return {

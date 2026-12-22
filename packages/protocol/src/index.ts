@@ -25,6 +25,7 @@
  * - `skill.ts`: the `/open-artifacts` skill as a template (`SKILL.md` is its default rendering).
  * - `settings.ts`: `settings.json`.
  * - `mcp.ts`: MCP versions, messages and one message's answer, shared by the daemon's and the host's `/mcp`.
+ * - `mcp-card.ts`: what the MCP Apps cards share (colours, the script that talks to the host), and a site's card.
  * - `mcp-modern.ts`: MCP revision 2026-07-28: per-request versions and capabilities, its headers and errors.
  * - `mcp-events.ts`: the MCP Events extension: event types, occurrences, poll and stream.
  * - `mcp-feedback.ts`: the `artifact.feedback` event both servers send: its data and its schema.
@@ -80,6 +81,7 @@ export * from './quickstart.ts';
 export * from './skill.ts';
 export * from './settings.ts';
 export * from './mcp.ts';
+export * from './mcp-card.ts';
 export * from './mcp-modern.ts';
 export * from './mcp-events.ts';
 export * from './mcp-feedback.ts';

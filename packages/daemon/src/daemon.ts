@@ -177,6 +177,7 @@ import { SiteRegistry } from './sites.ts';
 import { Shares } from './shares.ts';
 import { bridgeSession, callerFromRequest, handleMcp, uiFromRequest, type McpMessage, type McpReply } from './mcp.ts';
 import { McpEventsHub } from './mcp-events.ts';
+import type { PreviewRequest } from './mcp-preview.ts';
 import { nudgeableSession, nudgeReady, nudgeSession } from './nudge.ts';
 import { antigravitySubagent } from './session-info.ts';
 import { startOf } from './harness-profiles.ts';
@@ -314,6 +315,14 @@ interface StartedTask {
   write: boolean;
   at: number;
 }
+
+/** Why a card has no preview, when trying again would not help: by the error's code, what the card is told. */
+const CARD_PREVIEW_ERRORS: Readonly<Record<string, string>> = {
+  no_browser: 'The preview needs Chrome, Chromium or Edge on this computer.',
+  no_page: 'The artifact has no such page.',
+  not_found: 'The artifact is no longer in the library.',
+  unsupported: 'This kind of artifact has no preview here.',
+};
 
 /** Whether a file under an artifact's root is content (not a marker, agent state, a blob or the version history). */
 function isContentPath(rel: string): boolean {
@@ -823,7 +832,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
   /** Opens for the Shell by artifact id: one in flight per artifact, kept {@link BOOT_REUSE_MS} once settled. */
   private readonly shellOpens = new Map<string, ShellOpening>();
   private readonly watchers = new Map<string, { watcher: FSWatcher; stop: () => void }>();
-  private readonly contentStamps = new Map<string, { at: number; value: string }>();
+  private readonly contentStamps = new Map<string, { at: number; value: string; stamp: string }>();
   /** What page artifacts say of themselves in their head (description, thumbnails). */
   readonly pageMeta = new PageMetaCache();
   /** Long actions the agent started, by `<type>:<task>`. */
@@ -2332,11 +2341,22 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
 
   /** The newest change in the artifact's folder; a bounded walk, kept for 5 s. */
   private contentAt(record: ArtifactRecord): string {
+    return this.contentStamp(record).value;
+  }
+
+  /**
+   * The same walk's answers: `value`, the time of the newest change, and `stamp`, which a removed file changes too (a
+   * card compares it to tell whether its preview is still the artifact's). A walk serves the next `maxAgeMs`; a card
+   * asks for one of its own (0), so that a change just made is not answered as none.
+   */
+  private contentStamp(record: ArtifactRecord, maxAgeMs = 5000): { value: string; stamp: string } {
     const now = Date.now();
     const have = this.contentStamps.get(record.root);
-    if (have && now - have.at < 5000) return have.value;
+    if (have && now - have.at < maxAgeMs) return have;
     let newest = 0;
     let seen = 0;
+    let files = 0;
+    let bytes = 0;
     const walk = (dir: string, rel: string, depth: number): void => {
       let entries;
       try {
@@ -2354,7 +2374,10 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
           if (depth < 5) walk(full, path, depth + 1);
         } else {
           try {
-            newest = Math.max(newest, statSync(full).mtimeMs);
+            const file = statSync(full);
+            newest = Math.max(newest, file.mtimeMs);
+            files++;
+            bytes += file.size;
           } catch {
             /* gone meanwhile */
           }
@@ -2363,8 +2386,9 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
     };
     walk(record.root, '', 0);
     const value = newest ? new Date(Math.floor(newest)).toISOString() : record.updatedAt;
-    this.contentStamps.set(record.root, { at: now, value });
-    return value;
+    const found = { at: now, value, stamp: [Math.floor(newest), files, bytes].map((n) => n.toString(36)).join('-') };
+    this.contentStamps.set(record.root, found);
+    return found;
   }
 
   /** The folder's size (a bounded walk: a huge folder reads as at least this much). */
@@ -2592,24 +2616,34 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
     return `/api/open-artifacts.${LIBRARY_ROUTES.thumbnail}?id=${encodeURIComponent(id)}&v=${encodeURIComponent(v)}`;
   }
 
-  /** A local type server can render its page under a short-lived read-only credential. */
-  private async cardPreview(url: string, page: number): Promise<Record<string, unknown>> {
-    const take = this.viewPictures.then(async () => {
+  /**
+   * A local type server can render its page under a short-lived read-only credential. `since` is the stamp of the
+   * preview a card shows: while the artifact's content is still that, the answer is `{ unchanged: true }` and no browser
+   * starts. The errors a card tells apart are {@link CARD_PREVIEW_ERRORS}; any other is `unavailable`, worth a retry.
+   */
+  private async cardPreview({ url, page, since }: PreviewRequest): Promise<Record<string, unknown>> {
+    try {
       const record = this.store.require(url);
       const type = this.typeOf(record);
       if (url !== artifactUrl(record.id) || !type || (type.scope !== 'builtin' && type.runtime !== 'frame') || typeLocation(type).remote) {
         throw new OpenArtifactsError('unsupported', 'No local preview for this artifact.');
       }
-      await this.openPage(record);
-      return this.servers.call<Record<string, unknown>>(type, 'POST', `${TYPE_SERVER_ROUTES.actions}${PREVIEW_ACTION}`,
-        { id: record.id, root: this.store.authorizedRoot(record), args: { page } }, undefined, 32_000);
-    });
-    this.viewPictures = take.catch(() => undefined);
-    try {
+      if (since && this.contentStamp(record, 0).stamp === since) return { unchanged: true, stamp: since };
+      const take = this.viewPictures.then(async () => {
+        await this.openPage(record);
+        // Read before the picture: a change while it is taken makes the next check take another.
+        const { stamp } = this.contentStamp(record, 0);
+        const shown = await this.servers.call<Record<string, unknown>>(type, 'POST', `${TYPE_SERVER_ROUTES.actions}${PREVIEW_ACTION}`,
+          { id: record.id, root: this.store.authorizedRoot(record), args: { page } }, undefined, 32_000);
+        return { ...shown, stamp };
+      });
+      this.viewPictures = take.catch(() => undefined);
       return await take;
     } catch (error) {
       this.log(`Card preview: ${(error as Error)?.message ?? error}`);
-      return { error: { code: 'unavailable', message: 'No preview available. Open the artifact in your browser.' } };
+      const code = String((error as { code?: unknown })?.code);
+      const message = CARD_PREVIEW_ERRORS[code];
+      return { error: message ? { code, message } : { code: 'unavailable', message: 'No preview available. Open the artifact in your browser.' } };
     }
   }
 
@@ -5801,7 +5835,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
     const one = (message: McpMessage): Promise<McpReply | null> => {
       const caller = callerFromRequest(req, this.harnesses, message?.params?._meta, this.workspaceFoldersOnly);
       if (message?.method === 'initialize') sampling = this.mcpSampling.initialize(message, caller.harness) ?? sampling;
-      return handleMcp(message, { tools: this.tools, resolvedCaller: caller, version: VERSION, ui, preview: (url, page) => this.cardPreview(url, page), origin: this.origin });
+      return handleMcp(message, { tools: this.tools, resolvedCaller: caller, version: VERSION, ui, preview: (request) => this.cardPreview(request), origin: this.origin });
     };
     if (Array.isArray(body)) {
       const out = (await Promise.all(body.map(one))).filter((reply): reply is McpReply => reply !== null);
@@ -5833,7 +5867,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       if (era.era === 'modern' && era.supported) return this.mcpEventStream(req, res, message);
     }
     const caller = callerFromRequest(req, this.harnesses, message.params?._meta, this.workspaceFoldersOnly);
-    const out = await handleMcp(message, { tools: this.tools, resolvedCaller: caller, version: VERSION, ui, preview: (url, page) => this.cardPreview(url, page), origin: this.origin, events: this.mcpEvents });
+    const out = await handleMcp(message, { tools: this.tools, resolvedCaller: caller, version: VERSION, ui, preview: (request) => this.cardPreview(request), origin: this.origin, events: this.mcpEvents });
     if (!out) {
       res.writeHead(202).end();
       return;

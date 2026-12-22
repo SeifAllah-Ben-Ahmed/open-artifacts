@@ -405,13 +405,16 @@ export const snapshotAction: ServerAction = {
 const previewAction: ServerAction = {
   hidden: true,
   effect: 'read',
-  run: async (artifact) => {
+  run: async (artifact, args) => {
     const site = artifact.site;
     if (!(site instanceof FrameSite)) throw new FrameError('not_found', `${artifact.id} is not open here.`, 404);
+    const screen = args.page === undefined ? 1 : args.page;
+    if (typeof screen !== 'number' || !Number.isSafeInteger(screen) || screen < 1) throw new FrameError('invalid_argument', 'Preview page must be a positive integer.', 400);
     const visit = site.beginSnapshot();
     try {
-      const { image } = await snapshotPreview({ url: visit.url, width: 1100, height: 680, ready: SHELL_READY });
-      return { image };
+      const page = { origins: [site.contentOrigin], skip: (url: URL) => runtimeAddress(url, site.contentOrigin) };
+      const { image, screens = 1 } = await snapshotPreview({ url: visit.url, width: 1100, height: 680, ready: SHELL_READY, page, screen });
+      return { image, ...(screens > 1 ? { page: screen, count: screens } : {}) };
     } finally {
       visit.end();
     }

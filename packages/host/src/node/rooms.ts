@@ -40,7 +40,7 @@ import { MCP_HARNESS, MCP_PRESENT_MS } from '../core/mcp/oauth.ts';
 import type { HostEvents } from '../core/events.ts';
 import { httpError } from '../core/http.ts';
 import { deliverPageWake, queueDataRefresh, requestsPresence } from '../core/link/outbox.ts';
-import { artifactOfContentHost, checkPageToken, contentOriginOf, pageTokenClaims, signPageToken, verifyPageToken } from '../core/page-token.ts';
+import { artifactOfContentHost, checkPageToken, contentOriginOf, pageTokenClaims, signPageToken, snapshotOf, verifyPageToken } from '../core/page-token.ts';
 import type { ArtifactRole, ArtifactRow, HostConfig, Principal } from '../core/types.ts';
 import { emitEvent, type Plugins } from '../core/plugins/index.ts';
 import { siteMakesMedia } from '../core/app/site-media.ts';
@@ -278,8 +278,7 @@ export async function createRooms(options: RoomsOptions): Promise<HostRooms> {
       if (claims.s === 1) {
         // A snapshot: read-only whatever the person may do, and nobody among the page's people (no principal tag, no
         // kind), so it is neither listed as connected nor kept across a sharing change (it reconnects and is checked).
-        const until = claims.exp * 1000;
-        return { id, root, title: artifact.title, viewer: { id: claims.p, name: claims.n, role: 'viewer' }, snapshot: { until, ...(claims.v !== undefined ? { at: claims.v } : {}) } };
+        return { id, root, title: artifact.title, viewer: { id: claims.p, name: claims.n, role: 'viewer' }, snapshot: snapshotOf(claims) };
       }
       const person = principal.kind === 'agent' ? principal.user : principal;
       const viewer: TaggedViewer =

@@ -8,7 +8,7 @@
  * reading order. A static artboard can share a sequence with a prototype.
  */
 
-import { boardsOnPage, notesOnPage, pageOf, type BoardEntry, type Canvas } from '@openartifactsai/design-core';
+import { boardsOnPage, notesOnPage, pageOf, readingOrder, readingRows, type BoardEntry, type Canvas } from '@openartifactsai/design-core';
 import type { DesignAnchor } from './comment-anchors.ts';
 
 /** One page's screens. */
@@ -28,27 +28,7 @@ export interface ScreenView {
 /** Room kept around a fitted screen: the bars above and below, a gutter at the sides. */
 export const SCREEN_INSET = { x: 24, y: 72 } as const;
 
-/** Artboards top to bottom in rows, each row left to right (a row: those starting above the middle of its first). */
-export function readingOrder(canvas: Canvas, paths: readonly string[]): string[] {
-  return readingRows(paths, path => canvas.boards[path]!);
-}
-
-/** The same order for a page that mixes artboards and annotations. */
-export function readingRows<T>(items: readonly T[], rect: (item: T) => { x: number; y: number; h: number }): T[] {
-  const sorted = [...items].sort((a, b) => rect(a).y - rect(b).y || rect(a).x - rect(b).x);
-  const out: T[] = [], row: T[] = [];
-  const flush = () => {
-    out.push(...row.sort((a, b) => rect(a).x - rect(b).x));
-    row.length = 0;
-  };
-  for (const item of sorted) {
-    const first = row.length ? rect(row[0]!) : undefined;
-    if (first && rect(item).y >= first.y + first.h / 2) flush();
-    row.push(item);
-  }
-  flush();
-  return out;
-}
+export { readingOrder, readingRows };
 
 /** The screens, page by page; pages without any are left out. */
 export function prototypeScreens(canvas: Canvas): ScreenGroup[] {

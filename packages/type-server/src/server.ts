@@ -34,7 +34,7 @@
  * loopback listener `listen()` opens, behind the Bearer secret.
  */
 
-import { ARTIFACT_ID, ARTIFACT_INFO_MAX_LINKS, DATA_REFRESH_ACTION, mediaMetadata, OpenArtifactsError, PREVIEW_ACTION, SHELL_PARAMS, shellComputer, shellPath, type ShellBoot, type TypeApiArtifactInfo } from '@openartifactsai/protocol';
+import { ARTIFACT_ID, ARTIFACT_INFO_MAX_LINKS, DATA_REFRESH_ACTION, mediaMetadata, OpenArtifactsError, PREVIEW_ACTION, SHELL_PARAMS, shellComputer, shellPath, withCardPageReady, type ShellBoot, type TypeApiArtifactInfo } from '@openartifactsai/protocol';
 import { loopbackHostPort } from '@openartifactsai/protocol/local-names';
 import { MAX_TITLE_CHARS as MAX_FILM_TITLE } from '@openartifactsai/motion-core';
 import { dataPeerState, refreshDataSnapshot } from './data.ts';
@@ -95,6 +95,7 @@ import { HISTORY_AGENT, HistoryHost, personOf } from './history-host.ts';
 import { isHistoryAction, keptVersion, runHistoryAction, writeVersionCopy, type HistoryTarget } from './history-agent.ts';
 import { findChrome, snapshotPage, snapshotPreview, type SnapshotRequest } from './snapshot.ts';
 import { previewData } from './preview-data.ts';
+import { placeAt, previewPlaces } from './preview-pages.ts';
 import { previewSlide } from './preview-slides.ts';
 import { LanSharing, assertRoleMay, withShim, type ShareChange } from './sharing.ts';
 import { indexedUploads, normalizeSystemIndex } from '@openartifactsai/design-system-core';
@@ -310,9 +311,10 @@ export interface TypeServerHosting {
    * says when it ends (`until`, ms since the epoch). It is handled as this server's own snapshot pages are: the page
    * loads on its own, not sent to the Shell; it reads as a `viewer`, and what it writes is dropped; it is nobody in
    * the page's peers; its event stream closes at `until`. Its headers keep it out of frames, search engines and
-   * Referers.
+   * Referers. `framed`: a chat card's, which any page may frame; it tells that page once it has drawn
+   * ({@link withCardPageReady}).
    */
-  resolve(token: string, type: TypeName, req: IncomingMessage, use: 'document' | 'socket' | 'api'): Promise<{ id: string; root: string; title: string; viewer: Viewer; snapshot?: { until: number; at?: number } } | null>;
+  resolve(token: string, type: TypeName, req: IncomingMessage, use: 'document' | 'socket' | 'api'): Promise<{ id: string; root: string; title: string; viewer: Viewer; snapshot?: { until: number; at?: number; framed?: true } } | null>;
   /** The artifact a content host name belongs to (for `/_blob/<id>`), or null. */
   artifactOfHost(host: string | undefined): string | null;
   /**
@@ -2467,13 +2469,18 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
         read: 'document.documentElement.dataset.thumbPlace',
       }, true));
       if (read !== JSON.stringify({ slide: id })) throw new HttpError(500, 'failed', 'The requested slide did not render.');
-      return { image, page, count, title, slideId: id };
+      return { image, page, count, title, place: `#slide-~${id}`, slideId: id };
     }
+    const places = await previewPlaces(artifact);
+    // What is one long page is turned through by the screen.
+    const byScreen = places.length === 1 && (artifact.type === 'docs' || artifact.type === 'design-system');
+    const { title, place, shot: { hash = '', ...shot } = {} } = byScreen ? {} : placeAt(places, page);
     const charts = artifact.type === 'data' && artifact.db ? await previewData(artifact.db, artifact.store) : [];
     try {
-      const { image } = await withSnapshotPage(artifact, (target) =>
-        snapshotPreview({ ...target, width: 1100, height: 680, settleMs: 450 }));
-      return charts.length ? { image, charts } : { image };
+      const { image, screens = 1 } = await withSnapshotPage(artifact, ({ url, ready }) =>
+        snapshotPreview({ url: url + hash, ready, width: 1100, height: 680, settleMs: 450, ...shot, ...(byScreen ? { screen: page } : {}) }));
+      const count = byScreen ? screens : places.length;
+      return { image, ...(charts.length ? { charts } : {}), ...(count > 1 ? { page, count, ...(title ? { title } : {}), ...(place ? { place } : {}) } : {}) };
     } catch (error) {
       if (charts.length) return { charts };
       throw error;
@@ -2841,7 +2848,7 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
    * names nobody here, and loopback means nothing: identity is the host's word alone. `snapshot`: the host said it is
    * a snapshot token; its holder is then a `viewer`, whatever the host named.
    */
-  const resolveHosted = async (token: string, type: TypeName, req: IncomingMessage, use: 'document' | 'socket' | 'api'): Promise<{ artifact: OpenArtifacts; who: Viewer; snapshot: boolean } | null> => {
+  const resolveHosted = async (token: string, type: TypeName, req: IncomingMessage, use: 'document' | 'socket' | 'api'): Promise<{ artifact: OpenArtifacts; who: Viewer; snapshot: boolean; framed?: true } | null> => {
     if (!hosting || byToken.has(token)) return null;
     const answer = await hosting.resolve(token, type, req, use);
     if (!answer) return null;
@@ -2877,7 +2884,7 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
       if (holder.id === viewer.id) return null;
       const who: Viewer = { ...holder, role: 'viewer' };
       snapshotUntil.set(who, answer.snapshot.until);
-      return { artifact, who, snapshot: true };
+      return { artifact, who, snapshot: true, ...(answer.snapshot.framed ? { framed: true as const } : {}) };
     }
     if (holder.role === 'owner') return { artifact, who: { ...holder, ...ownerOf(id) }, snapshot: false };
     // Only the owner is `owner`: stored attribution keys on that id.
@@ -3098,12 +3105,14 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
     let who: Viewer;
     /** A page loaded for a snapshot (this server's own, or a host's snapshot token): it reads, its writes are dropped. */
     let snapshot: boolean;
+    /** A hosted snapshot page a chat card frames. */
+    let framed: true | undefined;
     if (hosting) {
       // Whoever the host says holds the token, or nobody.
       if (!isTypeName(type) || !hosted.has(type) || !token) return notOpen(req, res, url, isTypeName(type) && pageDocument);
       const found = await resolveHosted(token, type, req, pageDocument || rest.length === 0 ? 'document' : 'api');
       if (!found) return refuseHosted(req, res, pageDocument);
-      ({ artifact, who, snapshot } = found);
+      ({ artifact, who, snapshot, framed } = found);
       if (snapshot) {
         // A top-level page with a capability in its address: never in a Referer, never indexed.
         setReferrerPolicy?.('no-referrer');
@@ -3122,10 +3131,11 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
     hold(artifact, res);
     /**
      * Who may frame what this answers: a hosted snapshot page stands on its own (`'none'`) and frames only its own
-     * files (`'self'`); anything else as {@link frameAncestors}.
+     * files (`'self'`); a chat card's page is framed by the agent's app, whose address (an app's own scheme, a nested
+     * sandbox) no list can name, so it says nothing; anything else as {@link frameAncestors}.
      */
-    const pageAncestors = hosting && snapshot ? "'none'" : frameAncestors;
-    const fileAncestors = hosting && snapshot ? "'self'" : frameAncestors;
+    const pageAncestors = framed ? undefined : hosting && snapshot ? "'none'" : frameAncestors;
+    const fileAncestors = framed ? undefined : hosting && snapshot ? "'self'" : frameAncestors;
     if (rest.length === 0) {
       // `/design/<token>` → `/design/<token>/` so relative URLs resolve.
       const location = hosting ? new URL(`${type}/${encodeURIComponent(token!)}/`, hosting.pageBase(artifact.id)).href + url.search : `${url.pathname}/${url.search}`;
@@ -3199,7 +3209,7 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
       const type = mimeOf(rel, bytes);
       // Artifact HTML opened directly runs in an opaque origin, away from the page API.
       const headers: Record<string, string> = { [SHA_HEADER]: hash };
-      if (type.startsWith('text/html') || type.startsWith('image/svg')) headers['content-security-policy'] = `sandbox allow-scripts allow-popups${hosting ? `; frame-ancestors ${fileAncestors}` : ''}`;
+      if (type.startsWith('text/html') || type.startsWith('image/svg')) headers['content-security-policy'] = `sandbox allow-scripts allow-popups${hosting && fileAncestors ? `; frame-ancestors ${fileAncestors}` : ''}`;
       // Raw HTML runs in an opaque origin (above); fonts are the one
       // resource type browsers fetch with CORS from there. The token in the
       // URL is the capability, so this exposes nothing a frame could not load.
@@ -3248,7 +3258,7 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
       const page = withStableAssets(html, artifact.type);
       const pageHeaders: Record<string, string> = { 'content-security-policy': `${pageAncestors ? `frame-ancestors ${pageAncestors}; ` : ''}object-src 'none'` };
       // A guest's page is plain http at a LAN address: not a secure context (see `withShim`).
-      if (who.role !== 'owner') return send(res, 200, withShim(page), mimeOf(file), { ...pageHeaders, 'cache-control': 'private, no-store', vary: 'Cookie' });
+      if (who.role !== 'owner') return send(res, 200, withShim(framed ? withCardPageReady(page) : page), mimeOf(file), { ...pageHeaders, 'cache-control': 'private, no-store', vary: 'Cookie' });
       return send(res, 200, page, mimeOf(file), pageHeaders);
     }
     // The page of an earlier load (or one kept elsewhere) still asks for its files here.

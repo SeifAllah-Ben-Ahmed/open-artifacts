@@ -69,7 +69,7 @@ export async function previewSlide(store: ArtifactStore, page: number): Promise<
   }
   const pages = visible.length ? visible : order;
   const id = pages[page - 1];
-  if (!id) throw new HttpError(400, 'invalid_argument', `No page ${page} in a deck with ${pages.length} pages.`);
+  if (!id) throw new HttpError(400, 'no_page', `No page ${page} in a deck with ${pages.length} pages.`);
   const title = slideTitle(parse(id, await slideText(store, id, false), order.indexOf(id)));
   return { id, count: pages.length, ...(title ? { title } : {}) };
 }

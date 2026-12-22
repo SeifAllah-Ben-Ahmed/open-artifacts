@@ -1,4 +1,7 @@
-/** The library asks its own window for a clean view of the chosen or first visible artboard. */
+/**
+ * The library asks its own window for a clean view of the chosen or first visible artboard; a chat card's picture names
+ * the artboard it wants (`detail.board`).
+ */
 import { useEffect, useState } from 'react';
 import { useDocument } from '../state/document.ts';
 import { useView } from '../state/view.ts';
@@ -8,11 +11,16 @@ import { BoardFrame } from './BoardFrame.tsx';
 export function useThumbnail() {
   const page = useView(s => s.page);
   const screen = useView(s => s.screen?.file ?? null);
-  const path = useDocument(({ canvas }) => canvas.cover ?? shownOnCanvas(canvas, page, screen).boards[0]);
+  const [board, setBoard] = useState<string>();
+  const path = useDocument(({ canvas }) => board ?? canvas.cover ?? shownOnCanvas(canvas, page, screen).boards[0]);
   const [requested, request] = useState(false);
   useEffect(() => {
     if (!path) return;
-    const show = () => request(true);
+    const show = (event: Event) => {
+      const named: unknown = (event as CustomEvent<{ board?: unknown } | null>).detail?.board;
+      if (typeof named === 'string' && Object.hasOwn(useDocument.getState().canvas.boards, named)) setBoard(named);
+      request(true);
+    };
     document.addEventListener('showthumbnailframe', show, true);
     return () => document.removeEventListener('showthumbnailframe', show, true);
   }, [path]);

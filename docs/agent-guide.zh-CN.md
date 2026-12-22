@@ -32,14 +32,20 @@
 
 [VS Code 本地聊天](../plugins/copilot/README.md#vs-code-local-chat)、[Grok Build 经典 IDE](../plugins/cursor/README.md#grok-build-3354) 和 Antigravity 可在卡片中嵌入实时页面。Grok Build 3.35.4 的 Agents Window 只显示工具调用，请提供 `view_url` 链接。Antigravity 左侧边栏和侧边面板 `+` 菜单打开的作品库与 DSH 和 Desktop 相同。
 点类型卡片可以新建作品，点作品卡片可以在原处打开作品。点首页图标回到作品库，标题菜单里有 **Open in browser**（在浏览器打开）。
-如果宿主拦截了嵌入的页面，卡片会提供 **Open in browser** 按钮和可复制的地址。
+如果宿主拦截了嵌入的页面，而又允许卡片调用工具，卡片会改为显示作品各页的图片，并提供 **Open in browser** 按钮；否则提供这个按钮和可复制的地址。
 
-在 [Claude Desktop](../plugins/claude-code/README.md#claude-desktop)、[Codex Desktop](../plugins/codex/README.md#the-card-in-the-conversation) 和 [GitHub Copilot 桌面应用](../plugins/copilot/README.md#github-copilot-desktop-app)里，`ShowArtifact {url}` 会展示只读预览。在 [OpenCode Desktop](../plugins/opencode/README.zh-CN.md#在-opencode-desktop-中启用预览卡片可选) 中，启用 `experimental.mcp_apps` 和插件的 `options.preview` 后，除原生工具外还可调用 `open_artifacts_ShowArtifact {url}`。`ArtifactPreview` 仅供卡片调用。点 **刷新** 可查看最新内容。
+在 [Claude Desktop](../plugins/claude-code/README.md#claude-desktop)、[Codex Desktop](../plugins/codex/README.md#the-card-in-the-conversation) 和 [GitHub Copilot 桌面应用](../plugins/copilot/README.md#github-copilot-desktop-app)里，`ShowArtifact {url}` 会展示只读预览。在 [OpenCode Desktop](../plugins/opencode/README.zh-CN.md#在-opencode-desktop-中启用预览卡片可选) 中，启用 `experimental.mcp_apps` 和插件的 `options.preview` 后，除原生工具外还可调用 `open_artifacts_ShowArtifact {url}`。`ArtifactPreview` 仅供卡片调用。
 
-- **Slides** 支持用按钮或方向键翻页。点 **在浏览器打开** 会定位到当前幻灯片。
+- **翻页**用按钮或方向键：幻灯片的每一页；设计稿先是整张画布，再是每个画板；白板的每个页面；表格或文档的每个标签页；动画的每个场景。只有一个标签页的文档、设计系统和网页按屏翻，最多 20 屏。点 **在浏览器打开** 会定位到当前这一页、画板、标签页或场景。
 - **Data** 支持切换数据集和数值列，点选柱状图中的一行即可查看数值。卡片会检查前 24 个已保存的数据集声明，读取本机的 CSV、TSV、JSON 文件和共享表。最多展示 6 组数据，每组最多 6 个数值列、前 50 行。每个文件或每张共享表前 50 行的数据量上限为 256 KiB。
 
-要查看完整看板、编辑或评论，请点 **在浏览器打开**。省略 `url` 时，卡片会提供在浏览器打开作品库的入口。未声明支持 MCP Apps 的 CLI 客户端不会收到这两个预览工具。
+- **改动**会自己显示出来：卡片在屏幕上时会询问作品有没有变化（先隔 20 秒，之后越来越慢，最长每 5 分钟一次），变了才重新生成图片。点 **刷新** 立即要一张新的。
+- **发送评论**会在对话里请你阅读页面上留下的评论。应用不接收卡片发来的消息时，卡片会显示这条消息供复制。
+- **屏幕上正在看什么**，在应用支持时会随用户的下一条消息告诉你（`ui/update-model-context`）：用户说的“这一页”就是那条说明里的那一页。能保存卡片状态的应用，重新打开对话时会回到同一页。
+
+生成图片需要这台电脑上有 Chrome、Chromium 或 Edge，没有时卡片会说明。要查看完整看板、编辑或评论，请点 **在浏览器打开**。省略 `url` 时，卡片会提供在浏览器打开作品库的入口。未声明支持 MCP Apps 的 CLI 客户端不会收到这两个预览工具。
+
+在站点上（[远程 MCP](connecting-agents.zh-CN.md#远程-mcp)）和 [ChatGPT](../plugins/chatgpt/README.md) 里，`ShowArtifact {url}` 也会显示作品的卡片：站点给的是只读页面，ChatGPT 连接器给的是和上面一样的图片。
 
 ### B. 命令行回退（未接入 MCP 的任意 Agent）
 

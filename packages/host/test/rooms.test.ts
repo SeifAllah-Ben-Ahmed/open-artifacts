@@ -21,7 +21,7 @@ import { API } from '@openartifactsai/runtime/http-api';
 import { TYPES } from '@openartifactsai/type-server';
 import { Catalog } from '../src/core/catalog/catalog.ts';
 import { HostEvents, type HostEventMap } from '../src/core/events.ts';
-import { pageTokenClaims, signPageToken, snapshotTokenClaims, PAGE_TOKEN_TTL_SECONDS } from '../src/core/page-token.ts';
+import { cardTokenClaims, pageTokenClaims, signPageToken, snapshotTokenClaims, PAGE_TOKEN_TTL_SECONDS } from '../src/core/page-token.ts';
 import type { ArtifactRole, ArtifactRow, HostConfig, Principal, UserRecord } from '../src/core/types.ts';
 import { dispatchByHost, withoutCookies } from '../src/node/content.ts';
 import { DEFAULT_ASSETS_DIR, parseNodeEnv } from '../src/node/env.ts';
@@ -645,6 +645,15 @@ describe('rooms', () => {
     const file = await at(board.id, 'GET', page + 'project/snapshot.html');
     assert.equal(file.status, 200);
     assert.equal(file.headers['content-security-policy'], "sandbox allow-scripts allow-popups; frame-ancestors 'self'");
+    // A chat card's address, and no other, may be framed by any page; the page says when it has drawn.
+    const card = `/whiteboard/${await signPageToken(cardTokenClaims({ artifact: board.id, principal: agent, grantsVersion: fresh.grantsVersion, epoch, now: new Date() }), KEYS)}/`;
+    const framed = await at(board.id, 'GET', card, { 'sec-fetch-dest': 'iframe' });
+    assert.equal(framed.status, 200);
+    assert.equal(framed.headers['content-security-policy'], "object-src 'none'");
+    assert.match(framed.body, /open-artifacts:page-ready/);
+    assert.doesNotMatch(visit.body, /open-artifacts:page-ready/);
+    assert.equal((await at(board.id, 'GET', card + 'project/snapshot.html')).headers['content-security-policy'], 'sandbox allow-scripts allow-popups');
+    assert.equal((json(await at(board.id, 'GET', `${card}_api/session`)) as { viewer: Viewer }).viewer.role, 'viewer');
     // Connected, but not one of the artifact's people.
     const before = rooms.connected(board.id);
     const ws = await socketTo(port, `${page}_api/events?client=snap-1`, { host: hostOf(board.id), origin: config.appOrigin });

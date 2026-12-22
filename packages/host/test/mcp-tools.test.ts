@@ -455,7 +455,29 @@ describe('MCP tools', () => {
     const open = await host.tool(adaToken, 'Artifact', { action: 'open', url, panel: 'share' });
     assert.match(String(open.view_url), new RegExp(`/a/${row.id}\\?`));
     const { body } = await host.rpc(adaToken, 'tools/call', { name: 'ShowArtifact', arguments: { url } });
-    assert.equal(((body.result as { structuredContent: { view_url: string } }).structuredContent).view_url, `https://app.example/a/${row.id}`);
+    const shown = body.result as { content: unknown; structuredContent: { view_url: string }; _meta: Record<string, { url: string; until: number }> };
+    assert.equal(shown.structuredContent.view_url, `https://app.example/a/${row.id}`);
+    // The card's read-only page goes in `_meta`: the model reads nothing of it.
+    const page = shown._meta['open-artifacts/page']!;
+    assert.equal(page.until, new Date('2026-06-01T00:30:00.000Z').getTime());
+    assert.doesNotMatch(JSON.stringify([shown.content, shown.structuredContent]), /open-artifacts\/page|\/whiteboard\//);
+    const at = new URL(page.url);
+    assert.equal(at.origin, contentOriginOf(host.config, row.id));
+    const claims = await verifyPageToken(at.pathname.split('/')[2]!, host.config.signingKeys);
+    assert.deepEqual([claims?.a, claims?.r, claims?.s, claims?.c, claims?.k], [row.id, 'viewer', 1, 1, 'agent']);
+    const audit = (await host.catalog.listAudit({ artifactId: row.id })).find((a) => a.action === 'mcp.snapshot_link');
+    assert.equal((audit?.detail as { card?: boolean }).card, true);
+    // A dashboard at its inline view; a page has no editor to show.
+    const dash = await host.artifact(ada, {}, { type: 'data', title: 'Dash' });
+    const ofDash = await host.rpc(adaToken, 'tools/call', { name: 'ShowArtifact', arguments: { url: `open-artifacts://artifact/${dash.id}` } });
+    assert.match((ofDash.body.result as typeof shown)._meta['open-artifacts/page']!.url, /\/#view-inline$/);
+    const site = await host.artifact(ada, {}, { type: 'page', title: 'Site' });
+    const ofSite = await host.rpc(adaToken, 'tools/call', { name: 'ShowArtifact', arguments: { url: `open-artifacts://artifact/${site.id}` } });
+    assert.equal((ofSite.body.result as { _meta?: unknown })._meta, undefined);
+    // The card may frame the site's content hosts, and those alone.
+    const card = await host.rpc(adaToken, 'resources/read', { uri: 'ui://open-artifacts/card.html' });
+    const contents = (card.body.result as { contents: { _meta: { ui: { csp: { frameDomains: string[] } } } }[] }).contents[0]!;
+    assert.deepEqual(contents._meta.ui.csp.frameDomains, [contentOriginOf(host.config, row.id).replace(/\/\/[^.]*/, '//*')]);
     const share = await host.tool(adaToken, 'Artifact', { action: 'share', url });
     assert.equal(share.your_role, 'owner');
     assert.ok(Array.isArray(share.people));

@@ -106,7 +106,7 @@ function originAllowed(origin: string | null, config: McpConfig): boolean {
  * with `webhooks`, its subscriptions), and a tool call of a client that declares the extension leaves feedback out of
  * its result.
  */
-function endpointOf(tools: HostTools, version: string, feedback?: HostFeedbackEvents, webhooks?: { agent: AgentPrincipal; webhooks: McpWebhooks }): McpEndpoint {
+function endpointOf(tools: HostTools, version: string, contentOrigin: string, feedback?: HostFeedbackEvents, webhooks?: { agent: AgentPrincipal; webhooks: McpWebhooks }): McpEndpoint {
   return {
     version,
     apps: () => true,
@@ -117,7 +117,7 @@ function endpointOf(tools: HostTools, version: string, feedback?: HostFeedbackEv
     structured: (name) => name === 'ShowArtifact',
     resources: {
       list: () => [CARD_LISTING],
-      read: (uri) => (uri === CARD_URI ? cardContents('the agent') : null),
+      read: (uri) => (uri === CARD_URI ? cardContents('the agent', contentOrigin, version) : null),
     },
     ...(feedback
       ? {
@@ -322,6 +322,7 @@ export function mcpHandler(deps: McpRouteDeps): Handler<BaseCtx> {
       endpointOf(
         new HostTools({ ctx, services: deps.services, config, agent, waitCapMs: deps.waitCapMs }),
         deps.services.version,
+        ctx.config.contentOrigin,
         feedback,
         feedback && config.events?.delivery.includes('webhook')
           ? {

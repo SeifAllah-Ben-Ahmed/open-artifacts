@@ -20,7 +20,7 @@ import {
   type ToolDefinition,
 } from '@openartifactsai/protocol';
 import { MCP_APP_NOTE, SHOW_TOOL, VIEW_URI, clientAppMode, viewContents, viewListing, type McpAppMode } from './mcp-app.ts';
-import { LEGACY_COPILOT_URI, PREVIEW_NOTE, PREVIEW_SHOW, PREVIEW_VIEW, PREVIEW_TOOL, previewContents } from './mcp-preview.ts';
+import { LEGACY_COPILOT_URI, PREVIEW_NOTE, PREVIEW_SHOW, PREVIEW_VIEW, PREVIEW_TOOL, previewContents, previewRequest, type PreviewRequest } from './mcp-preview.ts';
 import type { McpEventsHub } from './mcp-events.ts';
 import { samePath } from './paths.ts';
 
@@ -179,7 +179,7 @@ export async function handleMcp(
     version: string;
     /** The client shows MCP Apps ({@link MCP_HEADERS}`.ui`); `initialize` also reads it from the client's capabilities. */
     ui?: McpAppMode;
-    preview?: (url: string, page: number) => Promise<ToolCallResult>;
+    preview?: (request: PreviewRequest) => Promise<ToolCallResult>;
     /** The daemon's origin, which the MCP App's view frames. */
     origin?: string;
     /** The event hub: revision 2026-07-28 is served, with the Events extension. */
@@ -193,10 +193,11 @@ export async function handleMcp(
   const mode = message?.method === 'initialize'
     ? clientAppMode(message.params?.clientInfo, message.params?.capabilities)
     : events ? clientAppMode(metaOf(message)?.[MCP_META.clientInfo], clientCapabilitiesOf(message)) : context.ui;
-  const preview = !!origin && mode === 'preview';
+  const cards = !!origin && !!mode;
+  const preview = cards && mode === 'preview';
   return serveMcp(message, {
     version,
-    apps: () => !!origin && !!mode,
+    apps: () => cards,
     instructions: (apps) => {
       const instructions = tools.instructions(caller.workspace, caller.harness);
       return apps ? `${instructions}\n\n${preview ? PREVIEW_NOTE : MCP_APP_NOTE}`.trim() : instructions;
@@ -204,17 +205,15 @@ export async function handleMcp(
     tools: (apps) => {
       const definitions = tools.definitions(caller.workspace);
       if (!apps) return definitions;
-      return preview ? [...definitions, PREVIEW_SHOW, PREVIEW_TOOL] : [...definitions, SHOW_TOOL];
+      // The live view shows a preview too, when its host keeps the page out.
+      return [...definitions, preview ? PREVIEW_SHOW : SHOW_TOOL, PREVIEW_TOOL];
     },
     call: async (name, args, meta) => {
       // A card refresh must not mark the artifact as touched or consume the agent's pending messages.
-      if (preview && name === PREVIEW_TOOL.name && context.preview) {
-        const page = args.page === undefined ? 1 : args.page;
-        if (typeof args.url !== 'string' || typeof page !== 'number' || !Number.isSafeInteger(page) || page < 1 ||
-            Object.keys(args).some((key) => key !== 'url' && key !== 'page')) {
-          return { error: { code: 'invalid_argument', message: 'Expected an artifact URL and an optional positive page number.' } };
-        }
-        return context.preview(args.url, page);
+      if (cards && name === PREVIEW_TOOL.name && context.preview) {
+        const request = previewRequest(args);
+        if (!request) return { error: { code: 'invalid_argument', message: 'Expected an artifact URL, an optional positive page number and the stamp of the preview shown.' } };
+        return context.preview(request);
       }
       // A client that takes the Events extension gets feedback as events: its tool results leave it out.
       const asEvents = !!events && declaresExtension((meta as Record<string, unknown>)[MCP_META.clientCapabilities], MCP_EVENTS_EXTENSION);
@@ -225,7 +224,7 @@ export async function handleMcp(
       return result;
     },
     // The view reads what to show from structuredContent.
-    structured: (name) => preview && name === PREVIEW_TOOL.name ? 'app' : name === SHOW_TOOL.name,
+    structured: (name) => cards && name === PREVIEW_TOOL.name ? 'app' : name === SHOW_TOOL.name,
     resources: {
       list: () => (origin ? [preview ? PREVIEW_VIEW : viewListing(origin)] : []),
       read: (uri) => {

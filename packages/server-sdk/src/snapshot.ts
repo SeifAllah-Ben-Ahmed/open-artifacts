@@ -18,7 +18,7 @@ import { join, win32 } from 'node:path';
 import { OpenArtifactsError } from '@openartifactsai/protocol';
 import { stopChild } from './child.ts';
 import { activePortEndpoint, closeBrowserAt, removeProfile, waitForDevTools } from './chrome.ts';
-import { watchInnerPage, type DevTools, type InnerLook, type InnerPage } from './snapshot-look.ts';
+import { screenScript, watchInnerPage, type DevTools, type InnerLook, type InnerPage } from './snapshot-look.ts';
 
 /** Chromium browsers on Windows, each as its folder under a Program Files root (or under LOCALAPPDATA) and its program. */
 const WINDOWS_BROWSERS = [
@@ -94,6 +94,11 @@ export interface SnapshotRequest {
    * {@link snapshotPageAndRead} returns with the PNG.
    */
   read?: string;
+  /**
+   * Take the page's n-th screen, from 1 ({@link screenScript}): the page inside a viewer with {@link page}, else the
+   * whole one. A page without that many is refused (`no_page`).
+   */
+  screen?: number;
   /** Give up after this long, ms. Default 45 s. */
   timeoutMs?: number;
   /**
@@ -158,15 +163,21 @@ export async function snapshotPageAndRead(
   return inner ? { png, read, inner: { ...inner, pictures: inner.pictures.map((p) => Buffer.from(p, 'base64')) } } : { png, read };
 }
 
-/** A bounded preview for chat. Slides opt into the editor's single-page thumbnail surface before it starts. */
-export async function snapshotPreview(request: SnapshotRequest, frameCapture = false): Promise<{ image: string; read: unknown }> {
+/** The most screens a chat preview pages through; a longer page's are spread over it ({@link screenOffsetsFor}). */
+const PREVIEW_SCREENS = 20;
+
+/**
+ * A bounded preview for chat, with how many screens there are when it asks for one ({@link SnapshotRequest.screen}).
+ * Slides opt into the editor's single-page thumbnail surface before it starts.
+ */
+export async function snapshotPreview(request: SnapshotRequest, frameCapture = false): Promise<{ image: string; read: unknown; screens?: number }> {
   const chrome = findChrome();
-  if (!chrome) throw new OpenArtifactsError('unsupported', 'Preview needs Chrome, Chromium or Edge on this computer.', { status: 400 });
+  if (!chrome) throw new OpenArtifactsError('no_browser', 'Preview needs Chrome, Chromium or Edge on this computer.', { status: 400 });
   const timeoutMs = Math.min(request.timeoutMs ?? 25_000, 25_000);
-  const { data, read } = await capturePage(chrome, { ...request, timeoutMs }, 'jpeg', frameCapture);
+  const { data, read, screens } = await capturePage(chrome, { ...request, timeoutMs }, 'jpeg', frameCapture);
   const image = `data:image/jpeg;base64,${data}`;
   if (image.length > 1024 * 1024) throw new OpenArtifactsError('too_large', 'Preview exceeds 1 MiB.', { status: 413 });
-  return { image, read };
+  return { image, read, ...(screens !== undefined ? { screens } : {}) };
 }
 
 /** A page in a fresh headless Chrome, over DevTools: what {@link withChromePage} hands its work. */
@@ -339,7 +350,7 @@ export async function withChromePage<T>(chrome: string, options: ChromePageOptio
 /** Keep Chrome's base64 data intact for previews. Only PNG callers need the decoded bytes. */
 async function capturePage(
   chrome: string, request: SnapshotRequest, format: 'png' | 'jpeg', frameCapture = false,
-): Promise<{ data: string; read: unknown; inner?: InnerLook }> {
+): Promise<{ data: string; read: unknown; inner?: InnerLook; screens?: number }> {
   const options = { width: request.width, height: request.height, timeoutMs: request.timeoutMs ?? 45_000, timeoutMessage: 'the page took too long to draw' };
   return withChromePage(chrome, options, async (page) => {
     if (frameCapture) {
@@ -368,7 +379,13 @@ async function capturePage(
       clip = areaIn(await page.evaluate(request.area), request);
     }
     await sleep(request.settleMs ?? 1500);
-    if (inner) await inner.prepare();
+    let screens: number | undefined;
+    if (request.screen) {
+      screens = (inner ? await inner.screen(request.screen, PREVIEW_SCREENS) : ((await page.evaluate(screenScript(request.screen, PREVIEW_SCREENS))) as number | undefined)) ?? 1;
+      if (request.screen > screens) throw new OpenArtifactsError('no_page', `No page ${request.screen}: there are ${screens}.`, { status: 400 });
+      // What the scroll brings on is drawn and settled.
+      if (request.screen > 1) await sleep(500);
+    } else if (inner) await inner.prepare();
     if (clip && request.area) clip = areaIn(await page.evaluate(request.area), request) ?? clip;
     const capture = async (): Promise<string> => ((await page.send('Page.captureScreenshot', {
       format,
@@ -379,6 +396,7 @@ async function capturePage(
       request.read ? Promise.race([page.evaluate(request.read, true), sleep(10_000).then(() => undefined)]) : undefined;
     const data = await capture();
     const read = await readNow();
+    if (request.screen) return { data, read, screens };
     return inner ? { data, read, inner: await inner.finish(capture, request.read ? readNow : undefined, data) } : { data, read };
   });
 }

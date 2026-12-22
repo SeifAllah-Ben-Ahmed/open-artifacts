@@ -75,6 +75,8 @@ export interface InnerLook {
 
 /** What {@link watchInnerPage} answers: optional pre-picture setup, then the watch finished after the first picture. */
 export interface InnerWatch {
+  /** Scrolls the page's frame to its `n`-th screen ({@link screenScript}); null when there is no frame. */
+  screen(n: number, max: number): Promise<number | null>;
   /** Scrolls/waits inside the page's frame before the first picture and `read` are taken. */
   prepare(): Promise<void>;
   /**
@@ -103,6 +105,31 @@ export function screenOffsetsFor(totalHeight: number, viewportHeight: number, ma
   const maxY = Math.max(0, Math.ceil(totalHeight - step));
   return Array.from({ length: limit }, (_, i) => Math.round((i * maxY) / (limit - 1)));
 }
+
+/**
+ * Scrolls a page to its `n`-th screen (from 1) of at most `max`, and answers how many it has. What scrolls is the
+ * document, or in a page laid out as an app the largest box on it that does.
+ */
+export function screenScript(n: number, max: number): string {
+  return `(() => {
+    const room = (el) => el.scrollHeight - el.clientHeight;
+    let box = document.scrollingElement ?? document.documentElement;
+    if (room(box) < 24) {
+      let most = 0;
+      for (const el of document.querySelectorAll('body *')) {
+        const size = el.clientWidth * el.clientHeight;
+        if (size <= most || room(el) < 24 || size < innerWidth * innerHeight * 0.25) continue;
+        if (!/auto|scroll/.test(getComputedStyle(el).overflowY)) continue;
+        most = size;
+        box = el;
+      }
+    }
+    const offsets = (${String(screenOffsetsFor)})(room(box) < 24 ? box.clientHeight : box.scrollHeight, box.clientHeight, ${max});
+    if (${n} > 1 && ${n} <= offsets.length) box.scrollTo({ top: offsets[${n - 1}], behavior: 'instant' });
+    return offsets.length;
+  })()`;
+}
+
 /** The most files that did not load, and console errors, told one by one; past them they are only counted. */
 const MAX_LOADS = 15;
 const MAX_CONSOLE = 10;
@@ -591,6 +618,11 @@ export async function watchInnerPage(cdp: DevTools, top: string, page: InnerPage
   };
 
   return {
+    screen: async (n, max) => {
+      const frame = await pageFrame();
+      const count = frame ? await evaluate(frame.session, screenScript(n, max)) : null;
+      return typeof count === 'number' ? count : null;
+    },
     prepare: async () => {
       const initialOffset = page.scrollOffsets?.length ? page.scrollOffsets[0]! : undefined;
       if (page.scroll !== undefined) {

@@ -607,6 +607,15 @@ example a "custom connector" or `mcp add --transport http`), see the app's docum
 
 What it can and cannot do: there is no picture made on the site. `Artifact {action: "call", name: "snapshot"}` answers
 with a read-only page address valid for 5 minutes (`page_url`, 1440×900) for a client that can open pages itself.
+
+In an app that shows MCP Apps, `ShowArtifact {url}` puts a card in the conversation with the artifact's page, **Open** and
+**Send comments** (a message asking the agent to read them). The page is read-only, whatever the person's role, and its
+address works for 30 minutes; the card asks for a new one when it needs it. Slides, dashboards and films turn their pages
+in the card; the other types show a picture that opens the artifact. `page` artifacts and types that are not installed on
+the site get the title and the buttons alone, and so does an app that keeps other sites' pages out of the card. Only this
+address can be framed by any site: treat it as you would the page itself. It goes to the card in the result's `_meta`,
+which apps do not show the model, and each one is recorded in the site's audit log (`mcp.snapshot_link`, `card: true`).
+
 Exports and PDFs need a person's browser or a connected computer. `Artifact {action: "call", name: "media"}` is
 refused (`unsupported`): media is made on a computer or in a person's browser
 ([Pages that use a model or connectors](#pages-that-use-a-model-or-connectors)). A browser-based client must call from the app origin

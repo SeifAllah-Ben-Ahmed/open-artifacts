@@ -35,7 +35,7 @@ describe('slide preview', () => {
     assert.deepEqual(await previewSlide(store, 2), { id: 'last', count: 4, title: 'Last' });
     assert.deepEqual(await previewSlide(store, 3), { id: 'extra', count: 4 });
     assert.deepEqual(await previewSlide(store, 4), { id: 'flat', count: 4, title: 'Flat' });
-    await assert.rejects(previewSlide(store, 5), { status: 400, code: 'invalid_argument' });
+    await assert.rejects(previewSlide(store, 5), { status: 400, code: 'no_page' });
   });
 
   it('uses every slide if the entire deck is skipped', async (t) => {
@@ -60,9 +60,10 @@ describe('slide preview', () => {
 
   it('rejects out-of-range or invalid pages, including a deck with no slides directory', async (t) => {
     const store = await deck(t, {}, []);
-    for (const page of [-1, 0, 0.5, NaN, Infinity, 1]) {
+    for (const page of [-1, 0, 0.5, NaN, Infinity]) {
       await assert.rejects(previewSlide(store, page), { status: 400, code: 'invalid_argument' });
     }
+    await assert.rejects(previewSlide(store, 1), { status: 400, code: 'no_page' });
   });
 
   it('does not follow a linked slide directory into private files', async (t) => {
@@ -71,6 +72,6 @@ describe('slide preview', () => {
     await mkdir(privateDir);
     await writeFile(join(privateDir, 'private.html'), '<section id="private"><h1>Private</h1></section>');
     await symlink(privateDir, store.resolve('project/slides'), process.platform === 'win32' ? 'junction' : 'dir');
-    await assert.rejects(previewSlide(store, 1), { status: 400, code: 'invalid_argument' });
+    await assert.rejects(previewSlide(store, 1), { status: 400, code: 'no_page' });
   });
 });

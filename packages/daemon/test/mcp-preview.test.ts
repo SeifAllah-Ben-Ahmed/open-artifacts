@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import type { McpMessage } from '@openartifactsai/protocol';
 import { handleMcp, previewBridgeReply, uiFromRequest, uiHeaders } from '../src/mcp.ts';
 import { MCP_APP_EXTENSION, MCP_APP_MIME, VIEW_URI, clientAppMode, type McpAppMode } from '../src/mcp-app.ts';
-import { LEGACY_COPILOT_URI, PREVIEW_VIEW } from '../src/mcp-preview.ts';
+import { LEGACY_COPILOT_URI, PREVIEW_VIEW, type PreviewRequest } from '../src/mcp-preview.ts';
 
 const capabilities = { extensions: { [MCP_APP_EXTENSION]: { mimeTypes: [MCP_APP_MIME, 'text/html+skybridge'] } } };
 const desktops = [
@@ -19,7 +19,7 @@ const image = 'data:image/jpeg;base64,AQ==';
 
 function client(ui: McpAppMode) {
   const calls: string[] = [];
-  const previews: [string, number][] = [];
+  const previews: PreviewRequest[] = [];
   async function rpc(method: string, params: McpMessage['params'] = {}) {
     const reply = await handleMcp({ id: 1, method, params }, {
       caller: { harness: 'mcp', workspace: null, session: null }, ui, origin: 'http://127.0.0.1:3010', version: '1',
@@ -31,9 +31,9 @@ function client(ui: McpAppMode) {
           return { url, note: 'live', messages: ['feedback'] };
         },
       },
-      preview: async (address, page) => {
-        previews.push([address, page]);
-        return { image, page };
+      preview: async (request) => {
+        previews.push(request);
+        return { image, page: request.page };
       },
     });
     return reply?.result as Record<string, any> | undefined;
@@ -100,7 +100,7 @@ test('The bridge selects a preview only with UI support and accepts earlier desk
   assert.equal(mode({ ...ui, 'x-open-artifacts-harness': 'copilot' }), 'live');
 });
 
-test('Plain clients and live embeds do not receive the desktop preview tool', async () => {
+test('Plain clients get no preview tool; live embeds get it for their view alone, with their own resource', async () => {
   const cli = client(false);
   for (const clientInfo of desktops) {
     assert.doesNotMatch((await cli.rpc('initialize', { clientInfo, capabilities: {} }))!.instructions, /ShowArtifact/);
@@ -108,13 +108,17 @@ test('Plain clients and live embeds do not receive the desktop preview tool', as
   assert.deepEqual((await cli.rpc('tools/list'))!.tools, []);
   for (const host of [cli, client('live')]) {
     assert.equal(await host.rpc('resources/read', { uri: PREVIEW_VIEW.uri }), undefined);
-    await host.rpc('tools/call', { name: 'ArtifactPreview', arguments: { url } });
-    assert.deepEqual(host.previews, []);
   }
+  await cli.rpc('tools/call', { name: 'ArtifactPreview', arguments: { url } });
+  assert.deepEqual(cli.previews, []);
   const app = client('live');
   const tools = (await app.rpc('tools/list'))!.tools;
-  assert.equal(tools.length, 1);
+  assert.deepEqual(tools.map((tool: { name: string }) => tool.name), ['ShowArtifact', 'ArtifactPreview']);
   assert.equal(tools[0]._meta.ui.resourceUri, VIEW_URI);
+  assert.deepEqual(tools[0]._meta.ui.entrypoints, [{ type: 'global' }, { type: 'thread' }]);
+  assert.deepEqual(tools[1]._meta.ui.visibility, ['app']);
+  assert.deepEqual((await app.rpc('tools/call', { name: 'ArtifactPreview', arguments: { url } }))!.structuredContent, { image, page: 1 });
+  assert.deepEqual((await app.rpc('resources/read', { uri: VIEW_URI }))!.contents[0]._meta.ui.availableDisplayModes, ['inline', 'fullscreen']);
   assert.equal((await app.rpc('tools/call', { name: 'ShowArtifact' }))!.structuredContent.note, 'live');
 });
 
@@ -146,11 +150,12 @@ test('The desktop hosts share a frame-free card and one app-only helper', async 
 test('Card calls do not consume feedback, duplicate image data as text or accept browser parameters', async () => {
   const { rpc, calls, previews } = client('preview');
   const preview = (args: Record<string, unknown>) => rpc('tools/call', { name: 'ArtifactPreview', arguments: args });
-  for (const args of [{}, { url, page: 0 }, { url, page: 1.5 }, { url, page: null }, { url, read: 'location.href' }]) {
+  for (const args of [{}, { url, page: 0 }, { url, page: 1.5 }, { url, page: null }, { url, read: 'location.href' }, { url, since: 7 }, { url, since: 'x'.repeat(65) }]) {
     assert.equal((await preview(args))!.isError, true);
   }
   assert.deepEqual((await preview({ url }))!.content, []);
   assert.deepEqual((await preview({ url, page: 2 }))!.structuredContent, { image, page: 2 });
-  assert.deepEqual(previews, [[url, 1], [url, 2]]);
+  await preview({ url, page: 2, since: 's1' });
+  assert.deepEqual(previews, [{ url, page: 1 }, { url, page: 2 }, { url, page: 2, since: 's1' }]);
   assert.deepEqual(calls, []);
 });

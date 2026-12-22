@@ -412,7 +412,7 @@ describe('frame-host snapshot', () => {
       assert.equal(site(COLOR).snapshotVisits, 0);
       const preview = await action(PREVIEW_ACTION, COLOR);
       assert.equal(preview.status, 400, preview.text);
-      assert.equal(preview.json.code, 'unsupported');
+      assert.equal(preview.json.code, 'no_browser');
       assert.equal(site(COLOR).snapshotVisits, 0, 'a failed preview ends the visit');
     } finally {
       if (before === undefined) delete process.env.OPEN_ARTIFACTS_CHROME;
@@ -615,6 +615,21 @@ describe('frame-host snapshot', () => {
     assert.deepEqual(tree(root), before, 'the page’s write on load was refused');
     assert.equal(existsSync(join(root, '_agent', 'snapshots')), false);
     assert.equal(site(WRITES).snapshotVisits, 0, 'the preview ends the visit');
+  });
+
+  it('the internal preview turns through a long page by the screen, and says when there is no such screen', WITH_CHROME, async () => {
+    // One Chrome at a time.
+    const first = await action(PREVIEW_ACTION, LONG, { page: 1 });
+    const second = await action(PREVIEW_ACTION, LONG, { page: 2 });
+    const past = await action(PREVIEW_ACTION, LONG, { page: 3 });
+    assert.equal(first.status, 200, first.text);
+    assert.equal(second.status, 200, second.text);
+    // Three bands of 300 px in a window 680 px high.
+    assert.deepEqual([first.json.page, first.json.count, second.json.page, second.json.count], [1, 2, 2, 2]);
+    assert.notEqual(first.json.image, second.json.image);
+    assert.deepEqual([past.status, past.json.code], [400, 'no_page']);
+    for (const page of [0, 1.5, '2']) assert.equal((await action(PREVIEW_ACTION, LONG, { page })).json.code, 'invalid_argument');
+    assert.equal(site(LONG).snapshotVisits, 0, 'every preview ends its visit');
   });
 
   it('draws the page in the light scheme by default and in the dark one when asked', WITH_CHROME, async () => {

@@ -63,6 +63,7 @@ import {
   mayExport,
   refKey,
   type Plugins,
+  snapshotOf,
   verifyPageToken,
   type ArtifactRole,
   type ArtifactRow,
@@ -450,7 +451,7 @@ export function createProductRoomHost(options: ProductRoomHostOptions): ProductR
       if (artifact.trashedAt !== null) return null;
       rememberSettings(artifact);
       if (claims.s === 1) {
-        return { title: artifact.title, type: artifact.type, viewer: { id: claims.p, name: claims.n, role: 'viewer' }, snapshot: { until: claims.exp * 1000, ...(claims.v !== undefined ? { at: claims.v } : {}) } };
+        return { title: artifact.title, type: artifact.type, viewer: { id: claims.p, name: claims.n, role: 'viewer' }, snapshot: snapshotOf(claims) };
       }
       const person = principal.kind === 'agent' ? principal.user : principal;
       const viewer: Viewer =
