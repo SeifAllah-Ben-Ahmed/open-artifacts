@@ -1526,8 +1526,9 @@ when its controller is released, another replaces it or the page reloads.
   `localizedInputs`, `localizedStartPrompts`, each cut to `TEMPLATE_LIMITS`). `startFormLayout` says what is on screen
   at once and what waits under More options, and finds the type's own language field (`languageFieldOf`, by its choices:
   `languages.ts`, which also keeps the person's picks in this browser). `startPromptText` (`start-prompt.ts`) makes the one
-  prompt of it all; Copy copies that text, and Start calls the host's `create(type, into, start)` with a `StartRequest`
-  (`base`, `prompt`, `values`, `files`, and that text as `request`). A `source` or `files`
+  prompt of it all, a long value after the list in tags named by its input; Copy copies that text, and Start calls the
+  host's `create(type, into, start)` with a `StartRequest` (`base`, `prompt`, `values`, `files`, and that text as
+  `request`). A `source` or `files`
   input's value carries the files' `sources/<name>` paths, named as the daemon names them (`startFileNames`). Each host
   sends `artifacts.create` with `start: {prompt?, values, files?: names, request?}` (`startedCreateBody`), then each file's bytes
   to `artifacts.source?id&name` (`startFileUploads`, `application/octet-stream`): the daemon's page itself

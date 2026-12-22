@@ -47,7 +47,9 @@ export const MOVE_DIALOG_CSS = `
 /**
  * A template's start form (components/StartDialog.tsx): its fields in a body that scrolls between the head and the
  * buttons, a drop zone for files (a `source` input's text box inside it), the files added, the choices beside each
- * other, More options with what they are set to, and the prompt it all makes.
+ * other, More options with what they are set to, and the prompt it all makes. A text box grows with what is in it
+ * (`field-sizing`, which ignores `rows`), so the height it opens at is given per `rows`: two lines for a source, which
+ * may be a long text as well as an address.
  */
 export const START_FORM_CSS = `
 .oa-dialog[data-wide=true]>.oa-start{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
@@ -65,6 +67,8 @@ export const START_FORM_CSS = `
 .oa-start-select{box-sizing:border-box;width:100%;height:38px;padding:0 10px;border:1px solid var(--oa-page-border);border-radius:10px;background:var(--oa-page-bg);color:var(--oa-page-text-primary);font:inherit}
 .oa-start-select:focus{outline:none;border-color:var(--oa-page-accent)}
 .oa-start-text{box-sizing:border-box;display:block;width:100%;min-height:38px;max-height:220px;padding:8px 12px;border:1px solid var(--oa-page-border);border-radius:10px;background:none;color:var(--oa-page-text-primary);font:inherit;font-size:14px;line-height:20px;resize:vertical;field-sizing:content}
+.oa-start-text[rows="2"]{min-height:58px}
+.oa-start-text[rows="3"]{min-height:78px}
 .oa-start-text:focus{outline:none;border-color:var(--oa-page-accent)}
 .oa-dialog [aria-invalid=true]{border-color:var(--oa-page-danger)}
 .oa-dialog .oa-start-help{margin-top:6px;color:var(--oa-page-text-tertiary);font-size:12px;line-height:18px}

@@ -255,6 +255,7 @@
   "start.yes": "sim",
   "start.no": "não",
   "start.also": "Também",
+  "start.inTag": "em <{tag}> abaixo",
   "start.askMe": "Ainda não informado, pergunte antes",
   "start.filesWhere": "Os arquivos estão na pasta sources/ do artefato ou anexados a esta mensagem.",
   "start.submit": "Começar",

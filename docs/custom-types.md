@@ -316,8 +316,10 @@ A type with `inputs` or start prompts opens a form when you press **Use** on its
 - **Anything else**, for what you want in your own words.
 - **More options**, closed: every other input, with its default. The line beside it says what they are set to.
 - **Prompt for your agent**: all of it as one prompt, which changes with every field. It names the template by its
-  address and the start prompt by its name and id (`[brief]`), then gives each value with its label. A choice shown under a translated
-  name has its own value beside it. What is required and still empty is in a line that has the agent ask for it.
+  address and the start prompt by its name and id (`[brief]`), then gives each value in a line with its label. A choice
+  shown under a translated name has its own value beside it. A long text (several lines, or over 200 characters) goes
+  whole after the list, in tags named by its input (`<source>…</source>`), and its line says so. What is required and
+  still empty is in a line that has the agent ask for it.
 
 Every word of the type's on the form is its publisher's, shown as text, in the page's language when the type has it
 (`i18n`), and cut to length.

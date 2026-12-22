@@ -161,6 +161,7 @@ describe('starting from a template on the home page', { skip: skip() }, () => {
           labels: [...d.querySelectorAll('.oa-start-field .oa-field-label')].map(l => l.textContent),
           options: [...d.querySelectorAll('[data-input=length] option')].map(o => o.value + '=' + o.textContent),
           length: d.querySelector('[data-input=length]').value,
+          material: d.querySelector('[data-input=material]').getBoundingClientRect().height,
           under: [...d.querySelectorAll('[data-testid=start-more] .oa-field-label')].map(l => l.textContent),
           more: d.querySelector('[data-testid=start-more]').open + ' ' + d.querySelector('[data-testid=start-more-now]').textContent,
           prompts: [...d.querySelectorAll('[data-testid=start-prompts] option')].map(o => o.textContent),
@@ -173,6 +174,7 @@ describe('starting from a template on the home page', { skip: skip() }, () => {
       assert.equal(form.more, 'false Time slot: 20 · Audience · More files', 'closed, it says what it is set to');
       assert.deepEqual(form.options, ['=None', '10=10', '20=20', '45=45'], 'not required: None can be picked');
       assert.equal(form.length, '20', 'the default');
+      assert.ok(form.material >= 58, `the box for the material does not open at two lines: ${form.material}`);
       assert.deepEqual(form.prompts, ['A brief for the talk', 'Just the outline']);
       assert.equal(form.html, 0);
       await clickOn(page, '[data-testid=start-submit]');

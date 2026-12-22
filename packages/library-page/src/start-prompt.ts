@@ -4,6 +4,10 @@
  * new artifact's first request (`StartRequest.request`), so both give an agent the same words. It is in the page's
  * language: the person reads it before it goes anywhere.
  *
+ * The list stays a list: a long value (a pasted transcript, a request of several lines) goes whole after it, between
+ * tags named by its input (`<source>…</source>`), and its line says where it is. What is pasted then cannot be taken
+ * for lines of the prompt, and what is picked reads at a glance, on the form too.
+ *
  * It names what is picked, and leaves out what the agent gets with the template: a start prompt by its name and id
  * (`[brief]`), whose own words a create answers (`start_prompts`), and the daemon adds for an artifact made already.
  * A choice shown under a translated name has its value beside it, which is what the template's instructions call it.
@@ -25,39 +29,61 @@ function choiceText(field: StartField, value: string): string {
   return name.toLowerCase() === value.toLowerCase() ? name : `${name} (${value})`;
 }
 
-/** What a field says in the prompt; empty: nothing. A default the person took away is said, or the agent would go by it. */
-function fieldText(t: Translate, field: StartField, state: StartFormState, paths: readonly string[]): string {
-  const value = state.values[field.id];
-  if (field.type === 'boolean') return value === true ? t('start.yes') : field.default === true ? t('start.no') : '';
-  const text = typeof value === 'string' ? value.trim() : '';
-  const said = field.type === 'select' && text ? choiceText(field, text) : text;
-  const files = paths.join(', ');
-  if (said && files) return said.includes('\n') ? `${said}\n${files}` : `${said}, ${files}`;
-  return said || files || (typeof field.default === 'string' && field.default.trim() ? t('start.none') : '');
-}
+/** The tag of what the person asks for in their own words, when it is long. */
+const NOTE_TAG = 'request';
 
-/** One line of the prompt; a value of several lines goes under its label, set in. */
-function line(t: Translate, label: string, value: string): string {
-  const colon = t('start.colon');
-  return value.includes('\n') ? `- ${label}${colon.trimEnd()}\n${value.split('\n').map((l) => (l ? `    ${l}` : '')).join('\n')}` : `- ${label}${colon}${value}`;
-}
+/** A value longer than this goes after the list, in its tags. */
+const LINE_MAX = 200;
+
+/** Whether a value goes after the list: one of several lines, or longer than a line reads well. An address stays in its line. */
+const isLong = (text: string): boolean => text.includes('\n') || (text.length > LINE_MAX && !/^https?:\/\/\S+$/i.test(text));
 
 /** The prompt of `view` filled in as `state`, for the template at `url`. */
 export function startPromptText(t: Translate, view: StartFormView, state: StartFormState, url: string): string {
   const layout = startFormLayout(view);
   const paths = startFilePaths(view, state);
+  const note = state.note.trim();
   const lines: string[] = [];
-  const put = (label: string, value: string) => {
-    if (value) lines.push(line(t, label, value));
+  /** The long values, each in its tags, in the order of their lines. */
+  const blocks: string[] = [];
+  const tags = new Set<string>();
+  const typed = [note, ...Object.values(state.values).filter((value) => typeof value === 'string')].join('\n').toLowerCase();
+  /** A tag no other value has, and that nothing typed or pasted opens or closes. */
+  const tagFor = (id: string): string => {
+    let tag = id;
+    for (let n = 2; tags.has(tag) || typed.includes(`<${tag}>`) || typed.includes(`</${tag}>`); n++) tag = `${id}-${n}`;
+    tags.add(tag);
+    return tag;
   };
-  const field = (f: StartField) => put(f.label, fieldText(t, f, state, paths[f.id] ?? []));
+  const put = (label: string, value: string) => {
+    if (value) lines.push(`- ${label}${t('start.colon')}${value}`);
+  };
+  /** What the person wrote for `id`, and the files with it: in the line, or after the list when it is long. */
+  const say = (label: string, id: string, text: string, files: readonly string[] = []) => {
+    let said = text;
+    if (isLong(text)) {
+      const tag = tagFor(id);
+      blocks.push(`<${tag}>\n${text}\n</${tag}>`);
+      said = t('start.inTag', { tag });
+    }
+    put(label, [said, ...files].filter(Boolean).join(', '));
+  };
+  /** What a field says; nothing when it is empty. A default the person took away is said, or the agent would go by it. */
+  const field = (f: StartField) => {
+    const value = state.values[f.id];
+    if (f.type === 'boolean') return put(f.label, value === true ? t('start.yes') : f.default === true ? t('start.no') : '');
+    const text = typeof value === 'string' ? value.trim() : '';
+    const files = paths[f.id] ?? [];
+    if (!text && !files.length) return put(f.label, typeof f.default === 'string' && f.default.trim() ? t('start.none') : '');
+    if (f.type === 'select') return put(f.label, choiceText(f, text));
+    say(f.label, f.id, text, files);
+  };
 
   const prompt = view.prompts.length > 1 ? view.prompts.find((p) => p.id === state.prompt) : undefined;
   if (prompt) put(t('start.prompt'), `${prompt.name} [${prompt.id}]`);
   // The agent that makes the artifact gives the base itself, before it reads what the start prompt picks.
   if (state.base) put(t('start.base'), `${baseName(t, state.base)} (base: ${state.base})`);
-  const note = state.note.trim();
-  if (layout.bare) put(t('start.what'), note);
+  if (layout.bare) say(t('start.what'), NOTE_TAG, note);
   for (const f of layout.main) field(f);
   if (layout.language) {
     const picked = state.values[layout.language.id];
@@ -65,10 +91,10 @@ export function startPromptText(t: Translate, view: StartFormView, state: StartF
     else field(layout.language);
   } else put(t('start.language'), state.language ? t('start.languageAll', { language: PROMPT_LANGUAGES[state.language] }) : t('start.languageRule'));
   for (const f of layout.more) field(f);
-  if (!layout.bare) put(t('start.also'), note);
+  if (!layout.bare) say(t('start.also'), NOTE_TAG, note);
   const problems = startFormProblems(view, state);
   const missing = view.fields.filter((f) => problems[f.id] === 'start.needed').map((f) => f.label);
   put(t('start.askMe'), (layout.bare && !note ? [t('start.what')] : missing).join(', '));
   const files = Object.values(paths).some((list) => list.length > 0);
-  return [t('start.use', { name: view.name, url }), '', ...lines, ...(files ? ['', t('start.filesWhere')] : [])].join('\n');
+  return [[t('start.use', { name: view.name, url }), '', ...lines].join('\n'), ...(files ? [t('start.filesWhere')] : []), ...blocks].join('\n\n');
 }
