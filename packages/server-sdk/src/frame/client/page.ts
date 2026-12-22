@@ -2,7 +2,7 @@
  * The page's own behaviors, loaded right after the Frame Runtime (client/runtime.ts) in every page the server sends.
  * The runtime carries the capabilities; this carries what the person feels while using the page in the shell:
  *
- * - the window's scroll position, kept per tab and per page of the artifact;
+ * - the window's scroll position, kept per tab and per page of the artifact, and from one visit to the next;
  * - what a reload after a file change puts back (scroll boxes, focus, the selection, input typed meanwhile);
  * - links, forms and downloads, which leave the frame through the shell;
  * - the host's keyboard shortcuts, the body's tab stop and its focus ring;
@@ -107,15 +107,19 @@ import type { FrameBoot } from '../wire.ts';
     return (m ? m[1]! : location.pathname).replace(/(^|\/)index\.html$/, '$1');
   })();
 
-  /** The shell names this frame's window `{"tab": "<id>"}`: each tab of the shell keeps its own position. */
-  const tab = ((): string | null => {
+  /**
+   * The shell names this frame's window `{"tab": "<id>"}`: each tab of the shell keeps its own position. `keep`: this
+   * is the person's own view of the artifact, so where they are is also remembered from one visit to the next.
+   */
+  const named = ((): Fields => {
     try {
-      const value: unknown = JSON.parse(window.name)?.tab;
-      return typeof value === 'string' && /^[0-9a-z]{1,32}$/.test(value) ? value : null;
+      const value: unknown = JSON.parse(window.name);
+      return isRecord(value) ? value : {};
     } catch {
-      return null;
+      return {};
     }
   })();
+  const tab = typeof named.tab === 'string' && /^[0-9a-z]{1,32}$/.test(named.tab) ? named.tab : null;
 
   /**
    * The address has a fragment that says where to be. A page with `<meta name="open-artifacts:fragment" content="no-jump">`
@@ -206,24 +210,57 @@ import type { FrameBoot } from '../wire.ts';
     a?: [string, number][];
   }
   const SCROLL_KEY = tab ? `open-artifacts:scroll:${tab}` : 'open-artifacts:scroll';
+  /** Where the person last was in this artifact, kept in their browser. */
+  const LAST_KEY = named.keep === true && boot.id ? `open-artifacts:last-scroll:${boot.id}` : null;
   const SCROLL_SAVE_MS = 150;
+
+  function readLast(): unknown {
+    if (!LAST_KEY) return null;
+    try {
+      const raw = window.localStorage.getItem(LAST_KEY);
+      return raw == null ? null : JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  function storeLast(value: KeptScroll): void {
+    if (!LAST_KEY) return;
+    try {
+      window.localStorage.setItem(LAST_KEY, JSON.stringify(value));
+    } catch {
+      // full, or no storage in this context
+    }
+  }
+
+  const isRoot = (el: Element): boolean => el === document.body || el === document.documentElement;
+
+  /** Stays where it is while the page scrolls (a header fixed or stuck to the top): no place to measure from. */
+  function pinned(el: Element): boolean {
+    for (let at: Element | null = el; at && !isRoot(at); at = at.parentElement) {
+      const { position } = getComputedStyle(at);
+      if (position === 'fixed' || position === 'sticky') return true;
+    }
+    return false;
+  }
 
   /** Up to three elements at the viewport's top, each with how far above the top it starts: they outlast a reflow. */
   function topAnchors(): [string, number][] {
     const out: [string, number][] = [];
     if (!innerWidth || !innerHeight) return out;
     for (const x of [innerWidth / 2, innerWidth / 4, (innerWidth * 3) / 4]) {
-      let el = document.elementFromPoint(x, 1);
-      while (el && el !== document.body && el !== document.documentElement && el.getBoundingClientRect().height > innerHeight * 2) el = null;
-      if (!el || el === document.body || el === document.documentElement) continue;
-      const path = pathTo(el);
-      if (path && !out.some(([p]) => p === path)) out.push([path, Math.round(-el.getBoundingClientRect().top)]);
+      // Lower down where the top line holds only a gap, or a header covering what is there.
+      for (const y of [1, 80, 160]) {
+        const el = document.elementsFromPoint(x, y).find((found) => !pinned(found));
+        if (!el || isRoot(el) || el.getBoundingClientRect().height > innerHeight * 2) continue;
+        const path = pathTo(el);
+        if (path && !out.some(([p]) => p === path)) out.push([path, Math.round(-el.getBoundingClientRect().top)]);
+        break;
+      }
     }
     return out;
   }
 
-  function keptScroll(): KeptScroll | null {
-    const value = readStored(SCROLL_KEY);
+  function keptScroll(value: unknown): KeptScroll | null {
     if (!isRecord(value) || typeof value.y !== 'number' || !Number.isFinite(value.y) || value.y < 0 || typeof value.p !== 'string') return null;
     const anchors = Array.isArray(value.a)
       ? value.a.filter((a): a is [string, number] => Array.isArray(a) && typeof a[0] === 'string' && typeof a[1] === 'number' && Number.isFinite(a[1])).slice(0, 3)
@@ -248,7 +285,9 @@ import type { FrameBoot } from '../wire.ts';
       clearTimeout(saveTimer);
       saveTimer = undefined;
       const y = Math.round(scrollY);
-      store(SCROLL_KEY, { p: pagePath, y, ...(y > 0 ? { a: topAnchors() } : {}) });
+      const kept = { p: pagePath, y, ...(y > 0 ? { a: topAnchors() } : {}) };
+      store(SCROLL_KEY, kept);
+      storeLast(kept);
     };
     addEventListener(
       'scroll',
@@ -268,23 +307,32 @@ import type { FrameBoot } from '../wire.ts';
     });
 
     const restore = (kept: KeptScroll): void => {
+      // Not laid out (a frame not shown yet): nothing has a place to measure, and nothing can scroll.
+      if (!innerHeight) return;
       const top = keptTop(kept);
       if (Math.round(scrollY) === top) return;
       ownScroll = true;
       scrollWindowTo(top);
     };
     void parsed.then(() => {
-      const kept = keptScroll();
-      // Another page of the artifact (or a tab that never scrolled) starts at the top.
+      const here = keptScroll(readStored(SCROLL_KEY));
+      // A browser tab new to the artifact goes back to where the person last was in it.
+      const kept = here ?? keptScroll(readLast());
+      // Another page of the artifact (or one never scrolled) starts at the top.
       if (!kept || kept.p !== pagePath) {
         store(SCROLL_KEY, { p: pagePath, y: 0 });
         return;
       }
       // A fragment says where to be.
       if (hasFragment()) return;
+      if (!here) store(SCROLL_KEY, kept);
       restore(kept);
-      // The page was not tall enough yet: once it has loaded, unless the person scrolled meanwhile.
-      if (Math.round(scrollY) !== keptTop(kept)) void loaded.then(() => nextFrame(() => !personScrolled && restore(kept)));
+      const again = (): void => {
+        if (!personScrolled) restore(kept);
+      };
+      // The page had no size yet, or was not tall enough: once it has one, or has loaded.
+      if (!innerHeight) addEventListener('resize', again, { once: true });
+      if (!innerHeight || Math.round(scrollY) !== keptTop(kept)) void loaded.then(() => nextFrame(again));
     });
 
     // A window opened in the background has no height yet: it goes to its fragment once it has one.

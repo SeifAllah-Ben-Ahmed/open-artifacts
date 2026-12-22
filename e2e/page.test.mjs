@@ -6,6 +6,7 @@
 //
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { createServer } from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -194,6 +195,82 @@ describe('the page type', { skip: skip() }, () => {
       assert.ok(await ctx.page.waitFor(`${IN_PAGE} && window.openArtifacts.room?.peers().length === 2`, 10000), 'the first view sees the second');
     } finally {
       await second.close();
+    }
+  });
+
+  /** A long read of its own, under a header that stays put: the page artifact's address. */
+  const longRead = async () => {
+    const made = await tool({ action: 'publish', type_url: 'open-artifacts://type/page', title: 'Long read', open: 'never' });
+    const sections = Array.from({ length: 40 }, (_, i) => `<h2 id="s${i + 1}">Section ${i + 1}</h2><p>${'Words of a long explainer. '.repeat(14)}</p>`).join('');
+    await tool({ action: 'publish', url: made.url, files: { 'index.html': `<!doctype html><html><head><meta charset="utf-8"><title>Long read</title><style>body{font:16px/1.6 sans-serif;margin:40px}header{position:fixed;top:0;left:0;right:0;height:56px;background:#eee}main{margin-top:72px}</style></head><body><header>A header that stays put</header><main>${sections}</main></body></html>` } });
+    return `${ctx.daemon.origin}/a/${ctx.daemon.store.require(made.url).id}`;
+  };
+  const READY = `${IN_PAGE} && !!document.getElementById('s40') && innerHeight > 0`;
+  const scrolled = async page => (await page.evaluateAll(`${IN_PAGE} ? Math.round(scrollY) : undefined`)).find(v => v !== undefined);
+  const openRead = async url => {
+    const page = await ctx.browser.load(url, { ready: READY, ignore: [/favicon\.ico/] });
+    await sleep(500);
+    return page;
+  };
+  /** Reads down to section 20, and gives the position once it is kept. */
+  const readDown = async page => {
+    await page.evaluateAll(`${IN_PAGE} ? scrollTo(0, document.getElementById('s20').offsetTop) : undefined`);
+    await sleep(600);
+    const y = await scrolled(page);
+    assert.ok(y > 1000, `the page did not scroll: ${y}`);
+    return y;
+  };
+  const at = async (page, y, why) => assert.ok(await page.waitFor(`${IN_PAGE} && Math.abs(scrollY - ${y}) <= 1`, 5000), `${why}: ${await scrolled(page)} instead of ${y}`);
+
+  // The place was measured from whatever stood at the top of the window: under a fixed header, the header itself.
+  it('keeps the reading place under a header that stays put, through a reload', T, async () => {
+    const page = await openRead(await longRead());
+    try {
+      const y = await readDown(page);
+      await page.evaluateAll('window.__beforeReload = true');
+      await page.evaluate('setTimeout(() => location.reload(), 0)');
+      assert.ok(await page.waitFor(`!window.__beforeReload && ${READY}`, 15000), 'the page did not load again');
+      await at(page, y, 'a reload lost the place');
+    } finally { await page.close(); }
+  });
+
+  // A long page started at the top again every time it was opened.
+  it('opens again where the person was reading, unless the link names a place', T, async () => {
+    const url = await longRead();
+    let page = await openRead(url);
+    const y = await readDown(page);
+    await page.close();
+
+    page = await openRead(url);
+    await at(page, y, 'opened again at another place');
+    assert.deepEqual(page.problems, []);
+    await page.close();
+
+    page = await openRead(url + '#s5');
+    const there = await scrolled(page);
+    assert.ok(there > 0 && there < y / 2, `a link to a section did not win: ${there}, kept ${y}`);
+    await page.close();
+  });
+
+  it('keeps no reading place from one visit to the next when another page frames the artifact', T, async () => {
+    const url = await longRead();
+    const server = createServer((_req, res) => {
+      res.setHeader('content-type', 'text/html');
+      res.end(`<!doctype html><iframe src="${url}" style="width:1000px;height:640px;border:0"></iframe>`);
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const host = `http://127.0.0.1:${server.address().port}/`;
+      let page = await openRead(host);
+      await readDown(page);
+      await page.close();
+      page = await openRead(host);
+      await sleep(1000);
+      assert.equal(await scrolled(page), 0);
+      await page.close();
+    } finally {
+      server.closeAllConnections();
+      await new Promise(resolve => server.close(resolve));
     }
   });
 

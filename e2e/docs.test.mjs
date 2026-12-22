@@ -660,6 +660,114 @@ describe(TYPE, { skip: skip() }, () => {
     } finally { await browser.close(); }
   });
 
+  // Closing a long doc lost the place: it opened at the top of the tab again.
+  it('opens again where a tab was being read, on the same words after an edit above them, unless a link names a place', { ...T, skip: chromeSkip() }, async () => {
+    const root = path.join(tmpDir('docs-reading'), 'long');
+    const markdown = '# Long\n\n' + Array.from({ length: 60 }, (_, i) => (i === 4 ? '## Early heading\n\n' : '') + `Reading paragraph ${i + 1}.`).join('\n\n');
+    const { f: tab } = (await ctx.cli.json(['create', root, JSON.stringify({ name: 'Long', doc: { markdown } })])).lids ?? {};
+    const { url } = await ctx.cli.json(['open', root, '--json']);
+    const browser = await launch();
+    const top = `document.querySelector('[data-doc-scroll]')?.scrollTop`;
+    /** The first paragraph showing, and how far into it the window's top is. */
+    const reading = `(() => {
+      const s = document.querySelector('[data-doc-scroll]');
+      if (!s) return undefined;
+      const line = s.getBoundingClientRect().top;
+      const p = [...s.querySelectorAll('p[data-bid]')].find(p => p.getBoundingClientRect().bottom > line + 1);
+      return p ? p.textContent + ' ' + Math.round(line - p.getBoundingClientRect().top) : undefined;
+    })()`;
+    const read = async page => (await page.evaluateAll(reading)).find(v => typeof v === 'string');
+    const open = async (at, words) => {
+      const page = await browser.load(at, { ready: textIn(words), ignore: [/\/favicon\.ico$/] });
+      assert.ok(await page.waitFor(textIn(words), 10000), words + ' did not open');
+      await new Promise(resolve => setTimeout(resolve, 800));
+      return page;
+    };
+    try {
+      let page = await open(url, 'Reading paragraph 60.');
+      await page.evaluateAll(`document.querySelector('[data-doc-scroll]')?.scrollTo(0, 900)`);
+      await new Promise(resolve => setTimeout(resolve, 600));
+      const words = await read(page);
+      assert.ok(words, 'no paragraph showing');
+      await page.close();
+
+      page = await open(url, 'Reading paragraph 60.');
+      assert.ok(await page.waitFor(`${top} === 900`, 5000), `opened again at another place: ${(await page.evaluateAll(top)).join(' ')}`);
+      assert.deepEqual(page.problems, []);
+      await page.close();
+
+      const added = Array.from({ length: 8 }, (_, i) => `Added above ${i + 1}.`).join('\n\n');
+      await ctx.cli.json(['update', root, JSON.stringify({ tab: tab ?? 'Long', ops: [{ op: 'insert', target: { kind: 'root' }, side: 'start', source: { markdown: added } }] })]);
+      page = await open(url, 'Added above 8.');
+      assert.ok(await page.waitFor(`${reading} === ${JSON.stringify(words)}`, 5000), `on other words after an edit above: ${await read(page)} instead of ${words}`);
+      await page.close();
+
+      const heading = (await ctx.cli.json(['open', root, '--json'])).url;
+      page = await open(heading + '#early-heading', 'Early heading');
+      await new Promise(resolve => setTimeout(resolve, 1200));
+      const there = (await page.evaluateAll(top)).find(v => typeof v === 'number');
+      assert.ok(there < 600, `a link to a heading did not win: ${there}`);
+      await page.close();
+    } finally { await browser.close(); }
+  });
+
+  // A long doc of several tabs opened on its first tab every time, and a tab lost its place on a switch or a
+  // reload.
+  it('opens again on the tab last open, and a tab is where it was left after a switch or a reload', { ...T, skip: chromeSkip() }, async () => {
+    const root = path.join(tmpDir('docs-place'), 'long');
+    const words = name => Array.from({ length: 60 }, (_, i) => `${name} paragraph ${i + 1}.`).join('\n\n');
+    const born = await ctx.cli.json(['create', root, JSON.stringify({
+      name: 'Long',
+      doc: { markdown: '# Long\n\n' + words('Plan') },
+      batch: [
+        { $lid: 'appendix', verb: 'create', object: 'file', payload: { name: 'Appendix' } },
+        { verb: 'create', object: 'node', payload: { parent: { object: 'file', id: '$lid:appendix' }, markdown: words('Appendix') } },
+      ],
+    })]);
+    const { f: plan, appendix } = born.lids;
+    const { url } = await ctx.cli.json(['open', root, '--json']);
+    const browser = await launch();
+    const top = `document.querySelector('[data-doc-scroll]')?.scrollTop`;
+    const open = async (at, words) => {
+      const page = await browser.load(at, { ready: textIn(words), ignore: [/\/favicon\.ico$/] });
+      assert.ok(await page.waitFor(textIn(words), 10000), words + ' did not open');
+      return page;
+    };
+    const pick = async (page, id, words) => {
+      await clickInEditor(page, `document.querySelector('button[title="Document tabs"]')`);
+      await clickInEditor(page, `document.querySelector('[role=tree] [data-tab-row="${id}"]')`);
+      assert.ok(await page.waitFor(textIn(words), 5000), words + ' did not open');
+    };
+    const scrollTo = (page, y) => page.evaluateAll(`document.querySelector('[data-doc-scroll]')?.scrollTo(0, ${y})`);
+    const at = async (page, y, why) => assert.ok(await page.waitFor(`${top} === ${y}`, 5000), `${why}: ${(await page.evaluateAll(top)).join(' ')} instead of ${y}`);
+    try {
+      let page = await open(url, 'Plan paragraph 1.');
+      await scrollTo(page, 900);
+      await pick(page, appendix, 'Appendix paragraph 1.');
+      await at(page, 0, 'a tab not read yet starts at the top');
+      await scrollTo(page, 1500);
+      await pick(page, plan, 'Plan paragraph 1.');
+      await at(page, 900, 'the first tab lost its place on a switch');
+      await pick(page, appendix, 'Appendix paragraph 1.');
+      await at(page, 1500, 'the second tab lost its place on a switch');
+
+      await page.evaluateAll('window.__beforeReload = true');
+      await page.evaluate('setTimeout(() => location.reload(), 0)');
+      assert.ok(await page.waitFor(`!window.__beforeReload && ${textIn('Appendix paragraph 1.')}`, 15000), 'the reloaded page is on another tab');
+      await at(page, 1500, 'a reload lost the place');
+      assert.deepEqual(page.problems, []);
+      await page.close();
+
+      page = await open(url, 'Appendix paragraph 1.');
+      await page.close();
+      page = await open(url + '#' + plan, 'Plan paragraph 1.');
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await browser.close();
+      await ctx.cli.run(['stop', root]);
+    }
+  });
+
   it('switches between the pinned tabs, the edge outline and the compact picker as the page resizes', { ...T, skip: chromeSkip() }, async () => {
     const root = path.join(tmpDir('docs-tabs-nav'), 'book');
     const words = Array.from({ length: 10 }, (_, i) => 'Body paragraph ' + i + '.').join('\n\n');

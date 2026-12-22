@@ -89,6 +89,9 @@ the sentence is `<footnote … footnote='7'/>`, and the note it points to sits a
 - `[words](#<tab id>)` for a tab, or `[words](#<tab id>.<heading id>)` for a heading in another tab (the page looks
   for a bare heading id in the link's own tab only).
 
+Their browser opens a doc again where the person was reading. To bring them to something new, give them the doc's link
+with `#<tab id>.<heading id>` on the end.
+
 People make the same from the page's link box (`/` lists the tab's headings and the other tabs) and follow one with
 Cmd/Ctrl-click. In a Word file or a PDF each jumps to its heading or tab. A markdown export points each at its
 heading as the file names it (`#risks`, the second `#risks-1`; a tab, the heading it opens with). A link to

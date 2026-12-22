@@ -18,6 +18,7 @@ export * from './annotate/index.ts';
 export * from './announce.ts';
 export * from './page-link.ts';
 export * from './stash.ts';
+export * from './last-seen.ts';
 export * from './merge.ts';
 export * from './project-sync.ts';
 export * from './read-retries.ts';

@@ -38,6 +38,8 @@ each change and change only what you mean to.
   `{"view": "focused", "file": "<board path>"}` (one artboard full window, running if it is
   interactive). Focused is for a design of one artboard: with more, everyone who opens it, a shared
   link too, lands in that one and not on the canvas, so check warns. Keep it only when the person asks.
+- A canvas `launch.page` is what someone new to the design sees: in a browser that has viewed it, the canvas opens on
+  the page last viewed there. To take the person to a particular page, give them its `#page=<id>` link.
   **Fit** preserves the layout and lets the person zoom and pan without changing `w` or `h`.
   In canvas view, pinching over the page picker, zoom controls or toolbar zooms the canvas at the pointer.
   The controls stay the same size, including the marking tools in comment mode.

@@ -45,9 +45,10 @@ import { installClipboard } from './services/clipboard.ts';
 import { startDesignSystems } from './services/design-systems.ts';
 import { announce, startAnnouncer } from './services/announce.ts';
 import { startArtboardSteps } from './services/artboard-steps.ts';
-import { openPlaceInAddress, pageInAddress, startPageHistory } from './services/page-link.ts';
+import { openPlaceInAddress, pageInAddress, startPageHistory, watchAddress } from './services/page-link.ts';
+import { openingPage } from './lib/opening-page.ts';
 import { startRecovery } from './services/recovery.ts';
-import { guardFileDrops } from '@openartifactsai/editor-kit';
+import { guardFileDrops, lastSeen } from '@openartifactsai/editor-kit';
 import { Announcer } from '@openartifactsai/editor-kit/react';
 import { FindBar } from './components/FindBar.tsx';
 import { RecoveryBanner } from './components/RecoveryBanner.tsx';
@@ -67,15 +68,14 @@ import { startPeerFollow } from './services/peer-follow.ts';
  * project is loaded, before the canvas first renders, so its first fit frames
  * that page and not every page at once.
  */
-function openLaunchView(): void {
+function openLaunchView(kept: string | null): void {
   const { canvas } = useDocument.getState();
   const view = useView.getState();
   const launch = canvas.launch;
-  const firstPage = canvas.pages[0]?.id ?? null;
   // A link to a place (`#artboard-<name>`, `#page-<id>`) or a page (`#page=<id>`) wins over the launch view.
   const linked = pageInAddress();
   if (!openPlaceInAddress()) {
-    view.setPage(linked ?? (launch?.view === 'canvas' && launch.page && canvas.pages.some((p) => p.id === launch.page) ? launch.page : firstPage));
+    view.setPage(openingPage(canvas, linked, kept));
     if (!linked && launch?.view === 'focused' && canvas.boards[launch.file]) view.focus(launch.file);
   }
 }
@@ -90,9 +90,10 @@ async function boot(): Promise<void> {
   }
   // Framed at one artboard, or a preview: that artboard alone, read-only, and none of the canvas's own services.
   let part = false;
+  const pages = lastSeen('page', session().shell?.artifactId);
   await loadProject(() => {
     part = startPartView();
-    if (!part) openLaunchView();
+    if (!part) openLaunchView(pages.read());
   });
   if (useDocument.getState().status !== 'ready') return;
   if (part) {
@@ -102,6 +103,9 @@ async function boot(): Promise<void> {
   }
   startPrototype();
   startPageHistory();
+  watchAddress((page) => {
+    if (page) pages.keep(page);
+  });
   startDesignSystems();
   startAnnouncer();
   startArtboardSteps();

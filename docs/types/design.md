@@ -63,7 +63,7 @@ if it is interactive. To choose yourself, select nothing and set **Opens** in th
 - **Language.** The controls follow the browser's language, or the one chosen in [Settings → Language](../settings.md#settings-on-the-home-page), and are English where the editor has no words for it. To choose another, set `lang` on the URL, for example `?lang=ja-JP#page-home`. Use `&lang=ja-JP` if there is already a query. The words in your design stay as written.
 
 ### Edit, preview & export
-- **Pan, zoom & edit**: Navigate the infinite canvas, move frames, click text to edit directly, or switch pages in the sidebar.
+- **Pan, zoom & edit**: Navigate the infinite canvas, move frames, click text to edit directly, or switch pages in the sidebar. In the same browser, a canvas opens again on the page you last viewed; a link to a page or an artboard wins, and a design set to open on one artboard still opens there.
   On large pages, the editor loads nearby artboards first. If more are in view than can run at once, the editor fills in still previews when you pause. Click a preview to start editing that artboard while the others load.
   If a shared component changes while you are zoomed out, artboards that import it directly or through another component automatically refresh their previews.
   Artboard titles and their buttons keep their size while you zoom. Double-click a title, or right-click a selected artboard and choose **Rename**, to rename it: **Enter** saves, **Escape** cancels. When the title is off screen, the canvas first slides it into view without changing the zoom.

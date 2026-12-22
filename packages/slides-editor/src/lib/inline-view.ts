@@ -5,6 +5,7 @@
 
 import { uiFormat } from '../i18n/locale.ts';
 import { INLINE_VIEW_FRAGMENT } from '@openartifactsai/protocol';
+import { editorInCard } from '@openartifactsai/editor-kit';
 
 /** The page is framed by another and was opened at the inline fragment. */
 export function isInlineView(win: { parent: unknown; location: { hash: string } }): boolean {
@@ -22,10 +23,7 @@ export function deckSurface(framed: boolean, hosted: boolean, hash: string, card
   return hosted ? 'editor' : 'inline';
 }
 
-export function editorInCard(): boolean {
-  if (typeof window === 'undefined' || window.parent === window) return false;
-  return window.parent !== window.top || new URLSearchParams(location.search).get('open_artifacts_card') === 'edit';
-}
+export { editorInCard };
 
 /** A card's hover/focus treatment is local to its window. */
 export function watchCardFocus(): void {

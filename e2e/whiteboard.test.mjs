@@ -2302,6 +2302,31 @@ describe('whiteboard', { skip: skipFor('whiteboard') }, () => {
     } finally { await p.close(); await run.run(['stop', board]); }
   });
 
+  // A board of several pages opened on its first page every time.
+  it('opens again on the page last viewed, and a link to a page wins', { skip: noBrowser, timeout: 60000 }, async () => {
+    const board = tmpDir('whiteboard-last-page');
+    for (const sub of ['db/elements', 'db/board']) fs.mkdirSync(path.join(board, sub), { recursive: true });
+    fs.writeFileSync(path.join(board, 'db/board/meta.json'), JSON.stringify({ v: 1, title: 'Last page' }));
+    fs.writeFileSync(path.join(board, 'db/board/pages.json'), JSON.stringify({ pages: { p1: { name: 'One', at: 1 }, p2: { name: 'Two', at: 2 } } }));
+    for (const [id, page] of [['one', 'p1'], ['two', 'p2']]) fs.writeFileSync(path.join(board, 'db/elements', id + '.json'), JSON.stringify({ type: 'note', x: 0, y: 0, w: 200, h: 120, color: 'yellow', text: id, page }));
+    const { url: boardUrl } = await run.json(['open', board, '--type', 'whiteboard', '--json']);
+    const label = `document.querySelector('[data-wb-pages-button]')?.getAttribute('aria-label')`;
+    const opens = async (at, name) => {
+      const p = await browser.load(at, { ready });
+      try {
+        assert.ok(await p.waitFor(`${label} === '2 pages, ${name}'`, 5000), `${at.slice(boardUrl.length) || 'the plain address'} opened ${(await p.evaluateAll(label)).join(' ')} instead of ${name}`);
+        assert.deepEqual(p.problems, []);
+      } finally { await p.close(); }
+    };
+    try {
+      await opens(boardUrl, 'One');
+      await opens(boardUrl + '#page-p2', 'Two');
+      await opens(boardUrl, 'Two');
+      await opens(boardUrl + '#page-p1', 'One');
+      await opens(boardUrl, 'One');
+    } finally { await run.run(['stop', board]); }
+  });
+
   it('suggests pages after @, shows a link to a page as a mention, moves an item to another page and opens a page from its card', { skip: noBrowser, timeout: 60000 }, async () => {
     const board = tmpDir('whiteboard-page-links');
     for (const sub of ['db/elements', 'db/board']) fs.mkdirSync(path.join(board, sub), { recursive: true });

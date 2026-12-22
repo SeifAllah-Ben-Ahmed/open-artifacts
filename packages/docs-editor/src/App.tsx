@@ -1,6 +1,6 @@
 /** The Docs page: the top bar, the open tab's text on its page with the cards over it and the toolbar at its foot, and the panels beside it. */
 import { isDeviceFont, themeCssVars, themeTypographyCss } from '@openartifactsai/docs-core';
-import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef } from 'react';
+import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { editorActions } from './app/actions.ts';
 import { useDisplay, useDocs } from './app/store.ts';
 import { FOOT_ROOM, FootBar, useFootShown } from './chrome/FootBar.tsx';
@@ -9,6 +9,8 @@ import { TabsCard, ViewCard } from './chrome/PageCards.tsx';
 import { Slot } from './chrome/Slot.tsx';
 import { TopBar } from './chrome/TopBar.tsx';
 import { DocEditor } from './editor/DocEditor.tsx';
+import { maybeSession } from './app/session.ts';
+import { keepTabScroll } from './app/tab-scroll.ts';
 import { fontCss } from './editor/schema.ts';
 import { VersionPreview, useVersionPreviewing } from './history/index.ts';
 import { LockBanner } from './saving/SaveBanner.tsx';
@@ -54,6 +56,10 @@ function DocShell(): ReactNode {
   const themeVars = useMemo(() => themeCssVars(display.theme, dark, fontCss), [display.theme, dark]);
   useEffect(() => area.current && scroller.current ? watchPagePinches(area.current, scroller.current) : undefined, []);
   useEffect(() => (fitting && scroller.current && page.current ? watchFit(scroller.current, page.current) : undefined), [fitting]);
+  useLayoutEffect(() => {
+    if (!activeTab || previewing || !scroller.current || !page.current) return undefined;
+    return keepTabScroll(scroller.current, page.current, maybeSession()?.shell?.artifactId, activeTab);
+  }, [activeTab, previewing]);
   return (
     <div className="flex h-full flex-col" data-tabs-location={display.tabsLocation}>
       {typography && <style>{typography}</style>}

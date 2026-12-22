@@ -228,6 +228,8 @@ without passwords, card numbers or keys.
 
 ## Views a link can open
 
+A page reopens where the person had scrolled to; to show them a part, link to it with its `#id`.
+
 A plain `#name` on the page's address is the page's own: the Shell's address follows `location.hash`, and opening
 the artifact with `#name` gives the page that hash. Route on it only when the page has several views worth
 bookmarking or sending (a tab, a step, a region): name each with ASCII letters, digits, `.`, `_`, `~` and `-`

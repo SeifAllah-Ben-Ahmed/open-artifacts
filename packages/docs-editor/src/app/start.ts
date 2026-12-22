@@ -1,9 +1,12 @@
 /** Opens the page: connects to the host, takes a writing session and shows the tab the address names. */
+import { lastSeen } from '@openartifactsai/editor-kit';
 import { DocClient, setDocClient } from './doc-client.ts';
 import { startDocShell } from './shell.ts';
 import { followDocLink } from '../selbar/navigate.ts';
 import { parseDocHref } from '../selbar/fragments.ts';
+import { commentInLink } from '../comments/threads.ts';
 import { startSession } from './session.ts';
+import { returnToKeptScroll } from './tab-scroll.ts';
 import { getDocs, orderedTabs, setDocs, useDocs } from './store.ts';
 
 const TAB_PARAM = 'tab';
@@ -28,12 +31,17 @@ export async function bootDocsApp(): Promise<void> {
     const client = await DocClient.start(session.doc);
     setDocClient(client);
     const files = orderedTabs(getDocs().project?.files ?? []);
+    const tabs = lastSeen('tab', session.shell?.artifactId);
     const wanted = tabInAddress();
-    const first = files.find(file => file.id === wanted) ?? files[0];
+    // A link to a tab or a place wins over the tab last open in this browser.
+    const kept = wanted === null && location.hash.length < 2 ? tabs.read() : null;
+    const first = files.find(file => file.id === (wanted ?? kept)) ?? files[0];
     if (first) {
-      setDocs({ activeTab: first.id });
       const hash = location.hash;
       const linked = parseDocHref(hash);
+      if (!linked?.block && !linked?.slug && !linked?.suggestion && !commentInLink(location.href)) returnToKeptScroll(first.id);
+      setDocs({ activeTab: first.id });
+      tabs.keep(first.id);
       const hashInTab = linked?.tab ? (linked.tab === first.id && (linked.block || linked.slug || linked.suggestion) ? hash : '#' + first.id)
         : '#' + first.id + (hash ? '.' + hash.slice(1) : '');
       session.shell?.currentDocPlace(hashInTab);
@@ -43,6 +51,7 @@ export async function bootDocsApp(): Promise<void> {
     setDocs({ phase: { kind: 'ready' } });
     useDocs.subscribe((state, before) => {
       if (state.activeTab && state.activeTab !== before.activeTab) {
+        tabs.keep(state.activeTab);
         const url = new URL(location.href);
         session.shell?.currentDocPlace('#' + state.activeTab);
         url.hash = '';

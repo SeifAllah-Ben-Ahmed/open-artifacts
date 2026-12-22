@@ -5,11 +5,12 @@
  * clipboard, drops, the text editor's host). Returns a function that stops everything.
  */
 
+import { lastSeen } from '@openartifactsai/editor-kit';
 import { connectShell, type ShellConnection } from '@openartifactsai/runtime';
 import { surfaceRef } from '../canvas/BoardSurface.tsx';
 import { startCollab } from '../collab/index.ts';
 import { startEmbedBoard } from './embed-board.ts';
-import { useBoard } from '../state/board.ts';
+import { setOpenPage, useBoard } from '../state/board.ts';
 import { followColorScheme } from '../state/theme.ts';
 import { installBenchHook } from './bench.ts';
 import { installHover } from '../tools/index.ts';
@@ -117,17 +118,29 @@ function onceRevealed(start: () => () => void): () => void {
   };
 }
 
-/** Wait for the page list before restoring a camera. Explicit links take precedence over the tab's view. */
+/**
+ * Wait for the page list before restoring a camera. Explicit links take precedence over the tab's view, and that over
+ * the page last open in this browser.
+ */
 function startBoardView(): () => void {
   const key = boardScope();
   const start = () => {
     const atItem = openedAtElement() !== undefined || openedAtGroup() !== undefined;
-    const ownView = atItem || (openedAtPage() === undefined && restoreCamera(key));
+    const atPage = openedAtPage() !== undefined;
+    const ownView = atItem || (!atPage && restoreCamera(key));
+    const pages = lastSeen('page', key);
+    const kept = ownView || atPage ? null : pages.read();
+    if (kept !== null) setOpenPage(kept);
+    pages.keep(useBoard.getState().page);
+    const stopPages = useBoard.subscribe((state, previous) => {
+      if (state.page !== previous.page) pages.keep(state.page);
+    });
     const stopMemory = keepCameraRemembered(key);
     const stopFit = startAutoFit({ ownView });
     return () => {
       stopFit();
       stopMemory();
+      stopPages();
     };
   };
   if (useBoard.getState().status !== 'loading') return start();

@@ -1179,9 +1179,10 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
         assert.ok(await playing.waitFor("window === top && location.hash === '#page=review'"));
         assert.deepEqual(playing.problems, []);
       } finally { await playing.close(); }
-      const unknown = await browser.load(url + '#artboard-nowhere', { ready: onPage('First page') });
+      // As usual: on the page last viewed here, which the two links above left on Review.
+      const unknown = await browser.load(url + '#artboard-nowhere', { ready: onPage('Review page') });
       try {
-        assert.ok(await unknown.waitFor(onPage('First page')), 'an unknown name opens the canvas as usual');
+        assert.ok(await unknown.waitFor(onPage('Review page')), 'an unknown name opens the canvas as usual');
       } finally { await unknown.close(); }
     });
 
@@ -3224,6 +3225,31 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
         assert.equal(await page.evaluate(title), 'Main', 'a short move paged');
         assert.deepEqual(page.problems, []);
       } finally { await page.close(); }
+    });
+
+    // A canvas of several pages opened on its first page every time.
+    it('opens again on the page last viewed, and a link to a page wins', T, async () => {
+      const { url } = await ctx.openNew('last-page', (_ctx, root) => {
+        copyFixture('design', root);
+        const index = canvasOf(root);
+        index.pages = [{ id: 'first', name: 'First page' }, { id: 'review', name: 'Review page' }];
+        fs.writeFileSync(path.join(root, 'project/canvas.json'), JSON.stringify(index));
+      });
+      const browser = await ctx.browser();
+      const label = `document.querySelector('button[aria-description^="Pages:"]')?.innerText`;
+      const onPage = name => `${label}?.includes(${JSON.stringify(name)})`;
+      const opens = async (at, name) => {
+        const page = await browser.load(at, { ready: `!!${label}` });
+        try {
+          assert.ok(await page.waitFor(onPage(name), 5000), `${at.slice(url.length) || 'the plain address'} opened ${(await page.evaluateAll(label)).join(' ')} instead of ${name}`);
+          assert.deepEqual(page.problems, []);
+        } finally { await page.close(); }
+      };
+      await opens(url, 'First page');
+      await opens(url + '#page=review', 'Review page');
+      await opens(url, 'Review page');
+      await opens(url + '#page=first', 'First page');
+      await opens(url, 'First page');
     });
 
     // 2026-12-19: playing artboards one by one (left and right arrows), the address kept the page, so a reload or a

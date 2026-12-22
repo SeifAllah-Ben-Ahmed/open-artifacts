@@ -7,6 +7,7 @@ import type { EditorView } from 'prosemirror-view';
 import { docClient } from '../app/doc-client.ts';
 import { maybeSession } from '../app/session.ts';
 import { showTab } from '../app/start.ts';
+import { returnToKeptScroll } from '../app/tab-scroll.ts';
 import { getDocs } from '../app/store.ts';
 import { useEditor } from '../editor/format.ts';
 import { type DocPlace, findPlace, parseDocHref, placeFragment } from './fragments.ts';
@@ -82,8 +83,11 @@ async function goTo(place: DocPlace): Promise<void> {
     toast.add({ title: uiText("That tab or section can't be opened from here") });
     return;
   }
-  if (tab !== active) showTab(tab);
   const target = placeFragment(place);
+  if (tab !== active) {
+    if (!target) returnToKeptScroll(tab);
+    showTab(tab);
+  }
   const hash = '#' + tab + (target ? '.' + target : '');
   history.replaceState(history.state, '', hash);
   maybeSession()?.shell?.currentDocPlace(hash);

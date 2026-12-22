@@ -379,7 +379,10 @@ type Any = any;
     // A restricted type's page (installed, or a project not trusted yet): no popups and no top navigation. Set before
     // src, so the first document has it.
     if (session?.sandbox) f.setAttribute('sandbox', session.sandbox);
-    f.name = JSON.stringify({ tab: pageTab });
+    // The person's own view of the artifact: not a snapshot, an embed, a card, or a Shell framed by another app. There
+    // the page remembers where they were from one visit to the next.
+    const own = !session?.snapshot && !embedAsked && !params.has('open_artifacts_card') && window.parent === window.top;
+    f.name = JSON.stringify({ tab: pageTab, ...(own ? { keep: true } : {}) });
     f.src = pageUrl(v);
     f.addEventListener('load', () => {
       // A frame put in this one's place loads the page now.
