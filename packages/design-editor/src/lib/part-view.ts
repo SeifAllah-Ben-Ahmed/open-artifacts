@@ -86,3 +86,11 @@ export function partFrame(board: Size & { expand?: 'fill' | undefined }, box: Si
     top: (box.height - board.height * scale) / 2,
   };
 }
+
+/**
+ * Whether the artboard meets every edge of the frame (within a pixel), as a phone's screen does on that phone: no
+ * canvas shows around it, so it needs no corners or shadow of its own. Rounded, it would show the canvas in the corners.
+ */
+export function partCovers(frame: PartFrame, box: Size): boolean {
+  return box.width - frame.width * frame.scale <= 2 && box.height - frame.height * frame.scale <= 2;
+}

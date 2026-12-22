@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { partFragment, partFrame, partOf, partPlays, readPartView } from '../src/lib/part-view.ts';
+import { partCovers, partFragment, partFrame, partOf, partPlays, readPartView } from '../src/lib/part-view.ts';
 
 // #196: a canvas framed by another page at one artboard shows that artboard alone.
 
@@ -74,5 +74,18 @@ describe('the part view', () => {
     assert.deepEqual(partFrame({ width: 200, height: 100 }, { width: 800, height: 600 }, false), { width: 200, height: 100, scale: 1, left: 300, top: 250 });
     assert.deepEqual(partFrame({ width: 1440, height: 900, expand: 'fill' }, { width: 800, height: 600 }, true), { width: 800, height: 600, scale: 1, left: 0, top: 0 });
     assert.equal(partFrame({ width: 1440, height: 900, expand: 'fill' }, { width: 800, height: 600 }, false).scale, 800 / 1440, 'a still artboard keeps its own layout');
+  });
+
+  // #212: a phone screen on a phone showed the canvas in its four corners.
+  it('covers the frame when no canvas shows on any side, so the artboard needs no corners or shadow', () => {
+    const covers = (board: Parameters<typeof partFrame>[0], box: { width: number; height: number }, play = true) => partCovers(partFrame(board, box, play), box);
+    const phone = { width: 440, height: 956 };
+    assert.equal(covers(phone, phone), true, 'a phone of its size');
+    assert.equal(covers(phone, { width: 430, height: 932 }), true, 'scaled to a phone of nearly the same shape: half a pixel at the sides');
+    assert.equal(covers(phone, phone, false), true, 'a still artboard as well');
+    assert.equal(covers({ width: 1440, height: 900, expand: 'fill' }, phone), true, 'one that fills');
+    assert.equal(covers(phone, { width: 440, height: 800 }), false, 'the canvas shows at the sides');
+    assert.equal(covers(phone, { width: 1280, height: 800 }), false, 'a computer');
+    assert.equal(covers({ width: 390, height: 844 }, phone), false, 'a smaller artboard, never enlarged');
   });
 });

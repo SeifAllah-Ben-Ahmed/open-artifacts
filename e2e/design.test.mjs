@@ -109,7 +109,7 @@ function phoneCanvas(root) {
   const canvas = canvasOf(root);
   canvas.pages = [{ id: 'flows', name: 'Flows' }];
   canvas.boards['Main.dc.html'].page = 'flows';
-  canvas.boards['Phone.dc.html'] = { x: 960, y: 0, w: 390, h: 844, page: 'flows', is_interactive: true };
+  canvas.boards['Phone.dc.html'] = { x: 960, y: 0, w: 390, h: 844, radius: 40, page: 'flows', is_interactive: true };
   canvas.order.push('Phone.dc.html');
   fs.writeFileSync(path.join(root, 'project/canvas.json'), JSON.stringify(canvas));
   const source = fs.readFileSync(path.join(root, BOARD), 'utf8');
@@ -1356,6 +1356,15 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
           assert.deepEqual((await page.evaluateAll(`${part(file)} ? [document.querySelectorAll('[data-board]').length, !!document.querySelector('[role=toolbar]')] : undefined`)).filter(Boolean), [[1, false]], `${when}: one artboard, no editor controls`);
         };
         await checkPreview('Phone.dc.html', '#preview-phone', 'joined');
+        // #212: on a phone of its size the screen meets the phone's edges: no rounded corners or shadow of its own, which
+        // would show the canvas in the four corners.
+        const drawnEdge = `(() => { const shown = ${part('Phone.dc.html')}?.firstElementChild; if (!shown) return undefined; const style = getComputedStyle(shown); return style.borderRadius + ' ' + style.boxShadow; })()`;
+        assert.deepEqual((await page.evaluateAll(drawnEdge)).filter(Boolean), ['0px none'], 'the screen fills the corners of the phone');
+        // A window it does not fill (a tablet) shows it as an artboard again: its corners, on the canvas.
+        await page.cdp('Emulation.setDeviceMetricsOverride', { width: 820, height: 1180, deviceScaleFactor: 1, mobile: true });
+        assert.ok(await until(async () => (await page.evaluateAll(drawnEdge)).some(edge => edge?.startsWith('40px rgba')), 5000), 'the corners come back where the canvas shows around the screen');
+        await page.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+        await checkPreview('Phone.dc.html', '#preview-phone', 'back on the phone');
         await shots(page, 'design-preview-phone.png');
         // Its prototype link shows the screen it reaches, still a preview.
         await page.evaluateAll(`document.querySelector('a[href="Main.dc.html"]')?.click()`);

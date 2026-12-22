@@ -9,7 +9,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { cn, toast } from '@openartifactsai/ui';
 import { useDocument } from '../state/document.ts';
 import { useView } from '../state/view.ts';
-import { partFrame } from '../lib/part-view.ts';
+import { partCovers, partFrame } from '../lib/part-view.ts';
 import { followPart } from '../services/part-view.ts';
 import { noticeClosed } from '../lib/board-errors.ts';
 import { BoardFrame } from './BoardFrame.tsx';
@@ -37,8 +37,8 @@ export function PartView({ path, play }: { path: string; play: boolean }) {
   };
 
   const frame = entry && size.width > 0 && size.height > 0 ? partFrame({ width: entry.w, height: entry.h, expand: entry.expand }, size, play) : null;
-  // Laid out at the frame's own size (partFrame): no edge or shadow to draw.
-  const filled = !!frame && play && entry?.expand === 'fill';
+  // No canvas around it (partCovers): no corners or shadow to draw.
+  const covers = !!frame && partCovers(frame, size);
 
   return (
     <div ref={box} data-focus-region="canvas" data-design-part={path} data-design-part-play={play ? 'true' : 'false'} className="relative size-full overflow-hidden bg-canvas">
@@ -46,7 +46,7 @@ export function PartView({ path, play }: { path: string; play: boolean }) {
         <div className="flex size-full items-center justify-center text-fg-muted">{uiText('This artboard is no longer on the canvas.')}</div>
       ) : frame ? (
         <div
-          className={cn('absolute overflow-hidden', !entry.frameless && 'bg-white', !filled && !entry.frameless && 'shadow-[0_0_0_1px_rgba(0,0,0,0.08),0_8px_32px_rgba(0,0,0,0.12)]')}
+          className={cn('absolute overflow-hidden', !entry.frameless && 'bg-white', !covers && !entry.frameless && 'shadow-[0_0_0_1px_rgba(0,0,0,0.08),0_8px_32px_rgba(0,0,0,0.12)]')}
           style={{
             width: frame.width,
             height: frame.height,
@@ -54,7 +54,7 @@ export function PartView({ path, play }: { path: string; play: boolean }) {
             top: frame.top,
             transform: frame.scale === 1 ? undefined : `scale(${frame.scale})`,
             transformOrigin: '0 0',
-            borderRadius: filled ? 0 : entry.radius,
+            borderRadius: covers ? 0 : entry.radius,
           }}
         >
           {play ? (
