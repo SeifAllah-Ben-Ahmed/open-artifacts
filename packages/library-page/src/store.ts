@@ -275,11 +275,11 @@ export interface PageActions {
   endTemplate(): void;
   /**
    * After a template's install: the library is read again until it lists the type, then it starts. `filled`: what its
-   * form was filled in with before the install; when the installed type's form asks the same, the artifact is made
-   * with it at once, else its own form opens with the values that still apply. Without it, as {@link begin}. `card`:
-   * the template's card, which its form shows ({@link PageState.startCard}).
+   * form was filled in with before the install, and the prompt it showed (`request`); when the installed type's form
+   * asks the same, the artifact is made with exactly that at once, else its own form opens with the values that still
+   * apply. Without it, as {@link begin}. `card`: the template's card, which its form shows ({@link PageState.startCard}).
    */
-  startInstalled(id: string, filled?: { view: StartFormView; state: StartFormState }, card?: GalleryCard): Promise<void>;
+  startInstalled(id: string, filled?: { view: StartFormView; state: StartFormState; request: string }, card?: GalleryCard): Promise<void>;
   /** A template dialog installed something: the cards read how they stand again. */
   templatesChanged(): void;
   /** The anonymous statistics were read, or changed: the notice opens when the person was not told yet. */
@@ -385,7 +385,8 @@ export type PageStore = PageState & PageActions;
 
 /**
  * A template's start form, filled in (`components/StartDialog.tsx`): the base to make it as, the start prompt picked
- * (a `templates[].id`), the values of its inputs, and the files the person added. The host makes the artifact with them
+ * (a `templates[].id`), the values of its inputs, the files the person added, and the prompt the form showed (`request`,
+ * start-prompt.ts), which is the artifact's first request word for word. The host makes the artifact with them
  * (`artifacts.create`'s `base` and `start`); a host that cannot ignores what it cannot pass on.
  */
 export interface StartRequest {
@@ -393,6 +394,7 @@ export interface StartRequest {
   prompt?: string;
   values?: StartValues;
   files?: File[];
+  request?: string;
 }
 
 /** A template's Use under way ({@link PageState.templateUse}): the card, the dialog, and its marketplace's title. */
@@ -832,8 +834,8 @@ export function createPageStore({ api, host, t, eventDelayMs = 300 }: PageStoreO
           await get().reload();
           tile = get().types.find((t) => t.id === id);
         }
-        if (!tile) return filled ? get().create(id, startRequestOf(filled.view, filled.state)) : get().create(id);
-        if (!filled || !needsStartForm(tile)) {
+        if (!tile) return filled ? get().create(id, startRequestOf(filled.view, filled.state, filled.request)) : get().create(id);
+        if (!filled) {
           get().begin(id);
           if (card && get().starting?.id === id) set({ startCard: card });
           return;
@@ -841,7 +843,7 @@ export function createPageStore({ api, host, t, eventDelayMs = 300 }: PageStoreO
         const view = startFormView(tile, t('time.locale'));
         const state = carryStartForm(filled.view, filled.state, view);
         // The form the person filled in is the installed type's: made with it now. Else its own form, as filled in as it can be.
-        if (sameStartForm(filled.view, view) && Object.keys(startFormProblems(view, state)).length === 0) return get().create(id, startRequestOf(view, state));
+        if (sameStartForm(filled.view, view) && Object.keys(startFormProblems(view, state)).length === 0) return get().create(id, startRequestOf(view, state, filled.request));
         set({ starting: tile, startFill: state, startCard: card ?? null });
       },
 

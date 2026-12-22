@@ -245,7 +245,7 @@ export const GALLERY_CSS = `
 .oa-gstart-line{color:var(--oa-page-text-secondary);font-size:13px;line-height:18px}
 .oa-gstart-banner{display:flex;align-items:flex-start;gap:10px;margin-bottom:14px;padding:10px 12px;border-radius:10px;background:color-mix(in srgb,var(--oa-page-accent) 8%,transparent);color:var(--oa-page-text-primary);font-size:13px;line-height:19px;overflow-wrap:anywhere}
 .oa-dialog .oa-gcounted{display:flex;align-items:flex-start;gap:6px;margin:0;color:var(--oa-page-text-secondary);font-size:12px;line-height:17px;overflow-wrap:anywhere}
-.oa-dialog .oa-start-note+.oa-gcounted{margin-top:8px}
+.oa-start-body~.oa-gcounted{margin-top:12px}
 .oa-gcounted>svg{flex:none;margin-top:2px}
 .oa-gcounted .oa-glink:not(:hover){text-decoration:none}
 .oa-gstart-banner>svg{flex:none;margin-top:2px;color:var(--oa-page-accent)}

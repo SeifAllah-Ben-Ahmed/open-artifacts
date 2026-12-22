@@ -7,9 +7,9 @@
  *   installed type's is). Install and start reads the package (`types.preview {entry}`), installs those bytes
  *   (`types.install {sha256}`) and starts: with the values filled in, or, when the installed type asks otherwise, its
  *   own form with the values that still apply (the store's `startInstalled`). A failure stays in the dialog with what
- *   was typed. Above the form, the way round it: a box with the prompt that has the person's agent make an artifact
- *   with it (template-prompt.ts, PromptBox.tsx), whose Install and copy installs it the same way and copies what is in
- *   the box. Over its buttons, when the install adds one to the template's public count, one line that says so.
+ *   was typed. The form ends in the prompt it makes, as an installed template's does (StartDialog.tsx): Install and
+ *   copy installs it the same way and copies that prompt for the person's agent; Install and start sends it. Over the
+ *   buttons, when the install adds one to the template's public count, one line that says so.
  * - A third party's (another marketplace's entry, a connected site's type), from its card: what it would install, all
  *   of it read from its files (`types.preview`): where it comes from, what it makes, the sites it reaches, the
  *   capabilities it uses, its files (whether they are the ones its marketplace lists) and its SKILL.md, since nothing of
@@ -24,7 +24,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from '
 import type { SettingsApi } from '../api.ts';
 import { Dialog } from '../components/Dialog.tsx';
 import { PanelBar, useNarrow } from '../components/Panel.tsx';
-import { PromptBox } from '../components/PromptBox.tsx';
+import { CopyPrompt } from '../components/PromptBox.tsx';
 import { sentences } from '../narrow.ts';
 import { StartFields, useStartForm } from '../components/StartDialog.tsx';
 import { isKey, type Translate } from '../i18n.ts';
@@ -37,7 +37,7 @@ import { InstallCounted, useInstallCounted } from '../statistics.tsx';
 import { usePage } from '../store.ts';
 import { confirmFacts, entryTile, previewBody, type ConfirmFacts, type GalleryCard } from './logic.ts';
 import { basedOnText, builtinName, CardArt, filesText, OfficialMark } from './TemplateCard.tsx';
-import { cardTypeUrl } from './template-prompt.ts';
+import { cardTypeUrl, tileTypeUrl } from './template-prompt.ts';
 
 /** A stand-in for a value in a sentence of the page's words, where a node (bold text, a button) goes in its place. */
 export const hole = (i: number): string => `\u0001${i}\u0001`;
@@ -89,19 +89,19 @@ function InstallStart({ card, onClose }: { card: GalleryCard; onClose(): void })
   const openGallery = usePage((s) => s.openGallery);
   const copyPrompt = usePage((s) => s.copyPrompt);
   const narrow = useNarrow();
-  const view = useMemo(() => startFormView(entryTile(card.entry!), lang), [card, lang]);
-  const form = useStartForm(view);
+  const tile = useMemo(() => entryTile(card.entry!), [card]);
+  const view = useMemo(() => startFormView(tile, lang), [tile, lang]);
+  const form = useStartForm(view, cardTypeUrl(card) ?? tileTypeUrl(tile), t);
   const root = useRef<HTMLFormElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const counted = useInstallCounted(card.source.kind === 'marketplace' && card.source.official, card.standing);
   // Installed already by an earlier try: a retry only starts.
   const installed = useRef<string | null>(null);
-  const hasForm = view.fields.length > 0 || view.prompts.length > 1 || view.bases.length > 1;
 
-  // The keyboard starts in the form's first field, else on the button that starts.
+  // The keyboard starts in the form's first field, past what the dialog has above it.
   useEffect(() => {
-    root.current?.querySelector<HTMLElement>('[data-input], [data-testid=template-start-submit]')?.focus();
+    root.current?.querySelector<HTMLElement>('[data-input], [data-testid=start-note]')?.focus();
   }, []);
 
   const submit = async () => {
@@ -113,14 +113,14 @@ function InstallStart({ card, onClose }: { card: GalleryCard; onClose(): void })
       installed.current = id;
       templatesChanged();
       onClose();
-      await startInstalled(id, { view, state: form.state }, card);
+      await startInstalled(id, { view, state: form.state, request: form.prompt }, card);
     } catch (failure) {
       setError(t('couldNotInstall', { error: errorText(failure) }));
       setBusy(false);
     }
   };
 
-  /** Install and copy, in place of the form: installs it, then copies what is in the prompt box (template-prompt.ts). */
+  /** Install and copy: installs it, then copies the form's prompt for the person's agent. */
   const installAndCopy = async (text: string): Promise<boolean> => {
     if (busy) return false;
     setBusy(true);
@@ -170,7 +170,8 @@ function InstallStart({ card, onClose }: { card: GalleryCard; onClose(): void })
       {busy ? t('template.installing') : t('template.installAndStart')}
     </button>
   );
-  const promptBox = <PromptBox key={card.key} name={card.name} url={cardTypeUrl(card)!} t={t} hint={t('template.promptHintInstall')} action={t('template.installAndCopy')} disabled={busy} onCopy={installAndCopy} />;
+  const copyButton = <CopyPrompt text={form.prompt} label={t('template.installAndCopy')} disabled={busy} t={t} onCopy={installAndCopy} />;
+  const fields = <StartFields form={form} t={t} hint={t('start.promptHintInstall')} />;
 
   return (
     <Dialog label={title} onClose={onClose} wide panel={narrow} testId="template-start-install">
@@ -195,14 +196,15 @@ function InstallStart({ card, onClose }: { card: GalleryCard; onClose(): void })
                 {sentences([card.summary, t('template.lineNotInstalled', { based: basedOnText(card.base, t) })])}
               </p>
               {banner}
-              {promptBox}
-              {hasForm && <StartFields form={form} t={t} />}
+              {fields}
               {failure}
             </div>
             <footer className="oa-pfoot">
               {countLine}
-              <p className="oa-start-note">{t('start.note')}</p>
-              {submitButton}
+              <div className="oa-pfoot-row">
+                {copyButton}
+                {submitButton}
+              </div>
             </footer>
           </>
         ) : (
@@ -218,16 +220,15 @@ function InstallStart({ card, onClose }: { card: GalleryCard; onClose(): void })
             </header>
             <div className="oa-start-body">
               {banner}
-              {promptBox}
-              {hasForm && <StartFields form={form} t={t} />}
+              {fields}
             </div>
             {failure}
-            <p className="oa-start-note">{t('start.note')}</p>
             {countLine}
             <div className="oa-dialog-actions">
               <button type="button" className="oa-btn" onClick={onClose}>
                 {t('dialog.cancel')}
               </button>
+              {copyButton}
               {submitButton}
             </div>
           </>

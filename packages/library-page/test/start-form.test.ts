@@ -1,8 +1,9 @@
 /**
  * A template's start form and an artifact's template features on its card: what the form shows (the type's words in
- * the page's language, cut to their limits), what it starts with, what keeps it from being sent, and the start it
- * sends (the files' paths as the daemon keeps them); how a host makes the artifact from it; and the card's rules for
- * Save as template and the restriction.
+ * the page's language, cut to their limits), what of it is on screen at once, what it starts with, what keeps it from
+ * being sent, the prompt it makes, which is what is copied and what is sent, and the start it sends (the files' paths
+ * as the daemon keeps them); how a host makes the artifact from it; and the card's rules for Save as template and the
+ * restriction.
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
@@ -10,8 +11,10 @@ import { START_FILE_LIMITS, TEMPLATE_LIMITS, startFileNames, type ManifestI18n }
 import { canSaveAsTemplate, restrictionSites, templateBaseChoices, templateCheckCommand, templateIdFrom, templateIdProblem } from '../src/artifact-template.ts';
 import { pageView, SETTINGS_ROUTES, startedCreateBody, startFileRoute, startFileUploads, type TypeTile } from '../src/library/index.ts';
 import type { PageApi } from '../src/api.ts';
-import { en, fill } from '../src/i18n.ts';
-import { initialStartForm, needsStartForm, selectStartPrompt, startFilesOf, startFormProblems, startFormView, startRequestOf } from '../src/start-form.ts';
+import { en, fill, zh, type Key, type Translate } from '../src/i18n.ts';
+import { isAutoLanguage, languageCode, readPromptLanguage, rememberedLanguageOption, saveLanguageOption, savePromptLanguage } from '../src/languages.ts';
+import { carryStartForm, initialStartForm, languageFieldOf, needsStartForm, selectStartPrompt, startFilesOf, startFormLayout, startFormProblems, startFormView, startRequestOf } from '../src/start-form.ts';
+import { startPromptText } from '../src/start-prompt.ts';
 import { createPageStore, type PageHost } from '../src/store.ts';
 
 const i18n: ManifestI18n = {
@@ -104,6 +107,8 @@ describe('the start form', () => {
       base: 'slides',
       values: { material: '', duration: '20', audience: 'experts', link: '', notes: '', demo: true },
       files: {},
+      language: '',
+      note: '',
     });
     assert.equal(initialStartForm(startFormView({ ...tile, base: ['slides'] }, 'en')).base, null, 'one base: nothing to pick');
     // Picking a start prompt that names one of the template's bases switches base to match.
@@ -164,6 +169,152 @@ describe('the start form', () => {
     assert.deepEqual(start.files!.map((f) => f.name), ['a.md', '../b.md', 'a.md']);
     assert.deepEqual(startFilesOf(view, state).map((f) => f.name), ['a.md', '../b.md', 'a.md']);
     assert.deepEqual(startFileNames(start.files!.map((f) => f.name)), ['a.md', 'b.md', 'a (2).md'], 'the names the daemon gives them');
+    assert.equal('request' in start, false);
+    assert.equal(startRequestOf(view, state, 'The prompt shown.').request, 'The prompt shown.', 'word for word');
+  });
+
+  it('has on screen what only the person can give, the language, and the rest under More options', () => {
+    const ids = (view: ReturnType<typeof startFormView>) => {
+      const { main, language, more, base, bare } = startFormLayout(view);
+      return { main: main.map((f) => f.id), language: language?.id ?? null, more: more.map((f) => f.id), base, bare };
+    };
+    assert.deepEqual(ids(startFormView(tile, 'en')), { main: ['material', 'audience'], language: null, more: ['duration', 'link', 'notes', 'demo'], base: 'main', bare: false });
+    // A base the start prompts pick is not asked for at once.
+    assert.equal(startFormLayout(startFormView({ ...tile, templates: [{ id: 'doc', name: 'Write', prompt: 'x', base: 'docs' }] }, 'en')).base, 'more');
+    assert.equal(startFormLayout(startFormView({ ...tile, base: ['slides'] }, 'en')).base, null);
+    // The type's own language field takes the place of the form's. Nothing required: the material is on screen all the same.
+    const digest = startFormView({ id: 'd', title: 'D', description: '', inputs: [language, { id: 'tone', label: 'Tone', type: 'text' }, { id: 'files', label: 'Files', type: 'files' }] }, 'en');
+    assert.deepEqual(ids(digest), { main: ['files'], language: 'language', more: ['tone'], base: null, bare: false });
+    // Nothing required and nothing to add: the first one to write in.
+    const plain = startFormView({ id: 'p', title: 'P', description: '', inputs: [{ id: 'size', label: 'Size', type: 'select', options: ['S', 'L'] }, { id: 'topic', label: 'Topic', type: 'text' }] }, 'en');
+    assert.deepEqual(ids(plain), { main: ['topic'], language: null, more: ['size'], base: null, bare: false });
+    assert.equal(startFormLayout(startFormView({ id: 'b', title: 'B', description: '' }, 'en')).bare, true);
+  });
+
+  it('knows a language field by its choices: a list of languages, but not two of them, nor another list', () => {
+    const fields = (...inputs: NonNullable<TypeTile['inputs']>) => startFormView({ id: 'x', title: 'X', description: '', inputs }, 'en').fields;
+    assert.equal(languageFieldOf(fields(language))?.id, 'language');
+    assert.equal(languageFieldOf(fields({ ...language, id: 'from' }, { ...language, id: 'to' })), null, 'which of the two is the output is not known');
+    assert.equal(languageFieldOf(fields({ id: 'code', label: 'Language', type: 'select', options: ['Go', 'Rust', 'Python', 'English'] })), null);
+    assert.equal(languageFieldOf(fields({ id: 'language', label: 'Language', type: 'text' })), null);
+    assert.deepEqual(['Simplified Chinese', '简体中文', 'ENGLISH', '日本語', 'Match my language'].map(languageCode), ['zh-CN', 'zh-CN', 'en', 'ja', null]);
+    assert.deepEqual(['Match my language', '跟随我的语言', 'Auto', 'English', 'Klingon'].map(isAutoLanguage), [true, true, true, false, false]);
+  });
+
+  it('keeps the language and the extra words when the form is drawn again for the installed type', () => {
+    const view = startFormView(tile, 'en');
+    const next = carryStartForm(view, { ...initialStartForm(view), language: 'ja', note: 'Short, please' }, view);
+    assert.deepEqual([next.language, next.note], ['ja', 'Short, please']);
+  });
+});
+
+/** A template's own language field. */
+const language = { id: 'language', label: 'Output language', type: 'select' as const, options: ['Match my language', 'English', 'Simplified Chinese'], default: 'Match my language' };
+
+describe('the prompt a start form makes', () => {
+  const words = (table: Record<Key, string>): Translate => (key, params) => fill(table[key], params);
+  const url = 'open-artifacts://type/talk-kit@market';
+
+  it('says everything on the form, in its order, and what is still missing', () => {
+    const view = startFormView(tile, 'en');
+    const state = initialStartForm(view);
+    assert.equal(
+      startPromptText(words(en), view, state, url),
+      [
+        'Use the Open Artifacts template “Tech talk” (open-artifacts://type/talk-kit@market).',
+        '',
+        '- What to make: Make a talk [talk]',
+        `- ${en['start.base']}: ${en['type.slides']} (base: slides)`,
+        '- Audience: experts',
+        `- Language: ${en['start.languageRule']}`,
+        '- Time slot: 20',
+        '- Live demo: yes',
+        '- Not given yet, ask me first: What the talk is about',
+      ].join('\n'),
+    );
+  });
+
+  it("every control changes it: values, files, the language, the extra words; in the page's language, with a choice's own value", () => {
+    const view = startFormView(tile, 'zh-CN');
+    const state = {
+      ...initialStartForm(view),
+      prompt: 'walk',
+      base: 'docs',
+      values: { material: 'Line one\n\nLine two', duration: '45', audience: 'engineers', link: 'https://example.com/r', notes: '', demo: false },
+      files: { material: [file('a.md')], notes: [file('a.md')] },
+      language: 'ja' as const,
+      note: '  别太长  ',
+    };
+    assert.equal(
+      startPromptText(words(zh), view, state, url),
+      [
+        '请用 Open Artifacts 模板「技术分享」（open-artifacts://type/talk-kit@market）。',
+        '',
+        '- 做什么：Walk through code [walk]',
+        `- ${zh['start.base']}：${zh['type.docs']} (base: docs)`,
+        '- 分享的内容：',
+        '    Line one',
+        '',
+        '    Line two',
+        '    sources/a.md',
+        '- Audience：engineers',
+        '- 语言：整份作品和回复都用日本語',
+        '- 时长：45 分钟 (45)',
+        '- Repository：https://example.com/r',
+        '- More files：sources/a (2).md',
+        '- Live demo：否',
+        '- 其他要求：别太长',
+        '',
+        zh['start.filesWhere'],
+      ].join('\n'),
+    );
+    assert.doesNotMatch(startPromptText(words(zh), view, { ...state, files: {} }, url), /sources\//);
+  });
+
+  it("the template's own language field is the language: its choice, or the rule when it leaves it to the agent", () => {
+    const view = startFormView({ id: 'd', title: 'Digest', description: '', inputs: [language] }, 'en');
+    const state = initialStartForm(view);
+    const line = (values: Record<string, string>) => startPromptText(words(en), view, { ...state, values }, url).split('\n').slice(2);
+    assert.deepEqual(line({ language: 'Match my language' }), [`- Output language: ${en['start.languageRule']}`]);
+    assert.deepEqual(line({ language: 'Simplified Chinese' }), ['- Output language: Simplified Chinese']);
+  });
+
+  it('a template that asks for nothing asks what to make', () => {
+    const view = startFormView({ id: 'b', title: 'Blank', description: '' }, 'en');
+    const lines = (note: string) => startPromptText(words(en), view, { ...initialStartForm(view), language: 'en', note }, url).split('\n').slice(2);
+    assert.deepEqual(lines('A poster'), ['- What to make: A poster', '- Language: English, for the entire artifact and your reply']);
+    assert.deepEqual(lines(''), ['- Language: English, for the entire artifact and your reply', '- Not given yet, ask me first: What to make']);
+  });
+
+  it('a default the person cleared is said, and braces in what they typed stay as typed', () => {
+    const view = startFormView({ id: 'c', title: 'C {name}', description: '', inputs: [{ id: 'size', label: 'Size {url}', type: 'text', default: 'A4' }] }, 'en');
+    const text = startPromptText(words(en), view, { ...initialStartForm(view), values: { size: '' }, note: '{name}' }, url);
+    assert.match(text, /^- Size \{url\}: None$/m);
+    assert.match(text, /^- Also: \{name\}$/m);
+  });
+
+  it('remembers the language: for prompts, and what was picked in a template for that template only', () => {
+    const kept = new Map<string, string>();
+    const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => kept.set(k, v), removeItem: (k: string) => kept.delete(k) } });
+    try {
+      assert.equal(rememberedLanguageOption(url, language.options), null);
+      savePromptLanguage('zh-CN');
+      assert.equal(readPromptLanguage(), 'zh-CN');
+      assert.equal(rememberedLanguageOption(url, language.options), 'Simplified Chinese', "the option that is the person's language");
+      assert.equal(rememberedLanguageOption(url, ['English', '日本語']), null, 'not offered');
+      saveLanguageOption(url, 'English');
+      assert.equal(rememberedLanguageOption(url, language.options), 'English');
+      assert.equal(rememberedLanguageOption('open-artifacts://type/other', language.options), 'Simplified Chinese');
+      assert.equal(readPromptLanguage(), 'zh-CN');
+      for (let i = 0; i < 60; i++) saveLanguageOption(`open-artifacts://type/t${i}`, 'English');
+      assert.equal(Object.keys(JSON.parse(kept.get('open-artifacts.template-prompt.own-language')!) as object).length, 50, 'the last ones');
+      kept.set('open-artifacts.template-prompt.own-language', '{nope');
+      assert.equal(rememberedLanguageOption(url, language.options), 'Simplified Chinese');
+    } finally {
+      if (before) Object.defineProperty(globalThis, 'localStorage', before);
+      else delete (globalThis as { localStorage?: unknown }).localStorage;
+    }
   });
 });
 
@@ -206,6 +357,7 @@ describe('a host makes the artifact from it', () => {
       start: { prompt: 'walk', values: { material: 'x' }, files: ['a.md', 'a.md'] },
     });
     assert.deepEqual(startedCreateBody('t', 'T', null, {}), { type: 't', title: 'T', start: { values: {} } });
+    assert.deepEqual(startedCreateBody('t', 'T', null, { request: 'The prompt.' }).start, { values: {}, request: 'The prompt.' });
     assert.deepEqual(startFileUploads(files, ['sources/a.md', 'sources/a (2).md']).map((u) => u.name), ['a.md', 'a (2).md']);
     // An older daemon answers no names: the file's own, cleaned.
     assert.deepEqual(startFileUploads([file('../.x.md')], undefined).map((u) => u.name), ['x.md']);

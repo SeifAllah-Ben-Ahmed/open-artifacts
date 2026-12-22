@@ -17,6 +17,7 @@ import {
   HARNESS_PATH,
   HARNESS_SUBPROTOCOL,
   START_FILE_LIMITS,
+  TEMPLATE_LIMITS,
   artifactUrl,
   startFileName,
   startFileNames,
@@ -231,6 +232,39 @@ describe('the first request', () => {
     const many = await post<{ code: string }>('artifacts.create', { type: 'brief-kit', title: 'Bad', start: { values: { subject: 'x' }, files: Array.from({ length: START_FILE_LIMITS.files + 1 }, (_, i) => `${i}.txt`) } });
     assert.equal(many.status, 400);
     assert.equal(daemon.store.list().length, count);
+  });
+
+  test('the prompt the form showed is the request word for word; what only the agent needs goes beside it', async () => {
+    const shown = 'Use the Open Artifacts template “Brief kit” (open-artifacts://type/brief-kit).\n\n- What to make: Long [long]\n- Subject: Tidal power\n- Also: One page, please.';
+    const long = 'x'.repeat(300);
+    const made = await started({ prompt: 'long', values: { subject: long }, request: `\n${shown}\n` });
+    const waiting = unownedOf(made.id)[0]!;
+    const request = waiting.source!.requests[0]!;
+    assert.equal(request.text, shown);
+    assert.match(request.note!, /^The artifact is made already, with that template: .*Do not create another one/);
+    assert.match(request.note!, /the start "long" .*: A long brief on \(Subject, above\), with sources\./, "the template's words, with a long value named, not said again");
+    assert.doesNotMatch(request.text!, /made already/);
+    assert.match(waiting.text, /One page, please\.\n\n---\nThe artifact is made already/);
+    assert.equal((await boot(made.id)).startRequest, shown, 'its page shows the prompt, not the note');
+
+    // A new session has the prompt as its first words, what is typed after it, then the note.
+    const app = await adapter('form-app-3', () => ({ started: true, session: `form3-${n}`, workspace: home }));
+    try {
+      const out = await post<StartSessionResult>('artifacts.start', { id: made.id, adapter: app.id, text: 'In blue' });
+      assert.equal(out.status, 200, JSON.stringify(out.body));
+      assert.ok(app.starts.at(-1)!.text.startsWith(`${shown}\n\nIn blue\n\n${request.note}\n\n`), app.starts.at(-1)!.text);
+    } finally {
+      await app.close();
+    }
+
+    // The values are checked all the same; an empty one is written from them, as without it.
+    const bad = (start: unknown) => post<{ code?: string }>('artifacts.create', { type: 'brief-kit', title: 'No', folder: join(home, 'no-request'), start });
+    assert.equal((await bad({ prompt: 'medium', request: shown })).status, 400);
+    assert.equal((await bad({ request: 7 })).status, 400);
+    assert.equal((await bad({ request: 'x'.repeat(TEMPLATE_LIMITS.request + 1) })).status, 400);
+    assert.equal(existsSync(join(home, 'no-request')), false);
+    const empty = await started({ prompt: 'short', values: { subject: 'Written' }, request: '  ' });
+    assert.match(unownedOf(empty.id)[0]!.source!.requests[0]!.text!, /^Start this Brief kit: A short brief on Written\./);
   });
 
   test('adopt: the session that adopts it gets the request as a message, and the page no longer shows it', async () => {

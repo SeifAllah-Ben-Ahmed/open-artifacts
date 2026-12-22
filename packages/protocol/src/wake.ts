@@ -359,6 +359,11 @@ export interface WakeSourceRequest extends WakeSourceComment {
    * for an app to show (feature `wake.request.attachments`). The agent's `text` names their paths too.
    */
   attachments?: WakeAttachment[];
+  /**
+   * What the daemon adds for the agent beside a start form's request (a `start_` id), not the person's words: the
+   * message's text says it, and so does a new session started with the request. An app has no need to show it.
+   */
+  note?: string;
 }
 
 /**

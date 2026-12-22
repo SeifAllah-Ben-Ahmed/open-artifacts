@@ -376,16 +376,18 @@ describe("the daemon's home page in a narrow panel", { skip: skip() }, () => {
       await clickOn(page, `${BRIEF_ROW} [data-testid=template-use]`);
       await whole(page, 'template-start-install');
       const install = '[data-testid=template-start-install]';
-      // The bar: back, the name and Official; then its picture, what it is and what it is based on, the fields, and at
-      // the foot the note and the button.
+      // The bar: back, the name and Official; then its picture, what it is and what it is based on, the fields and the
+      // prompt they make, and at the foot the two ways on, side by side.
       assert.equal(await text(page, `${install} .oa-pbar h2`), 'Talk brief');
       assert.equal(await text(page, `${install} .oa-pbar [data-testid=template-official]`), 'Official');
       assert.ok(await page.evaluate(`!!document.querySelector('${install} .oa-pbody .oa-ppic :is(img, .oa-gcard-art)')`), 'no picture');
       assert.equal(await text(page, `${install} [data-testid=panel-line]`), 'Give your material, get a one-page brief for the talk. Based on Docs, not installed yet.');
       assert.ok(await page.evaluate(`!!document.querySelector('${install} .oa-pbody [data-testid=template-start-banner]') && !!document.querySelector('${install} .oa-pbody textarea[data-input=material]')`), 'no banner or fields');
-      assert.match(await text(page, `${install} .oa-pfoot .oa-start-note`), /^The artifact is made now\. What you fill in becomes the first request to the agent that builds it/);
+      assert.ok(await page.evaluate(`!!document.querySelector('${install} .oa-pbody [data-testid=start-prompt-text]')`), 'no prompt');
       const button = await page.evaluate(boxOf(`${install} .oa-pfoot [data-testid=template-start-submit]`));
-      assert.ok(button.w >= button.W - 34 && button.h >= 40, `the button is not the footer's width: ${JSON.stringify(button)}`);
+      const copy = await page.evaluate(boxOf(`${install} .oa-pfoot [data-testid=template-prompt-copy]`));
+      assert.ok(Math.abs(button.w - copy.w) < 1 && button.w + copy.w >= button.W - 44 && button.h >= 40 && copy.h >= 40, `the buttons do not share the footer: ${JSON.stringify([copy, button])}`);
+      assert.equal(await text(page, `${install} [data-testid=template-prompt-copy]`), 'Install and copy');
       assert.equal(await text(page, `${install} [data-testid=template-start-submit]`), 'Install and start');
       // The keyboard starts in the first field, not on back.
       assert.equal(await page.evaluate('document.activeElement?.dataset.input'), 'material');
@@ -416,7 +418,7 @@ describe("the daemon's home page in a narrow panel", { skip: skip() }, () => {
       assert.equal(await text(page, `${start} .oa-pbar [data-testid=template-official]`), 'Official');
       assert.ok(await page.evaluate(`!!document.querySelector('${start} .oa-ppic img')`), "no picture of the template's");
       assert.equal(await text(page, `${start} [data-testid=panel-line]`), 'Give your material, get a one-page brief for the talk. Based on Docs, installed.');
-      assert.match(await text(page, `${start} .oa-pfoot .oa-start-note`), /^The artifact is made now\./);
+      assert.equal(await text(page, `${start} .oa-pfoot [data-testid=template-prompt-copy]`), 'Copy prompt');
       assert.equal(await text(page, `${start} .oa-pfoot [data-testid=start-submit]`), 'Start');
       assert.equal(await page.evaluate("document.activeElement?.matches('[data-panel-back]')"), false, 'the keyboard is on back');
       await fits(page, 'the start form');

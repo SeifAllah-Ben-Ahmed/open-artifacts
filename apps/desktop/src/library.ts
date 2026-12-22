@@ -175,12 +175,14 @@ export interface StartArg {
   prompt?: string;
   values: Record<string, string | boolean>;
   files: Array<{ name: string; bytes: Uint8Array<ArrayBuffer> }>;
+  /** The prompt the form showed. */
+  request?: string;
 }
 
 /**
  * A start form's request (`library:create`'s `start`), or a throw: ids where ids go, string or boolean values within
- * the daemon's limits, at most `START_FILE_LIMITS.files` files of bytes no larger than its size. What the values mean
- * is the daemon's to check, against the type's inputs.
+ * the daemon's limits, at most `START_FILE_LIMITS.files` files of bytes no larger than its size, and the prompt the
+ * form showed within its limit. What the values mean is the daemon's to check, against the type's inputs.
  */
 export function startArg(value: unknown): StartArg {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new LibraryError('not a start request');
@@ -206,6 +208,10 @@ export function startArg(value: unknown): StartArg {
     const { name, bytes } = (file ?? {}) as { name?: unknown; bytes?: unknown };
     if (typeof name !== 'string' || !name || name.length > 1000 || !(bytes instanceof Uint8Array) || bytes.length > START_FILE_LIMITS.bytes) throw new LibraryError('not start files');
     out.files.push({ name, bytes: bytes as Uint8Array<ArrayBuffer> });
+  }
+  if (raw.request !== undefined) {
+    if (typeof raw.request !== 'string' || raw.request.length > TEMPLATE_LIMITS.request) throw new LibraryError('not a start request');
+    out.request = raw.request;
   }
   return out;
 }

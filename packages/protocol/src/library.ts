@@ -574,12 +574,17 @@ export interface CreateArtifactRequest {
    * {@link LIBRARY_ROUTES.source}. The request names them in the artifact's `sources/` as the answer's `files` gives
    * them (`startFileNames`: cleaned, a repeated one numbered); the host writes each under that name.
    *
+   * `request`: the prompt as the form showed it to the person, who may also copy it to an agent instead. Given, it is
+   * the first request word for word, in place of the one written from the values (which are still checked), so what is
+   * sent is what they read. What the agent needs besides (the artifact is made already; the start prompt's own words)
+   * goes with it apart ({@link WakeSourceRequest.note}). At most `TEMPLATE_LIMITS.request` characters.
+   *
    * The request waits for the first session that takes the artifact, as a request sent from its page would (the
    * artifact has no owner yet): an app's new session started from its page has it as its first words
    * (`artifacts.start`), and a session handed the artifact or adopting it gets it as a message. Its page shows it
    * ({@link ShellBoot.startRequest}) while it waits.
    */
-  start?: { prompt?: string; values?: StartValues; files?: string[] };
+  start?: { prompt?: string; values?: StartValues; files?: string[]; request?: string };
   /**
    * Start it blank: once made, its page is opened so its type server writes the type's starting files, and the answer
    * comes back not empty (owned by nobody, as without it). A type with marker files (`detect`) whose server writes none

@@ -1,7 +1,8 @@
 /**
  * A template's start form, the logic apart from its dialog (`components/StartDialog.tsx`): which types start from one,
- * what it shows (the type's inputs and start prompts, in the page's language, cut to their limits), what it starts
- * with, what keeps it from being sent, and the start it sends ({@link StartRequest}).
+ * what it shows (the type's inputs and start prompts, in the page's language, cut to their limits), what of it is on
+ * screen at once and what waits under More options ({@link startFormLayout}), what it starts with, what keeps it from
+ * being sent, and the start it sends ({@link StartRequest}). The prompt it makes of all this is start-prompt.ts.
  *
  * Everything shown comes from the type's publisher: plain text, cut to the protocol's limits here again (a host may
  * hand the page a type the daemon did not clean), never HTML. The values sent are the inputs' own (a choice's value,
@@ -22,6 +23,7 @@ import {
   type StartValues,
 } from '@openartifactsai/protocol';
 import type { TypeTile } from './library/routes.ts';
+import { languageCode, type PromptLanguage } from './languages.ts';
 import type { StartRequest } from './store.ts';
 
 /** A type with inputs or start prompts starts from its form; any other is made at once, as before. */
@@ -76,6 +78,54 @@ export interface StartFormState {
   values: Record<string, string | boolean>;
   /** The files added to a `files` or `source` input, by its id. */
   files: Record<string, File[]>;
+  /** The language of the artifact and the reply; `''`: the one the person usually uses. Not used when a field asks for it ({@link languageFieldOf}). */
+  language: PromptLanguage;
+  /** What else the person wants, in their own words. */
+  note: string;
+}
+
+/**
+ * The field that asks for the artifact's language, when one does ("Output language", "Translate into"): a choice whose
+ * options are languages, but for one or two like "Match my language". The form then has no language choice of its own
+ * beside it. Two such fields (from and into) are no answer to "which language", so none is.
+ */
+export function languageFieldOf(fields: readonly StartField[]): StartField | null {
+  const found = fields.filter((field) => {
+    if (field.type !== 'select') return false;
+    const options = field.options ?? [];
+    const languages = options.filter((option) => languageCode(option) !== null).length;
+    return languages >= 2 && options.length - languages <= 2;
+  });
+  return found.length === 1 ? found[0]! : null;
+}
+
+/** Where each part of the form is, from the top. */
+export interface StartFormLayout {
+  /** On screen at once: what only the person can give (required inputs, and one that takes files when none of those does). */
+  main: StartField[];
+  /** The type's own language field, in the place of the form's; null: the form asks for the language itself. */
+  language: StartField | null;
+  /** Under More options: the choices that start well enough as they are. */
+  more: StartField[];
+  /** Whether the base is asked for at once: only when no start prompt picks it. */
+  base: 'main' | 'more' | null;
+  /** The type asks for nothing: what to make is the person's own words, which the form then asks for by that name. */
+  bare: boolean;
+}
+
+/** {@link StartFormLayout} of a form: as little as it takes to start is on screen, and the rest has its defaults. */
+export function startFormLayout(view: StartFormView): StartFormLayout {
+  const language = languageFieldOf(view.fields);
+  const rest = view.fields.filter((field) => field !== language);
+  let main = rest.filter((field) => field.required === true);
+  if (!main.some(takesFiles)) {
+    const material = rest.find(takesFiles);
+    main = rest.filter((field) => main.includes(field) || field === material);
+  }
+  // Nothing it must have, and nothing to add: the first one to write in, so the form opens on something to say.
+  if (!main.length) main = rest.filter((field) => field.type !== 'select' && field.type !== 'boolean').slice(0, 1);
+  const base = view.bases.length < 2 ? null : view.prompts.some((p) => p.base && view.bases.includes(p.base)) ? 'more' : 'main';
+  return { main, language, more: rest.filter((field) => !main.includes(field)), base, bare: !view.fields.length && view.prompts.length < 2 };
 }
 
 /** The form as it opens: the first start prompt and base (honoring the prompt's own base when listed), each input's default (a choice's first when it must have one). */
@@ -91,7 +141,7 @@ export function initialStartForm(view: StartFormView): StartFormState {
   }
   const first = view.prompts[0] ?? null;
   const base = view.bases.length > 1 ? (first?.base && view.bases.includes(first.base) ? first.base : view.bases[0]!) : null;
-  return { prompt: first?.id ?? null, base, values, files: {} };
+  return { prompt: first?.id ?? null, base, values, files: {}, language: '', note: '' };
 }
 
 /** Switches to a start prompt; if that prompt names one of the template's bases, switches `base` to match. */
@@ -109,6 +159,15 @@ const takesFiles = (field: Pick<ManifestInput, 'type'>): boolean => field.type =
 /** The files of the whole form, in the order of its fields, as they are sent. */
 export function startFilesOf(view: StartFormView, state: StartFormState): File[] {
   return view.fields.filter(takesFiles).flatMap((field) => state.files[field.id] ?? []);
+}
+
+/** Where the files of each field are kept once the artifact is made (`sources/<name>`), by input id. */
+export function startFilePaths(view: StartFormView, state: StartFormState): Record<string, string[]> {
+  const kept = startFileNames(startFilesOf(view, state).map((file) => file.name)).map(startFilePath);
+  const out: Record<string, string[]> = {};
+  let at = 0;
+  for (const field of view.fields.filter(takesFiles)) out[field.id] = kept.slice(at, (at += (state.files[field.id] ?? []).length));
+  return out;
 }
 
 /**
@@ -137,21 +196,20 @@ export function startFormProblems(view: StartFormView, state: StartFormState): R
  * The start the form sends: its prompt and base, the values (texts trimmed; a `files` input's value the paths its files
  * are kept at, `sources/<name>`; a `source` input's its text, then those paths), and the files. The names are the ones
  * the daemon keeps them under (`startFileNames` over the same list), so the request names what the agent finds.
+ * `request`: the prompt the form shows (`startPromptText`), which the daemon passes on word for word.
  */
-export function startRequestOf(view: StartFormView, state: StartFormState): StartRequest {
+export function startRequestOf(view: StartFormView, state: StartFormState, request?: string): StartRequest {
   const files = startFilesOf(view, state);
-  const kept = startFileNames(files.map((file) => file.name)).map(startFilePath);
+  const paths = startFilePaths(view, state);
   const values: StartValues = {};
-  let at = 0;
   for (const field of view.fields) {
     const value = state.values[field.id];
-    const mine = takesFiles(field) ? kept.slice(at, (at += (state.files[field.id] ?? []).length)) : [];
     if (field.type === 'boolean') {
       if (typeof value === 'boolean') values[field.id] = value;
       continue;
     }
     const text = typeof value === 'string' ? value.trim() : '';
-    const joined = [text, mine.join(', ')].filter(Boolean).join('\n\n');
+    const joined = [text, (paths[field.id] ?? []).join(', ')].filter(Boolean).join('\n\n');
     if (joined) values[field.id] = joined;
   }
   return {
@@ -159,6 +217,7 @@ export function startRequestOf(view: StartFormView, state: StartFormState): Star
     ...(state.prompt ? { prompt: state.prompt } : {}),
     values,
     ...(files.length ? { files } : {}),
+    ...(request ? { request } : {}),
   };
 }
 
@@ -178,11 +237,11 @@ export function sameStartForm(a: StartFormView, b: StartFormView): boolean {
  * The form of `to` as it opens with what was filled in on `from`: each value whose input `to` still has and that it
  * takes (a choice it still offers; a tick for a box), the files of an input that still takes files, the start prompt
  * when `to` still offers it (with the base it picks there, {@link selectStartPrompt}), and the base the person picked
- * when `to` still offers it; anything else as `to` opens. A base that was only the prompt's own pick follows the
- * prompt as `to` has it.
+ * when `to` still offers it; the language and what else they want; anything else as `to` opens. A base that was only
+ * the prompt's own pick follows the prompt as `to` has it.
  */
 export function carryStartForm(from: StartFormView, state: StartFormState, to: StartFormView): StartFormState {
-  let next = initialStartForm(to);
+  let next: StartFormState = { ...initialStartForm(to), language: state.language, note: state.note };
   for (const field of to.fields) {
     const before = from.fields.find((f) => f.id === field.id);
     if (!before) continue;

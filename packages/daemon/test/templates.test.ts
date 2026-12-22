@@ -260,6 +260,7 @@ describe('making an artifact with a template', () => {
     assert.equal(template.base, 'slides');
     assert.deepEqual((made.inputs as Array<{ id: string }>).map((i) => i.id), ['topic', 'tone']);
     assert.deepEqual((made.start_prompts as Array<{ id: string }>).map((p) => p.id), ['talk']);
+    assert.match(made.start_prompts_note as string, /by its id in brackets/, "how a start form's prompt names one");
     // The lists show it with the template's name, here.
     const shown = await view(id);
     assert.equal(shown.type, 'slides');

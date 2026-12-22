@@ -1,7 +1,7 @@
 /**
- * A template's "Copy prompt" (its details and its start form) asks the person's agent to make an
- * artifact with exactly this template, in place of the start form. The person pastes it into any app where Open
- * Artifacts is installed and says what to make after it; the agent asks for what else the template needs.
+ * The prompt in a template's details ("Ask your agent") has the person's agent make an artifact with exactly this
+ * template. The person pastes it into any app where Open Artifacts is installed and says what to make after it; the
+ * agent asks for what else the template needs. The start form's prompt says what was filled in too (start-prompt.ts).
  *
  * The prompt names the template by its address, which the agent passes on as it is: a marketplace's template as
  * `open-artifacts://type/<slug>@<marketplace>` (its card's key), so the daemon finds the type installed from that
@@ -10,6 +10,7 @@
  */
 import { entryKey, parseMarketplaceInstallSource, typeUrl } from '@openartifactsai/protocol';
 import { en, fill, ptBR, zh, type Translate } from '../i18n.ts';
+import { PROMPT_LANGUAGES, type PromptLanguage } from '../languages.ts';
 import type { GalleryCard } from './logic.ts';
 
 /** The entry a type was installed from (`types.json`'s source, `<marketplace>:<slug>@<at>`), as `<slug>@<marketplace>`; else null. */
@@ -31,33 +32,6 @@ export function cardTypeUrl(card: Pick<GalleryCard, 'key' | 'source' | 'local'>)
 
 /** The address of an installed type's prompt, from its tile: the entry it was installed from, else its id. */
 export const tileTypeUrl = (tile: { id: string; entry?: string }): string => typeUrl(tile.entry ?? tile.id);
-
-/** The shortcuts use each language's own name. The person can also ask for any other language in the box. */
-export const PROMPT_LANGUAGES = {
-  'zh-CN': '简体中文', 'zh-TW': '繁體中文', en: 'English', ja: '日本語', ko: '한국어',
-  es: 'Español', fr: 'Français', de: 'Deutsch', 'pt-BR': 'Português (Brasil)', ru: 'Русский',
-} as const;
-export type PromptLanguage = keyof typeof PROMPT_LANGUAGES | '';
-const LANGUAGE_KEY = 'open-artifacts.template-prompt.language';
-
-export function readPromptLanguage(): PromptLanguage {
-  try {
-    const value = localStorage.getItem(LANGUAGE_KEY);
-    if (value && Object.hasOwn(PROMPT_LANGUAGES, value)) return value as PromptLanguage;
-  } catch {
-    // Storage may be unavailable in an embedded library.
-  }
-  return '';
-}
-
-export function savePromptLanguage(language: PromptLanguage): void {
-  try {
-    if (language) localStorage.setItem(LANGUAGE_KEY, language);
-    else localStorage.removeItem(LANGUAGE_KEY);
-  } catch {
-    // The selection still works for the open box.
-  }
-}
 
 /** Use the selected language for the prompt too when we have its translation. Auto leaves the choice to the agent. */
 function promptWords(t: Translate, language: PromptLanguage): Translate {

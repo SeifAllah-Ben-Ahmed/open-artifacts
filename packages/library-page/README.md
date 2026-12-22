@@ -253,13 +253,17 @@ yet; its Install only and Install and use act at that click, and Install and use
 clash opens its details. `templatesChanged()` counts the installs these dialogs make, so the cards read how they stand
 again.
 
-The start form, install dialog and template details share **Ask your agent** (`components/PromptBox.tsx`).
-The editable prompt names the template by its address and asks for the person's preferred language. A language
-chosen here is kept in this browser for future copies. **Auto** clears the choice. The prompt and the start
-form are independent, so copying sends no field values or files. See [Use it](../../docs/templates.md#use-it).
+The start form and the install dialog end in the prompt they make of what is filled in (`startPromptText` in
+`start-prompt.ts`). It is read-only and follows the fields; Copy copies it, and Start passes it on as
+`StartRequest.request`, which the daemon makes the first request word for word. A host passes `request` on as it is
+(`startedCreateBody` does). A template's details have **Ask your agent** instead (`components/PromptBox.tsx`), an editable
+prompt with the template's address and the language only. A language chosen in either is kept in this browser
+(`languages.ts`); **Auto** clears the choice. See [Use it](../../docs/templates.md#use-it).
 
 The start form (`components/StartDialog.tsx`: `useStartForm` and `StartFields`, which the install-and-start dialog
-draws too) opens on its first start prompt; a start prompt that names one of a template's bases (`base` in its
+draws too) has on screen what `startFormLayout` says: the required inputs and one for material, the start prompts, the
+language (the type's own field for it, when `languageFieldOf` finds one) and a line for anything else; the other inputs
+wait under More options. It opens on its first start prompt; a start prompt that names one of a template's bases (`base` in its
 `templates`) picks that base when it is chosen (`selectStartPrompt` in `start-form.ts`), and the form opens on the
 first prompt's base.
 

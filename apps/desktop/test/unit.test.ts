@@ -770,10 +770,10 @@ describe('what the home page may ask', () => {
 
   it("a start form's request: ids, plain values and files' bytes within the daemon's limits, nothing else", () => {
     const bytes = new Uint8Array([1, 2, 3]);
-    assert.deepEqual(createArg({ type: 'talk-kit', start: { base: 'slides', prompt: 'talk', values: { topic: 'Rust', demo: true }, files: [{ name: 'notes.md', bytes }] } }), {
+    assert.deepEqual(createArg({ type: 'talk-kit', start: { base: 'slides', prompt: 'talk', values: { topic: 'Rust', demo: true }, files: [{ name: 'notes.md', bytes }], request: 'A talk on Rust.' } }), {
       type: 'talk-kit',
       title: '',
-      start: { base: 'slides', prompt: 'talk', values: { topic: 'Rust', demo: true }, files: [{ name: 'notes.md', bytes }] },
+      start: { base: 'slides', prompt: 'talk', values: { topic: 'Rust', demo: true }, files: [{ name: 'notes.md', bytes }], request: 'A talk on Rust.' },
     });
     assert.deepEqual(startArg({}), { values: {}, files: [] });
     const bad = [
@@ -784,6 +784,8 @@ describe('what the home page may ask', () => {
       { values: { long: 'x'.repeat(TEMPLATE_LIMITS.value + 1) } },
       { files: [{ name: 'a', bytes: 'abc' }] },
       { files: [{ name: '', bytes }] },
+      { request: 3 },
+      { request: 'x'.repeat(TEMPLATE_LIMITS.request + 1) },
       { files: Array.from({ length: START_FILE_LIMITS.files + 1 }, () => ({ name: 'a', bytes })) },
       'start',
     ];

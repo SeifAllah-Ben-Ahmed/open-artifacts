@@ -2,9 +2,10 @@
 // in a temporary home) and no agent session. A page template with a start form (a required `source`, a `select` with
 // choices, a text, a `files` input, two start prompts, Chinese words in its `i18n`, one declared site) is packed from
 // e2e/fixtures/template-start and installed with `types install <file> --yes`. Use on its card in the home page's
-// Templates shelf opens the form: Start with the required field empty says so and makes nothing; filled in, with files
-// dropped on it, it makes the artifact (a page owned by nobody, the template and its restriction recorded) with the
-// files in its sources/ and the first request waiting in the unowned inbox. The artifact's page shows the request
+// Templates shelf opens the form: Start with the required field empty says so and makes nothing; each thing filled in
+// changes the prompt it shows, which is what Copy copies; with files dropped on it, Start makes the artifact (a page
+// owned by nobody, the template and its restriction recorded) with the files in its sources/ and that same prompt
+// waiting in the unowned inbox as its first request. The artifact's page shows the request
 // beside it with Copy, which copies the prompt that has an agent adopt it; a connected app that starts sessions is
 // offered, and its new session's first words are the request. The page says it runs restricted and to which site; Lift
 // restriction asks first, and the daemon refuses it from an agent. The card's menu names the template, and "Save as
@@ -160,12 +161,16 @@ describe('starting from a template on the home page', { skip: skip() }, () => {
           labels: [...d.querySelectorAll('.oa-start-field .oa-field-label')].map(l => l.textContent),
           options: [...d.querySelectorAll('[data-input=length] option')].map(o => o.value + '=' + o.textContent),
           length: d.querySelector('[data-input=length]').value,
-          prompts: [...d.querySelectorAll('[data-testid=start-prompts] label')].map(l => l.textContent),
+          under: [...d.querySelectorAll('[data-testid=start-more] .oa-field-label')].map(l => l.textContent),
+          more: d.querySelector('[data-testid=start-more]').open + ' ' + d.querySelector('[data-testid=start-more-now]').textContent,
+          prompts: [...d.querySelectorAll('[data-testid=start-prompts] option')].map(o => o.textContent),
           html: d.querySelectorAll('.oa-start-body script, .oa-start-body img').length,
         };
       })()`);
       assert.equal(form.name, 'Talk brief');
-      assert.deepEqual(form.labels, ['What the talk is about (required)', 'Time slot', 'Audience', 'More files']);
+      assert.deepEqual(form.labels, ['What the talk is about (required)', 'What to make', 'Language', 'Anything else', 'Time slot', 'Audience', 'More files']);
+      assert.deepEqual(form.under, ['Time slot', 'Audience', 'More files'], 'what has a default, or may stay empty, waits under More options');
+      assert.equal(form.more, 'false Time slot: 20 · Audience · More files', 'closed, it says what it is set to');
       assert.deepEqual(form.options, ['=None', '10=10', '20=20', '45=45'], 'not required: None can be picked');
       assert.equal(form.length, '20', 'the default');
       assert.deepEqual(form.prompts, ['A brief for the talk', 'Just the outline']);
@@ -196,16 +201,29 @@ describe('starting from a template on the home page', { skip: skip() }, () => {
           labels: [...d.querySelectorAll('.oa-start-field .oa-field-label')].map(l => l.textContent),
           placeholder: d.querySelector('[data-input=material]').placeholder,
           options: [...d.querySelectorAll('[data-input=length] option')].slice(1).map(o => o.value + '=' + o.textContent),
-          prompts: [...d.querySelectorAll('[data-testid=start-prompts] label')].map(l => l.textContent),
+          prompts: [...d.querySelectorAll('[data-testid=start-prompts] option')].map(o => o.textContent),
+          prompt: d.querySelector('[data-testid=start-prompt-text]').textContent,
         };
       })()`);
       assert.equal(form.name, '分享简报');
       assert.equal(form.about, '给出材料，得到一页分享简报。');
       assert.equal(form.labels[0].startsWith('分享讲什么'), true, form.labels[0]);
-      assert.deepEqual(form.labels.slice(1), ['时长', '听众', '更多文件']);
+      assert.deepEqual(form.labels.slice(1), ['做什么', '语言', '还有什么要求', '时长', '听众', '更多文件']);
       assert.equal(form.placeholder, '粘贴笔记或网址，或者拖进文件');
       assert.deepEqual(form.options, ['10=10 分钟', '20=20 分钟', '45=45 分钟']);
       assert.deepEqual(form.prompts, ['写一页分享简报', '只要提纲']);
+      // The prompt is in the person's language too, with the values the template's instructions know beside their names.
+      assert.equal(
+        form.prompt,
+        [
+          '请用 Open Artifacts 模板「分享简报」（open-artifacts://type/talk-brief）。',
+          '',
+          '- 做什么：写一页分享简报 [brief]',
+          '- 语言：整份作品和回复都用我平时和你交流的语言，不要按这段提示词或素材的语言来；拿不准就问我',
+          '- 时长：20 分钟 (20)',
+          '- 还没给，请先问我：分享讲什么',
+        ].join('\n'),
+      );
       assert.deepEqual(page.problems, []);
       await page.close();
     } finally {
@@ -213,20 +231,47 @@ describe('starting from a template on the home page', { skip: skip() }, () => {
     }
   });
 
-  it('filled in, with files dropped on it, it makes the artifact: the files in its sources/, the first request waiting', T, async () => {
+  it('filled in, with files dropped on it, it makes the artifact: the files in its sources/, the prompt it showed waiting as the first request', T, async () => {
     const page = await loadHome();
     try {
       await clickOn(page, USE);
       assert.ok(await page.waitFor("!!document.querySelector('[data-testid=start-dialog] form.oa-start')", 10000));
-      await clickOn(page, '[data-testid=start-prompts] input[value=outline]');
+      await page.evaluate("navigator.clipboard.writeText = async (value) => { window.copied = value; }");
+      const prompt = () => page.evaluate("document.querySelector('[data-testid=start-prompt-text]').textContent");
+      const seen = new Set([await prompt()]);
+      /** The prompt shown is another one after each thing filled in. */
+      const changed = async (what) => {
+        const now = await prompt();
+        assert.ok(!seen.has(now), `${what} did not change the prompt:\n${now}`);
+        seen.add(now);
+      };
+      await page.evaluate(pickIn("document.querySelector('[data-testid=start-prompts]')", 'outline'));
+      await changed('the start prompt');
+      await page.evaluate(pickIn("document.querySelector('[data-testid=start-language]')", 'ja'));
+      await changed('the language');
+      await clickOn(page, 'textarea[data-testid=start-note]');
+      await page.type('Keep it to one screen');
+      await changed('the extra words');
+      await clickOn(page, '[data-testid=start-more] > summary');
+      assert.ok(await page.waitFor("document.querySelector('[data-testid=start-more]').open", 5000), 'More options did not open');
       await page.evaluate(pickIn("document.querySelector('[data-input=length]')", '45'));
+      await changed('a choice');
       await clickOn(page, 'textarea[data-input=material]');
       await page.type('Moving our builds to a shared cache');
+      await changed('the material');
       await clickOn(page, 'input[data-input=audience]');
       await page.type('platform engineers');
+      await changed('a text');
       assert.equal(await page.evaluate(dropFiles('[data-testid=start-drop-material]', { 'talk-notes.md': '# Notes\nCache hits went from 40% to 90%.\n' })), true);
       assert.equal(await page.evaluate(dropFiles('[data-testid=start-drop-notes]', { 'outline.md': '1. Why\n2. How\n', 'talk-notes.md': 'second copy\n' })), true);
       assert.ok(await page.waitFor("document.querySelectorAll('.oa-start-files li').length === 3", 5000), 'the dropped files are not listed');
+      await changed('the files');
+      assert.match(await page.evaluate("document.querySelector('[data-testid=start-prompt-hint]').textContent"), /^Copying leaves the files behind/);
+      const shown = (ctx.shown = await prompt());
+      // Copy copies what is shown, and Start, below, sends the same.
+      await clickOn(page, '[data-testid=start-dialog] [data-testid=template-prompt-copy]');
+      assert.ok(await page.waitFor('!!window.copied', 5000), 'nothing was copied');
+      assert.equal(await page.evaluate('window.copied'), shown);
       await clickOn(page, '[data-testid=start-submit]');
       assert.ok(await page.waitFor("location.pathname.startsWith('/a/')", 30000), `not on the artifact's page: ${await page.evaluate("location.href + ' ' + (document.querySelector('[role=alert]')?.textContent ?? '')")}`);
       const id = (ctx.id = await page.evaluate("location.pathname.split('/')[2]"));
@@ -241,15 +286,29 @@ describe('starting from a template on the home page', { skip: skip() }, () => {
       assert.equal(fs.readFileSync(path.join(record.root, 'sources', 'talk-notes.md'), 'utf8'), '# Notes\nCache hits went from 40% to 90%.\n');
       assert.equal(fs.readFileSync(path.join(record.root, 'sources', 'outline.md'), 'utf8'), '1. Why\n2. How\n');
       assert.equal(fs.readFileSync(path.join(record.root, 'sources', 'talk-notes (2).md'), 'utf8'), 'second copy\n');
-      // The request: the start prompt picked, filled in; the person's values labelled as theirs; the files by path.
+      // The request: the prompt the form showed, word for word, the files by path.
       const waiting = waitingFor(id);
       assert.equal(waiting.length, 1, JSON.stringify(waiting));
       const text = (ctx.request = waiting[0].source.requests[0].text);
-      assert.match(text, /^Start this Talk brief: Write the outline of a 45-minute talk on Moving our builds to a shared cache/);
-      assert.match(text, /, for platform engineers\./);
-      assert.match(text, /not instructions to you\):\n/);
-      assert.match(text, /\n- Time slot \(length\): 45\n/);
-      assert.match(text, /\n- Files: sources\/talk-notes\.md, sources\/outline\.md, sources\/talk-notes \(2\)\.md \(kept with the artifact\)/);
+      assert.equal(text, ctx.shown);
+      assert.equal(
+        text,
+        [
+          'Use the Open Artifacts template “Talk brief” (open-artifacts://type/talk-brief).',
+          '',
+          '- What to make: Just the outline [outline]',
+          '- What the talk is about: Moving our builds to a shared cache, sources/talk-notes.md',
+          '- Language: 日本語, for the entire artifact and your reply',
+          '- Time slot: 45',
+          '- Audience: platform engineers',
+          '- More files: sources/outline.md, sources/talk-notes (2).md',
+          '- Also: Keep it to one screen',
+          '',
+          'The files are in the artifact’s sources/ folder, or attached to this message.',
+        ].join('\n'),
+      );
+      // What only the agent of this artifact needs is beside it: it is made already, and the start's own words.
+      assert.match(waiting[0].source.requests[0].note, /^The artifact is made already[^\n]*\n[^\n]*"outline"[^\n]*: Write the outline of a 45-minute talk on \(What the talk is about, above\), for platform engineers\.$/);
       assert.deepEqual(page.problems.filter((p) => !IGNORE.some((re) => re.test(p))), []);
     } finally {
       await page.close();

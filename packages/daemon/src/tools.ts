@@ -705,6 +705,9 @@ export function typeReferenceFiles(dir: string): string[] {
   }
 }
 
+/** How a prompt made on a type's start form (library-page's start-prompt.ts) names the start prompt picked there. */
+const START_PROMPTS_NOTE = "A prompt from the type's start form names the start prompt picked there by its id in brackets, like [brief]: follow that one's words, with the values the prompt gives.";
+
 /**
  * What quickstart and the type list say of a template (a type with `base`) or a type that asks for inputs at its
  * start: its bases, `template: true`, its inputs (id, label, required) and its start prompts. Nothing for another type.
@@ -1550,12 +1553,16 @@ export class Tools {
 
   /** What a create with a template answers besides the artifact: the template, what it asks for, its start prompts. */
   private templateResult(template: TypeInfo, type: TypeInfo): Record<string, unknown> {
-    const prompts = startPromptsOf({ templates: template.templates });
+    return { template: { ...templateRefOf(template), name: template.name, type_url: typeUrl(template.id), base: type.id }, ...this.startResult(template) };
+  }
+
+  /** What a type asks for at its start and its start prompts, as a create answers them; nothing for a type with none. */
+  private startResult(type: TypeInfo): Record<string, unknown> {
+    const prompts = startPromptsOf({ templates: type.templates });
     return {
-      template: { ...templateRefOf(template), name: template.name, type_url: typeUrl(template.id), base: type.id },
-      ...(template.inputs.length ? { inputs: template.inputs } : {}),
-      ...(prompts.length ? { start_prompts: prompts } : {}),
-      ...(template.inputs.length ? { inputs_note: 'inputs are what the template asks for at the start: ask the person only for the ones their request has not given yet.' } : {}),
+      ...(type.inputs.length ? { inputs: type.inputs } : {}),
+      ...(prompts.length ? { start_prompts: prompts, start_prompts_note: START_PROMPTS_NOTE } : {}),
+      ...(type.inputs.length ? { inputs_note: 'inputs are what the template asks for at the start: ask the person only for the ones their request has not given yet.' } : {}),
     };
   }
 
@@ -1680,7 +1687,7 @@ export class Tools {
       instructions: this.instructionsFor(type, record, actions, opening, caller, template ? { template, copied: started?.copied ?? 0 } : undefined, status.text),
       ...this.noticeFields(template ?? type),
       source: typeSourceOf(template ?? type).source,
-      ...(template ? this.templateResult(template, type) : {}),
+      ...(template ? this.templateResult(template, type) : this.startResult(type)),
       next:
         opening === 'after_first_write'
           ? check

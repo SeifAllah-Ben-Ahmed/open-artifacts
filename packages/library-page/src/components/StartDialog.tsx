@@ -1,7 +1,13 @@
 /**
  * A template's start form: what the type asks for at its start (`inputs`), its ready-made start requests (`templates`)
- * and, for a template on several bases, which one to make. Filled in, the store makes the artifact with it
- * (`create(typeId, start)`, {@link StartRequest}); the daemon writes the first request to the agent from the values.
+ * and, for a template on several bases, which one to make. All of it goes into one prompt (start-prompt.ts), shown at
+ * the end as it is filled in. Copy copies that prompt for the person's agent; Start makes the artifact, with that same
+ * prompt as its first request to the agent the person hands it to (`create(typeId, start)`, {@link StartRequest}).
+ *
+ * As little as it takes to start is on screen ({@link startFormLayout}): the material, what to make, the language (the
+ * type's own field for it when it has one) and a line for anything else. The type's other inputs, which have their
+ * defaults, wait under More options, which says what they are set to. Copy never waits for a required input: the prompt
+ * then has the agent ask for it. Start does.
  *
  * A tile or a gallery card whose type needs one (`needsStartForm`, start-form.ts) opens this through the store's
  * `begin` instead of making the artifact at once. Its controls ({@link StartFields}, {@link useStartForm}) are also the
@@ -9,29 +15,28 @@
  * listing before the template is installed.
  *
  * On a narrow page (a side panel) the form takes the whole page: back, the name (and Official for an official
- * template's), its picture, what it is and what it is based on, the fields, then the note and Start at the foot.
- *
- * Above the fields, the way round the form: a box with the prompt that has the person's agent make an artifact with
- * this template (gallery/template-prompt.ts) and Copy (PromptBox.tsx). The person can add what to make in the box
- * first; the agent asks for what the template needs.
+ * template's), its picture, what it is and what it is based on, the fields and the prompt, then Copy and Start at the
+ * foot.
  *
  * Every word the type's publisher wrote (names, labels, placeholders, help, choices) is shown as text, cut to its limit
  * (start-form.ts): React puts it in as text, never as HTML. A `source` input is one box: type or paste text or an
  * address, or drop files on it (or pick them); a `files` input takes files only. The files become part of the artifact.
  */
-import { useMemo, useRef, useState, type Dispatch, type DragEvent, type ReactNode, type SetStateAction } from 'react';
+import { useId, useMemo, useRef, useState, type Dispatch, type DragEvent, type ReactNode, type SetStateAction } from 'react';
 import { START_FILE_LIMITS, TEMPLATE_LIMITS } from '@openartifactsai/protocol';
 import type { StartRequest } from '../store.ts';
 import type { TypeTile } from '../library/routes.ts';
 import { usePageEnv } from '../env.tsx';
 import { isKey, type Translate } from '../i18n.ts';
+import { PROMPT_LANGUAGES, readPromptLanguage, rememberedLanguageOption, saveLanguageOption, savePromptLanguage, type PromptLanguage } from '../languages.ts';
 import { Doodle, Icon, ICON, TileIcon, tileLook, TypeIcon, typeStyle } from '../look.tsx';
 import { usePage } from '../store.ts';
 import { basedOnText, CardArt, OfficialMark } from '../gallery/TemplateCard.tsx';
 import { cardTypeUrl, tileTypeUrl } from '../gallery/template-prompt.ts';
-import { fileSizeText, initialStartForm, selectStartPrompt, startFormProblems, startFormView, startRequestOf, type StartField, type StartFormState, type StartFormView, type StartProblem } from '../start-form.ts';
+import { fileSizeText, initialStartForm, selectStartPrompt, startFilesOf, startFormLayout, startFormProblems, startFormView, startRequestOf, type StartField, type StartFormState, type StartFormView, type StartProblem } from '../start-form.ts';
+import { baseName, startPromptText } from '../start-prompt.ts';
 import { Dialog } from './Dialog.tsx';
-import { PromptBox } from './PromptBox.tsx';
+import { CopyPrompt } from './PromptBox.tsx';
 import { PanelBar, useNarrow } from './Panel.tsx';
 import { sentences } from '../narrow.ts';
 
@@ -44,18 +49,20 @@ export interface StartDialogProps {
   onClose: () => void;
 }
 
-const typeName = (t: Translate, id: string): string => {
-  const key = `type.${id}`;
-  return isKey(key) ? t(key) : id;
-};
-
-/** A start form's state: what is filled in, what keeps it from being sent, and whether the person has tried to send it. */
+/** A start form's state: what is filled in, the prompt it makes, what keeps it from being sent, and whether the person has tried to send it. */
 export interface StartFormHandle {
   view: StartFormView;
   state: StartFormState;
   setState: Dispatch<SetStateAction<StartFormState>>;
+  /** The template's address, which the prompt names it by. */
+  url: string;
+  /** What Copy copies and Start sends. */
+  prompt: string;
   problems: Record<string, StartProblem>;
   tried: boolean;
+  /** Whether More options is open. */
+  more: boolean;
+  setMore(open: boolean): void;
   /**
    * The person sends it: the problems show from now on, and when there are some the keyboard goes to the first field
    * that keeps it back (in `root`). Answers whether it may be sent.
@@ -63,77 +70,191 @@ export interface StartFormHandle {
   send(root: HTMLElement | null): boolean;
 }
 
-/** The state of `view`'s form, opened with `initial` when given (else the form's own defaults). */
-export function useStartForm(view: StartFormView, initial?: StartFormState | null): StartFormHandle {
-  const [state, setState] = useState<StartFormState>(() => initial ?? initialStartForm(view));
+/** `view`'s form as it opens: its defaults, in the language this browser remembers (for this template, or for prompts). */
+function openedForm(view: StartFormView, url: string): StartFormState {
+  const state = initialStartForm(view);
+  const own = startFormLayout(view).language;
+  if (!own) return { ...state, language: readPromptLanguage() };
+  const option = rememberedLanguageOption(url, own.options ?? []);
+  return option === null ? state : { ...state, values: { ...state.values, [own.id]: option } };
+}
+
+/** The state of the form of `view`, a template at `url`, opened with `initial` when given (else as {@link openedForm}). */
+export function useStartForm(view: StartFormView, url: string, t: Translate, initial?: StartFormState | null): StartFormHandle {
+  const [state, setState] = useState<StartFormState>(() => initial ?? openedForm(view, url));
   // Problems show once the person has tried to start: not while they are still filling the form in.
   const [tried, setTried] = useState(false);
+  const [more, setMore] = useState(false);
   const problems = startFormProblems(view, state);
   return {
     view,
     state,
     setState,
+    url,
+    prompt: startPromptText(t, view, state, url),
     problems,
     tried,
+    more,
+    setMore,
     send(root) {
       setTried(true);
-      const first = view.fields.find((field) => problems[field.id]);
+      const { main, language, more: rest } = startFormLayout(view);
+      const first = [...main, ...(language ? [language] : []), ...rest].find((field) => problems[field.id]);
       if (!first) return true;
-      root?.querySelector<HTMLElement>(`[data-input="${first.id}"]`)?.focus();
+      const control = root?.querySelector<HTMLElement>(`[data-input="${first.id}"]`);
+      // One under More options shows itself first: a closed one takes no keyboard.
+      const closed = control?.closest('details');
+      if (closed) closed.open = true;
+      control?.focus();
       return false;
     },
   };
 }
 
-/** The form's controls: its start prompts, its base (several), and each of its inputs. */
-export function StartFields({ form, t }: { form: StartFormHandle; t: Translate }) {
+/** What More options is set to, in one line, while it is closed. */
+function moreText(t: Translate, view: StartFormView, state: StartFormState): string {
+  const layout = startFormLayout(view);
+  const said = layout.more.map((field) => {
+    const value = state.values[field.id];
+    if (field.type === 'boolean') return value === true ? field.label : '';
+    if (typeof value === 'string' && value.trim()) return `${field.label}${t('start.colon')}${field.optionNames?.[value] ?? value.trim()}`;
+    return state.files[field.id]?.length ? `${field.label}${t('start.colon')}${state.files[field.id]!.map((file) => file.name).join(', ')}` : field.label;
+  });
+  return [layout.base === 'more' && state.base ? `${t('start.base')}${t('start.colon')}${baseName(t, state.base)}` : '', ...said].filter(Boolean).join(' · ');
+}
+
+/** The form's controls, and at their end the prompt they make. `hint`: what Copy and Start do with it. */
+export function StartFields({ form, t, hint }: { form: StartFormHandle; t: Translate; hint: string }) {
   const { view, state, setState, problems, tried } = form;
-  const setValue = (id: string, value: string | boolean) => setState((s) => ({ ...s, values: { ...s.values, [id]: value } }));
-  const addFiles = (id: string, list: FileList | readonly File[] | null) => {
+  const id = useId();
+  const layout = startFormLayout(view);
+  const setValue = (field: string, value: string | boolean) => setState((s) => ({ ...s, values: { ...s.values, [field]: value } }));
+  const addFiles = (field: string, list: FileList | readonly File[] | null) => {
     const added = [...(list ?? [])];
-    if (added.length) setState((s) => ({ ...s, files: { ...s.files, [id]: [...(s.files[id] ?? []), ...added] } }));
+    if (added.length) setState((s) => ({ ...s, files: { ...s.files, [field]: [...(s.files[field] ?? []), ...added] } }));
   };
-  const dropFile = (id: string, index: number) => setState((s) => ({ ...s, files: { ...s.files, [id]: (s.files[id] ?? []).filter((_, i) => i !== index) } }));
+  const dropFile = (field: string, index: number) => setState((s) => ({ ...s, files: { ...s.files, [field]: (s.files[field] ?? []).filter((_, i) => i !== index) } }));
+  const show = (field: StartField, onValue = (value: string | boolean) => setValue(field.id, value)) => (
+    <Field
+      key={field.id}
+      field={field}
+      t={t}
+      value={state.values[field.id]}
+      files={state.files[field.id] ?? []}
+      problem={tried ? problems[field.id] : undefined}
+      onValue={onValue}
+      onFiles={(list) => addFiles(field.id, list)}
+      onDropFile={(index) => dropFile(field.id, index)}
+    />
+  );
+  const base = (
+    <div className="oa-start-field">
+      <label className="oa-field-label" htmlFor={`${id}-base`}>
+        {t('start.base')}
+      </label>
+      <select id={`${id}-base`} className="oa-start-select" data-testid="start-base" value={state.base ?? ''} onChange={(event) => setState((s) => ({ ...s, base: event.target.value }))}>
+        {view.bases.map((b) => (
+          <option key={b} value={b}>
+            {baseName(t, b)}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+  const more = layout.more.length > 0 || layout.base === 'more';
+  const note = (
+    <div className="oa-start-field">
+      <label className="oa-field-label" htmlFor={`${id}-note`}>
+        {t(layout.bare ? 'start.what' : 'start.extra')}
+      </label>
+      <textarea
+        id={`${id}-note`}
+        className="oa-start-text"
+        data-testid="start-note"
+        rows={layout.bare ? 2 : 1}
+        value={state.note}
+        placeholder={layout.bare ? undefined : t('start.extraPlaceholder')}
+        maxLength={TEMPLATE_LIMITS.value}
+        onChange={(event) => setState((s) => ({ ...s, note: event.target.value }))}
+      />
+    </div>
+  );
   return (
     <>
-      {view.prompts.length > 1 && (
-        <fieldset className="oa-start-choice" data-testid="start-prompts">
-          <legend className="oa-field-label">{t('start.prompt')}</legend>
-          {view.prompts.map((p) => (
-            <label key={p.id} className="oa-start-radio">
-              <input type="radio" name="oa-start-prompt" value={p.id} checked={state.prompt === p.id} onChange={() => setState((s) => selectStartPrompt(view, s, p.id))} />
-              <span>{p.name}</span>
+      {layout.bare && note}
+      {layout.main.map((field) => show(field))}
+      <div className="oa-start-row">
+        {view.prompts.length > 1 && (
+          <div className="oa-start-field">
+            <label className="oa-field-label" htmlFor={`${id}-prompt`}>
+              {t('start.prompt')}
             </label>
-          ))}
-        </fieldset>
+            <select id={`${id}-prompt`} className="oa-start-select" data-testid="start-prompts" value={state.prompt ?? ''} onChange={(event) => setState((s) => selectStartPrompt(view, s, event.target.value))}>
+              {view.prompts.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        {layout.base === 'main' && base}
+        {layout.language ? (
+          // Its choice says enough beside the others; the publisher's help is for a field on its own.
+          show({ ...layout.language, help: undefined }, (value) => {
+            setValue(layout.language!.id, value);
+            saveLanguageOption(form.url, String(value));
+          })
+        ) : (
+          <div className="oa-start-field">
+            <label className="oa-field-label" htmlFor={`${id}-language`}>
+              {t('start.language')}
+            </label>
+            <select
+              id={`${id}-language`}
+              className="oa-start-select"
+              data-testid="start-language"
+              value={state.language}
+              onChange={(event) => {
+                const language = event.target.value as PromptLanguage;
+                setState((s) => ({ ...s, language }));
+                savePromptLanguage(language);
+              }}
+            >
+              <option value="">{t('start.languageAuto')}</option>
+              {Object.entries(PROMPT_LANGUAGES).map(([code, name]) => (
+                <option key={code} value={code} lang={code}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+      </div>
+      {!layout.bare && note}
+      {more && (
+        <details className="oa-start-more" data-testid="start-more" open={form.more} onToggle={(event) => form.setMore(event.currentTarget.open)}>
+          <summary>
+            <span className="oa-start-more-title">{t('start.more')}</span>
+            <span className="oa-start-more-now" data-testid="start-more-now" dir="auto">
+              {moreText(t, view, state)}
+            </span>
+          </summary>
+          {layout.base === 'more' && base}
+          {layout.more.map((field) => show(field))}
+        </details>
       )}
-      {view.bases.length > 1 && (
-        <>
-          <label className="oa-field-label" htmlFor="oa-start-base">
-            {t('start.base')}
-          </label>
-          <select id="oa-start-base" className="oa-start-select" data-testid="start-base" value={state.base ?? ''} onChange={(event) => setState((s) => ({ ...s, base: event.target.value }))}>
-            {view.bases.map((base) => (
-              <option key={base} value={base}>
-                {typeName(t, base)}
-              </option>
-            ))}
-          </select>
-        </>
-      )}
-      {view.fields.map((field) => (
-        <Field
-          key={field.id}
-          field={field}
-          t={t}
-          value={state.values[field.id]}
-          files={state.files[field.id] ?? []}
-          problem={tried ? problems[field.id] : undefined}
-          onValue={(value) => setValue(field.id, value)}
-          onFiles={(list) => addFiles(field.id, list)}
-          onDropFile={(index) => dropFile(field.id, index)}
-        />
-      ))}
+      <section className="oa-prompt oa-start-preview" data-testid="start-prompt" aria-labelledby={`${id}-preview`} data-no-autofocus="true">
+        <h3 id={`${id}-preview`} className="oa-prompt-title">
+          {t('start.promptTitle')}
+        </h3>
+        <pre className="oa-start-prompt" data-testid="start-prompt-text" dir="auto" tabIndex={0} aria-labelledby={`${id}-preview`}>
+          {form.prompt}
+        </pre>
+        <p className="oa-prompt-hint" data-testid="start-prompt-hint">
+          {startFilesOf(view, state).length ? t('start.filesNotCopied') : hint}
+        </p>
+      </section>
     </>
   );
 }
@@ -143,19 +264,21 @@ export function StartDialog({ tile, initial, onStart, onClose }: StartDialogProp
   const { t, api } = usePageEnv();
   const lang = t('time.locale');
   const view = useMemo(() => startFormView(tile, lang), [tile, lang]);
-  const form = useStartForm(view, initial);
+  const card = usePage((s) => (s.startCard?.local?.id === tile.id || s.startCard?.id === tile.id ? s.startCard : null));
+  const form = useStartForm(view, (card && cardTypeUrl(card)) ?? tileTypeUrl(tile), t, initial);
   const root = useRef<HTMLFormElement>(null);
   const narrow = useNarrow();
-  const card = usePage((s) => (s.startCard?.local?.id === tile.id || s.startCard?.id === tile.id ? s.startCard : null));
   const copyPrompt = usePage((s) => s.copyPrompt);
-  // The box moves among the form's children when the panel changes width. Keep its draft with this template.
-  const promptUrl = (card && cardTypeUrl(card)) ?? tileTypeUrl(tile);
-  const promptBox = <PromptBox key={promptUrl} name={view.name} url={promptUrl} t={t} hint={t('template.promptHintForm')} onCopy={(text) => copyPrompt(text)} />;
+  const fields = <StartFields form={form} t={t} hint={t('start.promptHint')} />;
+  const copy = <CopyPrompt text={form.prompt} label={t('start.copy')} t={t} onCopy={(text) => copyPrompt(text)} />;
   const submit = (
     <button type="submit" className="oa-btn" data-primary="true" data-testid="start-submit">
       {t('start.submit')}
     </button>
   );
+  const start = () => {
+    if (form.send(root.current)) onStart(startRequestOf(view, form.state, form.prompt));
+  };
 
   if (narrow) {
     const base = tile.base?.find((id) => id) ?? null;
@@ -169,7 +292,7 @@ export function StartDialog({ tile, initial, onStart, onClose }: StartDialogProp
           noValidate
           onSubmit={(event) => {
             event.preventDefault();
-            if (form.send(root.current)) onStart(startRequestOf(view, form.state));
+            start();
           }}
         >
           <PanelBar title={view.name} onBack={onClose} t={t} mark={card?.source.kind === 'marketplace' && card.source.official ? <OfficialMark t={t} /> : null} />
@@ -189,11 +312,10 @@ export function StartDialog({ tile, initial, onStart, onClose }: StartDialogProp
                 {line}
               </p>
             )}
-            {promptBox}
-            <StartFields form={form} t={t} />
+            {fields}
           </div>
-          <footer className="oa-pfoot">
-            <p className="oa-start-note">{t('start.note')}</p>
+          <footer className="oa-pfoot" data-buttons="row">
+            {copy}
             {submit}
           </footer>
         </form>
@@ -209,7 +331,7 @@ export function StartDialog({ tile, initial, onStart, onClose }: StartDialogProp
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
-          if (form.send(root.current)) onStart(startRequestOf(view, form.state));
+          start();
         }}
       >
         <div className="oa-dialog-head">
@@ -220,14 +342,13 @@ export function StartDialog({ tile, initial, onStart, onClose }: StartDialogProp
         </div>
         <div className="oa-start-body">
           {view.about && <p className="oa-start-about">{view.about}</p>}
-          {promptBox}
-          <StartFields form={form} t={t} />
+          {fields}
         </div>
-        <p className="oa-start-note">{t('start.note')}</p>
         <div className="oa-dialog-actions">
           <button type="button" className="oa-btn" onClick={onClose}>
             {t('dialog.cancel')}
           </button>
+          {copy}
           {submit}
         </div>
       </form>
@@ -287,7 +408,7 @@ function Field({ field, t, value, files, problem, onValue, onFiles, onDropFile }
       );
       break;
     case 'longtext':
-      control = <textarea {...common} className="oa-start-text" rows={4} value={text} placeholder={field.placeholder} maxLength={TEMPLATE_LIMITS.value} onChange={(event) => onValue(event.target.value)} />;
+      control = <textarea {...common} className="oa-start-text" rows={3} value={text} placeholder={field.placeholder} maxLength={TEMPLATE_LIMITS.value} onChange={(event) => onValue(event.target.value)} />;
       break;
     case 'files':
       control = <Files field={field} files={files} t={t} onFiles={onFiles} onDropFile={onDropFile} common={common} />;
@@ -295,7 +416,7 @@ function Field({ field, t, value, files, problem, onValue, onFiles, onDropFile }
     case 'source':
       control = (
         <Files field={field} files={files} t={t} onFiles={onFiles} onDropFile={onDropFile}>
-          <textarea {...common} className="oa-start-text" rows={4} value={text} placeholder={field.placeholder ?? t('start.sourcePlaceholder')} maxLength={TEMPLATE_LIMITS.value} onChange={(event) => onValue(event.target.value)} />
+          <textarea {...common} className="oa-start-text" rows={2} value={text} placeholder={field.placeholder ?? t('start.sourcePlaceholder')} maxLength={TEMPLATE_LIMITS.value} onChange={(event) => onValue(event.target.value)} />
         </Files>
       );
       break;

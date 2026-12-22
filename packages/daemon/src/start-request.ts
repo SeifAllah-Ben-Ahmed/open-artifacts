@@ -11,6 +11,9 @@
  * - the person hands the artifact to a session online (`artifacts.assign`), or an agent adopts it (the prompt copied
  *   from its page, a host's new session): the inbox hands the request over with the artifact (`WakeRouter.handOff`).
  *
+ * Its text is the prompt the form showed (`start.request`), the same one the person could copy to an agent from there.
+ * What only holds for an artifact made already is the daemon's own note beside it ({@link StartedRequest.note}).
+ *
  * While it waits, the artifact's page shows it (`ShellBoot.startRequest`) with those ways. The files go into the
  * artifact's `sources/` (`start-files.ts` of the protocol), whatever its base type: every base keeps files beside its
  * own, and the agent reads them there.
@@ -38,6 +41,12 @@ import {
 import type { Inbox } from './inbox.ts';
 import { UNOWNED_KEY } from './wake.ts';
 
+/** A start form's first request: `text`, the person's prompt, and `note`, what the daemon adds for the agent. */
+export interface StartedRequest {
+  text: string;
+  note: string | null;
+}
+
 /** The id a start request has (`start_<hex>`): how the inbox and the ledger tell it from a request sent from a page. */
 export { START_REQUEST_PREFIX };
 
@@ -64,9 +73,10 @@ export function startFilesOf(start: unknown): string[] {
  * article's address is the task), then where the artifact is. Its `source` is a request's (`wakeMessage`), so the
  * ledger follows it by its id and an app shows it as one.
  */
-export function startRequestMessage(record: Pick<ArtifactRecord, 'id' | 'title' | 'root'>, text: string, viewUrl: string, at = new Date()): InboxMessage {
+export function startRequestMessage(record: Pick<ArtifactRecord, 'id' | 'title' | 'root'>, { text, note }: StartedRequest, viewUrl: string, at = new Date()): InboxMessage {
   const request: WakeRequestItem = { id: `${START_REQUEST_PREFIX}${randomBytes(6).toString('hex')}`, label: START_REQUEST_LABEL, text, sentAt: at.toISOString() };
   const { source } = wakeMessage(record, [], [request], { viewUrl });
+  if (note) source.requests[0]!.note = note;
   const url = artifactUrl(record.id);
   const message = [
     `The first request for the artifact ${url} ("${record.title}"), which the person made on its type's start form on the Open Artifacts home page:`,
@@ -74,14 +84,15 @@ export function startRequestMessage(record: Pick<ArtifactRecord, 'id' | 'title' 
     text,
     '',
     '---',
+    ...(note ? [note] : []),
     `Artifact root: ${record.root}. View it: ${viewUrl}.`,
   ].join('\n');
   return { kind: 'wake', artifact: url, artifactId: record.id, text: message, source, at: at.toISOString() };
 }
 
 /** Puts the start request of an artifact no session owns in the unowned inbox (the ledger hears it waits). Its id. */
-export function stageStartRequest(inbox: Pick<Inbox, 'append'>, record: Pick<ArtifactRecord, 'id' | 'title' | 'root'>, text: string, viewUrl: string): string {
-  const message = startRequestMessage(record, text, viewUrl);
+export function stageStartRequest(inbox: Pick<Inbox, 'append'>, record: Pick<ArtifactRecord, 'id' | 'title' | 'root'>, request: StartedRequest, viewUrl: string): string {
+  const message = startRequestMessage(record, request, viewUrl);
   inbox.append(UNOWNED_KEY, message);
   return message.source!.requests[0]!.id;
 }
@@ -89,11 +100,11 @@ export function stageStartRequest(inbox: Pick<Inbox, 'append'>, record: Pick<Art
 const isStart = (id: string) => (message: InboxMessage): boolean =>
   message.artifactId === id && !!message.source?.requests?.some((r) => typeof r.id === 'string' && r.id.startsWith(START_REQUEST_PREFIX));
 
-/** The start request of artifact `id` that waits for a session (in the unowned inbox), with its text; null when none. */
-export function waitingStartRequest(inbox: Pick<Inbox, 'peek'>, id: string): { message: InboxMessage; text: string } | null {
+/** The start request of artifact `id` that waits for a session (in the unowned inbox), with its text and note; null when none. */
+export function waitingStartRequest(inbox: Pick<Inbox, 'peek'>, id: string): (StartedRequest & { message: InboxMessage }) | null {
   const message = inbox.peek(UNOWNED_KEY).find(isStart(id));
-  const text = message?.source?.requests?.find((r) => r.id.startsWith(START_REQUEST_PREFIX))?.text;
-  return message && typeof text === 'string' && text ? { message, text } : null;
+  const request = message?.source?.requests?.find((r) => r.id.startsWith(START_REQUEST_PREFIX));
+  return message && typeof request?.text === 'string' && request.text ? { message, text: request.text, note: typeof request.note === 'string' && request.note ? request.note : null } : null;
 }
 
 /** Takes `message` (a start request) out of the unowned inbox, telling nobody: the caller says where it went. */

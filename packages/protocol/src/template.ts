@@ -41,6 +41,8 @@ export const TEMPLATE_LIMITS = Object.freeze({
   related: 10,
   /** A value the person fills in (a pasted text may be long). */
   value: 20_000,
+  /** The whole prompt of a start form (`artifacts.create`'s `start.request`): every input at its longest fits. */
+  request: 500_000,
 });
 
 /** The picture files a gallery preview may be. */

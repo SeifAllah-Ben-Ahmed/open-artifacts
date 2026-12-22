@@ -17,6 +17,8 @@ export interface StartedWith<F extends StartFileLike = StartFileLike> {
   prompt?: string;
   values?: StartValues;
   files?: readonly F[];
+  /** The prompt the form showed, which is the first request word for word. */
+  request?: string;
 }
 
 /**
@@ -34,6 +36,7 @@ export function startedCreateBody(type: string, title: string, into: string | nu
       ...(start.prompt ? { prompt: start.prompt } : {}),
       values: start.values ?? {},
       ...(files.length ? { files } : {}),
+      ...(start.request ? { request: start.request } : {}),
     },
   };
 }

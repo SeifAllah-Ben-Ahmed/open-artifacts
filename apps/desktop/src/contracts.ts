@@ -157,6 +157,8 @@ export interface DesktopStart {
   prompt?: string;
   values: Record<string, string | boolean>;
   files?: Array<{ name: string; bytes: Uint8Array }>;
+  /** The prompt the form showed: the artifact's first request, word for word. */
+  request?: string;
 }
 
 export interface DesktopBridge {

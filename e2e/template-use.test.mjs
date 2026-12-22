@@ -15,12 +15,13 @@
 // nothing is installed before Install and use, which then opens its start form. In its details, where all that is on
 // screen already, Use this template installs it at the click and opens its start form.
 //
-// Ask your agent, the way round the form: a template's start form, its details and an official template's install
-// dialog show its prompt in a box the person can add to, with Copy, which copies what is in the box. The prompt names
-// the template by its marketplace entry (`open-artifacts://type/talk-brief@open-artifacts`) and asks for the person's
-// preferred language. An explicit choice is remembered across templates. An agent given the prompt makes an
-// artifact with exactly that template. One not installed here answers the agent `type_missing` with the link that opens
-// its details, and its install dialog's Install and copy installs it and copies the box.
+// The prompt: a start form, and an official template's install dialog, end in the prompt they make of what is filled in,
+// which Copy copies and Start sends as the artifact's first request. It names the template by its marketplace entry
+// (`open-artifacts://type/talk-brief@open-artifacts`) and says the language, the person's usual one unless they pick
+// one, which is remembered across templates. A template's details have a box with a prompt the person adds their request
+// to. An agent given a prompt makes an artifact with exactly that template. One not installed here answers the agent
+// `type_missing` with the link that opens its details, and its install dialog's Install and copy installs it and copies
+// its prompt.
 //
 // - `OA_E2E_SHOTS=<folder>`: the home page's row, the details, the install-and-start dialog and the confirmation go there.
 //
@@ -281,17 +282,20 @@ describe("the daemon's home page: a template's Use", { skip: skip() }, () => {
       assert.equal(await text(page, '[data-testid=template-start-install] h2'), 'Start with Talk brief');
       assert.equal(await text(page, '.oa-gstart-line'), 'Official · Based on Docs · Makes a doc');
       assert.match(await text(page, '[data-testid=template-start-banner]'), /^Starting installs Talk brief 1\.0\.0 first, from the official marketplace: no network access, no extra capabilities\. See details$/);
-      assert.deepEqual(await texts(page, '[data-testid=template-start-install] .oa-start-field .oa-field-label'), ['What the talk is about (required)', 'Time slot', 'Audience', 'More files']);
+      assert.deepEqual(await texts(page, '[data-testid=template-start-install] .oa-start-field .oa-field-label'), ['What the talk is about (required)', 'What to make', 'Language', 'Anything else', 'Time slot', 'Audience', 'More files']);
+      assert.equal(await page.evaluate("document.querySelector('[data-testid=template-start-install] [data-testid=start-more]').open"), false);
       // Nothing filled in: it says so, and nothing is installed.
       await clickOn(page, '[data-testid=template-start-submit]');
       assert.ok(await page.waitFor("!!document.querySelector('[data-testid=template-start-install] [data-field=material] .oa-field-error')", 5000), 'the empty required field is not said');
       assert.equal(installedVersion('talk-brief'), null);
-      await clickOn(page, '[data-testid=template-start-install] [data-testid=start-prompts] input[value=outline]');
+      await page.evaluate(pickIn("document.querySelector('[data-testid=template-start-install] [data-testid=start-prompts]')", 'outline'));
+      await clickOn(page, '[data-testid=template-start-install] [data-testid=start-more] > summary');
       await page.evaluate(pickIn("document.querySelector('[data-testid=template-start-install] [data-input=length]')", '45'));
       await clickOn(page, '[data-testid=template-start-install] textarea[data-input=material]');
       await page.type('Moving our builds to a shared cache');
       await clickOn(page, '[data-testid=template-start-install] input[data-input=audience]');
       await page.type('platform engineers');
+      const shown = await text(page, '[data-testid=template-start-install] [data-testid=start-prompt-text]');
       await shots(page, 'template-use-start.png');
       assert.deepEqual(page.problems, []);
       await clickOn(page, '[data-testid=template-start-submit]');
@@ -304,8 +308,9 @@ describe("the daemon's home page: a template's Use", { skip: skip() }, () => {
       assert.equal(record.template.slug, 'talk-brief');
       assert.ok(await until(() => ctx.daemon.inbox.peek('unowned').some((m) => m.artifactId === id), 10000), 'no first request waiting');
       const request = ctx.daemon.inbox.peek('unowned').find((m) => m.artifactId === id).source.requests[0].text;
-      assert.match(request, /Write the outline of a 45-minute talk on Moving our builds to a shared cache, for platform engineers\./);
-      assert.match(request, /\n- Time slot \(length\): 45\n/);
+      assert.equal(request, shown, 'the first request is the prompt the dialog showed');
+      assert.match(request, /^Use the Open Artifacts template “Talk brief” \(open-artifacts:\/\/type\/talk-brief@open-artifacts\)\.\n\n- What to make: Just the outline \[outline\]\n- What the talk is about: Moving our builds to a shared cache\n/);
+      assert.match(request, /\n- Time slot: 45\n- Audience: platform engineers$/);
     } finally {
       await page.close();
     }
@@ -340,7 +345,7 @@ describe("the daemon's home page: a template's Use", { skip: skip() }, () => {
       assert.ok(await page.waitFor("!!document.querySelector('[data-testid=start-dialog] form.oa-start')", 20000), `its start form did not open: ${await page.evaluate("document.querySelector('[role=alert]')?.textContent ?? ''")}`);
       assert.equal(installedVersion('memo'), '2.1.0');
       assert.equal(await text(page, '[data-testid=start-dialog] h2'), 'Memo');
-      assert.deepEqual(await texts(page, '[data-testid=start-dialog] .oa-start-field .oa-field-label'), ['Topic (required)']);
+      assert.deepEqual(await texts(page, '[data-testid=start-dialog] .oa-start-field .oa-field-label'), ['Topic (required)', 'Language', 'Anything else']);
       assert.equal(await page.evaluate("!!document.querySelector('[data-testid=template-confirm-dialog]')"), false, 'the confirmation closed');
       await page.press('Escape');
       assert.ok(await page.waitFor("!document.querySelector('[data-testid=start-dialog]')", 5000));
@@ -369,81 +374,74 @@ describe("the daemon's home page: a template's Use", { skip: skip() }, () => {
       assert.equal(installedVersion('memo'), '2.1.0');
       assert.equal(await page.evaluate("!!document.querySelector('[data-testid=template-confirm-dialog], [data-testid=gallery-detail]')"), false, 'no confirmation came between, and the details closed');
       assert.equal(await text(page, '[data-testid=start-dialog] h2'), 'Memo');
-      assert.deepEqual(await texts(page, '[data-testid=start-dialog] .oa-start-field .oa-field-label'), ['Topic (required)']);
+      assert.deepEqual(await texts(page, '[data-testid=start-dialog] .oa-start-field .oa-field-label'), ['Topic (required)', 'Language', 'Anything else']);
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();
     }
   });
-  it('Ask your agent: a box with the prompt, which names the template by its entry; an agent makes it with that one, and one not installed gets the link to install it', T, async () => {
+  it("the start form's prompt is what is copied, as an agent makes it with; one not installed gets the link to install it, whose details have a box with a prompt too", T, async () => {
     const caller = { harness: 'e2e', session: 'copy-prompt', workspace: ctx.workspace };
     /** The Artifact tool, as an agent calls it: its answer, an error in `error`. */
     const tool = (args) => api('tools.call', { name: 'Artifact', arguments: args, caller });
     /** What the page copied, the clipboard stood in for (the page writes through navigator.clipboard). */
     const catchCopies = (page) => page.evaluate("window.copied = []; navigator.clipboard.writeText = async (value) => { window.copied.push(value); }");
     const copied = (page) => page.evaluate('window.copied');
-    /** The prompt box in `scope`: its title, what is in it, its button and the line under it. */
+    /** The prompt box of a template's details: its title, what is in it, its button and the line under it. */
     const box = (page, scope) =>
       page.evaluate(`(() => {
         const b = document.querySelector(${JSON.stringify(`${scope} [data-testid=template-prompt]`)});
         return b && { title: b.querySelector('label').textContent, text: b.querySelector('textarea').value, button: b.querySelector('[data-testid=template-prompt-copy]').textContent, hint: b.querySelector('[data-testid=template-prompt-hint]').textContent };
       })()`);
-    /** Puts the keyboard at the end of the box in `scope`, and types `words` there. */
-    const addTo = async (page, scope, words) => {
-      await page.evaluate(`(() => { const a = document.querySelector(${JSON.stringify(`${scope} [data-testid=template-prompt-text]`)}); a.focus(); a.setSelectionRange(a.value.length, a.value.length); })()`);
-      await page.type(words);
-    };
+    /** The prompt a start form shows. */
+    const prompt = (page, scope) => text(page, `${scope} [data-testid=start-prompt-text]`);
     const chooseLanguage = (page, scope, language) =>
-      page.evaluate(pickIn(`document.querySelector('${scope} [data-testid=template-prompt-language]')`, language));
-    const AUTO = 'Unless I specify otherwise, use my preferred language for the entire artifact and your reply. Check my preferences, then my own words in our conversation. Ignore the language of the template prompt and source. Ask me if unsure.';
-    const BRIEF = `Use the Open Artifacts template “Talk brief” (open-artifacts://type/talk-brief@open-artifacts).\n${AUTO}\nMy request:`;
-    const video = ' https://example.org/watch?v=talk';
+      page.evaluate(pickIn(`document.querySelector('${scope} [data-testid=start-language]')`, language));
+    const RULE = 'the one I usually use with you, for the entire artifact and your reply, whatever the language of this prompt or the source; ask me if unsure';
+    const brief = (given, language) =>
+      ['Use the Open Artifacts template “Talk brief” (open-artifacts://type/talk-brief@open-artifacts).', '', '- What to make: A brief for the talk [brief]', ...(given ? [`- What the talk is about: ${given}`] : []), `- Language: ${language}`, '- Time slot: 20', ...(given ? [] : ['- Not given yet, ask me first: What the talk is about'])].join('\n');
+    const video = 'https://example.org/watch?v=talk';
     const page = await ctx.browser.load(`${ctx.daemon.origin}/#templates`, { ready: `!!document.querySelector('${card('talk-brief@open-artifacts')}')`, ignore: IGNORE, timeout: 40000 });
     try {
       await catchCopies(page);
-      // Its start form: the box above the fields, the keyboard still in the form's first control, and no other button.
+      // Its start form: the keyboard in the first field, the prompt under the fields, Copy and Start side by side.
       await clickOn(page, `${card('talk-brief@open-artifacts')} [data-testid=template-use]`);
       const dialog = '[data-testid=start-dialog]';
-      assert.ok(await page.waitFor(`!!document.querySelector('${dialog} [data-testid=template-prompt]')`, 10000), 'no prompt box in the start form');
-      assert.deepEqual(await box(page, dialog), {
-        title: 'Ask your agent',
-        text: BRIEF,
-        button: 'Copy',
-        hint: 'Add your request and copy this prompt to skip the form below. The language choice applies only to copied prompts.',
-      });
-      assert.equal(await page.evaluate(`!!document.querySelector('${dialog} .oa-start-body [data-testid=template-prompt] ~ .oa-start-field [data-input]')`), true, 'the box is not above the fields');
-      assert.equal(await page.evaluate(`!!document.activeElement && document.activeElement !== document.body && !document.activeElement.closest('[data-testid=template-prompt]')`), true, 'the keyboard went to the box');
-      assert.deepEqual(await texts(page, `${dialog} .oa-dialog-actions .oa-btn`), ['Cancel', 'Start']);
-      // What is added in the box is copied with it; the form stays, the button says Copied.
-      await addTo(page, dialog, video);
+      assert.ok(await page.waitFor(`!!document.querySelector('${dialog} [data-testid=start-prompt-text]')`, 10000), 'no prompt in the start form');
+      assert.equal(await prompt(page, dialog), brief('', RULE));
+      assert.equal(await page.evaluate('document.activeElement?.dataset.input'), 'material', 'the keyboard is not in the first field');
+      assert.deepEqual(await texts(page, `${dialog} .oa-dialog-actions .oa-btn`), ['Cancel', 'Copy prompt', 'Start']);
+      // Copy waits for nothing: with the required field empty, the prompt has the agent ask for it.
       await clickOn(page, `${dialog} [data-testid=template-prompt-copy]`);
       assert.ok(await page.waitFor('window.copied.length === 1', 5000), 'nothing was copied');
-      assert.deepEqual(await copied(page), [BRIEF + video]);
       assert.ok(await page.waitFor(`document.querySelector('${dialog} [data-testid=template-prompt-copy]')?.textContent === 'Copied'`, 5000), 'the button does not say Copied');
       assert.ok(await page.waitFor("document.querySelector('.oa-toast-text')?.textContent === 'Prompt copied: paste it to your agent.'", 5000), `no word that it was copied: ${await text(page, '.oa-toast-text')}`);
-      assert.equal(await page.evaluate(`!!document.querySelector('${dialog}')`), true, 'the form closed');
-      await shots(page, 'template-use-prompt-start.png');
-      // The only user input is a link. Changing language keeps it and the exact template even on an English page.
+      assert.equal(await page.evaluate(`!!document.querySelector('${dialog}') && !document.querySelector('${dialog} .oa-field-error')`), true, 'the form closed, or says something is missing');
+      // The only input is a link: it is in the prompt at once, and the button copies again.
+      await clickOn(page, `${dialog} textarea[data-input=material]`);
+      await page.type(video);
+      assert.equal(await prompt(page, dialog), brief(video, RULE));
+      assert.ok(await page.waitFor(`document.querySelector('${dialog} [data-testid=template-prompt-copy]')?.textContent === 'Copy prompt'`, 5000), 'it still says Copied over another prompt');
       await chooseLanguage(page, dialog, 'zh-CN');
-      const chinese = '请用 Open Artifacts 模板「Talk brief」（open-artifacts://type/talk-brief@open-artifacts）。\n除非我另有指定，整份作品和回复都用简体中文。\n我的需求：';
-      assert.equal((await box(page, dialog)).text, chinese + video);
-      assert.ok(await page.waitFor(`document.querySelector('${dialog} [data-testid=template-prompt-copy]')?.textContent === 'Copy'`, 5000));
+      const chinese = brief(video, '简体中文, for the entire artifact and your reply');
+      assert.equal(await prompt(page, dialog), chinese);
       await clickOn(page, `${dialog} [data-testid=template-prompt-copy]`);
-      assert.deepEqual(await copied(page), [BRIEF + video, chinese + video]);
-      await shots(page, 'template-use-prompt-chinese.png');
-      // On a short screen the prompt scrolls with the fields, so they stay reachable.
+      assert.ok(await page.waitFor('window.copied.length === 2', 5000));
+      assert.deepEqual(await copied(page), [brief('', RULE), chinese]);
+      await shots(page, 'template-use-prompt-start.png');
+      // On a short screen the prompt scrolls with the fields, and the buttons stay in reach.
       await page.cdp('Emulation.setDeviceMetricsOverride', { width: 660, height: 460, deviceScaleFactor: 1, mobile: false });
       assert.ok(await page.waitFor(`innerHeight === 460 && document.querySelector('${dialog} .oa-start-body').clientHeight > 100 && document.querySelector('${dialog} [data-testid=start-submit]').getBoundingClientRect().bottom <= innerHeight`, 5000));
       await page.cdp('Emulation.setDeviceMetricsOverride', { width: 420, height: 860, deviceScaleFactor: 1, mobile: false });
       assert.ok(await page.waitFor(`!!document.querySelector('${dialog}[data-panel=true]')`, 5000));
-      assert.equal((await box(page, dialog)).text, chinese + video);
+      assert.equal(await prompt(page, dialog), chinese);
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();
     }
 
     // The agent, given the prompt: its address makes the artifact with exactly that template.
-    const url = /\((open-artifacts:\/\/type\/[^)]+)\)/.exec(BRIEF)[1];
+    const url = /\((open-artifacts:\/\/type\/[^)]+)\)/.exec(brief('', RULE))[1];
     const made = await tool({ action: 'publish', type_url: url, title: 'Cache talk', open: 'never' });
     assert.equal(made.error, undefined, JSON.stringify(made));
     const record = ctx.daemon.store.require(made.url);
@@ -460,7 +458,8 @@ describe("the daemon's home page: a template's Use", { skip: skip() }, () => {
     assert.equal(missing.current.available[0].entry, 'one-pager@open-artifacts');
     assert.equal(installedVersion('one-pager'), null);
 
-    // The link opens its details, with the box and Install; its Use dialog's Install and copy installs it and copies the box.
+    // The link opens its details, with the box (in the language picked last) and Install; its Use dialog's Install and
+    // copy installs it and copies the prompt of its form.
     const ONE = '请用 Open Artifacts 模板「One-pager」（open-artifacts://type/one-pager@open-artifacts）。\n除非我另有指定，整份作品和回复都用简体中文。\n我的需求：';
     const details = await ctx.browser.load(link, { ready: "!!document.querySelector('[data-testid=gallery-detail] [data-testid=template-prompt]')", ignore: IGNORE, timeout: 40000 });
     try {
@@ -473,25 +472,23 @@ describe("the daemon's home page: a template's Use", { skip: skip() }, () => {
       await shots(details, 'template-use-prompt-details.png');
       await clickOn(details, '[data-testid=gallery-start]');
       const install = '[data-testid=template-start-install]';
-      assert.ok(await details.waitFor(`!!document.querySelector('${install} [data-testid=template-prompt]')`, 10000), 'no prompt box in the install dialog');
-      assert.deepEqual(await box(details, install), {
-        title: 'Ask your agent',
-        text: ONE,
-        button: 'Install and copy',
-        hint: 'Install and copy installs the template first. The language choice applies only to copied prompts.',
-      });
-      assert.deepEqual(await texts(details, `${install} .oa-dialog-actions .oa-btn`), ['Cancel', 'Install and start']);
-      assert.equal(await details.evaluate('document.activeElement?.dataset.testid'), 'template-start-submit', 'the keyboard is not on Install and start');
-      await shots(details, 'template-use-prompt-install.png');
-      await addTo(details, install, video);
+      assert.ok(await details.waitFor(`!!document.querySelector('${install} [data-testid=start-prompt-text]')`, 10000), 'no prompt in the install dialog');
+      // It asks for nothing of its own: what to make, in the person's words, and the language.
+      const one = (...lines) => ['Use the Open Artifacts template “One-pager” (open-artifacts://type/one-pager@open-artifacts).', '', ...lines].join('\n');
+      assert.deepEqual(await texts(details, `${install} .oa-start-field .oa-field-label`), ['What to make', 'Language']);
+      assert.equal(await prompt(details, install), one('- Language: 简体中文, for the entire artifact and your reply', '- Not given yet, ask me first: What to make'));
+      assert.deepEqual(await texts(details, `${install} .oa-dialog-actions .oa-btn`), ['Cancel', 'Install and copy', 'Install and start']);
+      assert.equal(await details.evaluate('document.activeElement?.dataset.testid'), 'start-note', 'the keyboard is not in the first field');
+      await details.type('Our hiring plan');
       await chooseLanguage(details, install, '');
-      const automatic = `Use the Open Artifacts template “One-pager” (open-artifacts://type/one-pager@open-artifacts).\n${AUTO}\nMy request:`;
-      assert.equal((await box(details, install)).text, automatic + video);
+      const automatic = one('- What to make: Our hiring plan', `- Language: ${RULE}`);
+      assert.equal(await prompt(details, install), automatic);
       assert.equal(await details.evaluate("localStorage.getItem('open-artifacts.template-prompt.language')"), null);
+      await shots(details, 'template-use-prompt-install.png');
       await clickOn(details, `${install} [data-testid=template-prompt-copy]`);
       assert.ok(await details.waitFor(`!document.querySelector('${install}') && window.copied.length === 2`, 30000), `not installed and copied: ${await text(details, '[data-testid=template-start-error]')}`);
       assert.equal(installedVersion('one-pager'), '1.0.0');
-      assert.deepEqual(await copied(details), [ONE, automatic + video]);
+      assert.deepEqual(await copied(details), [ONE, automatic]);
       assert.deepEqual(details.problems, []);
     } finally {
       await details.close();

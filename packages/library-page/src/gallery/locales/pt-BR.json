@@ -182,8 +182,6 @@
   "template.promptCopied": "Prompt copiado: cole no seu agente.",
   "template.promptCopiedNotHere": "Prompt copiado. Este modelo ainda não está instalado neste computador: instale-o antes que o seu agente o use.",
   "template.promptHint": "Escreva na caixa o que fazer, depois copie e cole no seu agente; ele pergunta o que faltar.",
-  "template.promptHintForm": "Acrescente seu pedido e copie o prompt para pular o formulário abaixo. O idioma escolhido só vale para os prompts copiados.",
-  "template.promptHintInstall": "Instalar e copiar instala o modelo primeiro. O idioma escolhido só vale para os prompts copiados.",
   "template.installAndCopy": "Instalar e copiar",
   "template.promptTitle": "Peça ao seu agente",
   "template.promptNotHere": "Ainda não está instalado neste computador: o seu agente poderá usá-lo depois de instalado.",

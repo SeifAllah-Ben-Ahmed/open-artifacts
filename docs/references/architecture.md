@@ -1523,16 +1523,21 @@ when its controller is released, another replaces it or the page reloads.
 - **A type's start form** (`start-form.ts`, `components/StartDialog.tsx` and `library/start.ts` in library-page;
   `start-request.ts` in the daemon; `start-files.ts` in protocol): a tile of a type with `inputs` or start prompts
   (`needsStartForm`) opens the form through the store's `begin`; its words come from `startFormView` (`i18nFor`,
-  `localizedInputs`, `localizedStartPrompts`, each cut to `TEMPLATE_LIMITS`), and Start calls the host's
-  `create(type, into, start)` with a `StartRequest` (`base`, `prompt`, `values`, `files`). A `source` or `files`
+  `localizedInputs`, `localizedStartPrompts`, each cut to `TEMPLATE_LIMITS`). `startFormLayout` says what is on screen
+  at once and what waits under More options, and finds the type's own language field (`languageFieldOf`, by its choices:
+  `languages.ts`, which also keeps the person's picks in this browser). `startPromptText` (`start-prompt.ts`) makes the one
+  prompt of it all; Copy copies that text, and Start calls the host's `create(type, into, start)` with a `StartRequest`
+  (`base`, `prompt`, `values`, `files`, and that text as `request`). A `source` or `files`
   input's value carries the files' `sources/<name>` paths, named as the daemon names them (`startFileNames`). Each host
-  sends `artifacts.create` with `start: {prompt?, values, files?: names}` (`startedCreateBody`), then each file's bytes
+  sends `artifacts.create` with `start: {prompt?, values, files?: names, request?}` (`startedCreateBody`), then each file's bytes
   to `artifacts.source?id&name` (`startFileUploads`, `application/octet-stream`): the daemon's page itself
   (`createStarted` in `shell/src/home/library/page.ts`), Desktop's main process (`library:create` with `start`, checked
   by `startArg`, then `saveStartFiles`) and the DSH plugin (its `create` and `source` routes, then a new session with the
   answer's `prompt`). A host that says no failure itself returns a promise from `create`; the page says its failure.
-  `startRequestFor` checks the start before anything is made and renders `startRequestText` (the files as `- Files:`);
-  `artifacts.create` puts it in the `unowned` inbox (`stageStartRequest`: a wake whose request id starts with
+  `startRequestFor` checks the start before anything is made. The request is `request` word for word (at most
+  `TEMPLATE_LIMITS.request`), with a `note` apart from it (`WakeSourceRequest.note`: the artifact is made already, and
+  the start prompt's words) that the message's text and `artifacts.start` add after the person's words and the page does
+  not show; without `request` it is `startRequestText` (the files as `- Files:`) and no note. `artifacts.create` puts it in the `unowned` inbox (`stageStartRequest`: a wake whose request id starts with
   `START_REQUEST_PREFIX`, `start_`, its text with URLs as written) and answers `prompt: startedTakeOverPrompt` (adopt,
   no title, so the page's copy stays the one `artifacts.ask` knows) and `files`. `artifacts.source` is the person's
   only (`originRefusal`, the agent header), at most `START_FILE_LIMITS` (10 files, 25 MB each), and `saveStartFile`

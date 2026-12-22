@@ -46,7 +46,8 @@ export const MOVE_DIALOG_CSS = `
 
 /**
  * A template's start form (components/StartDialog.tsx): its fields in a body that scrolls between the head and the
- * buttons, a drop zone for files (a `source` input's text box inside it), and the files added.
+ * buttons, a drop zone for files (a `source` input's text box inside it), the files added, the choices beside each
+ * other, More options with what they are set to, and the prompt it all makes.
  */
 export const START_FORM_CSS = `
 .oa-dialog[data-wide=true]>.oa-start{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
@@ -55,13 +56,15 @@ export const START_FORM_CSS = `
 .oa-start-field{margin-bottom:2px}
 .oa-start-choice{margin:0;padding:0;border:0;min-width:0}
 .oa-start-choice legend{padding:0}
-.oa-start-radio,.oa-start-check{display:flex;align-items:flex-start;gap:8px;padding:4px 0;font-size:14px;line-height:20px;cursor:pointer;overflow-wrap:anywhere}
-.oa-dialog .oa-start-radio input,.oa-dialog .oa-start-check input{flex:none;width:16px;height:16px;margin:2px 0 0;accent-color:var(--oa-page-accent)}
+.oa-start-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:0 12px}
+.oa-start-row>*{min-width:0}
+.oa-start-check{display:flex;align-items:flex-start;gap:8px;padding:4px 0;font-size:14px;line-height:20px;cursor:pointer;overflow-wrap:anywhere}
+.oa-dialog .oa-start-check input{flex:none;width:16px;height:16px;margin:2px 0 0;accent-color:var(--oa-page-accent)}
 .oa-start-check{margin-top:12px}
 .oa-start-required{color:var(--oa-page-text-tertiary);font-weight:400}
 .oa-start-select{box-sizing:border-box;width:100%;height:38px;padding:0 10px;border:1px solid var(--oa-page-border);border-radius:10px;background:var(--oa-page-bg);color:var(--oa-page-text-primary);font:inherit}
 .oa-start-select:focus{outline:none;border-color:var(--oa-page-accent)}
-.oa-start-text{box-sizing:border-box;display:block;width:100%;min-height:88px;padding:8px 12px;border:1px solid var(--oa-page-border);border-radius:10px;background:none;color:var(--oa-page-text-primary);font:inherit;font-size:14px;line-height:20px;resize:vertical}
+.oa-start-text{box-sizing:border-box;display:block;width:100%;min-height:38px;max-height:220px;padding:8px 12px;border:1px solid var(--oa-page-border);border-radius:10px;background:none;color:var(--oa-page-text-primary);font:inherit;font-size:14px;line-height:20px;resize:vertical;field-sizing:content}
 .oa-start-text:focus{outline:none;border-color:var(--oa-page-accent)}
 .oa-dialog [aria-invalid=true]{border-color:var(--oa-page-danger)}
 .oa-dialog .oa-start-help{margin-top:6px;color:var(--oa-page-text-tertiary);font-size:12px;line-height:18px}
@@ -77,7 +80,21 @@ export const START_FORM_CSS = `
 .oa-start-file-size{flex:none;color:var(--oa-page-text-tertiary);font-size:12px}
 .oa-start-remove{flex:none;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:0;border-radius:6px;background:none;color:var(--oa-page-text-secondary);cursor:pointer}
 .oa-start-remove:hover{background:var(--oa-page-hover-bg);color:var(--oa-page-text-primary)}
-.oa-dialog .oa-start-note{flex:none;margin-top:12px;color:var(--oa-page-text-tertiary);font-size:12px;line-height:18px}
+.oa-start-more{margin-top:14px;border-top:.5px solid var(--oa-page-border)}
+.oa-start-more>summary{display:flex;align-items:baseline;gap:8px;padding:10px 0 0;border-radius:6px;font-size:13px;line-height:18px;list-style:none;cursor:pointer}
+.oa-start-more>summary::-webkit-details-marker{display:none}
+.oa-start-more>summary::before{content:"";flex:none;align-self:center;width:6px;height:6px;margin:0 2px 0 3px;border:solid var(--oa-page-text-tertiary);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)}
+.oa-start-more[open]>summary::before{transform:rotate(45deg) translate(-1px,-1px)}
+.oa-start-more>summary:focus-visible{outline:2px solid var(--oa-page-accent);outline-offset:1px}
+.oa-start-more-title{flex:none;color:var(--oa-page-text-secondary);font-weight:500}
+.oa-start-more>summary:hover .oa-start-more-title{color:var(--oa-page-text-primary)}
+.oa-start-more-now{flex:1;min-width:0;overflow:hidden;color:var(--oa-page-text-tertiary);font-size:12px;text-overflow:ellipsis;white-space:nowrap}
+.oa-start-more[open] .oa-start-more-now{display:none}
+.oa-dialog .oa-start-preview{margin:16px 0 2px}
+.oa-dialog .oa-start-preview .oa-prompt-title{margin:0 0 6px}
+.oa-start-prompt{max-height:240px;margin:0;overflow-y:auto;color:var(--oa-page-text-primary);font:inherit;font-size:13px;line-height:20px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+.oa-start-prompt:focus-visible{outline:2px solid var(--oa-page-accent);outline-offset:3px;border-radius:4px}
+.oa-dialog .oa-start-preview .oa-prompt-hint{margin:8px 0 0}
 .oa-start-code{padding:1px 5px;border-radius:5px;background:var(--oa-page-hover-bg);color:var(--oa-page-text-primary);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;overflow-wrap:anywhere}
 .oa-save-template-bases{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:0 12px}
 .oa-save-template-bases .oa-start-check{margin-top:0}
@@ -94,9 +111,8 @@ export const START_FORM_CSS = `
 .oa-prompt-text:focus{border-color:var(--oa-page-accent)}
 .oa-prompt-footer{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:6px 12px;margin-top:6px}
 .oa-prompt-footer>.oa-btn{flex:none}
-.oa-prompt-footer>.oa-btn[data-copied=true]{color:var(--oa-page-accent)}
+.oa-btn[data-testid=template-prompt-copy][data-copied=true]{color:var(--oa-page-accent)}
 .oa-prompt .oa-prompt-hint{flex:1 1 190px;color:var(--oa-page-text-tertiary);font-size:12px;line-height:18px}
-.oa-pbody>.oa-gstart-banner+.oa-prompt{margin-top:10px}
 .oa-gdetail-prompt>.oa-prompt{margin:0}
 `;
 
@@ -175,8 +191,9 @@ export const NARROW_CSS = `
 .oa-pbody>.oa-gstart-banner{margin-bottom:4px}
 .oa-gconfirm .oa-pbody{display:flex;flex-direction:column;gap:12px}
 .oa-pfoot{flex:none;display:flex;flex-direction:column;gap:10px;padding:14px 16px 18px;border-top:.5px solid var(--oa-page-border);background:color-mix(in srgb,var(--oa-page-hover-bg) 45%,var(--oa-page-bg))}
-.oa-dialog .oa-pfoot .oa-start-note{margin:0}
-.oa-pfoot>.oa-btn{width:100%;height:40px;font-size:14px}
+.oa-pfoot .oa-btn{width:100%;height:40px;font-size:14px}
+.oa-pfoot-row{display:flex;gap:10px}
+.oa-pfoot-row>.oa-btn{flex:1 1 0;width:auto;min-width:0}
 .oa-pfoot .oa-btn[data-primary=true]{font-weight:600}
 .oa-pfoot[data-buttons=row]{flex-direction:row}
 .oa-pfoot[data-buttons=row]>.oa-btn{flex:1 1 0;width:auto;min-width:0}

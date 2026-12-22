@@ -928,24 +928,30 @@ describe('templates: Use in the store', () => {
     const view = startFormView(entryTile(deckEntry()), 'en');
     const state = { ...initialStartForm(view), values: { topic: 'Rivers' } };
     listed = [tile];
-    await page.getState().startInstalled('deck', { view, state });
-    assert.deepEqual(made, [{ type: { id: 'deck', title: 'Deck' }, start: { values: { topic: 'Rivers' } } }]);
+    await page.getState().startInstalled('deck', { view, state, request: 'The prompt shown.' });
+    assert.deepEqual(made, [{ type: { id: 'deck', title: 'Deck' }, start: { values: { topic: 'Rivers' }, request: 'The prompt shown.' } }], 'with the prompt the form showed');
     assert.equal(page.getState().starting, null);
 
     listed = [{ ...tile, inputs: [...tile.inputs!, { id: 'audience', label: 'Audience', type: 'text', required: true }] }];
-    await page.getState().startInstalled('deck', { view, state });
+    await page.getState().startInstalled('deck', { view, state, request: 'The prompt shown.' });
     assert.equal(made.length, 1, 'it asks more: not made');
     assert.equal(page.getState().starting?.id, 'deck');
     assert.deepEqual(page.getState().startFill?.values, { topic: 'Rivers', audience: '' });
     page.getState().endStart();
     assert.deepEqual([page.getState().starting, page.getState().startFill], [null, null]);
 
+    // A template that asks for nothing is made with the prompt too: it says the language and what the person typed.
+    listed = [{ ...tile, inputs: [], templates: [] }];
+    const bare = startFormView(listed[0]!, 'en');
+    await page.getState().startInstalled('deck', { view: bare, state: { ...initialStartForm(bare), note: 'About rivers' }, request: 'The prompt shown.' });
+    assert.deepEqual(made.pop(), { type: { id: 'deck', title: 'Deck' }, start: { values: {}, request: 'The prompt shown.' } });
+
     // The library lists it a moment late: it is read again, a few times at most.
     listed = [];
     const before = lists();
-    await page.getState().startInstalled('deck', { view, state });
+    await page.getState().startInstalled('deck', { view, state, request: 'The prompt shown.' });
     assert.equal(lists() - before, 3);
-    assert.deepEqual(made[1], { type: { id: 'deck', title: 'deck' }, start: { values: { topic: 'Rivers' } } }, 'never listed: made with what was filled in');
+    assert.deepEqual(made[1], { type: { id: 'deck', title: 'deck' }, start: { values: { topic: 'Rivers' }, request: 'The prompt shown.' } }, 'never listed: made with what was filled in');
   });
 });
 

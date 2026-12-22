@@ -4932,7 +4932,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
           // page would (start-request.ts), and the answer's prompt has an agent adopt it, which hands it the request.
           // `files`: the names the host writes the form's files under (artifacts.source).
           const files = startFilesOf(body.start);
-          stageStartRequest(this.inbox, record, typeof body.prompt === 'string' && body.prompt ? `${body.prompt}\n\n${started}` : started, this.viewUrl(record.id));
+          stageStartRequest(this.inbox, record, typeof body.prompt === 'string' && body.prompt ? { ...started, text: `${body.prompt}\n\n${started.text}` } : started, this.viewUrl(record.id));
           this.log(`audit: made ${record.id} (${record.type}) from the start form of ${typeId}${files.length ? ` with ${files.length} file(s) to come` : ''}, asked by ${this.askedBy(req, name)}`);
           return sendJson(res, 201, { ...view, prompt: startedTakeOverPrompt(record, view.typeTitle), files: files.map(startFilePath) });
         }
@@ -5157,7 +5157,9 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         // The images the person attached: named after their words, before how to take the artifact over.
         const attachments = askAttachments(record.root, body.attachments);
         const words = attachments.length ? [asked, attachmentLines(attachments).join('\n')].filter(Boolean).join('\n\n') : asked;
-        const text = !words ? takeOver : typed.includes(view.url) ? words : `${words}\n\n${takeOver}`;
+        // What the daemon adds to a start form's request (start-request.ts) comes after the person's words.
+        const said = [words, first?.note].filter(Boolean).join('\n\n');
+        const text = !said ? takeOver : typed.includes(view.url) ? said : `${said}\n\n${takeOver}`;
         const started = hosted
           ? await this.startByHost(adapterId, startHarness, app, record, { text, ...(model ? { model } : {}), ...(model && effort ? { effort } : {}) })
           : profileStart
