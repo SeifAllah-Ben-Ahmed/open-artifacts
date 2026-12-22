@@ -694,6 +694,20 @@ async function workingLink(ctx: AppCtx, link: LinkRecord | undefined): Promise<{
   return { link, artifact };
 }
 
+/**
+ * On a design's name form opened at a preview (`/s/<token>#preview-<name>`): put on a phone's home screen from here, it
+ * opens as an app of its own, at this invitation. The joined preview says the same (`home-screen.ts` of the Shell, which
+ * says why each part is needed): keep the two alike.
+ */
+const HOME_SCREEN_SCRIPT = `(function(){
+if(!/^#preview-[^=&#\\s]{1,400}$/.test(location.hash))return;
+function add(tag,values){document.head.appendChild(Object.assign(document.createElement(tag),values))}
+document.querySelector('meta[name="viewport"]').content+=', viewport-fit=cover';
+add('meta',{name:'apple-mobile-web-app-capable',content:'yes'});
+add('meta',{name:'apple-mobile-web-app-status-bar-style',content:'black-translucent'});
+add('link',{rel:'manifest',href:'data:application/manifest+json,'+encodeURIComponent(JSON.stringify({name:document.querySelector('h1').textContent,display:'standalone',scope:location.origin+'/',start_url:location.href}))});
+})()`;
+
 /** Where a join lands: the artifact's Shell, with a Docs tab or comment passed on. */
 function destinationOf(request: Request, artifact: ArtifactRow): string {
   const query = new URL(request.url).searchParams;
@@ -770,6 +784,7 @@ export function linkRoutes(router: Router<AppCtx>): void {
         title: artifact.title,
         site: pageSite(ctx),
         lang,
+        ...(artifact.type === 'design' ? { scripts: [HOME_SCREEN_SCRIPT], manifest: true } : {}),
         body:
           `<h1>${escapeHtml(artifact.title)}</h1><p>${escapeHtml(w.invited(w.roles[role]))}</p>` +
           `<form method="post"><label for="n">${escapeHtml(w.yourName)}</label>` +

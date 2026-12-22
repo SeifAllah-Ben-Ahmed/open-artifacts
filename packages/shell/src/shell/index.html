@@ -42,6 +42,12 @@
         margin: 0;
         background: var(--oa-preboot-canvas);
       }
+      /* A preview opened from a phone's home screen reaches the bottom edge (home-screen.ts). */
+      @media (display-mode: standalone) {
+        :root[data-oa-home-screen] {
+          height: 100vh;
+        }
+      }
       #oa-preboot,
       #oa-preboot-error {
         position: fixed;

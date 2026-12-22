@@ -7,6 +7,7 @@
  *   bundle has loaded and run: the request is {@link PREFETCH_GLOBAL}, which `actions.ts` takes;
  * - a watchdog shows the page's static error block when the bundle or its stylesheet fails to load, or the app has not
  *   taken over after {@link WATCHDOG_MS} of visible time; the app calls {@link takeOver} once it has mounted;
+ * - a design preview on a site can be kept on a phone's home screen ({@link homeScreen});
  * - the load phases are `performance` marks, read back from {@link VITALS_GLOBAL}.
  *
  * It runs in every browser that opens a Shell, including a LAN guest's over plain http (no secure context), so it
@@ -15,6 +16,7 @@
 
 import type { ShellBoot } from '@openartifactsai/protocol';
 import { viewerLanguage } from '../lib/language.ts';
+import { homeScreen } from './home-screen.ts';
 
 /** Where the daemon (or a type server) puts the boot object. */
 export const BOOT_GLOBAL = '__OPEN_ARTIFACTS_BOOT__';
@@ -249,6 +251,7 @@ export function preboot(win: Window): void {
     if (boot?.pending && typeof boot.id === 'string') prefetch(w, boot.id);
     arm(w);
     w.document.addEventListener('DOMContentLoaded', () => alignSpin(w.document.querySelector(`#${PREBOOT_IDS.skeleton} svg`)));
+    homeScreen(w, boot);
   } catch {
     /* the app starts without it */
   }

@@ -76,6 +76,8 @@ export interface PageOptions {
   lang?: PageLanguage;
   /** Inline scripts (constant text); each is allowed by its hash. */
   scripts?: readonly string[];
+  /** One of the scripts may add a web app manifest, as a `data:` address. */
+  manifest?: boolean;
   /** More headers (`Set-Cookie`, `Retry-After`…). */
   headers?: HeadersInit;
 }
@@ -94,6 +96,7 @@ export async function htmlPage(options: PageOptions): Promise<Response> {
     "style-src 'unsafe-inline'",
     `script-src ${hashes.length > 0 ? hashes.join(' ') : "'none'"}`,
     "img-src 'self' https: data:",
+    ...(options.manifest ? ['manifest-src data:'] : []),
     "form-action 'self'",
     "frame-ancestors 'none'",
     "base-uri 'none'",

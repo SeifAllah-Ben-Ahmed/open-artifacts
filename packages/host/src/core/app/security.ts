@@ -221,6 +221,8 @@ export async function pageCsp(
     "style-src 'self' 'unsafe-inline'",
     `img-src 'self' data: blob: https:${content ? ` ${content}` : ''}`,
     "font-src 'self' data:",
+    // A design preview on a phone's home screen: the Shell writes its manifest itself (its home-screen.ts).
+    ...(artifactId ? ['manifest-src data:'] : []),
     `connect-src 'self'${content ? ` ${content} ${socket}` : ''}${models ? ` ${models}` : ''}`,
     `frame-src ${content ? `${content} 'self'` : "'none'"}`,
     "worker-src 'self' blob:",

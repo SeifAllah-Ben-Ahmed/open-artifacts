@@ -834,6 +834,7 @@ line has them). `lib/fake-agent-bin.mjs` runs it as a program and appends its ar
 
 - The real host at `http://oa.lan:<port>` (as above, mapped for Chrome only) with one canvas whose 390 × 844 screen links to a second artboard, viewer and commenter links on; the owner signs in with the printed key.
 - The site's own Share panel at `#play-phone` (#212): with Can view, the ⋯ has a QR code of the viewer invitation at `#preview-phone`, "Scan with a phone" with no word of a network; with Can comment, the commenter invitation at `#play-phone`.
+- On the phone's home screen (#212), in a browser with no session: the name form at `#preview-phone`, and the preview after joining, have a manifest that Chrome reads under the pages' own policy (standalone, the whole site its scope, its start the viewer invitation at `#preview-phone`), `viewport-fit=cover` and the `apple-mobile-web-app-*` tags; the canvas and its name form have none. How an iPhone draws it is not tested here.
 
 **Harness compatibility** (`harness-compat.test.mjs`; the Chrome cases are skipped, and say so, with `--no-browser`)
 

@@ -1752,7 +1752,12 @@ when its controller is released, another replaces it or the page reloads.
   (`DESIGN_PART_FRAGMENT`), the Shell hides its bar and adds `design_view=part`: the editor shows that artboard alone
   (`components/PartView.tsx`, `services/part-view.ts`), read-only, and reports it as `design_page`'s `hash`. A preview
   (`DESIGN_PREVIEW_FRAGMENT`, `#preview-<name>`) asks for the same view at any level (`inlineView`, `pageAddress`,
-  `barHeight`), and the part view keeps reporting `#preview-<name>` wherever its links go. Every card
+  `barHeight`), and the part view keeps reporting `#preview-<name>` wherever its links go. On a site, a preview that no
+  page frames can be kept on a phone's home screen (`home-screen.ts`, with the pre-boot script): tags and a `data:`
+  manifest whose start is the narrowest invitation the viewer is given, or the artifact's own address where there is
+  none. The name form of an invitation says the same (`HOME_SCREEN_SCRIPT` in the host's `core/app/share.ts`), and both
+  pages' policies allow `manifest-src data:`. Safari keeps the first manifest a page has, so it is added once, when the
+  invitation is known. Every card
   of the Share panel gives a viewer's QR code and **Copy preview link** the preview of the screen shown on its own
   (`previewPlace` in `place.ts`); otherwise the QR code opens what Copy link copies, with the place in view where the
   card's links carry it (`LinkCopy`'s `places`: this network's card and a site's own panel). A site's links (`site`)

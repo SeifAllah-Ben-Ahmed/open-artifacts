@@ -411,6 +411,24 @@ describe('share links', () => {
     assert.equal((await app.fetch(`/api/open-artifacts.artifact?id=${other.id}`, { cookie })).status, 401);
   });
 
+  // #212: kept on a phone's home screen from the name form, a design's preview opens as an app of its own. The script
+  // runs only at `#preview-…`; its manifest is a `data:` address, which no other of these pages may load.
+  it('a design’s name form can make its preview a home-screen app; another type’s has no script', async () => {
+    const canvas = await app.artifact(ada.user, { type: 'design', title: 'Checkout', generalAccess: 'link' });
+    const { token } = await app.catalog.createLink(canvas.id, 'viewer', { enabled: true });
+    const form = await app.fetch(`/s/${token}`);
+    const html = await form.text();
+    const csp = form.headers.get('content-security-policy') ?? '';
+    assert.match(html, /<script>[^<]*#preview-[^<]*<\/script>/);
+    assert.match(html, /viewport-fit=cover/);
+    assert.doesNotMatch(html.slice(0, html.indexOf('<script>')), /viewport-fit|manifest|apple-mobile/, 'nothing in the page itself');
+    assert.match(csp, /script-src 'sha256-[^']+';/);
+    assert.match(csp, /manifest-src data:;/);
+    const plain = await app.fetch(`/s/${tokens.commenter}`);
+    assert.doesNotMatch(await plain.text(), /<script>/);
+    assert.doesNotMatch(plain.headers.get('content-security-policy') ?? '', /manifest-src/);
+  });
+
   it('a signed-in person joins without a form or cookie, once, and the artifact is in their list', async () => {
     const response = await app.fetch(`/s/${tokens.commenter}`, { cookie: sam.cookie });
     assert.equal(response.status, 303);

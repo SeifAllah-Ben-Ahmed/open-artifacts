@@ -9,6 +9,11 @@
 // invitation at the screen's preview, as Copy preview link does; with Can comment, the commenter invitation at the
 // screen as it plays; under it, "Scan with a phone" with no word of this network. #212.
 //
+// On the phone's home screen: the invitation at a preview, on its name form and joined, has what a phone needs to open it
+// as an app of its own (a manifest whose start is the invitation at the screen shown, read by Chrome under the pages'
+// own policy); the canvas opened without a preview, and its name form, have none of it. What an iPhone then draws is not
+// tested here: it takes a phone or its simulator. #212.
+//
 // Screenshots go to `OA_E2E_SHOTS` when it is set.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -139,6 +144,56 @@ describe('one screen of a canvas on a phone, from a site', { skip: skip() }, () 
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();
+    }
+  });
+
+  it('a preview kept on a phone’s home screen opens as an app of its own, at its invitation; other pages have nothing for it', T, async () => {
+    // A guest's browser: the owner's session is not in it.
+    const guest = await launch({ width: 390, height: 844, args: ['--host-resolver-rules=MAP *.lan 127.0.0.1'] });
+    try {
+      /** What the page tells a phone: its manifest as Chrome fetched it (the pages' policy applies), and its tags. */
+      const told = async page => {
+        const { data, errors } = await page.cdp('Page.getAppManifest');
+        const tags = await page.evaluate(`({
+          viewport: document.querySelector('meta[name=viewport]').content,
+          capable: document.querySelector('meta[name=apple-mobile-web-app-capable]')?.content ?? null,
+          bar: document.querySelector('meta[name=apple-mobile-web-app-status-bar-style]')?.content ?? null,
+        })`);
+        return { manifest: data ? JSON.parse(data) : null, errors, ...tags };
+      };
+      const startsAt = async (page, start, when) => {
+        assert.ok(await until(async () => (await told(page)).manifest?.start_url === start, 15000), `${when}: ${J(await told(page))}`);
+        const now = await told(page);
+        assert.deepEqual(now.errors, [], when);
+        assert.deepEqual([now.manifest.display, now.manifest.scope], ['standalone', `${ctx.app}/`], when);
+        assert.match(now.viewport, /viewport-fit=cover/, when);
+        assert.deepEqual([now.capable, now.bar], ['yes', 'black-translucent'], when);
+      };
+      const none = async (page, when) => {
+        const now = await told(page);
+        assert.deepEqual([now.manifest, now.capable, now.bar], [null, null, null], when);
+        assert.doesNotMatch(now.viewport, /viewport-fit/, when);
+        assert.deepEqual(page.problems, [], when);
+        await page.close();
+      };
+      const nameForm = "document.querySelector('input[name=name]')";
+      // The name form without a preview, then with one.
+      await none(await guest.load(ctx.links.viewer, { ready: nameForm, ignore: IGNORE }), 'the name form of the canvas');
+      const page = await guest.load(`${ctx.links.viewer}#preview-phone`, { ready: nameForm, ignore: IGNORE });
+      await page.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+      await startsAt(page, `${ctx.links.viewer}#preview-phone`, 'the name form of the preview');
+      assert.equal((await told(page)).manifest.name, 'Smoke canvas');
+      // Joined: the preview says the same, though its own address is the artifact's.
+      await page.evaluate(`${nameForm}.value = 'Phone'; ${nameForm}.form.requestSubmit()`);
+      const part = file => `document.querySelector('[data-design-part="${file}"]')`;
+      assert.ok(await page.waitFor(part('Phone.dc.html'), 30000), 'the preview');
+      assert.equal(await page.evaluate('location.pathname + location.hash'), `/a/${ctx.id}#preview-phone`);
+      await startsAt(page, `${ctx.links.viewer}#preview-phone`, 'the preview');
+      // The canvas itself: as it was.
+      await none(await guest.load(`${ctx.app}/a/${ctx.id}`, { ready: "document.querySelector('[data-board]')", ignore: IGNORE }), 'the canvas');
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await guest.close();
     }
   });
 });

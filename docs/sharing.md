@@ -45,7 +45,8 @@ same daemon routes, so what you set in one shows in the other.
   own panel it opens the place in view, as **Copy link** there does; from the card on your computer it opens the
   invitation, as that card's **Copy link** does. A site at `localhost` has none, as no phone can open that address.
   With **Can view** picked, while one screen of a design is shown on its own, the QR code opens that screen's
-  [preview](types/design.md#edit-preview--export) and the ⋯ has **Copy preview link**, on every card.
+  [preview](types/design.md#edit-preview--export) and the ⋯ has **Copy preview link**, on every card. A site's preview
+  can be kept on the phone's home screen, where it opens as an app of its own.
 - Access from a folder is listed separately. Restricting this artifact or removing a direct grant leaves folder
   access in place. A folder invitation covers the whole folder, including subfolders. Other collaborators see
   the details and links they may use, without controls to change them.

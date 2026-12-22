@@ -8,7 +8,7 @@ import { t } from '../lib/i18n.ts';
 import { takeOpening } from '../home/folder-address.ts';
 import { isCloud, ownsOnSite } from '../lib/cloud.ts';
 import { goToSite } from '../lib/portal.ts';
-import { cloudMayExport, loadLibrary, openAskByItself, refreshArtifact, restoreSent, startEvents } from './actions.ts';
+import { cloudMayExport, loadHomeScreen, loadLibrary, openAskByItself, refreshArtifact, restoreSent, startEvents } from './actions.ts';
 import { setAwayDownloads, setCloudPolicy } from './broker.ts';
 import { browserPlatform, savesInBrowser } from './export-place.ts';
 import { editorSample } from './site-sample.ts';
@@ -97,6 +97,8 @@ function Shell() {
     void loadLibrary();
     // Whether the page ever used a model: the AI mark shows from the start.
     void loadUsage();
+    // A preview on a site: where its icon on a phone's home screen opens.
+    void loadHomeScreen();
     return () => {
       stopBridge();
       stopEvents();

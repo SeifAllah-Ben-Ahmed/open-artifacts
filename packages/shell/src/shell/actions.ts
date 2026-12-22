@@ -40,6 +40,7 @@ import { expectRemoval } from './broker.ts';
 import { filesChanged, openExternal, renameInPage, toHost } from './bridge.ts';
 import { hostPickThumbnail, hostRename } from './details-host.ts';
 import { useShell, type WebShareState } from './store.ts';
+import { HOME_SCREEN_ATTRIBUTE, homeScreenInvitation, homeScreenStart } from './home-screen.ts';
 import { previewPlace, sharedPlace } from './place.ts';
 import { onSampleUsed, refreshUsage } from './usage-actions.ts';
 import { refreshShares, showSnapshotProgress } from './share-actions.ts';
@@ -480,6 +481,13 @@ let copiedTimer: ReturnType<typeof setTimeout> | null = null;
  */
 export function invitationAddress(which: string, url: string, place?: string): string {
   return which === 'page' ? url : url + (place ?? sharedPlace(useShell.getState().boot?.type, location.hash));
+}
+
+/** For a preview that can be kept on a phone's home screen: tells the phone the invitation its icon opens at (`home-screen.ts`). */
+export async function loadHomeScreen(): Promise<void> {
+  if (!document.documentElement.hasAttribute(HOME_SCREEN_ATTRIBUTE)) return;
+  const { id, title } = bootOf();
+  homeScreenStart(window, title, await api.share(id).then(homeScreenInvitation, () => null));
 }
 
 /** The preview of the artboard shown on its own (`place.ts`'s `previewPlace`), or `null`. */
