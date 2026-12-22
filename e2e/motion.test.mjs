@@ -2855,7 +2855,6 @@ describe(`${TYPE} scene cards and timeline pins`, { skip: skip() || (browserSkip
   const reopen = async () => {
     await page?.close();
     page = await browser.load(url, { ready: READY });
-    await page.cdp('Emulation.setDeviceMetricsOverride', { width: 1200, height: 800, deviceScaleFactor: 1, mobile: false });
     assert.ok(await page.waitFor(`document.querySelector('[role="slider"][aria-label="Playhead"]').getBoundingClientRect().width > 1000`, 10_000));
   };
 
@@ -2866,8 +2865,9 @@ describe(`${TYPE} scene cards and timeline pins`, { skip: skip() || (browserSkip
     fs.cpSync(fixture, root, { recursive: true });
     ({ url: publicUrl } = await run.json(['open', root, '--type', TYPE, '--json']));
     url = new URL('index.html', publicUrl).href;
-    // With `moveScenes` on, a drag on a card moves its scene instead.
-    browser = await launchBrowser({ initialStorage: { 'open-artifacts.video.flags': JSON.stringify({ ...tools, moveScenes: false }) } });
+    // With `moveScenes` on, a drag on a card moves its scene instead. The window has its size from the start: after a
+    // resize the pins are a frame behind the rail, at the old width.
+    browser = await launchBrowser({ width: 1200, height: 800, initialStorage: { 'open-artifacts.video.flags': JSON.stringify({ ...tools, moveScenes: false }) } });
   });
 
   after(async () => {
