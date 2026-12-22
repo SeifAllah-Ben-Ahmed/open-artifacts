@@ -408,8 +408,11 @@ kit.scene('talk', {
     const srcOf = n => inDoc(`document.querySelectorAll('.doc-media img')[${n}]?.getAttribute('src') ?? ''`);
     const REGENERATE = `[...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent.trim() === 'Regenerate image…')`;
     const DIALOG = `document.querySelector('[data-regenerate-prompt]')?.closest('[role="dialog"]')`;
+    // The dialog fades out over the page after it has made a picture: until it has gone, a click lands on its backdrop.
+    const dialogGone = () => waitDoc(`!${DIALOG}`);
     /** Selects picture `n`, opens its More actions menu, and picks Regenerate image… once the page has read its record. */
     async function regenerateDialog(n) {
+      await dialogGone();
       for (let tries = 0; tries < 8; tries++) {
         // On screen first: a click past the window's edge selects nothing, and the bar stays on the last picture.
         await inDoc(`(${PICTURE(n)}.scrollIntoView({ block: 'center' }), true)`);
@@ -437,6 +440,7 @@ kit.scene('talk', {
       assert.ok(await waitDoc(`(document.querySelectorAll('.doc-media img')[0]?.getAttribute('src') ?? '').includes('${blobId(remade)}')`), 'the new picture takes the old one’s place');
       assert.ok((await srcOf(1)).includes(blobId(appRef)), 'the other picture stays');
       assert.equal(await inDoc(`document.querySelectorAll('.doc-media img').length`), 2, 'still two pictures');
+      await dialogGone();
       await clickDoc(PICTURE(0));
       await page.press('z', mod);
       await until(async () => (await srcOf(0)).includes(blobId(sourceRef)), 10000, 'undo restores the document’s original picture');

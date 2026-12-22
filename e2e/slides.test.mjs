@@ -6492,8 +6492,8 @@ describe('slides comment marks', { skip: skipFor('slides') || browserSkip }, () 
   });
   it('takes Escape and the mark keys on the toolbar after a menu as on the slide; Escape with a menu open only closes it', async () => {
     await setComments(true);
-    // A focused control's tooltip shows as its menu gives focus back: it took the Escape meant for the tools.
-    const tip = `${deep('[data-cds=Tooltip]')}.some(t => t.getBoundingClientRect().height > 0)`;
+    // The tooltip of the focused menu button took the Escape meant for the tools.
+    const tip = `${deep('[data-cds=Tooltip]')}.some(t => t.textContent.includes('Shapes') && t.getBoundingClientRect().height > 0)`;
     const focused = `${TOOLS}.activeElement?.getAttribute('aria-label')`;
     const question = `${deep('[data-annotate-discard]')}[0]`;
     const menuOpen = `${deep('[role="menu"]')}.some(m => m.getBoundingClientRect().height > 0 && !m.closest('[data-ending-style]') && !m.hasAttribute('data-ending-style'))`;
@@ -6507,6 +6507,11 @@ describe('slides comment marks', { skip: skipFor('slides') || browserSkip }, () 
     assert.equal(await shell.evaluate(toolPressed), 'Arrow');
     await key('v');
     assert.equal(await shell.evaluate(toolPressed), 'Comment');
+    // Away and back with the arrows shows it. Whether it shows as the menu gives focus back turns on how long the
+    // pointer rested before the press: a press on a button that shows its tooltip keeps it hidden.
+    await key('ArrowLeft');
+    await key('ArrowRight');
+    assert.equal(await shell.evaluate(focused), 'Shapes');
     assert.ok(await shell.waitFor(tip, 3000), 'no tooltip on the focused menu button');
     // Nothing drawn: Escape on the toolbar ends comment mode, as on the slide.
     await key('Escape');
