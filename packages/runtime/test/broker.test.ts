@@ -3,7 +3,7 @@
  * listener cleanup on settled/rewired calls, and retryable `room.self()`.
  */
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { createShellProvider } from '../src/broker.ts';
 import { validByteLimit, type ArtifactCapability, type AssetsCapability, type McpCapability, type RoomCapability } from '../src/capabilities.ts';
@@ -43,6 +43,43 @@ function withFakeWindow<T>(fn: (env: {
     else delete (globalThis as { location?: unknown }).location;
   });
 }
+
+/** Lets `ms` pass on a free thread: in small steps, so a timer set by a timer fires when it falls due. */
+function pass(t: TestContext, ms: number): void {
+  for (let left = ms; left > 0; left -= 50) t.mock.timers.tick(Math.min(left, 50));
+}
+
+test('a long task does not use up the wait for the first grant', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await withFakeWindow(async ({ answer, provider, fallbacks }) => {
+    const runtime = createRuntime(provider);
+    const artifact = runtime.use('artifact');
+    const room = runtime.use('room');
+    await Promise.resolve();
+    // The thread was busy for 4.4 s: what fell due runs first, the Shell's answer is still queued behind it.
+    t.mock.timers.tick(4400);
+    // Then the Shell reads the requests, and asks its server before it grants.
+    pass(t, 900);
+    answer({ openArtifacts: 'cap_grant', cap: 'artifact', ok: true, gen: 0, config: { id: 'art_deck000001' } });
+    answer({ openArtifacts: 'cap_grant', cap: 'room', ok: true, gen: 0 });
+    assert.equal((await artifact)?.id, 'art_deck000001');
+    assert.ok(await room);
+    assert.deepEqual(fallbacks, []);
+  });
+});
+
+test('a silent Shell falls back after a long task too', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await withFakeWindow(async ({ provider, fallbacks }) => {
+    const runtime = createRuntime(provider);
+    const artifact = runtime.use('artifact');
+    await Promise.resolve();
+    t.mock.timers.tick(4400);
+    pass(t, 1500);
+    assert.equal(await artifact, null);
+    assert.deepEqual(fallbacks, ['artifact']);
+  });
+});
 
 test('the editor can use an artifact granted after another capability found the Shell', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -104,7 +141,9 @@ test('a silent Shell still falls back after discovery', async (t) => {
     const runtime = createRuntime(provider);
     const artifact = runtime.use('artifact');
     await Promise.resolve();
-    t.mock.timers.tick(1500);
+    pass(t, 1499);
+    assert.equal(await Promise.race([artifact, nextTurn('pending')]), 'pending');
+    pass(t, 1);
     assert.equal(await artifact, null);
     assert.equal(await runtime.use('room'), null);
     assert.deepEqual(fallbacks, ['artifact', 'room']);

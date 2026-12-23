@@ -120,6 +120,13 @@ const MEDIA_CALL_WAIT_MS = 1_800_000 /* the protocol's MEDIA_VIDEO_RUN_TIMEOUT_M
 /** Capabilities whose calls resolve `null` instead of rejecting when cut or timed out. */
 const RESOLVES_NULL = new Set<string>(['user']);
 
+/**
+ * The wait for the first `cap_grant` is counted in this many slices, each a timer of its own. An editor and its Shell
+ * may share a thread, and a timer that fell due during a long task runs before the answer queued behind it: counted
+ * this way, a long task uses up one slice, not the whole wait.
+ */
+const WANT_SLICES = 5;
+
 /** Options of {@link createShellProvider}. */
 export interface ShellProviderOptions {
   /** The Shell's origin; defaults to {@link shellOrigin}. */
@@ -130,7 +137,10 @@ export interface ShellProviderOptions {
   base?: string;
   /** Used when the Shell does not broker capabilities. Default: {@link createLocalProvider}. */
   fallback?: CapabilityProvider;
-  /** Milliseconds to wait for the first `cap_grant` before falling back. Default 1500. */
+  /**
+   * Milliseconds to wait for the first `cap_grant` before falling back. Default 1500. A long task on the page's
+   * thread does not count beyond a fifth of it, so a busy page waits longer.
+   */
   wantTimeoutMs?: number;
 }
 
@@ -268,16 +278,22 @@ export function createShellProvider(options: ShellProviderOptions = {}): Capabil
 
   const want = (cap: CapabilityName): Promise<Extract<CapToPage, { openArtifacts: 'cap_grant' }> | null> =>
     new Promise((resolve) => {
-      const timer = setTimeout(() => {
+      let slices = WANT_SLICES;
+      const elapsed = (): void => {
         // Any grant or refusal confirms the Shell. Each remaining capability then has until its use() deadline.
         if (brokered === true) return;
+        if (--slices > 0) {
+          timer = setTimeout(elapsed, wantTimeoutMs / WANT_SLICES);
+          return;
+        }
         const waiting = grants.get(cap);
         if (!waiting?.includes(done)) return;
         waiting.splice(waiting.indexOf(done), 1);
         if (!waiting.length) grants.delete(cap);
         if (brokered === null) brokered = false;
         resolve(null);
-      }, wantTimeoutMs);
+      };
+      let timer = setTimeout(elapsed, wantTimeoutMs / WANT_SLICES);
       const done = (grant: Extract<CapToPage, { openArtifacts: 'cap_grant' }> | null): void => {
         clearTimeout(timer);
         resolve(grant);

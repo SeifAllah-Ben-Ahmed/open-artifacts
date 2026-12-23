@@ -668,6 +668,12 @@ line has them). `lib/fake-agent-bin.mjs` runs it as a program and appends its ar
 - Following the link inside the page, with the real mouse, both ways: the new page shows and the Shell never covers it (a static page never reports, so nothing would lift a cover before `FRAME_READY_FALLBACK_MS`).
 - Refresh in the artifact options covers the page, and the cover goes on the page's `load`, well before the 1.5 s fallback.
 
+**The handshake between an editor and the Shell's broker** (`shell-broker.test.mjs`, Chrome only)
+
+- A real daemon, started in the test's own process from source in a temporary home, with a Sheets artifact, in a Chrome with site isolation off: the Shell and the editor's frame share one thread, as they do where the browser runs both in one process (the two are the same site, or it does not isolate sites).
+- A script added before the Shell's own keeps that thread busy for 2.5 s on the page's first `cap_want`, before the Shell reads it: longer than the editor waits for its first grant (1.5 s). The sheet shows, and the editor's frame made no `_api/` request of its own, so it went through the Shell. A wait counted as one timer fell back to the page's own server here. A local type server answers that too; a page with no server of its own behind it cannot (a Sheet then says "Open this Sheet in the host.").
+- A Shell that reads no `cap_want` at all, as one that brokers nothing: the sheet shows, and the editor's frame reads its own `_api/session`.
+
 **The language an editor opens in** (`shell-language.test.mjs`, Chrome only)
 
 - A real daemon, started in the test's own process from source in a temporary home, with a design and a whiteboard.
