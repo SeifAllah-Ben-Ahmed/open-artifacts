@@ -21,7 +21,7 @@ import { checkCanvasPinch, pinchOver, textIn } from './lib/editor.mjs';
 import { browserOff, install, removeTmp, tmpDir, typePath } from './lib/target.mjs';
 import { assertClearStart, assertMarkInHeader, drawnAt, pressLandsOn } from './lib/annotate-drawing.mjs';
 import { walkAnnotateKeys } from './lib/annotate-keys.mjs';
-import { pickExport } from './lib/export-panel.mjs';
+import { openExport, pickExport } from './lib/export-panel.mjs';
 
 const T = { timeout: 90000 };
 const TYPE = 'sheets';
@@ -368,7 +368,6 @@ describe(TYPE, { skip: skip() }, () => {
         await shell.click(...point);
       };
       const share = "document.querySelector('button[aria-label=Share]')";
-      const textButton = label => `[...document.querySelectorAll('button')].find(b => b.textContent.trim() === ${JSON.stringify(label)})`;
       await click(share);
       // The cards start closed: this network's is opened by its row.
       await click("document.querySelector('[data-share-card-toggle=local]')");
@@ -384,7 +383,7 @@ describe(TYPE, { skip: skip() }, () => {
         return { side: panel.dataset.side, x: Math.round(r.x), y: Math.round(r.y), under: r.top >= (${share}).getBoundingClientRect().bottom }; })()`;
       const onShare = await shell.evaluate(panelBox);
       assert.deepEqual([onShare.side, onShare.under], ['bottom', true], 'the Share panel is not under its button: ' + JSON.stringify(onShare));
-      await click(textButton('Export'));
+      await openExport(shell);
       await new Promise(done => setTimeout(done, 200));
       const onExport = await shell.evaluate(panelBox);
       assert.deepEqual([onExport.x, onExport.y], [onShare.x, onShare.y], 'the Share panel moved when Export was picked');
