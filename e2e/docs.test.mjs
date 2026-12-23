@@ -15,6 +15,7 @@ import { buttonNamed, checkCanvasPinch, chromeSkip, clickOn, pinchOver, startWai
 import { browserOff, install, removeTmp, tmpDir, typePath } from './lib/target.mjs';
 import { assertCardPicture, assertClearStart, assertMarkInHeader, drawnAt, pressLandsOn } from './lib/annotate-drawing.mjs';
 import { walkAnnotateKeys } from './lib/annotate-keys.mjs';
+import { exportOptions, exportRow, listExports, pickExport } from './lib/export-panel.mjs';
 
 const T = { timeout: 90000 };
 const TYPE = 'docs';
@@ -354,16 +355,16 @@ describe(TYPE, { skip: skip() }, () => {
       const page = await browser.load(url, { ready: textIn('Intro words'), ignore: [/\/favicon\.ico$/] });
       await clickOn(page, buttonNamed('Artifact options'));
       await clickOn(page, buttonNamed('Export'));
-      const rows = await page.evaluate("[...document.querySelectorAll('[data-export-row]')].map(b => b.dataset.exportRow)");
-      assert.ok(rows.includes('PDF (.pdf) · US Letter'));
-      assert.ok(rows.includes('PDF (.pdf) · A4'));
-      assert.ok(!rows.some(row => /\btab\b|Whole document/.test(row)), `the rows still name a scope: ${rows.join(', ')}`);
-      const exportRow = label => `[...document.querySelectorAll('[data-export-row]')].find(b => b.dataset.exportRow === ${JSON.stringify(label)})`;
+      const rows = await listExports(page);
+      assert.deepEqual(rows.slice(0, 5), ['Word', 'PDF', 'Markdown', 'HTML', 'Text']);
+      // One row for PDF: it exports the paper the reader's language uses, and its menu has both.
+      assert.deepEqual((await exportOptions(page, 'PDF')).flat(), ['US Letter', 'A4']);
+      assert.equal(await page.evaluate("document.querySelector('[data-export-row=PDF] [data-export-choice]').textContent"), 'US Letter');
       const dir = path.join(ctx.home, 'Downloads');
       const saved = ext => (fs.existsSync(dir) ? fs.readdirSync(dir) : []).filter(file => file.endsWith(ext));
       // In a doc of several tabs, Word asks in the page which to export; closing the question exports nothing.
       const question = `[...document.querySelectorAll('[role="dialog"]')].find(d => d.textContent.includes('What would you like to include in the export?'))`;
-      await clickOn(page, exportRow('Word (.docx)'));
+      await clickOn(page, exportRow('Word'));
       assert.ok(await until(async () => (await page.evaluateAll(`!!(${question})?.contains(document.activeElement)`)).includes(true), 8000), 'Word did not ask which tabs, with the keyboard in the question');
       await page.press('Escape');
       assert.ok(await until(async () => !(await page.evaluateAll(`!!(${question})`)).includes(true), 5000), 'Escape did not close the question');
@@ -371,20 +372,18 @@ describe(TYPE, { skip: skip() }, () => {
       assert.deepEqual(saved('.docx'), [], 'closing the question exported');
       await clickOn(page, buttonNamed('Artifact options'));
       await clickOn(page, buttonNamed('Export'));
-      await clickOn(page, exportRow('Word (.docx)'));
+      await clickOn(page, exportRow('Word'));
       await clickInEditor(page, `[...document.querySelectorAll('[role="dialog"] button')].find(b => b.textContent.trim() === 'Export all tabs')`);
       assert.ok(await until(() => saved('.docx').length === 1), `no .docx in ${dir}: ${saved('')}`);
       // Markdown asks nothing: it is the open tab.
       await clickOn(page, buttonNamed('Artifact options'));
       await clickOn(page, buttonNamed('Export'));
-      await clickOn(page, exportRow('Markdown (.md)'));
+      await clickOn(page, exportRow('Markdown'));
       assert.ok(await until(() => saved('.md').length > 0), `no .md in ${dir}: ${saved('')}`);
       const file = saved('.md')[0];
       assert.match(fs.readFileSync(path.join(dir, file), 'utf8'), /None yet, \*\*so far/);
       // Plain text is the open tab too, its words with no markup.
-      await clickOn(page, buttonNamed('Artifact options'));
-      await clickOn(page, buttonNamed('Export'));
-      await clickOn(page, exportRow('Text (.txt)'));
+      await pickExport(page, 'Text');
       assert.ok(await until(() => saved('.txt').length > 0), `no .txt in ${dir}: ${saved('')}`);
       const text = fs.readFileSync(path.join(dir, saved('.txt')[0]), 'utf8');
       assert.match(text, /None yet, so far/);

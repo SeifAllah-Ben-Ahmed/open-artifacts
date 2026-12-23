@@ -1,12 +1,12 @@
 /**
- * The formats the Export tab lists for a board: the PNG and the board file
+ * The formats the Export page lists for a board: the PNG and the board file
  * always (disabled while the board is empty), and while the board has a
  * flowing arrow the animated GIF and the MP4 video (disabled, with the
  * reason, in a browser that cannot encode video). Also what the board says
  * while it makes one and once it is saved.
  */
 
-/** One row of the Export tab, as the Shell reads it. */
+/** One row of the Export page, as the Shell reads it. */
 import { uiFormat, uiText } from '../i18n/locale.ts';
 export interface BoardExportFormat {
   format: string;
@@ -23,7 +23,7 @@ export type VideoSupport = 'unknown' | 'yes' | 'no';
 /** Why the MP4 row is disabled in a browser without a video encoder. */
 export const NO_VIDEO_ENCODER_REASON = uiText('This browser cannot make videos. Try a recent Chrome, Edge or Safari, or export an animated GIF.');
 
-/** The row names of the Export tab, by format. */
+/** The row names of the Export page, by format. */
 const FORMAT_LABELS = { png: uiText('PNG image'), gif: uiText('Animated GIF'), mp4: 'MP4 video', json: uiText('Board file') } as const;
 
 /** The notice the board shows while it makes a format's file: `Exporting PNG image…`. */
@@ -52,7 +52,7 @@ export function pageFitsInBoardFile(elements: readonly { type: string }[]): bool
   return elements.filter((element) => element.type !== 'sticker').length <= MAX_SENT_ITEMS;
 }
 
-/** What the Export tab lists for a board in this state. */
+/** What the Export page lists for a board in this state. */
 export function boardExportFormats(state: { empty: boolean; flows: boolean; video: VideoSupport }): BoardExportFormat[] {
   const disabled = state.empty ? { disabled: true, why: 'other' as const } : {};
   return [

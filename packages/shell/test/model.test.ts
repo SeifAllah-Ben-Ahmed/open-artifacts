@@ -1,7 +1,7 @@
 import { viewerInvite } from '@openartifactsai/protocol';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { BUILTIN_START, builtinStartOf, NO_PROJECT, TAKE_OVER_OTHER_HOME, projectChoices, projectName, type AdapterInfo, type ArtifactView, type ShareView } from '@openartifactsai/protocol';
+import { BUILTIN_START, builtinStartOf, NO_PROJECT, TAKE_OVER_OTHER_HOME, projectChoices, projectName, type AdapterInfo, type ArtifactView, type ShareView, type TypeView } from '@openartifactsai/protocol';
 import {
   addressWithout,
   addressWithoutThread,
@@ -41,6 +41,8 @@ import {
   showsComments,
   switchPool,
   type Owner,
+  turnRequest,
+  turnTypes,
 } from '../src/shell/model.ts';
 import { latestLoads } from '../src/home/model.ts';
 import { useShell } from '../src/shell/store.ts';
@@ -373,7 +375,7 @@ describe('home model', () => {
 
 describe('the page report (chrome protocol)', async () => {
   const { CHROME_REQUEST } = await import('@openartifactsai/protocol');
-  const { MAX_FORMATS, MAX_VARIANTS, exportEntries, exportRequestId, hasExportTab, hasExports, menuActions, normalizeReport, offersArchive, renameAnswer, saveIndicator, unansweredRename } = await import('../src/shell/model.ts');
+  const { MAX_FORMATS, MAX_VARIANTS, exportEntries, exportFormats, exportRequestId, hasExportPage, hasExports, menuActions, normalizeReport, offersArchive, renameAnswer, saveIndicator, unansweredRename } = await import('../src/shell/model.ts');
 
   it('keeps v1 reports as they are', () => {
     const v1 = { comments: { available: true, on: false, open: false, count: 2, pageButton: false }, history: true, exports: true };
@@ -421,7 +423,7 @@ describe('the page report (chrome protocol)', async () => {
     assert.equal(normalizeReport({ saved: 'waiting', savedWhy: 'x'.repeat(400) }).savedWhy?.length, 300);
   });
 
-  it('lists one export row per format or variant', () => {
+  it('lists one export per format or variant', () => {
     const rows = exportEntries({ formats: [{ format: 'pdf', interactive: true }, { format: 'png', variants: [{ id: 'this_slide' }, { id: 'all', label: 'All', disabled: true }] }] });
     assert.deepEqual(
       rows.map((r) => [r.label, r.variant, r.disabled, r.interactive]),
@@ -432,6 +434,26 @@ describe('the page report (chrome protocol)', async () => {
       ],
     );
     assert.ok(exportEntries({ hasContent: false, formats: [{ format: 'pdf' }] }).every((r) => r.disabled));
+  });
+
+  it('has one row per format: it exports the first variant it can, and lists them all', () => {
+    const rows = exportFormats({
+      formats: [
+        { format: 'png', variants: [{ id: 'one', label: 'Selected artboard', disabled: true }, { id: 'all', label: 'All artboards' }, { id: 'phone', label: 'Phone' }] },
+        { format: 'jpeg', variants: [{ id: 'one', disabled: true }, { id: 'two', disabled: true }] },
+        { format: 'pptx', variants: [{ id: 'current' }] },
+        { format: 'docx' },
+      ],
+    });
+    assert.deepEqual(
+      rows.map((row) => [row.name, row.pick.variant, row.pick.option, row.pick.disabled, row.options.map((entry) => entry.option)]),
+      [
+        ['PNG', 'all', 'All artboards', false, ['Selected artboard', 'All artboards', 'Phone']],
+        ['JPEG', 'one', 'One', true, ['One', 'Two']],
+        ['PowerPoint', 'current', 'Current', false, []],
+        ['Word', undefined, undefined, false, []],
+      ],
+    );
   });
 
   it('gives a variant its own description, else the format\'s', () => {
@@ -498,14 +520,14 @@ describe('the page report (chrome protocol)', async () => {
     );
   });
 
-  it('offers the folder zip on every page but a read-only one, so the Export tab is nearly always there', () => {
+  it('offers the folder zip on every page but a read-only one, so the Export page is nearly always there', () => {
     assert.equal(offersArchive({}), true);
     assert.equal(offersArchive({ saved: 'saving' }), true);
     assert.equal(offersArchive({ saved: 'readonly' }), false);
-    assert.equal(hasExportTab({}), true);
-    assert.equal(hasExportTab({ saved: 'readonly' }), false);
-    assert.equal(hasExportTab({ saved: 'readonly', formats: [{ format: 'pdf' }] }), true);
-    assert.equal(hasExportTab({ saved: 'readonly', exports: true }), true);
+    assert.equal(hasExportPage({}), true);
+    assert.equal(hasExportPage({ saved: 'readonly' }), false);
+    assert.equal(hasExportPage({ saved: 'readonly', formats: [{ format: 'pdf' }] }), true);
+    assert.equal(hasExportPage({ saved: 'readonly', exports: true }), true);
   });
 
   it('hides actions the Shell draws itself, and makes request ids the page accepts', () => {
@@ -536,15 +558,15 @@ describe('the panel an address asks for', () => {
     assert.equal(addressWithout('http://h/a/art_1?chat=1', 'panel'), null);
   });
 
-  it('an Export tab asked for before the page reports formats shows once they come', () => {
-    // A read-only version page has no folder zip, so its Export tab waits for formats.
+  it('an Export page asked for before the page reports formats shows once they come', () => {
+    // A read-only version page has no folder zip, so its Export page waits for formats.
     const store = useShell.getState();
     store.setReport({ saved: 'readonly' });
     store.openShare('export', { wait: true });
-    assert.equal(useShell.getState().shareTab, 'share');
+    assert.equal(useShell.getState().sharePage, 'share');
     assert.equal(useShell.getState().exportWanted, true);
     store.setReport({ saved: 'readonly', formats: [{ format: 'pdf' }] });
-    assert.equal(useShell.getState().shareTab, 'export');
+    assert.equal(useShell.getState().sharePage, 'export');
     assert.equal(useShell.getState().exportWanted, false);
 
     store.closeShare();
@@ -554,15 +576,34 @@ describe('the panel an address asks for', () => {
     store.openShare('export', { wait: true });
     store.closeShare();
     store.setReport({ saved: 'readonly', formats: [{ format: 'pdf' }] });
-    assert.equal(useShell.getState().shareTab, 'share', 'a closed panel forgets it');
+    assert.equal(useShell.getState().sharePage, 'share', 'a closed panel forgets it');
     store.closeShare();
   });
 
-  it('opens the Export tab at once on a page with no formats: the folder zip is always there', () => {
+  it('stays off the exports pages when nothing may be exported, and leaves the others alone', () => {
+    const store = useShell.getState();
+    store.setReport({ saved: 'readonly' });
+    store.openShare('share');
+    for (const page of ['export', 'more'] as const) {
+      store.setSharePage(page);
+      assert.equal(useShell.getState().sharePage, 'share', page);
+    }
+    store.setSharePage('turn');
+    assert.equal(useShell.getState().sharePage, 'turn');
+    store.setReport({});
+    store.setSharePage('more');
+    assert.equal(useShell.getState().sharePage, 'more');
+    store.closeShare();
+    store.openShare('share');
+    assert.equal(useShell.getState().sharePage, 'share', 'the panel opens on its first page');
+    store.closeShare();
+  });
+
+  it('opens the Export page at once on a page with no formats: the folder zip is always there', () => {
     const store = useShell.getState();
     store.setReport({});
     store.openShare('export', { wait: true });
-    assert.equal(useShell.getState().shareTab, 'export');
+    assert.equal(useShell.getState().sharePage, 'export');
     assert.equal(useShell.getState().exportWanted, false);
     store.closeShare();
   });
@@ -950,5 +991,20 @@ describe('latestLoads', () => {
     assert.equal(loads.asked, false);
     void loads.run(() => new Promise<never>(() => {}), () => {}, () => {});
     assert.equal(loads.asked, true);
+  });
+});
+
+describe('Turn into', () => {
+  const type = (id: string, patch: Partial<TypeView> = {}): TypeView => ({ id, title: `Open ${id}`, description: '', scope: 'builtin', runnable: true, enabled: true, shadowedBy: null, ...patch }) as TypeView;
+
+  it('offers the other types that make artifacts here, without the templates', () => {
+    const types = [type('design'), type('docs'), type('slides', { enabled: false }), type('sheets', { runnable: false }), type('old', { shadowedBy: 'user' }), type('memo', { base: ['docs'] }), type('board', { scope: 'user' })];
+    assert.deepEqual(turnTypes(types, 'design').map((one) => one.id), ['docs', 'board']);
+  });
+
+  it('asks for a new artifact and says this one stays', () => {
+    const text = turnRequest({ id: 'slides', title: 'Slides' }, 'Ferry plan');
+    assert.match(text, /^Turn "Ferry plan" into a new artifact of the type "slides" \(Slides\)/);
+    assert.match(text, /leave "Ferry plan" as it is/);
   });
 });

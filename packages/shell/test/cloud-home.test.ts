@@ -276,8 +276,8 @@ describe('the words', () => {
     for (const key of keys) assert.notEqual(translate('zh-CN', key), translate('en', key), key);
   });
 
-  it("says the not-an-artifact refusal the way the Export tab names the zip", () => {
-    assert.equal(translate('en', 'uploadNotArtifact'), 'That zip is not an Open Artifacts folder. Use “Whole folder (.zip)” from an artifact’s Export tab.');
+  it("says the not-an-artifact refusal the way the Export page names the zip", () => {
+    assert.equal(translate('en', 'uploadNotArtifact'), 'That zip is not an Open Artifacts folder. Use “Whole folder (.zip)” from an artifact’s Export page.');
     assert.ok(translate('en', 'uploadNotArtifact').includes(translate('en', 'archiveLabel')));
     assert.ok(translate('zh-CN', 'uploadNotArtifact').includes(translate('zh-CN', 'archiveLabel')));
   });

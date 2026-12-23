@@ -21,6 +21,7 @@ import { checkCanvasPinch, pinchOver, textIn } from './lib/editor.mjs';
 import { browserOff, install, removeTmp, tmpDir, typePath } from './lib/target.mjs';
 import { assertClearStart, assertMarkInHeader, drawnAt, pressLandsOn } from './lib/annotate-drawing.mjs';
 import { walkAnnotateKeys } from './lib/annotate-keys.mjs';
+import { pickExport } from './lib/export-panel.mjs';
 
 const T = { timeout: 90000 };
 const TYPE = 'sheets';
@@ -389,9 +390,7 @@ describe(TYPE, { skip: skip() }, () => {
       assert.deepEqual([onExport.x, onExport.y], [onShare.x, onShare.y], 'the Share panel moved when Export was picked');
       const downloads = path.join(overrides.HOME, 'Downloads');
       for (const [label, suffix] of [['Excel', '.xlsx'], ['CSV', '.csv']]) {
-        if (label === 'CSV') await click(share);
-        await click(textButton('Export'));
-        await click(`document.querySelector('[data-export-row="${label}"]')`);
+        await pickExport(shell, label);
         const file = () => fs.existsSync(downloads) && fs.readdirSync(downloads).find(f => f.endsWith(suffix));
         assert.ok(await until(file), label + ' was not downloaded');
         const saved = path.join(downloads, file());

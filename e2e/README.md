@@ -282,8 +282,8 @@ line has them). `lib/fake-agent-bin.mjs` runs it as a program and appends its ar
 
 **Slides: links from the Shell** (`slides.test.mjs`, a deck the daemon opens in the real Shell)
 
-- Copy link to slide (⌘⌥L), **Copy artifact address** in the title menu and the Export tab copy the same
-  `/a/…` address with the slide. Network sharing stays off. In Share, Copy link with a role picked reads "Share on
+- Copy link to slide (⌘⌥L), **Copy artifact address** in the title menu and **Copy private link** at the top of the
+  Share panel copy the same `/a/…` address with the slide. Network sharing stays off. In Share, Copy link with a role picked reads "Share on
   LAN and copy", which starts it.
 
 **Slides: a refused drawing** (`slides.test.mjs`, a one-slide deck of its own, Chrome only)
@@ -610,7 +610,7 @@ line has them). `lib/fake-agent-bin.mjs` runs it as a program and appends its ar
 - The real host (`packages/host`) on a free port, with its own data folder and an imported whiteboard. The app is on `localhost`, and each artifact is on its own `*.content.localhost` origin.
 - The owner opens the printed sign-in address. The fragment fills the key, a click signs in, and the home page lists the artifact by its own title. Opening it frames the page on the content origin, and its session says owner.
 - In Share, general access set to "Anyone with the link" shows the commenter link, which is on.
-- The Share panel's one Copy link: while Restricted there is no role picker and it copies the address ("Only people with access can open this link"); with "Anyone with the link" the picker starts at Can view and Copy link copies the viewer invitation, Can edit the editor invitation, and ⋯ → Copy artifact address the address. The gear opens Settings with "Viewers can download and export" and "Editors can ask"; a change is kept by the site, and Back and Escape return to the Share tab. A guest's panel has no gear.
+- The Share panel's one Copy link: while Restricted there is no role picker and it copies the address ("Only people with access can open this link"); with "Anyone with the link" the picker starts at Can view and Copy link copies the viewer invitation, Can edit the editor invitation, and ⋯ → Copy artifact address the address. The gear opens Settings with "Viewers can download and export" and "Editors can ask"; a change is kept by the site, and Back and Escape return to the first page. A guest's panel has no gear.
 - A second Chrome with nothing in it opens the link, types a name and joins. Its page may comment (200) but not edit (403).
 - The owner resets the commenter link. The guest's page loses access, and the old address says the link does not work.
 - A real daemon (`open-artifacts daemon run`, with its own home and port) is linked with `open-artifacts remote add`; the owner approves the code in Chrome. A local whiteboard folder is published with `open-artifacts publish <folder>`, and the cloud page draws it.
@@ -1149,7 +1149,7 @@ line has them). `lib/fake-agent-bin.mjs` runs it as a program and appends its ar
 **Where the owner's export goes** (`shell-away-export.test.mjs`, Chrome only)
 
 - A real daemon from source in a temporary `OPEN_ARTIFACTS_HOME` and `HOME` (so the computer's Downloads folder is the run's own) on a free port; a host connects with `createHarness` and opens a deck in the Shell. Chrome downloads into a temporary folder.
-- From a browser on the daemon's own system, "Current slide as image" in the Shell's Export tab lands in the computer's Downloads folder, and the browser downloads nothing.
+- From a browser on the daemon's own system, "Current slide as image" on the Shell's Export page lands in the computer's Downloads folder, and the browser downloads nothing.
 - From a browser whose user agent names another system, the same row is the browser's own download, and nothing lands in the computer's folder.
 - A second daemon started with `OPEN_ARTIFACTS_DOWNLOADS=browser`: the browser downloads on the daemon's own system too.
 
@@ -1190,6 +1190,14 @@ line has them). `lib/fake-agent-bin.mjs` runs it as a program and appends its ar
 - A canvas shared live while one of its artboards plays (#212): the card's ⋯ has a QR code and Copy preview link, both the viewer invitation at `#preview-<name>`; Copy link stays the invitation alone, and so is a commenter's QR code. The fake site is on this computer, so the panel hears its links at a public name; heard at their real loopback address, the QR code goes.
 - In Chinese (`--lang=zh-CN`): 我更新的版本 / 实时, and the conversion's 改为实时？.
 - With `OA_E2E_SHOTS=<folder>`, pictures of the panel at each step go there.
+
+**The Share panel's pages** (`shell-share-pages.test.mjs`, Chrome only)
+
+- A doc on a real daemon (in the test's process, folders of its own), shared nowhere. The title row has its title and Copy private link, which copies its address here; the foot has Export and Turn into. Opened with Enter on a page just loaded, with every answer 0.4 s late: the foot is in the same place while the cards load and after, and no tooltip lies over the panel.
+- Export lists Word, PDF and Markdown, one row each; More formats and apps has HTML, Text, Whole folder (.zip) and the three services to connect, each with its logo. Back returns to the page before with the keyboard on the row it came from. Escape closes the panel, which opens on its first page again.
+- PDF's row exports US Letter, as it says, and its menu A4. Escape closes the menu alone.
+- Connect on Google Docs opens Settings → Send targets with the form for Google Docs.
+- Turn into lists the other types, not Docs; Slides sends the agent one request for a new deck of this doc.
 
 **The Share panel's menus, and people by email only** (`shell-share-menus.test.mjs`, Chrome only)
 
@@ -1441,17 +1449,17 @@ line has them). `lib/fake-agent-bin.mjs` runs it as a program and appends its ar
 **Exports on a cloud host** (`host-exports.test.mjs`, Chrome only)
 
 - The same host, with one sample of each of the 8 types imported. The owner signs in and opens each.
-- Every export the page offers is started with the real mouse (the Export tab, Motion's Export dialog, the design system's Download button) and must arrive as a browser download (`Browser.setDownloadBehavior`) with the right name, size and first bytes: `%PDF`, PNG, `PK` with the Office parts for .pptx/.docx/.xlsx, `ftyp` for MP4, `GIF8`, HTML, JSON. The host never renders.
+- Every export the page offers is started with the real mouse (the Export page, Motion's Export dialog, the design system's Download button) and must arrive as a browser download (`Browser.setDownloadBehavior`) with the right name, size and first bytes: `%PDF`, PNG, `PK` with the Office parts for .pptx/.docx/.xlsx, `ftyp` for MP4, `GIF8`, HTML, JSON. The host never renders.
 - A Docs PDF opens the print view and calls its `print()` (stubbed before the click), with a toast that says to choose "Save as PDF"; no file is downloaded. Data's Print… prints the dashboard the same way, while its PDF is a file the page makes and downloads like the others. A viewer the owner does not let export gets neither.
 - MP4 is skipped, and said so, where this Chrome has no H.264 encoder.
-- With "Viewers can download and export" off, a viewer who joined by link has no Export tab and gets no file. Turn it back on and the same viewer can download. Motion's toolbar follows the switch without a reload.
+- With "Viewers can download and export" off, a viewer who joined by link has no Export page and gets no file. Turn it back on and the same viewer can download. Motion's toolbar follows the switch without a reload.
 - A to-do case: a Docs file keeps the doc's name (it needs the type server to expose `content-disposition` to the Shell).
 
 **Copy HTML of a doc** (`docs-copy-html.test.mjs`, Chrome only)
 
 - One doc everywhere: a photo, a crop of it, an SVG upload, a chart and a link. The public addresses the command needs are made-up names (`*.test`) which Chrome finds on this computer: an https front in the test, with a self-signed certificate, stands before a real Node host and before the content origin of a snapshot. What was copied is read back from headless Chrome's own clipboard; the computer's is not touched.
-- On this computer nothing offers it: no "Copy HTML" row in the Export tab, no button over the page.
-- On the site, its owner picks "Copy HTML" in the Export tab: the HTML keeps the link and has no SVG, the plain text is there too, and each of its four pictures is an absolute https address on the artifact's content origin which answers a request without a cookie with a PNG, JPEG, GIF or WebP, and no `Cross-Origin-Resource-Policy` that keeps other sites from showing it. Copying again gives the same addresses and adds no upload. With the clipboard refused once, the page says "The HTML is ready" and its **Copy** writes the same HTML.
+- On this computer nothing offers it: no "Copy HTML" row on the Export page, no button over the page.
+- On the site, its owner picks "Copy HTML" on the Export page: the HTML keeps the link and has no SVG, the plain text is there too, and each of its four pictures is an absolute https address on the artifact's content origin which answers a request without a cookie with a PNG, JPEG, GIF or WebP, and no `Cross-Origin-Resource-Policy` that keeps other sites from showing it. Copying again gives the same addresses and adds no upload. With the clipboard refused once, the page says "The HTML is ready" and its **Copy** writes the same HTML.
 - A viewer who joined by link gets the photo, and the page says 3 images or charts were left out and whom to ask. With "Viewers can download and export" off, nothing offers it.
 - The same doc shared to the fake share service from a real daemon (from source, temporary homes), shown by a test page (`fixtures/docs-snapshot/`, built here with Vite) that mounts the real Shell in its snapshot view over the built docs editor on the snapshot's content origin: the button over the page copies the same four pictures, the crop, the SVG and the chart from `/_pictures/<key>.png`, each answering a stranger. After `share <id> --no-copy` there is no button.
 
@@ -1470,11 +1478,11 @@ line has them). `lib/fake-agent-bin.mjs` runs it as a program and appends its ar
 
 - A real daemon (from source, temporary homes), the built docs type and the fake WeChat, Feishu and Google of `lib/fake-send-services.mjs`. The doc "Pictures" of `lib/docs-rig.mjs` and one with no picture.
 - Settings → Send targets: a WeChat account whose test says the address is not on the whitelist, with the address, and works once it is allowed. Saved, the row shows the AppSecret's last characters; `send.json` is `0600`. Google Docs and Feishu are signed in from their rows, and the rows hear of it by themselves.
-- Export tab → Send to: the three targets, WeChat's form with the doc's title and first words, a draft with all four pictures, nothing published. Sending again updates it; with the draft deleted there, "Make a new one" does.
+- Export page → Send to: the three targets, WeChat's form with the doc's title and first words, a draft with all four pictures, nothing published. Sending again updates it; with the draft deleted there, "Make a new one" does.
 - The doc with no picture is stopped at the cover; a picture uploaded in the form becomes the draft's cover.
 - A Google doc changed since is replaced only after "Send anyway". Feishu gets a Word file named after the doc.
 - A reload finds the send that runs, and cancelling it makes no draft.
-- A slide deck's Export tab has no "Send to", and the page logs no error for having asked.
+- A slide deck's Export page has no "Send to", and the page logs no error for having asked.
 - No secret and no token in the pages' markup, in the answers they got or in the daemon's log.
 
 **The page type** (`page.test.mjs`, Chrome only)

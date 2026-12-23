@@ -1,5 +1,5 @@
 /**
- * The Export tab's "Send to" without the DOM and the store: what the tab offers, a target's form with its defaults
+ * The Export page's "Send to" without the DOM and the store: what the tab offers, a target's form with its defaults
  * and checks, which view its page shows, a send's steps and results in words, and what helps with each failure. The
  * words for how a target stands and for a failure are the settings' (`@openartifactsai/library-page/settings`), so
  * both places say the same.
@@ -34,7 +34,7 @@ export interface SendForm {
 /** One part of the doc as `send.facts` answered it: what the form shows, and the last send of it to each target. */
 export type SendPart = Pick<SendFactsResponse, 'facts' | 'last'>;
 
-/** The Export tab's "Send to": no secret is ever in it (a target's view holds none). */
+/** The Export page's "Send to": no secret is ever in it (a target's view holds none). */
 export interface SendState {
   /** The targets this artifact can go to, from the latest answer; `null` before the first, and for a type that cannot be sent (no group then). */
   targets: readonly SendTargetView[] | null;

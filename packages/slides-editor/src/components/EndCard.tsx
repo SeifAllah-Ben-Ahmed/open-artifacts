@@ -317,7 +317,7 @@ export function EndCard({ onStage }: EndCardProps): ReactNode {
   const readOnly = useDeck((s) => s.readOnly);
   const historyAvailable = slideHistory.store(s => s.available);
   const label = showProperties ? uiText('Hide the properties panel') : uiText('Show the properties panel');
-  // In a Shell its Share panel's Export tab lists the formats and its bar shows the save state.
+  // In a Shell its Share panel's Export page lists the formats and its bar shows the save state.
   const shellSaved = useShellDraw(session().shell, 'saved');
   return (
     <Card ref={toolKeys} role="toolbar" aria-label={uiText('Presentation controls')} data-open-artifacts-end-row="" className="h-9 px-1">

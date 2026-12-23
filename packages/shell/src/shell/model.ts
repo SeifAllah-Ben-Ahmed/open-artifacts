@@ -3,7 +3,7 @@
  * store, so it runs under `node --test`.
  */
 
-import { ASK_ATTACHMENT_MAX, BOARD_PAGE_FRAGMENT, DASHBOARD_PIECES, isDashboardAnchor, DESIGN_PART_FRAGMENT, DESIGN_PLACE_FRAGMENT, DESIGN_PREVIEW_FRAGMENT, ELEMENT_FRAGMENT, FILM_PLACE_FRAGMENT, GROUP_FRAGMENT, INLINE_VIEW_FRAGMENT, LEGACY_SHELL_PARAMS, PAGE_FRAGMENT, SLIDE_FRAGMENT, TAKE_OVER_OTHER_HOME, VIEW_TICKET_PARAM, adoptLegacyEnvelope, hostToShellOf, type ArtifactRequest, type RequestState, type SessionModelChoice, type SessionModelsResult } from '@openartifactsai/protocol';
+import { ASK_ATTACHMENT_MAX, BOARD_PAGE_FRAGMENT, DASHBOARD_PIECES, isDashboardAnchor, DESIGN_PART_FRAGMENT, DESIGN_PLACE_FRAGMENT, DESIGN_PREVIEW_FRAGMENT, ELEMENT_FRAGMENT, FILM_PLACE_FRAGMENT, GROUP_FRAGMENT, INLINE_VIEW_FRAGMENT, LEGACY_SHELL_PARAMS, PAGE_FRAGMENT, SLIDE_FRAGMENT, TAKE_OVER_OTHER_HOME, VIEW_TICKET_PARAM, adoptLegacyEnvelope, hostToShellOf, type ArtifactRequest, type RequestState, type SessionModelChoice, type SessionModelsResult, type TypeView } from '@openartifactsai/protocol';
 import {
   CHROME_PEER_KEY,
   FRAME_DENIED_REASONS,
@@ -352,7 +352,20 @@ export function savedMessage(report: Pick<ChromeReport, 'saved' | 'leaveLosesWor
 
 /** The page request a destination's pick sends the agent (data: the host's label and id, quoted). */
 export function destinationRequest(destination: HostDestination, artifactTitle: string): string {
-  return `Export "${artifactTitle}" and send it to the destination the person picked in the Export tab: "${destination.label}" (destination id: ${destination.id}). The host app that embeds the Shell offered this destination.`;
+  return `Export "${artifactTitle}" and send it to the destination the person picked on the Export page: "${destination.label}" (destination id: ${destination.id}). The host app that embeds the Shell offered this destination.`;
+}
+
+/** A type "Turn into" offers. */
+export type TurnType = Pick<TypeView, 'id' | 'title' | 'source'>;
+
+/** The types an artifact of type `own` can be turned into: the ones that make artifacts here, without the templates. */
+export function turnTypes(types: readonly TypeView[], own: string): TurnType[] {
+  return types.filter((type) => type.id !== own && type.enabled && type.runnable && !type.shadowedBy && !type.base?.length);
+}
+
+/** The page request a "Turn into" pick sends the agent. */
+export function turnRequest(type: TurnType, artifactTitle: string): string {
+  return `Turn "${artifactTitle}" into a new artifact of the type "${type.id}" (${type.title}): the person picked it under Turn into in the Share panel. Bring the content over in the form that type works in, leave "${artifactTitle}" as it is, and show the new artifact when it is ready.`;
 }
 
 /** A goto or host_hello for the Shell; the parsed form of a host's message. */
@@ -1088,15 +1101,15 @@ export function hasExports(report: ChromeReport): boolean {
 }
 
 /**
- * The Export tab offers the whole folder as a zip, last: on any page but a
+ * The Export page offers the whole folder as a zip, last: on any page but a
  * read-only one (an older version's page, which the folder no longer is).
  */
 export function offersArchive(report: ChromeReport): boolean {
   return report.saved !== 'readonly';
 }
 
-/** The Share panel has an Export tab: the page's exports, or the folder's zip. */
-export function hasExportTab(report: ChromeReport): boolean {
+/** The Share panel has an Export page: the page's exports, or the folder's zip. */
+export function hasExportPage(report: ChromeReport): boolean {
   return hasExports(report) || offersArchive(report);
 }
 
@@ -1174,10 +1187,15 @@ export function humanize(id: string): string {
   return words ? words[0]!.toUpperCase() + words.slice(1) : id;
 }
 
-/** One row of the Export tab: a format, or one variant of it. */
+/** One thing the page can export: a format, or one variant of it. */
 export interface ExportEntry {
   key: string;
+  /** `<format> · <variant>` for a variant, else the format's name: what a notice about the export calls it. */
   label: string;
+  /** The format's name. */
+  name: string;
+  /** The variant's name. */
+  option?: string;
   /** The format's own name (for its icon). */
   kind: string;
   description?: string;
@@ -1196,14 +1214,14 @@ export interface ExportEntry {
   disabledReason?: string;
 }
 
-/** The Export tab's rows for the page's formats: one per format, or one per variant. */
+/** Everything the page can export: one entry per format, or one per variant. */
 export function exportEntries(report: ChromeReport): ExportEntry[] {
   const empty = report.hasContent === false;
   const out: ExportEntry[] = [];
   for (const f of report.formats ?? []) {
     const name = f.label ?? FORMAT_NAMES[f.format] ?? f.format.toUpperCase();
     const more = !!(f.more || f.interactive);
-    const base = { kind: `${name} ${f.format}`, format: f.format, interactive: !!f.interactive, more, prints: f.format === 'print' && !more, copies: f.format === 'copyhtml' && !more, ...(f.why ? { why: f.why } : {}) };
+    const base = { name, kind: `${name} ${f.format}`, format: f.format, interactive: !!f.interactive, more, prints: f.format === 'print' && !more, copies: f.format === 'copyhtml' && !more, ...(f.why ? { why: f.why } : {}) };
     if (f.variants?.length) {
       for (const v of f.variants) {
         const off = !!f.disabled || !!v.disabled;
@@ -1211,10 +1229,12 @@ export function exportEntries(report: ChromeReport): ExportEntry[] {
         const reason = off ? ((v.disabled && v.disabledReason) || f.disabledReason) : undefined;
         // The variant's own line when it has one (pictures of slides are not editable slides), else the format's.
         const description = v.description ?? f.description;
+        const option = v.label ?? humanize(v.id);
         out.push({
           ...base,
           key: `${f.format}:${v.id}`,
-          label: `${name} · ${v.label ?? humanize(v.id)}`,
+          label: `${name} · ${option}`,
+          option,
           ...(description ? { description } : {}),
           variant: v.id,
           disabled: empty || off,
@@ -1227,6 +1247,29 @@ export function exportEntries(report: ChromeReport): ExportEntry[] {
   }
   return out;
 }
+
+/** One row of the Export page: a format, whatever number of variants it has. */
+export interface ExportFormat {
+  format: string;
+  name: string;
+  /** What pressing the row exports: the first variant that can be exported now, else the first. */
+  pick: ExportEntry;
+  /** The format's variants in the page's order, for the row's menu; empty when there is nothing to choose. */
+  options: ExportEntry[];
+}
+
+/** The Export page's rows for the page's formats: one per format, in the page's order. */
+export function exportFormats(report: ChromeReport): ExportFormat[] {
+  const byFormat = new Map<string, ExportEntry[]>();
+  for (const entry of exportEntries(report)) byFormat.set(entry.format, [...(byFormat.get(entry.format) ?? []), entry]);
+  return [...byFormat].flatMap(([format, entries]) => {
+    const pick = entries.find((entry) => !entry.disabled) ?? entries[0];
+    return pick ? [{ format, name: pick.name, pick, options: entries.length > 1 ? entries : [] }] : [];
+  });
+}
+
+/** How many rows "Download as" shows; the others are on the page behind "More formats". */
+export const DOWNLOADS_SHOWN = 3;
 
 const REQUEST_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 

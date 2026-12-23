@@ -194,7 +194,7 @@ function mediaError(failure: MediaFailure, notRun: boolean): ToolCallResult {
 /** How long the export of a send may take: with many pictures to draw it takes longer than one an agent waits for. */
 const SEND_EXPORT_MS = 5 * 60_000;
 const SEND_SETUP = 'The person adds a place in Settings → Send targets on the home page, or with open-artifacts send targets add; its keys are never yours to ask for.';
-const SEND_FROM_PANEL = 'Artifact {action: "open", url, panel: "export"} opens the Export tab, where the person sends it.';
+const SEND_FROM_PANEL = 'Artifact {action: "open", url, panel: "export"} opens the Export page, where the person sends it.';
 
 const AFTER_CREATE = `Ask first whatever the instructions say to ask before a first build, then write the files they describe into root, then show it: ${SHOW_IT}.`;
 const AFTER_CREATE_EARLY_CHECK = `Ask first whatever the instructions say to ask before a first build, write the first playable batch into root, then show it right away so the person watches progress live (${SHOW_IT}) before finishing the rest and running Artifact {action: "call", url, name: "check"}.`;
@@ -2188,7 +2188,7 @@ export class Tools {
     };
   }
 
-  /** Shows the page to the person (through the harness), on its Share panel or Export tab when `panel` says so. */
+  /** Shows the page to the person (through the harness), on its Share panel or Export page when `panel` says so. */
   private async open(args: ArtifactArgs, caller: SessionRef): Promise<ToolCallResult> {
     const record = this.o.store.require(args.url);
     const panel = args.panel;
@@ -2205,7 +2205,7 @@ export class Tools {
       : { opened: false, view_url: view, next: 'Give the person this link to open it in a browser.' };
     if (panel === 'export') {
       const type = this.o.types.get(record.type, record.owner?.workspace ?? undefined);
-      if (type && !type.exports.length) result.note = `${type.title} declares no export formats: the Export tab may be empty.`;
+      if (type && !type.exports.length) result.note = `${type.title} declares no export formats: the Export page may be empty.`;
     }
     return result;
   }

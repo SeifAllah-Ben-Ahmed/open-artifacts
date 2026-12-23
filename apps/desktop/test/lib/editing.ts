@@ -88,7 +88,7 @@ export const TYPES: Record<'docs' | 'sheets' | 'slides' | 'whiteboard', EditingC
     },
     onDisk: (root) => treeText(join(root, 'doc')).includes(WORD),
     shown: `document.querySelector('.doc-text')?.innerText.includes(${JSON.stringify(WORD)})`,
-    export: { row: 'Markdown (.md)', ext: '.md', check: (bytes) => bytes.toString('utf8').includes(WORD) },
+    export: { row: 'Markdown', ext: '.md', check: (bytes) => bytes.toString('utf8').includes(WORD) },
   },
   sheets: {
     drawn: `!!document.querySelector('textarea[aria-label="Formula bar"]') && !!document.querySelector('[role=gridcell]')`,

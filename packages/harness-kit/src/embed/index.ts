@@ -146,7 +146,7 @@ export interface EmbedArtifactOptions {
   home?: boolean;
   /** The host's colour scheme and accent (`#rrggbb`). */
   theme?: HostTheme;
-  /** Places the host sends exports to; the Shell lists at most {@link MAX_HOST_DESTINATIONS} in its Export tab. */
+  /** Places the host sends exports to; the Shell lists at most {@link MAX_HOST_DESTINATIONS} on its Export page. */
   destinations?: HostDestination[];
   /**
    * The host has a sidebar beside the view: shown (`true`) or hidden (`false`). Tell its changes with

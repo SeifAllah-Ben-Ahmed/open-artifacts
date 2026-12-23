@@ -207,7 +207,7 @@ Shell 读取 `GET /api/open-artifacts.embed`（`hosts`：已连接适配器在 `
 
 ## 页面保存的详情
 
-给自己挂载 Shell 的 `App`、用类型服务器启动数据的页面（[做法](../integrating/embedding.zh-CN.md#在类型服务器自己的-shell-里编辑详情)），在 `packages/shell/src/shell/details-host.ts`。`setDetailsHost(host)` 告诉 Shell 页面怎么保存作品的详情；再调用一次就替换掉之前设的，`null` 去掉详情卡。对背后有作品库的 Shell 不起作用。
+给自己挂载 Shell 的 `App`、用类型服务器启动数据的页面（[做法](../integrating/embedding.zh-CN.md#在类型服务器自己的-shell-里编辑详情)），在 `packages/shell/src/shell/details-host.ts`。`setDetailsHost(host)` 告诉 Shell 页面怎么保存作品的详情；再调用一次就替换掉之前设的，`null` 去掉编辑详情。对背后有作品库的 Shell 不起作用。
 
 | 字段 | |
 | --- | --- |
@@ -217,7 +217,7 @@ Shell 读取 `GET /api/open-artifacts.embed`（`hosts`：已连接适配器在 `
 | `pickThumbnail?(picture)` | 保存选好的缩略图（1200×630 的 JPEG `data:` URL），或者用 `null` 回到页面自己的那张；返回 `{ thumbnail, thumbnailPicked }`，即现在显示的。没有：编辑详情里没有缩略图，标题菜单里也没有“编辑缩略图” |
 | `viewPicture?({ width, height, hash? })` | 当前视图按这个尺寸（CSS 像素）和位置拍的 PNG：“使用当前视图”。没有：不提供 |
 
-回调抛错或 reject 就是保存失败：编辑详情会提示并保持打开，给它的内容不会显示出来。除前两个字段外什么都没给时，没有详情卡。
+回调抛错或 reject 就是保存失败：编辑详情会提示并保持打开，给它的内容不会显示出来。除前两个字段外什么都没给时，没有编辑详情。
 
 ## 远程页面
 

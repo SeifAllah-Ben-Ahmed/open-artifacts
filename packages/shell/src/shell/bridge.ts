@@ -5,7 +5,7 @@
  * - **chrome**, with the page in the `open-artifacts-shell` frame: `chrome_hello` on
  *   every load (with what the Shell draws: save state, page actions,
  *   export formats, the share notice), `chrome_report` back, `chrome_cmd`
- *   from the bar's buttons, `chrome_exports` for a v1 page's Export tab,
+ *   from the bar's buttons, `chrome_exports` for a v1 page's Export page,
  *   `chrome_export` for what became of an `export_format`, `chrome_rename`
  *   for whether a `rename` was saved,
  *   `files_changed` (the frame reloads unless the page answers

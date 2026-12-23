@@ -12,6 +12,7 @@ import { rememberTrash } from '../lib/trash-notice.ts';
 import { archiveName, archiveSummary, ARCHIVE_BUFFER, readArchive } from '../lib/archive.ts';
 import { bytesText, copyText, fileNameOf } from '../lib/format.ts';
 import { t, type MessageKey } from '../lib/i18n.ts';
+import { typeNameOf } from '../lib/usage.ts';
 import { thumbnailProblem, wordsProblem } from '../lib/thumbnail-picture.ts';
 import {
   ASK_BESIDE_MIN,
@@ -27,7 +28,9 @@ import {
   pendingBoot,
   sentAfterRequests,
   takenSent,
+  turnRequest,
   type SentMessage,
+  type TurnType,
   problemBoot,
 } from './model.ts';
 import { applyCloudChange, cloudSentLine, isCloud, latestDetailReader, roleOf } from '../lib/cloud.ts';
@@ -423,6 +426,24 @@ export async function sendToDestination(destination: HostDestination, agent: str
     notify(t('destinationSent', { label: destination.label, agent }));
   } catch (error) {
     notify(t('notSent', { error: errorText(error) }));
+  }
+}
+
+/** Asks the owner's agent for a new artifact of `type` with this one's content. */
+export async function turnInto(type: TurnType, agent: string): Promise<void> {
+  const title = useShell.getState().artifact?.title || bootOf().title;
+  const label = t('turnRequestLabel', { type: typeNameOf(type.title, type.id) });
+  try {
+    const out = await api.ask({ id: bootOf().id, text: turnRequest(type, title), label });
+    const delivery = deliveryOf(out.via, out.status);
+    if (delivery === 'failed') return void errorToast(t('notDelivered'));
+    const waits = delivery === 'inbox' && out.nudged !== true && useShell.getState().artifact?.owner?.wakes !== true;
+    toast.add({
+      title: t('turnAsked', { agent, type: typeNameOf(type.title, type.id) }),
+      ...(delivery === 'drafted' ? { description: t('sentDrafted', { agent }) } : waits ? { description: t('sentInbox', { agent }) } : {}),
+    });
+  } catch (error) {
+    errorToast(t('notSent', { error: errorText(error) }));
   }
 }
 
@@ -961,7 +982,7 @@ let zipping = false;
 class ArchiveRefused extends Error {}
 
 /**
- * Downloads the artifact's folder as a zip (the Export tab's last row): a
+ * Downloads the artifact's folder as a zip (the Export page's last row): a
  * `HEAD` first, so a folder that will not zip (too large, or a type that
  * cannot) says so here instead of in the browser's download list; then a
  * plain link for large folders, with progress and cancellation while a

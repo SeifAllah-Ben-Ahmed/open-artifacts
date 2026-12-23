@@ -242,9 +242,9 @@ export function withSendService(draft: SendTargetDraft, service: string, provide
   return { ...draft, service, settings, secrets: {} };
 }
 
-/** The steps as they open for a new target. */
-export function newSendDraft(list: SendListResponse): SendTargetDraft {
-  const service = list.providers[0]?.id ?? SEND_PROGRAM;
+/** The steps as they open for a new target: at `asked`, when it is a service of the list, else at the first one. */
+export function newSendDraft(list: SendListResponse, asked?: string): SendTargetDraft {
+  const service = (list.providers.find((one) => one.id === asked) ?? list.providers[0])?.id ?? SEND_PROGRAM;
   const names = list.targets.map((target) => target.name);
   return withSendService({ service, command: '', format: 'markdown', config: '', name: sendDefaultName(service, names), label: '', settings: {}, secrets: {} }, service, list.providers);
 }

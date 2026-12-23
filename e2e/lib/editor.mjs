@@ -708,7 +708,7 @@ function shellCase(ctx) {
       await post({ openArtifacts: 'chrome_cmd', cmd: 'exports', id: 7 });
       assert.ok(await page.waitFor(`window.__messages.some(m => m?.openArtifacts === 'chrome_exports' && m.id === 7 && Array.isArray(m.items))`, 5000), 'the page did not answer the exports command');
       if (ctx.spec.type === 'design') {
-        // The page declares its exports; the Shell draws them in its Export tab and sends export_format back.
+        // The page declares its exports; the Shell draws them on its Export page and sends export_format back.
         const last = await page.evaluate(`${reports}.at(-1).report`);
         assert.deepEqual(last.formats?.map(f => f.format), ['png', 'jpeg', 'pdf', 'html'], JSON.stringify(last));
         assert.deepEqual(last.formats.find(f => f.format === 'pdf').variants.map(v => v.id), ['current', 'all'], JSON.stringify(last));

@@ -1377,7 +1377,7 @@ export class HostTools {
     // So is a send: the places a person set up, with their keys and sign-ins, are on their computer.
     if (name === SEND_ACTION) {
       throw httpError('unsupported', 'Nothing is sent to other services from a hosted server.', {
-        fix: 'Send it from the computer it is linked with: Artifact call send there, or the Export tab of its Share panel. Or export it, for the person to take along.',
+        fix: 'Send it from the computer it is linked with: Artifact call send there, or the Export page of its Share panel. Or export it, for the person to take along.',
       });
     }
     if (!found) {

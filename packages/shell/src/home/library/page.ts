@@ -516,7 +516,7 @@ export function settingsOfHash(hash: string): string | null {
 
 /** The hash for a settings section (`''`: the first one); none for the library. */
 export const hashOfSettings = (section: string | null): string =>
-  section === null ? '' : section ? `#settings/${encodeURIComponent(section)}` : '#settings';
+  section === null ? '' : section ? `#settings/${section.split('/').map(encodeURIComponent).join('/')}` : '#settings';
 
 /**
  * The gallery (the Templates view) an address's hash names: `#templates` the view (`''`), `#templates/<card>` with

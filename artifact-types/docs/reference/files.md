@@ -141,7 +141,7 @@ that toolbar, **Zoom → Print** is available when the owner allows printing.
 
 ### To WeChat, Feishu or Google Docs
 
-The person sets these places up in **Settings → Send targets** and sends the doc from the Export tab (Artifact
+The person sets these places up in **Settings → Send targets** and sends the doc from the Export page (Artifact
 `{action: "open", url, panel: "export"}` opens it). Under a daemon, `Artifact {action: "call", url, name: "send"}` answers
 where this doc can go and what each place asks for; `args: {to, title?, fields?, tab?, mode?}` sends it, only when the
 person asks, and only where they let agents share. A send that is refused says how the person does it. WeChat gets a

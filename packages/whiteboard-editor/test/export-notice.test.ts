@@ -9,7 +9,7 @@ import { describe, it } from 'node:test';
 import { exportingTitle, savedNotice } from '../src/services/export-formats.ts';
 
 describe('export notices', () => {
-  it('names the format being made, as the Export tab lists it', () => {
+  it('names the format being made, as the Export page lists it', () => {
     assert.equal(exportingTitle('png'), 'Exporting PNG image…');
     assert.equal(exportingTitle('gif'), 'Exporting Animated GIF…');
     assert.equal(exportingTitle('mp4'), 'Exporting MP4 video…');

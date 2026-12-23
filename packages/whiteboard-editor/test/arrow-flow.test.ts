@@ -1,6 +1,6 @@
 /**
  * Flowing arrows on the page: the GIF's and the video's frames, the
- * video's size, the Export tab's formats, what a screen reader hears, what
+ * video's size, the Export page's formats, what a screen reader hears, what
  * the Line menu says, and the file names.
  */
 
@@ -94,7 +94,7 @@ describe('the video of a flowing board', () => {
   });
 });
 
-describe('the Export tab of a board', () => {
+describe('the Export page of a board', () => {
   const names = (formats: ReturnType<typeof boardExportFormats>): string[] => formats.map(({ format }) => format);
 
   it('offers the GIF and then the video while the board flows', () => {

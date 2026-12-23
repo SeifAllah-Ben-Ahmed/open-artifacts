@@ -25,9 +25,9 @@ export interface WhiteboardBench {
   setCamera(camera: Camera): void;
   /** Where an arrow is drawn now, or `null`. */
   arrowLine(id: ElementId): { x1: number; y1: number; x2: number; y2: number } | null;
-  /** The board's exported picture (PNG) or animation (GIF, MP4) as base64, as the Export tab makes it; `null` when there is none. */
+  /** The board's exported picture (PNG) or animation (GIF, MP4) as base64, as the Export page makes it; `null` when there is none. */
   picture(format: 'png' | 'gif' | 'mp4'): Promise<string | null>;
-  /** The board file's JSON text, as the Export tab makes it. */
+  /** The board file's JSON text, as the Export page makes it. */
   boardFile(): Promise<string>;
 }
 

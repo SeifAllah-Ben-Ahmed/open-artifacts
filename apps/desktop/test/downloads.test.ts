@@ -16,8 +16,8 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { launchApp } from './lib/app.ts';
-import { buttonNamed } from './lib/cdp.ts';
 import { focusFormulaBar } from './lib/editing.ts';
+import { pickExport } from './lib/export-panel.ts';
 import { closeHttpServer, freePort, leftovers, makeProfile, stopDaemon, until } from './lib/env.ts';
 
 const T = { timeout: 120_000 };
@@ -44,12 +44,6 @@ describe('downloads and exports', () => {
     const view = await app.view(id);
     assert.ok(await until(async () => (await app.state()).tabs.find((t) => t.id === id)?.status === 'ready', 30_000), 'the tab was not ready');
     return { id, view };
-  };
-  /** The Export tab's row `label`, from Artifact options (or, for Sheets, Share). */
-  const exportRow = async (view: TestPage, label: string, { from = 'Artifact options' } = {}) => {
-    await view.clickOn(from === 'Share' ? "document.querySelector('button[aria-label=Share]')" : buttonNamed(from));
-    await view.clickOn(buttonNamed('Export'));
-    await view.clickOn(`document.querySelector('[data-export-row="${label}"]:not([disabled])')`, { timeoutMs: 15_000 });
   };
   const noticeOf = async (name: string): Promise<NonNullable<Awaited<ReturnType<import('../src/contracts.ts').DesktopBridge['test']['notice']>>>> => {
     let shown: Awaited<ReturnType<import('../src/contracts.ts').DesktopBridge['test']['notice']>> = null;
@@ -108,7 +102,7 @@ describe('downloads and exports', () => {
     await view.type('Ferry timetable');
     assert.ok(await until(async () => present((await app.state()).tabs.at(-1)).saved === 'saved', 15_000), 'the doc was not saved');
     const before = files();
-    await exportRow(view, 'Markdown (.md)');
+    await pickExport(view, 'Markdown');
     const name = await newFile(before, '.md');
     const text = readFileSync(join(downloads, name), 'utf8');
     assert.match(text, /Ferry timetable/);
@@ -149,11 +143,11 @@ describe('downloads and exports', () => {
   it("the folder's zip is the view's own download, saved there; again, it is named (2)", T, async () => {
     const view = await app.view((await app.state()).current);
     const before = files();
-    await exportRow(view, 'Whole folder (.zip)');
+    await pickExport(view, 'Whole folder (.zip)');
     const first = await newFile(before, '.zip');
     assert.ok(statSync(join(downloads, first)).size > 0);
     assert.equal(readFileSync(join(downloads, first)).subarray(0, 2).toString(), 'PK');
-    await exportRow(view, 'Whole folder (.zip)');
+    await pickExport(view, 'Whole folder (.zip)');
     const second = await newFile([...before, first], '.zip');
     assert.equal(second, first.replace(/\.zip$/, ' (2).zip'));
     // The file can be on disk a moment before the app's log line about it arrives.
@@ -172,11 +166,11 @@ describe('downloads and exports', () => {
     );
     assert.ok(await until(async () => present((await app.state()).tabs.at(-1)).saved === 'saved', 15_000), 'the sheet was not saved');
     const before = files();
-    await exportRow(view, 'CSV', { from: 'Share' });
+    await pickExport(view, 'CSV', { from: 'Share' });
     const first = await newFile(before, '.csv');
     assert.match(readFileSync(join(downloads, first), 'utf8'), /Ferry/);
     await noticeOf(first);
-    await exportRow(view, 'CSV', { from: 'Share' });
+    await pickExport(view, 'CSV', { from: 'Share' });
     const second = await newFile([...before, first], '.csv');
     assert.equal(second, first.replace(/\.csv$/, ' (2).csv'));
     assert.ok(statSync(join(downloads, second)).size > 0);

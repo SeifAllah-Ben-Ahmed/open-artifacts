@@ -15,6 +15,7 @@ import { png, until } from './lib/http.mjs';
 import { checkCanvasPinch, checkFoldCard, clickOn, safariPinch } from './lib/editor.mjs';
 import { assertCardPicture, assertClearStart, assertMarkInHeader, drawnAt, pressLandsOn } from './lib/annotate-drawing.mjs';
 import { walkAnnotateKeys } from './lib/annotate-keys.mjs';
+import { exportOptions, listExports, pickExport } from './lib/export-panel.mjs';
 
 const rail = '[data-open-artifacts-thumbs] [data-slide-index]';
 const fileNames = ['cover', 'plan', 'end'];
@@ -247,17 +248,10 @@ describe('slides', { skip: skipFor('slides') }, () => {
     }
   });
 
-  /** Picks `item` from the Share menu's Export tab of `shell` (the deck in the global frame by default). */
+  /** Picks `item` on the Share panel's Export page of `shell` (the deck in the global frame by default). */
   async function chooseExport(item, shell) {
     shell ??= wrapped ??= await browser.load(publicUrl + '#slide-~cover', { ready: `document.querySelector('[data-comments-button]')` });
-    const share = 'header button[aria-label="Share"]';
-    await shell.evaluate(`document.querySelector('${share}').click()`);
-    const exportTab = `[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Export')`;
-    assert.ok(await shell.waitFor(exportTab, 4000), await shell.evaluate('document.body.innerText'));
-    await shell.evaluate(exportTab + '.click()');
-    const choice = `[...document.querySelectorAll('[data-export-row]')].find(el => el.dataset.exportRow.includes(${JSON.stringify(item)}))`;
-    assert.ok(await shell.waitFor(choice, 4000), await shell.evaluate('document.body.innerText'));
-    await shell.evaluate(choice + '.click()');
+    await pickExport(shell, item);
   }
 
   /** Downloads `item`; with `dialog`, through its options dialog, which `inspect` may look at first. */
@@ -297,29 +291,23 @@ describe('slides', { skip: skipFor('slides') }, () => {
 
   // 2026-12-07 (#134): Share → Export read "PowerPoint · PowerPoint, current fonts", and every PowerPoint row said
   // "Editable slides", slides as pictures too.
-  it('names each PowerPoint once in Share → Export, with its own line, and in full in the Download menu', { skip: browserSkip }, async () => {
+  it('names each PowerPoint once in the menu of its row in Share → Export, with its own line, and in full in the Download menu', { skip: browserSkip }, async () => {
     const shell = await browser.load(publicUrl + '#slide-~cover', { ready: `document.querySelector('[data-comments-button]')` });
+    try {
+      assert.equal((await listExports(shell)).filter(name => name.startsWith('PowerPoint')).length, 1, 'PowerPoint has one row');
+      assert.deepEqual(await exportOptions(shell, 'PowerPoint'), [
+        ['Current fonts', 'Editable; uses the deck’s fonts'],
+        ['Basic fonts', 'Editable; fonts every computer has'],
+        ['Slides as pictures', 'Each slide as one picture; text can’t be edited'],
+      ]);
+    } finally { await shell.close(); }
     const tab = await browser.load(url + '#slide-~cover', { ready: `document.querySelector('[data-open-artifacts-mode="edit"][data-open-artifacts-slide="cover"]')` });
     try {
-      await shell.evaluate(`document.querySelector('header button[aria-label="Share"]').click()`);
-      const exportTab = `[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Export')`;
-      assert.ok(await shell.waitFor(exportTab, 4000), await shell.evaluate('document.body.innerText'));
-      await shell.evaluate(exportTab + '.click()');
-      const rows = `[...document.querySelectorAll('[data-export-row^="PowerPoint"]')].map(el => [el.dataset.exportRow, el.querySelector('.text-xs')?.textContent ?? ''])`;
-      assert.ok(await shell.waitFor(`(${rows}).length === 3`, 4000), await shell.evaluate('document.body.innerText'));
-      assert.deepEqual(await shell.evaluate(rows), [
-        ['PowerPoint · Current fonts', 'Editable; uses the deck’s fonts'],
-        ['PowerPoint · Basic fonts', 'Editable; fonts every computer has'],
-        ['PowerPoint · Slides as pictures', 'Each slide as one picture; text can’t be edited'],
-      ]);
       await tab.click(...await middle(tab, `document.querySelector('button[aria-label="Download"]')`));
       const items = `[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map(el => el.textContent.trim()).filter(text => text.startsWith('PowerPoint'))`;
       assert.ok(await tab.waitFor(`(${items}).length === 3`, 4000), 'the Download menu did not open');
       assert.deepEqual(await tab.evaluate(items), ['PowerPoint, current fonts', 'PowerPoint, basic fonts', 'PowerPoint, slides as pictures']);
-    } finally {
-      await shell.close();
-      await tab.close();
-    }
+    } finally { await tab.close(); }
   });
 
   it('leaves focus in the editor after export and opens the conversion notes on demand', { skip: browserSkip }, async () => {
@@ -344,7 +332,7 @@ describe('slides', { skip: skipFor('slides') }, () => {
   });
 
   it('returns cancellation to the global export menu for both option dialogs', { skip: browserSkip }, async () => {
-    for (const item of ['PDF', 'Web page']) {
+    for (const item of ['PDF', 'Web page (.html)']) {
       await chooseExport(item);
       await wrapped.evaluate(`window.lastExport = null; window.addEventListener('message', e => {
         if (e.data?.openArtifacts === 'chrome_export') window.lastExport = e.data.state;
@@ -357,7 +345,7 @@ describe('slides', { skip: skipFor('slides') }, () => {
   });
 
   it('exports a navigable HTML deck with the same build order', { skip: browserSkip }, async () => {
-    const file = await download('Web page', '.html', true);
+    const file = await download('Web page (.html)', '.html', true);
     assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /Opening notes/, 'notes travel only when requested');
     const player = await browser.load(pathToFileURL(file).href, { ready: 'document.querySelector(".open-artifacts-on")' });
     try {
@@ -424,7 +412,7 @@ describe('slides', { skip: skipFor('slides') }, () => {
       const key = uploaded.stdout.trim().split('\t')[0];
       const clip = left => `<img data-video="${key}" data-video-start="click" src="project/ds/fixture/photo.svg" alt="The coast" style="position:absolute;left:${left}px;top:250px;width:550px;height:310px">`;
       fs.writeFileSync(slide, `<section id="end">${clip(100)}${clip(830)}<p>File index data:,open-artifacts-file-5000</p></section>`);
-      const file = await download('Web page', '.html', true);
+      const file = await download('Web page (.html)', '.html', true);
       const html = fs.readFileSync(file, 'utf8');
       assert.equal(html.match(/data:video\/webm;base64,/g)?.length, 1);
       assert.doesNotMatch(html, /127\.0\.0\.1|\/_blob\//);
@@ -453,7 +441,7 @@ describe('slides', { skip: skipFor('slides') }, () => {
   });
 
   it('offers optional speaker notes and single-key controls in an offline web page', { skip: browserSkip }, async () => {
-    const file = await download('Web page', '.html', 'notes', async () => {
+    const file = await download('Web page (.html)', '.html', 'notes', async () => {
       const choice = `document.querySelector('[role="dialog"] [aria-label="Include speaker notes"]')`;
       assert.ok(await wrapped.waitFor(`${choice}?.getAttribute('aria-checked') === 'false'`, 3000));
     });
@@ -514,7 +502,7 @@ describe('slides', { skip: skipFor('slides') }, () => {
       fs.writeFileSync(broken, 'unreadable');
       const paint = (name) => `background:url(project/ds/fixture/${name}) center / cover;background-clip:text;-webkit-text-fill-color:transparent;color:#287344`;
       fs.writeFileSync(file, `<section id="end"><h1 style="${paint('photo.svg')}">Landscape</h1><p style="${paint('faded.png')}">Legible</p><p><a href="${url}#slide-~cover">Go back</a></p></section>`);
-      const output = await download('Web page', '.html', true);
+      const output = await download('Web page (.html)', '.html', true);
       const player = await browser.load(pathToFileURL(output).href + '#3', { ready: 'document.querySelector(".open-artifacts-on")' });
       try {
         const words = (label) => `[...document.querySelectorAll('p,h1')].find(x => x.textContent === '${label}')`;
@@ -536,7 +524,7 @@ describe('slides', { skip: skipFor('slides') }, () => {
   });
 
   it('exports the rendered embed into the 4:3 PNG', { skip: browserSkip }, async () => {
-    const file = await download('Current slide as image', '.png');
+    const file = await download('Current slide as image (.png)', '.png');
     const data = fs.readFileSync(file);
     assert.deepEqual([data.readUInt32BE(16), data.readUInt32BE(20)], [1440, 1080]);
     const pixels = await page.evaluate(`(async () => {
@@ -755,7 +743,7 @@ describe('slides', { skip: skipFor('slides') }, () => {
   });
 
   it('writes every picture of a web page into it, and says when Best would shrink them', { skip: browserSkip }, async () => {
-    const file = await download('Web page', '.html', true, async () => {
+    const file = await download('Web page (.html)', '.html', true, async () => {
       assert.ok(await wrapped.waitFor(`document.querySelector('[role="dialog"]')?.textContent.includes('200 MB')`), 'the Best quality help does not give the limit');
     });
     const html = fs.readFileSync(file, 'utf8');
@@ -1296,11 +1284,10 @@ describe('slides', { skip: skipFor('slides') }, () => {
       const fromMenu = await shell.evaluate('window.copied');
       assert.equal(fromMenu, slideLink);
       await shell.evaluate(`document.querySelector('header button[aria-label="Share"]').click()`);
-      assert.ok(await shell.waitFor(`[...document.querySelectorAll('[role="dialog"] button')].some(b => b.textContent.trim() === 'Export')`));
-      await shell.evaluate(`window.copied = ''; [...document.querySelectorAll('[role="dialog"] [role="tab"], [role="dialog"] button')].find(b => b.textContent.trim() === 'Export').click()`);
-      const exportCopy = `[...document.querySelectorAll('[role="dialog"] button')].find(b => b.textContent.trim() === 'Copy artifact address')`;
-      assert.ok(await shell.waitFor(exportCopy));
-      await shell.evaluate(exportCopy + '.click()');
+      // So does the Share panel's title row, while the deck is shared nowhere.
+      const panelCopy = `document.querySelector('[role="dialog"] [data-share-link]')`;
+      assert.ok(await shell.waitFor(`${panelCopy}?.textContent.trim() === 'Copy private link'`));
+      await shell.evaluate(`window.copied = ''; ${panelCopy}.click()`);
       assert.ok(await shell.waitFor('window.copied'));
       assert.equal(await shell.evaluate('window.copied'), fromMenu);
       await shell.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);

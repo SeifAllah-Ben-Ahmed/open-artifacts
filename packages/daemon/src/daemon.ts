@@ -4280,7 +4280,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       return refuse('Adding, changing, removing and testing send targets, and signing in to them, are for the person to do: in Settings → Send targets on the home page, or with open-artifacts send targets in their own terminal.');
     }
     if (!get && !setup.includes(name) && this.agentDenied(req, 'send')) {
-      return refuse('Sending an artifact to another service is for the person to do: from the Export tab of its Share panel, or with open-artifacts send in their own terminal.');
+      return refuse('Sending an artifact to another service is for the person to do: from the Export page of its Share panel, or with open-artifacts send in their own terminal.');
     }
     if (name === S.sendSignIn && this.ownerRequests.has(req)) {
       return refuse('Sign in on the computer Open Artifacts runs on: the service sends the browser back to that computer’s own address.');

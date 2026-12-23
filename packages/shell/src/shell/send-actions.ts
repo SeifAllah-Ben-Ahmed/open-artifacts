@@ -1,5 +1,5 @@
 /**
- * What the Export tab's "Send to" does: the daemon's `send.*` routes and events, with their answers written to the
+ * What the Export page's "Send to" does: the daemon's `send.*` routes and events, with their answers written to the
  * store (`send`) by the steps of `send.ts`. The daemon's own Shell only (`maySend`). Setting a target up is Settings'.
  */
 
@@ -10,7 +10,7 @@ import { ApiError, api } from '../lib/api.ts';
 import { t } from '../lib/i18n.ts';
 import { openExternal } from './bridge.ts';
 import { docTabs, openPage, editForm, formProblem, leavePage, maySend, partOf, requestOf, resultLink, sendErrorOf, tabOfHash, targetOf, uploadProblem, webAddress, withEntry, withFacts, withoutError, withRun, type SendState } from './send.ts';
-import { useShell } from './store.ts';
+import { isExportPage, useShell } from './store.ts';
 
 /** How often a send that runs is asked about, ms: its events may be lost (the stream broke, the computer slept). */
 const POLL_MS = 4000;
@@ -79,8 +79,8 @@ export async function loadSend(options: { changed?: boolean; form?: string } = {
 
 /** The targets changed (`send/changed`): read again where they show, or did. */
 export function onSendTargets(): void {
-  const { shareOpen, shareTab } = useShell.getState();
-  if (send().targets || (shareOpen && shareTab === 'export')) void loadSend({ changed: true });
+  const { shareOpen, sharePage } = useShell.getState();
+  if (send().targets || (shareOpen && isExportPage(sharePage))) void loadSend({ changed: true });
 }
 
 /** The target's name on this page. */
@@ -91,8 +91,8 @@ export const targetTitle = (run: SendRun): string => {
 
 /** Whether the page of `name` is on screen. */
 const onScreen = (name: string): boolean => {
-  const { shareOpen, shareTab } = useShell.getState();
-  return shareOpen && shareTab === 'export' && send().page === name;
+  const { shareOpen, sharePage } = useShell.getState();
+  return shareOpen && sharePage === 'export' && send().page === name;
 };
 
 /** The toast that says how the last send to each target ended, by its name: its page says it better. */
@@ -254,7 +254,10 @@ export async function signInSend(name: string): Promise<void> {
   }
 }
 
-/** Opens Settings at "Send targets", in a tab of its own: the form here stays as it is. */
-export function openSendSettings(): void {
-  openExternal(`${location.origin}/#settings/send`);
+/**
+ * Opens Settings at "Send targets", in a tab of its own: the form here stays as it is. With `service`, on the steps that
+ * set up a target there.
+ */
+export function openSendSettings(service?: string): void {
+  openExternal(`${location.origin}/#settings/send${service ? `/${encodeURIComponent(service)}` : ''}`);
 }

@@ -12,6 +12,7 @@ import { png, until } from './lib/http.mjs';
 import { browserOff, fixtures, install, removeTmp, skipFor, tmpDir, typePath } from './lib/target.mjs';
 import { assertCardPicture, assertClearStart, assertMarkInHeader, clearDrag, drawnAt, pressLandsOn } from './lib/annotate-drawing.mjs';
 import { walkAnnotateKeys } from './lib/annotate-keys.mjs';
+import { findExport, listExports, pickExport } from './lib/export-panel.mjs';
 
 /** Shares the board in `root` with one other person (an editor who joined by link), so it is not its owner's alone. */
 function shareWithSomeone(root) {
@@ -697,14 +698,7 @@ describe('whiteboard', { skip: skipFor('whiteboard') }, () => {
     it('opens sharing and downloads PNG and portable JSON from Share → Export', async () => {
       const p = await browser.load(shellUrl, { ready });
       try {
-        const exportFromShell = async label => {
-          await p.evaluate("document.querySelector('button[aria-label=Share]').click()");
-          assert.ok(await p.waitFor("document.body.innerText.includes('Only this computer')"));
-          await p.evaluate("[...document.querySelectorAll('button')].find(b => b.textContent === 'Export').click()");
-          const row = `document.querySelector('[data-export-row="${label}"]')`;
-          assert.ok(await p.waitFor(row + '?.disabled === false'));
-          await p.evaluate(row + '.click()');
-        };
+        const exportFromShell = label => pickExport(p, label);
         await exportFromShell('PNG image');
         const name = () => fs.existsSync(downloads) && fs.readdirSync(downloads).find(f => f.endsWith('.png'));
         assert.ok(await until(name, 15000), 'a PNG reached the download folder');
@@ -744,17 +738,9 @@ describe('whiteboard', { skip: skipFor('whiteboard') }, () => {
     });
 
     it('offers an animated GIF only for a board with flowing arrows, and downloads ten looping frames', async () => {
-      const openExport = async page => {
-        await page.evaluate("document.querySelector('button[aria-label=Share]').click()");
-        assert.ok(await page.waitFor("document.body.innerText.includes('Only this computer')"));
-        await page.evaluate("[...document.querySelectorAll('button')].find(b => b.textContent === 'Export').click()");
-        assert.ok(await page.waitFor(`document.querySelector('[data-export-row="PNG image"]')?.disabled === false`));
-      };
-      const gifRow = `document.querySelector('[data-export-row="Animated GIF"]')`;
       const still = await browser.load(shellUrl, { ready });
       try {
-        await openExport(still);
-        assert.equal(await still.evaluate(`Boolean(${gifRow})`), false, 'a board without flowing arrows has no GIF');
+        assert.ok(!(await listExports(still)).includes('Animated GIF'), 'a board without flowing arrows has no GIF');
       } finally { await still.close(); }
 
       const flowRoot = tmpDir('whiteboard-shell-flow');
@@ -769,9 +755,7 @@ describe('whiteboard', { skip: skipFor('whiteboard') }, () => {
       const board = daemon.store.create({ root: flowRoot, type: 'whiteboard', title: 'Flowing board' });
       const p = await browser.load(daemon.viewUrl(board.id), { ready });
       try {
-        await openExport(p);
-        assert.ok(await p.waitFor(`${gifRow}?.disabled === false`), 'the Export tab lists the animated GIF');
-        await p.evaluate(gifRow + '.click()');
+        await pickExport(p, 'Animated GIF');
         const filename = path.join(downloads, 'Flowing board.gif');
         assert.ok(await until(() => fs.existsSync(filename) && fs.statSync(filename).size > 0, 30000), 'a GIF reached the download folder');
         const file = fs.readFileSync(filename);
@@ -811,17 +795,9 @@ describe('whiteboard', { skip: skipFor('whiteboard') }, () => {
     });
 
     it('offers an MP4 video only for a board with flowing arrows, and downloads six silent seconds', async t => {
-      const openExport = async page => {
-        await page.evaluate("document.querySelector('button[aria-label=Share]').click()");
-        assert.ok(await page.waitFor("document.body.innerText.includes('Only this computer')"));
-        await page.evaluate("[...document.querySelectorAll('button')].find(b => b.textContent === 'Export').click()");
-        assert.ok(await page.waitFor(`document.querySelector('[data-export-row="PNG image"]')?.disabled === false`));
-      };
-      const mp4Row = `document.querySelector('[data-export-row="MP4 video"]')`;
       const still = await browser.load(shellUrl, { ready });
       try {
-        await openExport(still);
-        assert.equal(await still.evaluate(`Boolean(${mp4Row})`), false, 'a board without flowing arrows has no video');
+        assert.ok(!(await listExports(still)).includes('MP4 video'), 'a board without flowing arrows has no video');
         const encodes = await still.evaluate(`(async () => {
           if (typeof VideoEncoder === 'undefined') return false;
           for (const codec of ['avc1.42001f', 'vp09.00.10.08', 'av01.0.04M.08']) {
@@ -848,14 +824,9 @@ describe('whiteboard', { skip: skipFor('whiteboard') }, () => {
       const board = daemon.store.create({ root: flowRoot, type: 'whiteboard', title: 'Flowing video' });
       const p = await browser.load(daemon.viewUrl(board.id), { ready });
       try {
-        await openExport(p);
-        assert.ok(await p.waitFor(`${mp4Row}?.disabled === false`), 'the Export tab lists the MP4 video');
-        assert.equal(
-          await p.evaluate(`[...document.querySelectorAll('[data-export-row]')].map(row => row.dataset.exportRow).slice(0, 4).join('|')`),
-          'PNG image|Animated GIF|MP4 video|Board file',
-          'the video comes after the GIF',
-        );
-        await p.evaluate(mp4Row + '.click()');
+        await findExport(p, 'MP4 video');
+        assert.deepEqual((await listExports(p)).slice(0, 4), ['PNG image', 'Animated GIF', 'MP4 video', 'Board file'], 'the video comes after the GIF');
+        await pickExport(p, 'MP4 video');
         const filename = path.join(downloads, 'Flowing video.mp4');
         assert.ok(await until(() => fs.existsSync(filename) && fs.statSync(filename).size > 0, 60000), 'a video reached the download folder');
         const file = fs.readFileSync(filename);
@@ -7056,14 +7027,7 @@ describe('whiteboard', { skip: skipFor('whiteboard') }, () => {
     let daemon, downloads, previous;
     const inBoard = expression => `(() => { const found = ${expression}; return found === undefined || found === null ? undefined : found; })()`;
     const read = async (p, expression) => (await p.evaluateAll(inBoard(expression))).find(value => value !== undefined);
-    const exportFromShell = async (p, label) => {
-      await p.evaluate("document.querySelector('button[aria-label=Share]').click()");
-      assert.ok(await p.waitFor("document.body.innerText.includes('Only this computer')"));
-      await p.evaluate("[...document.querySelectorAll('button')].find(b => b.textContent === 'Export').click()");
-      const row = `document.querySelector('[data-export-row="${label}"]')`;
-      assert.ok(await p.waitFor(row + '?.disabled === false'));
-      await p.evaluate(row + '.click()');
-    };
+    const exportFromShell = pickExport;
 
     before(async () => {
       const home = tmpDir('whiteboard-delivery-home');

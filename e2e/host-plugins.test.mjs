@@ -12,7 +12,7 @@
 // In Chrome: the owner's home page shows the brand, the home link and, in the account menu, the plugin's link; the group
 // member's home page lists the owner's artifact with Rename (an editor's). Only the admin can find a member
 // and end their sessions. "Whole folder (.zip)" in the Shell's
-// Export tab says the guard's sentence instead of downloading.
+// Export page says the guard's sentence instead of downloading.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -24,6 +24,7 @@ import { freePort, zipFolder } from './lib/cloudflare.mjs';
 import { requestWithHost, until } from './lib/http.mjs';
 import { startSignInProxy } from './lib/proxy.mjs';
 import { browserOff, removeTmp, repoRoot, tmpDir } from './lib/target.mjs';
+import { pickExport } from './lib/export-panel.mjs';
 
 const T = { timeout: 180000 };
 const MAIN = path.join(repoRoot, 'packages', 'host', 'src', 'node', 'main.ts');
@@ -279,22 +280,7 @@ describe('host plugins on the Node host, behind a proxy', () => {
       await signedIn.close();
       const page = await ctx.browser.load(`${ctx.app}/a/${ctx.artifact.id}`, { ready: DRAWN, timeout: 60000, ignore: IGNORE });
       assert.ok(await page.waitFor("!!document.querySelector('header [data-site-brand]')", 10000), 'the top bar shows no brand');
-      const row = "[...document.querySelectorAll('[data-export-row]')].find(e => e.dataset.exportRow === 'Whole folder (.zip)' && !e.disabled)";
-      const centre = sel => `(() => { const e = ${sel}; if (!e || !e.getClientRects().length) return null; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`;
-      for (let i = 0; i < 10 && !(await page.evaluate(`!!(${row})`)); i++) {
-        const share = await page.evaluate(centre("document.querySelector('header button[aria-label=\"Share\"]')"));
-        if (share) await page.click(...share);
-        await sleep(400);
-        const tab = await page.evaluate(centre("[...document.querySelectorAll('[role=tab],button')].find(e => e.textContent.trim() === 'Export' && e.getClientRects().length)"));
-        if (tab) await page.click(...tab);
-        if (await page.waitFor(row, 2000)) break;
-        await page.press('Escape');
-        await sleep(500);
-      }
-      await sleep(400);
-      const at = await page.evaluate(centre(row));
-      assert.ok(at, 'no "Whole folder (.zip)" row in the Export tab');
-      await page.click(...at);
+      await pickExport(page, 'Whole folder (.zip)');
       const said = `[...document.querySelectorAll('[data-sonner-toast],[role=status],[role=alert],[data-toast],li[aria-live]')].some(e => e.innerText.includes(${JSON.stringify(REFUSAL)}))`;
       assert.ok(await page.waitFor(said, 15000), `the page did not say the guard's sentence: ${await page.evaluate("document.body.innerText.slice(0, 600)")}`);
       await page.close();

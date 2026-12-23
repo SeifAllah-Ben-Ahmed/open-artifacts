@@ -64,7 +64,7 @@ test('media sources and send targets, like agent and owner access, stay the pers
   // What full access does delegate still goes through, so the refusal above is the act's own.
   assert.equal(personOnlyRefusal('config-set', agent, { settings: { agentAccess: 'full' }, command: 'x' }), null);
   // A send is delegated as sharing is.
-  assert.match(personOnlyRefusal('send', agent, { settings: {}, command: 'open-artifacts send art_x --to blog' })!, /Export tab/);
+  assert.match(personOnlyRefusal('send', agent, { settings: {}, command: 'open-artifacts send art_x --to blog' })!, /Export page/);
   for (const agentAccess of ['sharing', 'full'] as const) assert.equal(personOnlyRefusal('send', agent, { settings: { agentAccess }, command: 'x' }), null);
 });
 

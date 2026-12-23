@@ -1,6 +1,6 @@
 /**
  * Copy HTML where the page offers it itself: a row of its Export menu, and on a shared snapshot, whose Shell has no
- * Export tab, a button among the cards over the page.
+ * Export page, a button among the cards over the page.
  */
 import { ChromeMenuItem, TipButton } from '@openartifactsai/editor-kit/react';
 import { ClipboardCopy } from 'lucide-react';

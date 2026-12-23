@@ -1,6 +1,6 @@
 /**
  * `open-artifacts send …`: an artifact to another service (the drafts of a WeChat Official Account, Feishu, Google Docs)
- * or a program of the person's, from the command line, the same as the Export tab of its Share panel and Settings →
+ * or a program of the person's, from the command line, the same as the Export page of its Share panel and Settings →
  * Send targets on the home page.
  *
  *   send <artifact> [--json]                                 where it can go, what each place asks for, what was sent last

@@ -57,7 +57,7 @@ export const SHELL_PARAMS = {
   id: 'open_artifacts_id',
   /** A comment thread to open on load. */
   comment: 'comment',
-  /** A panel of the Shell to open on load: `share` (the Share panel) or `export` (its Export tab). */
+  /** A panel of the Shell to open on load: `share` (the Share panel) or `export` (its Export page). */
   panel: 'panel',
   /**
    * `1`: a page artifact shows this Shell inside one of its elements (an embed). The framed Shell opens its embed
@@ -170,7 +170,7 @@ export interface ChromeAction {
   why?: ChromeWhy;
 }
 
-/** An export format the Shell lists in its Export tab (run with `export_format`). */
+/** An export format the Shell lists on its Export page, one row for each (run with `export_format`). */
 export interface ChromeFormat {
   /** `^[a-z0-9]{1,8}$`, e.g. `pdf`, `pptx`, `png`. */
   format: string;
@@ -185,9 +185,10 @@ export interface ChromeFormat {
   /** The row opens something first (a dialog) instead of downloading at once: a chevron for the download arrow. `interactive` shows it too. */
   more?: boolean;
   /**
-   * Kinds of the format (e.g. one slide or all; at most 16); each is its own entry, shown as `<label> · <variant label>`,
-   * so a variant's label leaves out the format's name. A variant's `description` (at most 160 characters) replaces the
-   * format's on its row.
+   * Kinds of the format (e.g. one slide or all; at most 16). They share the format's row: pressing it exports the first
+   * one that is not disabled, and the menu at its end lists them all by their labels, so put the usual one first and
+   * leave the format's name out of a variant's label. A variant's `description` (at most 160 characters) replaces the
+   * format's.
    */
   variants?: { id: string; label?: string; description?: string; disabled?: boolean; disabledReason?: string }[];
 }
@@ -363,7 +364,7 @@ export interface ChromeReport {
   toastPlace?: ChromeToastPlace | null;
 }
 
-/** One export entry shown by the Shell's Export tab. */
+/** One export entry shown on the Shell's Export page. */
 export interface ChromeExportItem {
   label: string;
   description?: string;
@@ -768,7 +769,7 @@ export function pinHostTheme(root: HostThemeRoot, theme: { scheme?: unknown; acc
 
 /**
  * A place the host can send an export to ("Save to project files", "Send to Google Slides"). The Shell lists them in
- * its Export tab; picking one sends the agent a page request that names the destination.
+ * its Export page; picking one sends the agent a page request that names the destination.
  */
 export interface HostDestination {
   id: string;

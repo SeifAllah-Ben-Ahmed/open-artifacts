@@ -1,5 +1,5 @@
 /**
- * What the Shell's Export tab lists for a design, and which export each
+ * What the Shell's Export page lists for a design, and which export each
  * entry runs. The page declares these as Chrome `formats`; the Shell draws
  * them and sends `export_format` back with the format and variant.
  *
@@ -14,7 +14,7 @@ import { boardsReached } from './selection.ts';
 
 type ChromeFormat = NonNullable<ChromeReport['formats']>[number];
 
-/** What the Export tab depends on. */
+/** What the Export page depends on. */
 export interface ExportScene {
   /** The selected artboard (`null`: none, or several), with whether each PNG size (1×, 2×) can be captured. */
   artboard: { path: string; png: readonly [boolean, boolean]; preview?: { width: number; fits: readonly [boolean, boolean] } } | null;
@@ -26,7 +26,7 @@ export interface ExportScene {
   canvasArtboards: number;
 }
 
-/** One export run for an Export tab entry. */
+/** One export run for an Export page entry. */
 export type ExportJob =
   /** `width`: laid out at that screen width, full length. */
   | { kind: 'png'; path: string; scale: 1 | 2; width?: number }
@@ -51,7 +51,7 @@ export const SCREEN_WIDTHS: readonly (readonly [number, string])[] = [
 ];
 
 /**
- * The artboard the Export tab exports alone: the one in the focused view,
+ * The artboard the Export page exports alone: the one in the focused view,
  * the one selected on the canvas, or the one whose elements are selected.
  * `null` when none or several are selected, or when it left the canvas.
  */

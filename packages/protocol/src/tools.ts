@@ -206,7 +206,7 @@ export interface ArtifactArgs {
   related?: boolean;
   name?: string;
   args?: Record<string, unknown>;
-  /** open: the Shell panel to show the person, `share` (its Share panel) or `export` (its Export tab). */
+  /** open: the Shell panel to show the person, `share` (its Share panel) or `export` (its Export page). */
   panel?: ArtifactPanel;
   /** share: with delegated sharing, start one network invitation (viewer by default), or stop LAN sharing. */
   lan?: boolean;
@@ -223,7 +223,7 @@ export interface ArtifactArgs {
   cloud?: string;
 }
 
-/** The Shell panels `open` can show: the Share panel, or its Export tab. */
+/** The Shell panels `open` can show: the Share panel, or its Export page. */
 export const ARTIFACT_PANELS = ['share', 'export'] as const;
 export type ArtifactPanel = (typeof ARTIFACT_PANELS)[number];
 
@@ -519,7 +519,7 @@ const ARTIFACT_SCHEMA: ToolInputSchema = {
     panel: {
       type: 'string',
       enum: ARTIFACT_PANELS,
-      description: 'open: also open the page\'s Share panel (share), for the person to share it on the network, or its Export tab (export), for them to download a file.',
+      description: 'open: also open the page\'s Share panel (share), for the person to share it on the network, or its Export page (export), for them to download a file.',
     },
     cloud: {
       type: 'string',
@@ -597,7 +597,7 @@ export const TOOL_DESCRIPTIONS: Record<ToolName, string> = {
     '- move {url, library_folder, from?}: file an artifact in a library folder (fld_..., from list scope "folders"), or at the top level ("top"). Only when the person asks.',
     "- read {url, path? | paths?, limit?, cursor?}: the artifact's record, files and actions, or some of its files with their sha256 (file listings page with limit and cursor). With at: the files as that version left them. read {type_url}: a type's instructions, before creating; with path (reference/<file>), one of the reference files those instructions name.",
     '- history {url, all?}: its versions, newest first, as the page\'s History panel numbers them: who changed which files when, notes, restores. open marks a newest version its author may still add to. A doc or a Sheet keeps its versions its own way.',
-    '- open {url, panel?}: show it to the person in the computer\'s browser (or the app, when it shows pages), once its content is written. When your app has a built-in browser, open view_url there instead. panel "share" or "export" opens its Share panel or Export tab for them.',
+    '- open {url, panel?}: show it to the person in the computer\'s browser (or the app, when it shows pages), once its content is written. When your app has a built-in browser, open view_url there instead. panel "share" or "export" opens its Share panel or Export page for them.',
     "- call {url, name, args?}: run one of the type's actions (check, upload, ...). A long one answers {task, pending: true}; its result comes later as a message.",
     '- adopt {url | folder}: take over an artifact, or add an existing folder. Only when the person asks.',
     '- import {source}: make a local copy of an artifact shared to the web, from its copy link (https://…/a/<id>/copy) or its page link, or of a design canvas, a slide deck, a design system or a page shared on claude.ai (https://claude.ai/artifact/<id>), as an artifact of that type (design, slides, design-system or page).',

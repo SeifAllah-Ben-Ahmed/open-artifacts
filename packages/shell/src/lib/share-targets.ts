@@ -31,6 +31,7 @@ import {
 } from '@openartifactsai/protocol';
 import type { MessageKey } from './i18n.ts';
 import { hostLabel, type Said, type SyncView } from './publish.ts';
+import { copyPlan, viewChoices, type CopyPlan } from './share-link.ts';
 
 /** The order the access levels are offered in. */
 const ACCESS_ORDER: readonly GeneralAccess[] = ['restricted', 'link', 'public'];
@@ -366,6 +367,51 @@ export function linkLines(card: Pick<ShareSiteView, 'site' | 'target' | 'local' 
     const on = !!link?.on;
     return { ...base, on, url: link?.url ?? null, copy: on && !!link?.url, later: mode === 'site' && !link };
   });
+}
+
+/**
+ * What a shared card's Copy link copies, for the role picked beside general access. `address`: this computer's own, for
+ * this network's card.
+ */
+export function cardCopyPlan(card: Pick<ShareSiteView, 'site' | 'target' | 'local' | 'live' | 'sharing' | 'manage'>, sync: SyncMode | null, address: string, picked: ShareRole | null = null): CopyPlan {
+  const editable = editableView(card);
+  if (isLocal(card)) return copyPlan({ access: 'link', address, choices: editable ? viewChoices(editable) : [], picked });
+  const choices = linkLines(card, sync).map((line) => ({
+    role: line.role,
+    usable: line.usable,
+    on: line.on,
+    url: line.url,
+    manage: !!editable && line.toggle,
+    reason: line.reason,
+    upgradeUrl: line.upgradeUrl,
+  }));
+  return copyPlan({ access: currentAccess(card), address: card.live?.view_url ?? card.target?.url ?? null, choices, picked });
+}
+
+/** The link the panel's title row copies. */
+export interface PanelLink {
+  /** The site it opens; `null` for the artifact's address on this computer, which nobody else can open. */
+  site: string | null;
+  url: string;
+  /** The name the copy is marked with: the card's own Copy link says Copied with it. */
+  which: string;
+  /** Who the link lets in. */
+  line: MessageKey;
+}
+
+/**
+ * The first place's link the artifact is shared in: a site before this network, whose links only work on it. Shared
+ * nowhere, it is `address`, the artifact's on this computer.
+ */
+export function panelLink(sites: readonly ShareSiteView[], address: string): PanelLink {
+  const shared = sites.filter((card) => card.target && card.target.shared !== false && card.target.shared !== null);
+  for (const card of [...shared.filter((one) => !isLocal(one)), ...shared.filter(isLocal)]) {
+    const plan = cardCopyPlan(card, card.target?.sync ?? null, address);
+    if (!plan.url) continue;
+    const which = isLocal(card) ? (plan.role ?? 'page') : `${card.site.id}:${plan.role ?? 'url'}`;
+    return { site: card.site.id, url: plan.url, which, line: plan.line };
+  }
+  return { site: null, url: address, which: 'page', line: 'onlyHereLink' };
 }
 
 /** The links show while they let someone in: general access is not `restricted`. */

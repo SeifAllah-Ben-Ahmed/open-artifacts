@@ -1,10 +1,10 @@
 /**
- * The Share panel's details card (the artifact's thumbnail and title, with Edit details) and Edit details itself: the
+ * Edit details in the Share panel, and the button in its title row that opens it: the
  * title, and the thumbnail made from a picture of the current view or from an image uploaded, dropped or pasted (moved
  * in its frame by dragging or with the arrow keys), or the captured one again with Use original.
  */
 
-import { ArrowLeft, Camera, Image as ImageIcon, LoaderCircle, Pencil, RotateCcw, Upload, X } from 'lucide-react';
+import { Camera, ChevronLeft, Image as ImageIcon, LoaderCircle, Pencil, RotateCcw, Upload, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Button, IconButton, TextInput, cn, errorToast, toast } from '@openartifactsai/ui';
 import { api } from '../../lib/api.ts';
@@ -80,23 +80,15 @@ function PictureBox({ src, note, dim, busy, over, className, children }: { src: 
   );
 }
 
-/** The details card at the top of the Share panel. `focusEdit`: Edit details just closed, so its button takes the focus. */
-export function DetailsCard({ saved, focusEdit }: { saved: boolean; focusEdit: boolean }) {
-  const title = useTitle();
-  const { thumbnail } = useThumbnail();
+/** Edit details' button in the panel's title row. `focusEdit`: Edit details just closed, so it takes the focus. */
+export function DetailsButton({ saved, focusEdit }: { saved: boolean; focusEdit: boolean }) {
   const edit = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (focusEdit) edit.current?.focus({ preventScroll: true });
   }, [focusEdit]);
   return (
     <>
-      <div data-details-card="" className="mt-3 flex items-center gap-3 rounded-xl border border-line p-2">
-        <PictureBox src={thumbnail} className="w-[120px] rounded-md" />
-        <span dir="auto" className="min-w-0 flex-1 truncate text-[13px] font-medium">
-          {title}
-        </span>
-        <IconButton ref={edit} data-details-edit="" label={t('detailsEdit')} icon={<Pencil className="size-4" />} className="self-start" onClick={() => useShell.getState().openDetails('all')} />
-      </div>
+      <IconButton ref={edit} data-details-edit="" label={t('detailsEdit')} title={t('detailsEdit')} noTooltip icon={<Pencil className="size-4" />} size="lg" onClick={() => useShell.getState().openDetails('all')} />
       <span role="status" aria-live="polite" className="sr-only">
         {saved ? t('detailsSaved') : ''}
       </span>
@@ -346,7 +338,7 @@ export function DetailsEditor({ only, rights, onClose, onDone }: { only: ShareDe
       }}
     >
       <div className="mb-1.5 flex items-center gap-1">
-        {only === 'all' ? <IconButton label={t('detailsBack')} icon={<ArrowLeft className="size-[18px]" />} size="lg" className="-ml-2" disabled={saving} onClick={() => onDone(false)} /> : null}
+        {only === 'all' ? <IconButton label={t('detailsBack')} icon={<ChevronLeft className="size-[18px] rtl:rotate-180" />} size="lg" className="-ml-2" disabled={saving} onClick={() => onDone(false)} /> : null}
         <h2 className="m-0 min-w-0 flex-1 truncate text-[17px] font-semibold tracking-[-0.01em]">{t(only === 'all' ? 'detailsEdit' : 'detailsEditThumbnail')}</h2>
         <IconButton label={t('close')} icon={<X className="size-[18px]" />} size="lg" noTooltip onClick={onClose} />
       </div>

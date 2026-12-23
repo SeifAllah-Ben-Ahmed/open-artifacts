@@ -1,5 +1,5 @@
 /**
- * Uploading an artifact's zip to a cloud host from its home page: the other half of the local Shell's Export tab
+ * Uploading an artifact's zip to a cloud host from its home page: the other half of the local Shell's Export page
  * "Whole folder (.zip)". Pure: no DOM, no store, so it runs under `node --test`.
  *
  * The page sends the file as it is to `POST /api/open-artifacts.artifacts.import` (`application/zip`, same-origin) and

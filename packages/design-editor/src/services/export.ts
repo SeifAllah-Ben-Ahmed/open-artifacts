@@ -16,7 +16,7 @@
  * (`@openartifactsai/wasm-export`), so only rendering each artboard happens
  * on the page's thread.
  *
- * The Shell's Export tab runs the same exports ({@link runJob}); the formats
+ * The Shell's Export page runs the same exports ({@link runJob}); the formats
  * it lists come from `lib/export-formats.ts`.
  */
 
@@ -280,7 +280,7 @@ async function run(label: string, work: (status: (title: string) => void) => Pro
   }
 }
 
-/** Runs an export the Shell's Export tab asked for. */
+/** Runs an export the Shell's Export page asked for. */
 export function runJob(job: ExportJob): Promise<ExportOutcome> {
   switch (job.kind) {
     case 'png':

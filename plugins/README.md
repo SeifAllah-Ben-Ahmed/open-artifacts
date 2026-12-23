@@ -181,7 +181,7 @@ agent makes media for a published artifact on the computer it was published from
 Every agent also gets the `send` action on a doc of this computer (`Artifact {action: "call", url, name: "send"}`): it puts
 the doc into WeChat drafts, Feishu, Google Docs or a program of the person's ([Sending a doc](../docs/send.md), [for
 agents](../docs/agent-guide.md#sending-a-doc-to-another-service-send)). Without `to` it lists the places. With `to` it sends,
-which `sharing` and `full` access allow; under `protected` it answers `not_granted` with the call that opens the Export tab. The
+which `sharing` and `full` access allow; under `protected` it answers `not_granted` with the call that opens the Export page. The
 places, their keys and their sign-ins are the person's at every level: `open-artifacts send targets` (but `list`) refuses inside
 an agent's session. No plugin adds or changes anything for it, and a site's remote MCP answers `unsupported`.
 

@@ -30,6 +30,7 @@ import { hostLabel } from '../../../lib/publish.ts';
 import {
   accessChoices,
   blocksOf,
+  cardCopyPlan,
   cardSettingsOffered,
   cardSummary,
   currentAccess,
@@ -47,7 +48,6 @@ import {
   type LockedPart,
   type SyncOption,
 } from '../../../lib/share-targets.ts';
-import { copyPlan, viewChoices, type RoleChoice } from '../../../lib/share-link.ts';
 import { typeNameOf } from '../../../lib/usage.ts';
 import { endedText } from '../../../lib/web-share.ts';
 import { shellLink } from '../../actions.ts';
@@ -195,19 +195,6 @@ function siteKinds(card: ShareSiteView, sync: SyncMode | null): SitePeopleKind[]
   return caps ? peopleKindsOf(caps.people ?? []) : peopleKindsOf(undefined);
 }
 
-/** The roles of a site card's links, for its role picker: what the site offers, and what this panel changes. */
-function siteChoices(lines: LinkLine[], editable: boolean): RoleChoice[] {
-  return lines.map((line) => ({
-    role: line.role,
-    usable: line.usable,
-    on: line.on,
-    url: line.url,
-    manage: editable && line.toggle,
-    reason: line.reason,
-    upgradeUrl: line.upgradeUrl,
-  }));
-}
-
 /** A shared card's people, general access with the role picker, and its one Copy link, for the way it shares. */
 function SharingBlocks({ card, sync }: { card: ShareSiteView; sync: SyncMode | null }) {
   const site = card.site.id;
@@ -219,7 +206,7 @@ function SharingBlocks({ card, sync }: { card: ShareSiteView; sync: SyncMode | n
     if (card.refusal) return <LocalCannot />;
     if (!editable) return <div className="py-2 text-xs text-fg-muted">{t('loading')}</div>;
     // The links work on this network once it is open: copying one opens it.
-    const plan = copyPlan({ access: 'link', address: shellLink(), choices: viewChoices(editable), picked });
+    const plan = cardCopyPlan(card, sync, shellLink(), picked);
     return (
       <>
         <PeopleBlock view={editable} change={change} />
@@ -247,7 +234,7 @@ function SharingBlocks({ card, sync }: { card: ShareSiteView; sync: SyncMode | n
   const name = siteName(card.site);
   const copy = (which: string, url: string, place?: string): void => void copySiteLink(which, url, place);
   const address = card.live?.view_url ?? card.target.url ?? null;
-  const plan = copyPlan({ access: shown, address, choices: siteChoices(lines, !!editable), picked });
+  const plan = cardCopyPlan(card, sync, shellLink(), picked);
   return (
     <>
       {blocks.people && editable ? <PeopleBlock view={editable} change={change} roles={offeredRoles} kinds={siteKinds(card, sync)} /> : null}

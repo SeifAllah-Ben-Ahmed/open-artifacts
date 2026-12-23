@@ -301,7 +301,7 @@ button), `time[data-shell-snapshot-updated]` (in the open menu), `[data-shell-sn
 For a page that mounts the Shell's `App` itself for a type server's boot
 ([how](../integrating/embedding.md#edit-details-on-a-type-servers-own-shell)), in
 `packages/shell/src/shell/details-host.ts`. `setDetailsHost(host)` says how the page keeps the artifact's details;
-called again, it replaces what was set, and `null` takes the details card away. No effect on a Shell with a Library.
+called again, it replaces what was set, and `null` takes Edit details away. No effect on a Shell with a Library.
 
 | Field | |
 | --- | --- |
@@ -312,7 +312,7 @@ called again, it replaces what was set, and `null` takes the details card away. 
 | `viewPicture?({ width, height, hash? })` | a PNG of the current view at that size (CSS pixels) and place: Use current view. Absent: none |
 
 A callback that throws or rejects is a failed save: Edit details says so and stays open, and nothing it was given is
-shown. With no field but the first two, there is no details card.
+shown. With no field but the first two, there is no Edit details.
 
 ## Remote pages
 

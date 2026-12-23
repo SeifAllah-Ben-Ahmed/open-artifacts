@@ -22,7 +22,7 @@ Load this reference whenever adding, modifying, or removing features, artifact t
   - `docs/artifact-types.md` / `.zh-CN.md` — Overview & comparison of all 9 artifact types, decision guide, storage models, cross-type workflows.
   - `docs/agent-guide.md` / `.zh-CN.md` — How AI agents use Open Artifacts (decision rules, MCP tools, CLI fallback, lifecycle, comments & wake loop, safety rules).
   - `docs/settings.md` / `.zh-CN.md` — Where new artifacts go (`artifactsLocation`, the Open Artifacts folder, projects), the person's and the project's settings files, precedence, `open-artifacts config`, each agent app's writable-folder setting, and the files of model sources, permissions, usage and connectors (`models.json`, `grants.json`, `usage/models.jsonl`, `connectors.json`, `connector-usage.json`), and the home folder's `agent-plugins/` (assembled plugin folders and `installs.json`, written by `open-artifacts agents`) and Desktop's Agent plugins page. Update it with any change to placement, a settings key `config` knows, or a shipped profile's `policy.artifacts`.
-  - `docs/send.md` / `.zh-CN.md` — Sending a doc to a WeChat Official Account, Feishu, Google Docs or a program: getting the keys, signing in, what changes on the way, updating, what stays on this computer, and what to do when it fails. Update it with any change to a service, its settings or limits, the Send targets section, the Export tab's Send to, or `open-artifacts send`.
+  - `docs/send.md` / `.zh-CN.md` — Sending a doc to a WeChat Official Account, Feishu, Google Docs or a program: getting the keys, signing in, what changes on the way, updating, what stays on this computer, and what to do when it fails. Update it with any change to a service, its settings or limits, the Send targets section, the Export page's Send to, or `open-artifacts send`.
 - **Per-type guides (`docs/types/`)**
   - `slides`, `design`, `design-system`, `whiteboard`, `sheets`, `data`, `docs`, `motion`, `page` — Each has `<type>.md` and `<type>.zh-CN.md` covering purpose, key features, user workflow, and agent workflow.
 - **Hosting & extensions**
@@ -83,7 +83,7 @@ Load this reference whenever adding, modifying, or removing features, artifact t
    - Update `packages/harness-kit/README.md` and the README of any `examples/harness-*` that shows it.
    - Move an item out of `docs/integrating/limits.md` & `.zh-CN.md` when it ships; add one when something is known not to work.
 
-7. **Where a doc can be sent changed** (a service, its settings, fields or limits, Settings → Send targets, Send to in the Export tab, `open-artifacts send`, Artifact call `send`, the program protocol):
+7. **Where a doc can be sent changed** (a service, its settings, fields or limits, Settings → Send targets, Send to on the Export page, `open-artifacts send`, Artifact call `send`, the program protocol):
    - Update `docs/send.md` & `.zh-CN.md`, and `docs/integrating/send-program.md` & `.zh-CN.md` for the protocol.
    - Update the sending parts of `docs/settings.md`, `docs/agent-guide.md` (both EN and zh-CN), `plugins/README.md` and `docs/references/architecture.md`.
 

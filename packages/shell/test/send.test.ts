@@ -1,5 +1,5 @@
 /**
- * The Export tab's "Send to": where it shows, a form's defaults and checks, how a send and its failures are said, and
+ * The Export page's "Send to": where it shows, a form's defaults and checks, how a send and its failures are said, and
  * what the store keeps of it (`shell/send.ts`); then the calls behind the buttons, on a daemon that is not there
  * (`shell/send-actions.ts`).
  */
@@ -376,7 +376,7 @@ describe('the calls behind it', () => {
   after(() => {
     globalThis.fetch = realFetch;
   });
-  const open = (): void => useShell.setState({ boot: { id: 'art_1', type: 'docs' } as ShellBoot, report: {}, send: EMPTY_SEND, shareOpen: true, shareTab: 'export' });
+  const open = (): void => useShell.setState({ boot: { id: 'art_1', type: 'docs' } as ShellBoot, report: {}, send: EMPTY_SEND, shareOpen: true, sharePage: 'export' });
   const state = (): SendState => useShell.getState().send;
 
   it('reads the tab the doc shows, and the first one when that is gone', async () => {

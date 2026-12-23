@@ -479,7 +479,7 @@ export class ArtifactRoom {
   }
 
   /**
-   * The folder as an export zip, streamed (what the Shell's Export tab downloads). `folder` names the zip's top folder
+   * The folder as an export zip, streamed (what the Shell's Export page downloads). `folder` names the zip's top folder
    * (the Node host names it by the title; default the id). `head`: only check it can be zipped (413 when too big) and
    * answer null.
    */

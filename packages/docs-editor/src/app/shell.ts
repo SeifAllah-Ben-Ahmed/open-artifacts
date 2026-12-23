@@ -31,15 +31,16 @@ const bridge = createShellBridge(() => maybeSession()?.shell);
 export const useDocShell = bridge.useShellDraws;
 
 const labels: Record<DocExportFormat, string> = {
-  docx: 'Word (.docx)', pdf: 'PDF (.pdf)', markdown: 'Markdown (.md)', html: 'HTML (.html)', text: uiText('Text (.txt)'),
+  docx: 'Word', pdf: 'PDF', markdown: 'Markdown', html: 'HTML', text: uiText('Text'),
 };
 
 /** Formats whose Shell row asks which tabs to export, in a doc of several; the others export the open tab. */
 const ASKS_SCOPE: ReadonlySet<string> = new Set<DocExportFormat>(['docx', 'pdf']);
 
-const PAPERS = [{ id: 'a4', label: 'A4' }, { id: 'letter', label: 'US Letter' }];
+/** The paper sizes of a PDF, the reader's usual one first: the Shell exports the first by itself. */
+const PAPERS = [{ id: 'a4', label: 'A4' }, { id: 'letter', label: 'US Letter' }].sort((a, b) => Number(b.id === defaultPaper()) - Number(a.id === defaultPaper()));
 
-/** Copy HTML's row in the Shell's Export tab: no file, the open tab on the clipboard. */
+/** Copy HTML's row on the Shell's Export page: no file, the open tab on the clipboard. */
 const COPY_FORMAT = 'copyhtml';
 
 function formats(): ChromeFormat[] {

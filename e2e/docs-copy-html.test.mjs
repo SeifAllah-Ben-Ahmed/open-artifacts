@@ -5,8 +5,8 @@
 //
 // One doc everywhere: a photo, a crop of it, an SVG upload, a chart and a link.
 //
-//  (a) On this computer nothing offers it: no row in the Export tab, no button over the page.
-//  (b) On the site, its owner picks it in the Export tab: the clipboard gets HTML and plain text, the link kept, and
+//  (a) On this computer nothing offers it: no row on the Export page, no button over the page.
+//  (b) On the site, its owner picks it on the Export page: the clipboard gets HTML and plain text, the link kept, and
 //      each of the four pictures is an https address that answers, without a cookie, with a raster picture. Copying
 //      again adds no upload. When the browser refuses the clipboard, the page says it is ready and one press copies it.
 //  (c) A viewer by link gets the photo; the three that need drawing are left out and the page says so. With "Viewers can
@@ -33,6 +33,7 @@ import { until } from './lib/http.mjs';
 import { selfSignedCert } from './lib/self-signed-cert.mjs';
 import { leaveSettings, roleLink, setAccess, setSetting, SHARE_BUTTON } from './lib/site-share.mjs';
 import { browserOff, fixtures, removeTmp, repoRoot, skipFor, tmpDir, typePath } from './lib/target.mjs';
+import { findExport, listExports, pickExport } from './lib/export-panel.mjs';
 
 const T = { timeout: 180000 };
 const HOST = path.join(repoRoot, 'packages', 'host', 'src', 'node', 'main.ts');
@@ -159,23 +160,17 @@ async function dismiss(page) {
 }
 const DRAWN = "document.querySelector('.doc-text')?.innerText.includes('Read the guide') && [...document.querySelectorAll('.doc-text img')].filter(e => e.naturalWidth).length >= 3";
 const COPY_BUTTON = "document.querySelector('[data-copy-html]')";
-const ROWS = "[...document.querySelectorAll('[data-export-row]')].filter(e => e.closest('[data-open]') && !e.closest('[data-ending-style]')).map(e => e.dataset.exportRow)";
-const row = label => `[...document.querySelectorAll('[data-export-row]')].find(e => e.dataset.exportRow === ${JSON.stringify(label)} && e.closest('[data-open]') && !e.disabled)`;
-const EXPORT_TAB = "[...document.querySelectorAll('[role=tab],button')].find(e => e.textContent.trim() === 'Export' && e.getClientRects().length)";
-
-/** Opens the Share panel's Export tab; answers the rows it lists. */
+/** Opens the Share panel's Export page; answers the formats it and the page behind it list. */
 async function openExport(page) {
   await clickOn(page, SHARE_BUTTON, 'Share');
-  await clickOn(page, EXPORT_TAB, 'the Export tab');
-  assert.ok(await page.waitFor(`${ROWS}.length > 0`, 15000), 'the Export tab lists nothing');
-  await sleep(400);
-  return page.evaluate(ROWS);
+  return listExports(page);
 }
 
 async function pickCopyHtml(page) {
-  assert.ok((await openExport(page)).includes('Copy HTML'), 'the Export tab does not offer Copy HTML');
-  await shots(page, 'export-tab.png');
-  await clickOn(page, row('Copy HTML'), 'Copy HTML');
+  assert.ok((await openExport(page)).includes('Copy HTML'), 'the Export page does not offer Copy HTML');
+  await findExport(page, 'Copy HTML');
+  await shots(page, 'export-page.png');
+  await pickExport(page, 'Copy HTML');
 }
 
 /** Lets the pages at `origins` write the clipboard and the test read it (headless Chrome has one of its own). */
@@ -354,7 +349,7 @@ describe('Copy HTML of a doc', { skip: skip() }, () => {
     await page.press('Escape');
     await sleep(500);
     await clickOn(page, SHARE_BUTTON, 'Share').catch(() => undefined);
-    assert.ok(await page.waitFor(`!${row('Copy HTML')} && !${EXPORT_TAB}`, 15000), 'still offered to a viewer who may not export');
+    assert.ok(await page.waitFor("!document.querySelector('[data-share-step=export]')", 15000), 'still offered to a viewer who may not export');
     await page.close();
     await ctx.owner.close();
   });

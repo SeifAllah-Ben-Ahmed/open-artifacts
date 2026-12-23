@@ -174,7 +174,7 @@ has the fields.
 `setTheme(theme)` when it changes; the kit sends `host_hello` again. A theme without `accent` takes back the accent an
 earlier one set, on the Shell and on the page.
 
-`destinations: [{ id, label }]` (at most 8) adds places to the Export tab ("Save to project files"). Picking one sends
+`destinations: [{ id, label }]` (at most 8) adds places to the Export page ("Save to project files"). Picking one sends
 the agent a page request that names the destination. Only a declared host's destinations are shown.
 
 `sidebar: true` (or `false` while hidden) says your app has a sidebar beside the view. Call `setSidebar(shown)` when it
@@ -315,9 +315,9 @@ hides the whole bar. [Embed reference](../spec/embed.md#snapshot-view) has the f
 ## Edit details on a type server's own Shell
 
 A page that mounts the Shell's `App` itself for a type server's boot (`typeServer`: no Library behind it) has no
-details card and no Edit details, unless it keeps the artifact's title and thumbnail itself. Say so with
-`setDetailsHost` from `packages/shell/src/shell/details-host.ts`: the Share panel then opens on the details card, and
-Edit details saves through your callbacks. Leave out what you do not keep: without `viewPicture` there is no Use
+Edit details, unless it keeps the artifact's title and thumbnail itself. Say so with
+`setDetailsHost` from `packages/shell/src/shell/details-host.ts`: the Share panel then has Edit details at its top, and
+it saves through your callbacks. Leave out what you do not keep: without `viewPicture` there is no Use
 current view, without `rename` no title (a doc's page renames its own either way).
 
 ```ts

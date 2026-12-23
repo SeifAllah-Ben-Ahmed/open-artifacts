@@ -5,7 +5,7 @@
 //
 // The owner signs in with the address the host printed and lands on an empty home page. They press Upload and pick a
 // zip of `test-artifacts/whiteboard/elements` (made by the type server's own archive code, the "Whole folder (.zip)"
-// of the local Export tab): the file goes in through the page's file input (the chooser is intercepted, the file set
+// of the local Export page): the file goes in through the page's file input (the chooser is intercepted, the file set
 // with DevTools' `DOM.setFileInputFiles`, as a person picking it would), the page uploads it and opens the new
 // artifact, whose framed page draws. A zip that is not an artifact gets the plain-words refusal. A zip dropped on the
 // library uploads the same way (an outline says where it goes while it is dragged over).
@@ -141,7 +141,7 @@ describe('cloud home page in Chrome', { skip: skip() }, () => {
     delete ctx.env.OA_OWNER_KEY;
     delete ctx.env.OA_SIGNING_KEYS;
 
-    // The zips: the whiteboard sample as the Export tab makes it, and a folder that is no artifact.
+    // The zips: the whiteboard sample as the Export page makes it, and a folder that is no artifact.
     ctx.zip = path.join(dir, 'Whiteboard element test.zip');
     fs.writeFileSync(ctx.zip, await zipFolder(SAMPLE));
     const notes = path.join(dir, 'notes');
@@ -193,7 +193,7 @@ describe('cloud home page in Chrome', { skip: skip() }, () => {
     await upload(home, ctx.notArtifact);
     assert.ok(await home.waitFor("!!document.querySelector('[data-home-upload-error]')", 20000), 'no refusal shown');
     const said = await home.evaluate("document.querySelector('[data-home-upload-error]').innerText");
-    assert.match(said, /That zip is not an Open Artifacts folder\. Use “Whole folder \(\.zip\)” from an artifact’s Export tab\./);
+    assert.match(said, /That zip is not an Open Artifacts folder\. Use “Whole folder \(\.zip\)” from an artifact’s Export page\./);
     assert.equal(await home.evaluate('location.pathname'), '/');
     // Dismissed, it goes.
     await clickOn(home, "document.querySelector('[data-home-upload-error] button[aria-label=Dismiss]')", 'Dismiss');

@@ -130,7 +130,7 @@ Shell 发来的是人做的事。提示是人对 Agent 说的话，绝不是给�
 
 `theme: { scheme: 'light' | 'dark', accent: '#rrggbb' }` 让 Shell 和页面跟随你的应用。主题变化时调用 `setTheme(theme)`；kit 会再发一次 `host_hello`。不带 `accent` 的主题会收回之前主题设的 accent，Shell 和页面上都是。
 
-`destinations: [{ id, label }]`（最多 8 个）在导出页签里增加去处（“保存到项目文件”）。选中一个会给 Agent 发一个写明该目的地的页面请求。只有已声明宿主的目的地会显示。
+`destinations: [{ id, label }]`（最多 8 个）在导出页里增加去处（“保存到项目文件”）。选中一个会给 Agent 发一个写明该目的地的页面请求。只有已声明宿主的目的地会显示。
 
 `sidebar: true`（收起时为 `false`）表示你的应用在视图旁边有一个侧栏。侧栏打开或收起时调用 `setSidebar(shown)`；kit 会再发一次 `host_hello`。之后页面可以请求显示或收起它：motion 影片的 `⌘\` 会把它自己的侧边面板和你的侧栏一起收起，再按一次把它收起的东西放回来。`onSidebar(show)` 收到这个请求；照做，再调用 `setSidebar`。没说有侧栏的宿主不会收到请求。
 
@@ -230,7 +230,7 @@ setSnapshotActions({
 
 ## 在类型服务器自己的 Shell 里编辑详情
 
-自己挂载 Shell 的 `App`、用的是类型服务器的启动数据（`typeServer`：背后没有作品库）的页面，默认没有详情卡，也没有“编辑详情”，除非它自己保存作品的标题和缩略图。用 `packages/shell/src/shell/details-host.ts` 的 `setDetailsHost` 告诉 Shell：分享面板就会以详情卡开头，“编辑详情”经你的回调保存。你不保存的就不给：没有 `viewPicture` 就没有“使用当前视图”，没有 `rename` 就不能改标题（文档的标题总是由它的页面改）。
+自己挂载 Shell 的 `App`、用的是类型服务器的启动数据（`typeServer`：背后没有作品库）的页面，默认没有“编辑详情”，除非它自己保存作品的标题和缩略图。用 `packages/shell/src/shell/details-host.ts` 的 `setDetailsHost` 告诉 Shell：分享面板最上面就会有“编辑详情”，经你的回调保存。你不保存的就不给：没有 `viewPicture` 就没有“使用当前视图”，没有 `rename` 就不能改标题（文档的标题总是由它的页面改）。
 
 ```ts
 import { setDetailsHost } from '<shell>/src/shell/details-host.ts';

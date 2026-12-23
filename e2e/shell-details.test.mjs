@@ -2,18 +2,18 @@
 // (`open-artifacts daemon run`, from source, a temporary OPEN_ARTIFACTS_HOME and HOME on a free port) with the built
 // Slides and Docs types, in Chrome. Sharing to the web is off: nothing reaches a share service.
 //
-//  (a) The panel opens on a card (thumbnail, title, Edit details); the pencil opens the form with the title selected;
-//      a new title saved shows on the card and in the Library, and the keyboard is back on the pencil.
+//  (a) The panel's title row has the title and Edit details; the pencil opens the form with the title selected;
+//      a new title saved shows in the title row and in the Library, and the keyboard is back on the pencil.
 //  (b) An uploaded square image can be moved in the frame (an arrow key); saved, the Library serves it in place of the
 //      captured one (`thumbnailPicked`), as a 1200×630 JPEG.
 //  (c) Use original stages the captured one again ("The original shows once you save."); saved, `thumbnailPicked` goes.
-//  (d) An image pasted while the form is open is the new thumbnail; Escape goes back to the panel's tabs, unsaved.
+//  (d) An image pasted while the form is open is the new thumbnail; Escape goes back to the panel, unsaved.
 //  (e) The title menu's Edit thumbnail opens the thumbnail alone; Use current view takes a picture of the page, and
 //      saving says so in a toast and closes the panel.
 //  (f) A file dragged across the form's title, field, picture and buttons keeps the drop highlight on all the way;
 //      it goes when the drag leaves.
 //  (g) A doc keeps its own title: Edit details waits for the doc to save it. When the doc cannot, the form stays open
-//      with the typed title and one message, from the Shell; saved again, the card and the doc show it.
+//      with the typed title and one message, from the Shell; saved again, the panel and the doc show it.
 //  (h) A board keeps its title in its own files too: Edit details writes it to db/board/meta.json as well.
 //
 import assert from 'node:assert/strict';
@@ -151,7 +151,7 @@ describe('Edit details in the Share panel', { skip: skip() }, () => {
   const staged = `document.querySelector('[data-thumbnail] [role=status]')?.textContent === 'Thumbnail changed. Save to keep it.'`;
   const openPanel = async () => {
     await ctx.page.evaluate(`document.querySelector('header button[aria-label="Share"]').click()`);
-    assert.ok(await ctx.page.waitFor(`document.querySelector('[data-details-card]')`, 10000), `no details card: ${await body()}`);
+    assert.ok(await ctx.page.waitFor(`document.querySelector('[data-details-edit]')`, 10000), `no Edit details: ${await body()}`);
   };
   /** Gives the form's file input a PNG drawn in the page. */
   const upload = (width, height) =>
@@ -164,22 +164,22 @@ describe('Edit details in the Share panel', { skip: skip() }, () => {
       return true;
     })()`);
 
-  it('opens on a card, and saves a new title from Edit details', async () => {
+  it('has the title at its top, and saves a new title from Edit details', async () => {
     await openPanel();
-    assert.equal(await text('[data-details-card] span[dir=auto]'), 'Quarterly deck');
+    assert.equal(await text('[data-share-pop] h2'), 'Quarterly deck');
     assert.equal(await ctx.page.evaluate(`document.querySelector('[data-details-edit]').getAttribute('aria-label')`), 'Edit details');
     await ctx.page.evaluate(`document.querySelector('[data-details-edit]').click()`);
     assert.ok(await ctx.page.waitFor(`document.querySelector('[data-details-form]')`, 5000), await body());
     assert.ok(await ctx.page.waitFor(`document.activeElement?.hasAttribute('data-details-title') && document.activeElement.selectionEnd - document.activeElement.selectionStart === 'Quarterly deck'.length`, 5000), 'the title is not selected');
-    assert.equal(await has('[data-details-card]'), false, 'the form takes the tabs’ place');
+    assert.equal(await has('[data-details-edit]'), false, 'the form takes the page’s place');
     // Emptied, it says so and does not save.
     await ctx.page.press('Backspace');
     assert.match(await body(), /Enter a title\./);
     await ctx.page.type('Year in review');
     await ctx.page.press('Enter');
-    assert.ok(await ctx.page.waitFor(`document.querySelector('[data-details-card] span[dir=auto]')?.textContent === 'Year in review'`, 10000), await body());
+    assert.ok(await ctx.page.waitFor(`document.querySelector('[data-share-pop] h2')?.textContent === 'Year in review'`, 10000), await body());
     assert.ok(await ctx.page.waitFor(`document.activeElement?.hasAttribute('data-details-edit')`, 5000), 'the keyboard is not back on the pencil');
-    assert.equal(await text('[data-details-card] + [role=status]'), 'Saved.');
+    assert.equal(await text('[data-details-edit] + [role=status]'), 'Saved.');
     assert.equal((await library()).title, 'Year in review');
   });
 
@@ -194,13 +194,16 @@ describe('Edit details in the Share panel', { skip: skip() }, () => {
     await ctx.page.press('ArrowDown', { shift: true });
     assert.ok(await until(async () => (await top()) > before, 3000), `the image did not move: ${before} → ${await top()}`);
     await ctx.page.evaluate(`document.querySelector('[data-details-save]').click()`);
-    assert.ok(await ctx.page.waitFor(`document.querySelector('[data-details-card]')`, 15000), `${await body()}\n${ctx.page.problems.join('\n')}`);
+    assert.ok(await ctx.page.waitFor(`document.querySelector('[data-details-edit]')`, 15000), `${await body()}\n${ctx.page.problems.join('\n')}`);
     const view = await library();
     assert.equal(view.thumbnailPicked, true);
     const bytes = await thumbnailBytes(view.thumbnail);
     assert.equal(bytes[0], 0xff, 'a JPEG');
     assert.equal(bytes[1], 0xd8, 'a JPEG');
-    assert.ok(await ctx.page.waitFor(`document.querySelector('[data-details-card] img')?.naturalWidth === 1200 && document.querySelector('[data-details-card] img').naturalHeight === 630`, 10000), 'the card does not show the 1200×630 thumbnail');
+    await ctx.page.evaluate(`document.querySelector('[data-details-edit]').click()`);
+    assert.ok(await ctx.page.waitFor(`document.querySelector('[data-thumbnail] img')?.naturalWidth === 1200 && document.querySelector('[data-thumbnail] img').naturalHeight === 630`, 10000), 'Edit details does not show the 1200×630 picture');
+    await ctx.page.press('Escape');
+    assert.ok(await ctx.page.waitFor(`document.querySelector('[data-details-edit]')`, 5000), await body());
   });
 
   it('goes back to the captured thumbnail with Use original', async () => {
@@ -209,11 +212,11 @@ describe('Edit details in the Share panel', { skip: skip() }, () => {
     await clickOn(ctx.page, buttonNamed('Use original'));
     assert.ok(await ctx.page.waitFor(`document.querySelector('[data-thumbnail]')?.textContent.includes('The original shows once you save.')`, 5000), await body());
     await ctx.page.evaluate(`document.querySelector('[data-details-save]').click()`);
-    assert.ok(await ctx.page.waitFor(`document.querySelector('[data-details-card]')`, 15000), await body());
+    assert.ok(await ctx.page.waitFor(`document.querySelector('[data-details-edit]')`, 15000), await body());
     assert.equal((await library()).thumbnailPicked, undefined);
   });
 
-  it('takes a pasted image, and Escape goes back to the tabs without saving', async () => {
+  it('takes a pasted image, and Escape goes back to the panel without saving', async () => {
     await ctx.page.evaluate(`document.querySelector('[data-details-edit]').click()`);
     assert.ok(await ctx.page.waitFor(`document.querySelector('[data-details-form]')`, 5000));
     await ctx.page.evaluate(`(async () => {
@@ -224,10 +227,10 @@ describe('Edit details in the Share panel', { skip: skip() }, () => {
     })()`);
     assert.ok(await ctx.page.waitFor(staged, 10000), await body());
     await ctx.page.press('Escape');
-    assert.ok(await ctx.page.waitFor(`document.querySelector('[data-details-card]') && !document.querySelector('[data-details-form]')`, 5000), 'Escape did not go back to the tabs');
+    assert.ok(await ctx.page.waitFor(`document.querySelector('[data-details-edit]') && !document.querySelector('[data-details-form]')`, 5000), 'Escape did not go back to the panel');
     assert.equal((await library()).thumbnailPicked, undefined, 'nothing was saved');
     await ctx.page.press('Escape');
-    assert.ok(await ctx.page.waitFor(`!document.querySelector('[data-details-card]')`, 5000), 'Escape did not close the panel');
+    assert.ok(await ctx.page.waitFor(`!document.querySelector('[data-details-edit]')`, 5000), 'Escape did not close the panel');
   });
 
   it('edits the thumbnail alone from the title menu, from the current view', async () => {
@@ -291,9 +294,9 @@ describe('Edit details in the Share panel', { skip: skip() }, () => {
     assert.ok(await ctx.page.waitFor(`window.__lit.at(-1) === false`, 3000), `the highlight stayed after the drag left: ${JSON.stringify(await ctx.page.evaluate('window.__lit'))}`);
     await ctx.page.cdp('Input.dispatchDragEvent', { type: 'dragCancel', x: stops.out[0], y: stops.out[1], data });
     await ctx.page.press('Escape');
-    assert.ok(await ctx.page.waitFor(`document.querySelector('[data-details-card]') && !document.querySelector('[data-details-form]')`, 5000));
+    assert.ok(await ctx.page.waitFor(`document.querySelector('[data-details-edit]') && !document.querySelector('[data-details-form]')`, 5000));
     await ctx.page.press('Escape');
-    assert.ok(await ctx.page.waitFor(`!document.querySelector('[data-details-card]')`, 5000));
+    assert.ok(await ctx.page.waitFor(`!document.querySelector('[data-details-edit]')`, 5000));
   });
 
   // 2026-12-05: Edit details said Saved. and closed before the doc saved the name; when the doc could not, it put the
@@ -325,7 +328,7 @@ describe('Edit details in the Share panel', { skip: skip() }, () => {
       const pageBody = () => page.evaluate('document.body.innerText');
       const docText = async () => (await page.evaluateAll(`window === window.top ? undefined : document.body.innerText`).catch(() => [])).filter(Boolean).join('\n');
       await page.evaluate(`document.querySelector('header button[aria-label="Share"]').click()`);
-      assert.ok(await page.waitFor(`document.querySelector('[data-details-card]')`, 10000), await pageBody());
+      assert.ok(await page.waitFor(`document.querySelector('[data-details-edit]')`, 10000), await pageBody());
       await page.evaluate(`document.querySelector('[data-details-edit]').click()`);
       assert.ok(await page.waitFor(`document.activeElement?.hasAttribute('data-details-title')`, 5000), await pageBody());
       await page.evaluate(`document.querySelector('[data-details-title]').select()`);
@@ -333,13 +336,13 @@ describe('Edit details in the Share panel', { skip: skip() }, () => {
       await page.press('Enter');
       assert.ok(await page.waitFor(`document.body.innerText.includes('Couldn\u2019t save your changes. Try again.')`, 10000), `no message from the Shell: ${await pageBody()}`);
       assert.equal(await page.evaluate(`document.querySelector('[data-details-title]')?.value ?? null`), 'Field notes, December', 'the form keeps the typed title');
-      assert.equal(await page.evaluate(`document.querySelector('[data-details-card] + [role=status]')?.textContent ?? ''`), '', 'not Saved.');
+      assert.equal(await page.evaluate(`document.querySelector('[data-details-edit] + [role=status]')?.textContent ?? ''`), '', 'not Saved.');
       assert.doesNotMatch(await docText(), /Rename failed/, 'the doc says nothing of its own');
-      // Saved this time: the card, and the doc, show the new title.
+      // Saved this time: the panel, and the doc, show the new title.
       await page.evaluateAll(`window.__fail = false`);
       await page.evaluate(`document.querySelector('[data-details-save]').click()`);
-      assert.ok(await page.waitFor(`document.querySelector('[data-details-card] span[dir=auto]')?.textContent === 'Field notes, December'`, 10000), await pageBody());
-      assert.equal(await page.evaluate(`document.querySelector('[data-details-card] + [role=status]')?.textContent`), 'Saved.');
+      assert.ok(await page.waitFor(`document.querySelector('[data-share-pop] h2')?.textContent === 'Field notes, December'`, 10000), await pageBody());
+      assert.equal(await page.evaluate(`document.querySelector('[data-details-edit] + [role=status]')?.textContent`), 'Saved.');
       assert.ok(await until(() => page.evaluate(`document.querySelector('header')?.innerText.includes('Field notes, December')`), 10000), 'the bar shows the doc’s new name');
       assert.deepEqual(page.problems, []);
     } finally {
@@ -356,13 +359,13 @@ describe('Edit details in the Share panel', { skip: skip() }, () => {
       assert.ok(await until(async () => (await page.evaluateAll(`document.querySelector('.wb-surface') ? true : undefined`).catch(() => [])).some(Boolean), 30000), 'the board did not show');
       const pageBody = () => page.evaluate('document.body.innerText');
       await page.evaluate(`document.querySelector('header button[aria-label="Share"]').click()`);
-      assert.ok(await page.waitFor(`document.querySelector('[data-details-card]')`, 10000), await pageBody());
+      assert.ok(await page.waitFor(`document.querySelector('[data-details-edit]')`, 10000), await pageBody());
       await page.evaluate(`document.querySelector('[data-details-edit]').click()`);
       assert.ok(await page.waitFor(`document.activeElement?.hasAttribute('data-details-title')`, 5000), await pageBody());
       await page.evaluate(`document.querySelector('[data-details-title]').select()`);
       await page.type('Planning board, Q1');
       await page.press('Enter');
-      assert.ok(await page.waitFor(`document.querySelector('[data-details-card] span[dir=auto]')?.textContent === 'Planning board, Q1'`, 10000), await pageBody());
+      assert.ok(await page.waitFor(`document.querySelector('[data-share-pop] h2')?.textContent === 'Planning board, Q1'`, 10000), await pageBody());
       const title = () => (fs.existsSync(meta) ? JSON.parse(fs.readFileSync(meta, 'utf8')).title : undefined);
       assert.ok(await until(() => title() === 'Planning board, Q1', 10000), `board/meta holds ${title()}`);
       assert.deepEqual(page.problems, []);

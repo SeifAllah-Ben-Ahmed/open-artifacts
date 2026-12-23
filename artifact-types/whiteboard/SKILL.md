@@ -273,7 +273,7 @@ from the board, first.
 ## Sharing, exports, history
 
 Sharing is the person's: `Artifact {action: "open", url, panel: "share"}` opens the Share panel for them, and
-`Artifact {action: "share", url}` tells you how it is shared. Never turn it on yourself. Its Export tab saves a
+`Artifact {action: "share", url}` tells you how it is shared. Never turn it on yourself. Its Export page saves a
 PNG, a GIF or MP4 while arrows flow, and the board file; Edit details is the owner's: leave the thumbnail as it is
 unless asked.
 

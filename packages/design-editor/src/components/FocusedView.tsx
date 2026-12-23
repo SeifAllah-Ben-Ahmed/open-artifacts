@@ -228,7 +228,7 @@ export function FocusedView({ path }: { path: string }) {
 
 /* --------------------------------- export --------------------------------- */
 
-/** Without a Shell, the formats its Export tab would list, for this artboard, its page and the canvas. */
+/** Without a Shell, the formats its Export page would list, for this artboard, its page and the canvas. */
 function ExportMenu() {
   // The menu follows what it exports: the preview width, and the artboards on the canvas.
   useView((s) => s.focusedExportWidth);

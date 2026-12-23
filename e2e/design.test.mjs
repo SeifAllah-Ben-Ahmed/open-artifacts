@@ -22,6 +22,7 @@ import { png, until } from './lib/http.mjs';
 import { copyFixture, fixtures, repoRoot, tmpDir } from './lib/target.mjs';
 import { assertMarkInHeader, drawnAt } from './lib/annotate-drawing.mjs';
 import { walkAnnotateKeys } from './lib/annotate-keys.mjs';
+import { pickExport } from './lib/export-panel.mjs';
 
 const T = { timeout: 90000 };
 const shots = screenshots();
@@ -209,11 +210,7 @@ async function shellExport(page, label) {
   assert.ok(await page.waitFor("document.querySelector('[data-share-card-toggle=local]')"), 'global Share panel has this network’s card');
   await clickOn(page, "document.querySelector('[data-share-card-toggle=local]')");
   assert.ok(await page.waitFor("document.querySelector('[data-share-card=local] [data-share-role=viewer]') && document.querySelector('[data-share-card=local] [data-share-copy-button] button')"), 'global Share panel has the role picker and Copy link');
-  await clickOn(page, buttonNamed('Export'));
-  const row = `document.querySelector('[data-export-row="' + ${JSON.stringify(label)} + '"]:not(:disabled)')`;
-  assert.ok(await page.waitFor(row), label);
-  await page.evaluate(`(${row}).scrollIntoView({block: 'center'})`);
-  await clickOn(page, row, label);
+  await pickExport(page, label);
 }
 
 /**

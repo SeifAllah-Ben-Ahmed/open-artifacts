@@ -203,7 +203,7 @@ const ACT_TEXT: Record<PersonAct, { what: string; panel: string }> = {
   // A media source holds a key and runs a program: the person's to set up, change and test, at every access level.
   'media-sources': { what: 'Setting up, changing or testing a media source (sound, pictures or video), or who makes a kind first', panel: 'do it in the model settings of the home page' },
   // The document leaves this computer for a place the person set up; setting one up takes its keys and a sign-in.
-  send: { what: 'Sending an artifact to another service', panel: 'send it from the Export tab of the artifact’s Share panel' },
+  send: { what: 'Sending an artifact to another service', panel: 'send it from the Export page of the artifact’s Share panel' },
   'send-targets': { what: 'Setting up, changing, testing or signing in to a send target', panel: 'do it in Settings → Send targets on the home page' },
   // A page made with someone else's template contains their HTML. Lifting its limits requires full access.
   'artifact-unrestrict': { what: "Lifting the restriction of a page made with someone else's template", panel: 'read the page, then lift it from the page' },

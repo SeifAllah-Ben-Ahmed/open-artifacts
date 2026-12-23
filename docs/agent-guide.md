@@ -300,7 +300,7 @@ Account, Feishu, Google Docs, or whatever a program of the person's does with it
    or `document`), `ready`, `problem?` and `last?` (what was sent there last). With no target, tell the person where to add
    one: **Settings → Send targets** on the home page.
 2. `args: {to, title?, fields?, tab?, mode?, force?}` sends it. It needs `agentAccess` `sharing` or `full`. In `protected` it answers
-   `not_granted`: open the Export tab with `Artifact {action: "open", url, panel: "export"}`, and the person sends it there.
+   `not_granted`: open the Export page with `Artifact {action: "open", url, panel: "export"}`, and the person sends it there.
    - A title left out is the doc's own. A summary left out is its first words. When the send replaces an earlier one, the
      other fields stay as they were then.
    - `tab` is a tab's id or name; the first tab when left out, `"all"` for the whole doc.

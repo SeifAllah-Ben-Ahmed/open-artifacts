@@ -1,5 +1,5 @@
 // End-to-end test of sending a doc from the pages, in Chrome: Settings → Send targets on the home page, then "Send to" in
-// the Export tab of the doc's own page. A real daemon from source in folders of its own, the built docs type, and the fake
+// the Export page of the doc's own page. A real daemon from source in folders of its own, the built docs type, and the fake
 // services of `lib/fake-send-services.mjs`. Everything is on this computer; no real service, account or key.
 //
 // Two docs: "Pictures" (`lib/docs-rig.mjs`: a photo, a crop, an SVG upload and a chart) and "Words", which has none.
@@ -8,13 +8,13 @@
 //      it is; once allowed the same button says it works. Saved, its row shows the AppSecret's last characters only.
 //  (b) Google Docs and Feishu: saved but not signed in, Feishu's row with the callback address to register. Sign in opens
 //      the service's page; when the browser comes back the row says who is signed in, without a reload.
-//  (c) The Export tab lists the three. WeChat's form has the doc's title and first words; Send makes a draft with the four
+//  (c) The Export page lists the three. WeChat's form has the doc's title and first words; Send makes a draft with the four
 //      pictures as PNG or JPEG, and the panel says it is in the drafts.
 //  (d) Send again updates that draft. With the draft deleted there, the page offers a new one and makes it.
 //  (e) "Words" cannot go without a cover: said at the field. A picture uploaded there is the draft's cover.
 //  (f) Google Docs: a doc is made; changed there meanwhile, it is replaced only after "Send anyway". Feishu gets a Word file.
 //  (g) A reload during a send finds it running, and Cancel ends it with no draft made.
-//  (h) A slide deck has the Export tab without "Send to", and its page reports no error.
+//  (h) A slide deck has the Export page without "Send to", and its page reports no error.
 //  (i) No secret or token in the pages' markup, in any answer they got, or in the daemon's log.
 //
 // Skipped (with the reason) without Chrome or before `npm run build`.
@@ -27,6 +27,7 @@ import { makePictureDoc, startDocsDaemon } from './lib/docs-rig.mjs';
 import { startFakeSendServices } from './lib/fake-send-services.mjs';
 import { png, until } from './lib/http.mjs';
 import { browserOff, removeTmp, repoRoot, skipFor, tmpDir } from './lib/target.mjs';
+import { openExport } from './lib/export-panel.mjs';
 
 const T = { timeout: 120000 };
 const IGNORE = [/favicon\.ico/];
@@ -117,14 +118,12 @@ describe('sending a doc from the pages', { skip: skip() }, () => {
   // ---- the doc's page
   const view = () => ctx.page.evaluate("document.querySelector('[data-send-view]')?.dataset.sendView ?? null");
   const failure = () => ctx.page.evaluate("document.querySelector('[data-send-page] [data-send-error]')?.dataset.sendError ?? null");
-  const exportTab = async (id) => {
+  const exportPage = async (id) => {
     await open(`${ctx.origin}/a/${id}`, `!!document.querySelector(${J(SHARE)})`);
-    await clickOn(SHARE);
-    assert.ok(await ctx.page.waitFor("[...document.querySelectorAll('[data-share-pop] button')].some((button) => button.textContent.trim() === 'Export')", 8000), 'the panel has no Export tab');
-    await ctx.page.evaluate("[...document.querySelectorAll('[data-share-pop] button')].find((button) => button.textContent.trim() === 'Export').click()");
+    await openExport(ctx.page);
   };
   const openTarget = async (id, name) => {
-    await exportTab(id);
+    await exportPage(id);
     await clickOn(`[data-send-row=${name}]`);
     assert.ok(await has('[data-send-view]'), 'the target has no page');
   };
@@ -221,8 +220,8 @@ describe('sending a doc from the pages', { skip: skip() }, () => {
 
   it('sends a doc with its pictures to the drafts', T, async () => {
     const { wechat } = ctx.services;
-    await exportTab(ctx.pictures);
-    assert.ok(await has('[data-send-group]'), 'the Export tab has no Send to');
+    await exportPage(ctx.pictures);
+    assert.ok(await has('[data-send-group]'), 'the Export page has no Send to');
     assert.deepEqual(await ctx.page.evaluate("[...document.querySelectorAll('[data-send-row]')].map((row) => row.dataset.sendRow)"), ['wechat', 'google', 'feishu']);
     await clickOn('[data-send-row=wechat]');
     assert.ok(await has('[data-send-view=form] [data-send-field=title]'), 'no form');
@@ -323,9 +322,7 @@ describe('sending a doc from the pages', { skip: skip() }, () => {
     await ctx.page.close();
     // Here a refused request counts: opening Export on what cannot be sent is not an error.
     ctx.page = await ctx.browser.load(`${ctx.origin}/a/${ctx.deck}`, { ready: `!!document.querySelector(${J(SHARE)})`, ignore: IGNORE, beforeLoad: KEEP_ANSWERS });
-    await clickOn(SHARE);
-    assert.ok(await ctx.page.waitFor("[...document.querySelectorAll('[data-share-pop] button')].some((button) => button.textContent.trim() === 'Export')", 8000));
-    await ctx.page.evaluate("[...document.querySelectorAll('[data-share-pop] button')].find((button) => button.textContent.trim() === 'Export').click()");
+    await openExport(ctx.page);
     assert.ok(await ctx.page.waitFor("(window.__answers ?? []).some((answer) => answer.includes('\"unsupported\"'))", 15000), 'the page did not ask');
     assert.equal(await ctx.page.evaluate("!!document.querySelector('[data-send-group]')"), false);
     assert.deepEqual(ctx.page.problems, []);

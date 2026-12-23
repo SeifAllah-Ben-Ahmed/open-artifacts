@@ -2775,7 +2775,7 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
         return sendJson(res, 200, await sharing.change(id, change));
       }
       case 'archive': {
-        // `GET|HEAD ?id=`: the whole folder as a zip, for the Shell's Export tab (through the daemon).
+        // `GET|HEAD ?id=`: the whole folder as a zip, for the Shell's Export page (through the daemon).
         const id = requestUrl(req).searchParams.get('id');
         const artifact = id ? byId.get(id) : undefined;
         if (!artifact) throw new HttpError(404, 'not_found', 'This artifact is not open here: open it first.');

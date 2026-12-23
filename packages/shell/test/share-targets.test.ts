@@ -20,6 +20,7 @@ import {
   lingeringLines,
   liveSync,
   manageMode,
+  panelLink,
   sharesNow,
   sharePlaces,
   sharesRouteMissing,
@@ -213,6 +214,26 @@ describe('links', () => {
     const sharing = network({ cloud: { access: 'link' } as ShareView['cloud'] });
     const lines = linkLines(card(site('team', { caps: liveCaps }), { target: liveTarget('team'), manage: 'here', sharing }), 'live');
     assert.deepEqual(lines.map((l) => [l.role, l.toggle, l.copy]), [['editor', true, false], ['commenter', true, false], ['viewer', true, true]]);
+  });
+});
+
+describe('the title row’s Copy link', () => {
+  const HERE = 'http://127.0.0.1:4100/a/art_1';
+  const shared = network({ lan: true });
+
+  it('is this computer’s address while the artifact is shared nowhere', () => {
+    assert.deepEqual(panelLink([card(site('local')), card(site('official', { caps: snapshotCaps }))], HERE), { site: null, url: HERE, which: 'page', line: 'onlyHereLink' });
+    const syncOnly = card(site('team', { caps: liveCaps }), { target: liveTarget('team', { shared: false }) });
+    assert.equal(panelLink([syncOnly], HERE).site, null, 'a private copy is not a share');
+  });
+
+  it('is a site’s link before this network’s', () => {
+    const local = card(site('local'), { local: shared, target: liveTarget('local') });
+    const team = card(site('team', { caps: snapshotCaps }), { target: snapshotTarget('team') });
+    assert.equal(panelLink([local, team], HERE).site, 'team');
+    const alone = panelLink([local], HERE);
+    assert.equal(alone.site, 'local');
+    assert.notEqual(alone.url, HERE);
   });
 });
 

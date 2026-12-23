@@ -1,7 +1,7 @@
 /**
  * The bridge to an Open Artifacts Shell framing this page: the editor
  * reports its agent status and export formats, runs the exports the Shell's
- * Export tab asks for, and tells the Shell it applies file changes itself
+ * Export page asks for, and tells the Shell it applies file changes itself
  * (so the Shell never reloads the frame under the viewer).
  */
 
@@ -23,7 +23,7 @@ import { gotoPart, isPartView, onPartPlace, partPlace } from './part-view.ts';
 /** A page action the artifact menu lists. */
 type ChromeAction = NonNullable<ChromeReport['actions']>[number];
 
-/** What the Export tab (or, without a Shell, the focused view's Export menu) depends on now. */
+/** What the Export page (or, without a Shell, the focused view's Export menu) depends on now. */
 export function exportScene(): ExportScene {
   const view = useView.getState();
   const { boards } = useDocument.getState().canvas;

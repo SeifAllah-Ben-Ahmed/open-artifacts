@@ -1,5 +1,5 @@
 /**
- * Settings → Send targets: the services a doc can be sent to from its Export tab. One row per target (its service, how
+ * Settings → Send targets: the services a doc can be sent to from its Export page. One row per target (its service, how
  * it stands, its secrets by their last four characters or their variable, the callback address to register while it is
  * not signed in), with Sign in or out, Test, Edit and Remove; and the add-a-target steps: first where to (a service, or
  * a program of the person's own), then its settings, drawn from what the service asks for, with where its keys are
@@ -51,12 +51,16 @@ import {
 import { SettingsButton, SettingsGroup, SettingsNote, SettingsRow, SettingsSelect } from './primitives.tsx';
 import { CopyBlock, errorCode, errorText, Loading, useRead, useSettings } from './shared.tsx';
 import { Field } from './SourceForm.tsx';
+import { ServiceLogo } from '../service-logo.tsx';
 
-/** The section: reads `send.list`, and again when the library changes (a sign-in that ended tells so). */
-export function SendTargetsSection() {
+/**
+ * The section: reads `send.list`, and again when the library changes (a sign-in that ended tells so). With `start`, a
+ * service's id, it opens on the steps that add a target there.
+ */
+export function SendTargetsSection({ start }: { start?: string | undefined }) {
   const { t } = useSettings();
   const list = useRead<SendListResponse>('send.list');
-  if (list.data) return <SendTargetsView list={list.data} reload={list.again} loadError={list.error} />;
+  if (list.data) return <SendTargetsView key={start} list={list.data} reload={list.again} loadError={list.error} start={start} />;
   if (!list.error) return <Loading t={t} />;
   return <SettingsNote tone="danger">{t('sendCouldNotLoad', { error: list.error })}</SettingsNote>;
 }
@@ -68,14 +72,16 @@ export interface SendTargetsViewProps {
   reload(): void;
   /** Why the last read again failed ('' when it did not): the list shown is the one before. */
   loadError?: string;
+  /** The service the steps open on, when they are to be open at first. */
+  start?: string | undefined;
 }
 
 /** The targets, the steps and the removal's question. */
-export function SendTargetsView({ list, reload, loadError = '' }: SendTargetsViewProps) {
+export function SendTargetsView({ list, reload, loadError = '', start }: SendTargetsViewProps) {
   const { api, t } = useSettings();
   const calls = sendActions(api);
   // `''`: adding one; a name: changing that target.
-  const [steps, setSteps] = useState<string | null>(null);
+  const [steps, setSteps] = useState<string | null>(list.providers.some((service) => service.id === start) ? '' : null);
   const [removing, setRemoving] = useState<SendTargetView | null>(null);
   const [error, setError] = useState('');
   const root = useRef<HTMLDivElement>(null);
@@ -111,7 +117,7 @@ export function SendTargetsView({ list, reload, loadError = '' }: SendTargetsVie
         )}
         {adding ? (
           <div className="oa-set-row">
-            <SendTargetForm list={list} editing={null} onDone={close} />
+            <SendTargetForm list={list} editing={null} service={start} onDone={close} />
           </div>
         ) : (
           <SettingsRow hint={list.targets.length ? undefined : t('sendNone')}>
@@ -196,6 +202,7 @@ export function SendTargetRow({ target, list, reload, onEdit, onRemove }: { targ
       data-state={state.state}
       label={
         <>
+          <ServiceLogo service={target.provider} size={18} />
           {title}
           {target.name !== title && <span className="oa-set-muted"> {target.name}</span>}
         </>
@@ -305,16 +312,18 @@ export interface SendTargetFormProps {
   list: SendListResponse;
   /** A saved target to change instead of adding one: its name stays, and so do its secrets unless others are given. */
   editing: SendTargetView | null;
+  /** The service picked at first, instead of the first one. */
+  service?: string | undefined;
   onDone(saved: boolean): void;
 }
 
 /** The add-a-target steps; changing a saved target starts at the second. Enter in a field goes on, or saves. */
-export function SendTargetForm({ list, editing, onDone }: SendTargetFormProps) {
+export function SendTargetForm({ list, editing, service, onDone }: SendTargetFormProps) {
   const { api, t } = useSettings();
   const calls = sendActions(api);
   const { providers } = list;
   const taken = list.targets.map((target) => target.name);
-  const [draft, setDraft] = useState<SendTargetDraft>(() => (editing ? sendDraftOfView(editing, providers) : newSendDraft(list)));
+  const [draft, setDraft] = useState<SendTargetDraft>(() => (editing ? sendDraftOfView(editing, providers) : newSendDraft(list, service)));
   const [step, setStep] = useState<1 | 2>(editing ? 2 : 1);
   // A name the person typed stays; else it follows the service.
   const [named, setNamed] = useState(!!editing);

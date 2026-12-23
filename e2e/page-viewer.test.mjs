@@ -22,6 +22,7 @@ import { after, before, describe, it } from 'node:test';
 import { findChrome, launch } from './lib/browser.mjs';
 import { clickOn } from './lib/host-page.mjs';
 import { browserOff, removeTmp, repoRoot, tmpDir } from './lib/target.mjs';
+import { pickExport } from './lib/export-panel.mjs';
 
 const T = { timeout: 90000 };
 /** As `OFFER_TRANSLATE` in packages/shell/src/shell/translate.ts: Translate is hidden for now. */
@@ -235,13 +236,7 @@ describe("the frame, for the person viewing a page", { skip: skip() }, () => {
 
   it('Export > PDF lays the page out as on paper, prints the frame at its full height, then puts the page back', T, async () => {
     await inShell('(window.print = () => { window.__printed = `printed, marked: ${!!document.querySelector("#stage iframe[data-printing]")}`; }, true)');
-    await ctx.page.evaluate(`document.querySelector('header button[aria-label="Share"]').click()`);
-    const exportTab = `[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Export')`;
-    assert.ok(await ctx.page.waitFor(exportTab, 4000), await ctx.page.evaluate('document.body.innerText'));
-    await ctx.page.evaluate(exportTab + '.click()');
-    const row = `[...document.querySelectorAll('[data-export-row]')].find(el => el.dataset.exportRow === 'PDF')`;
-    assert.ok(await ctx.page.waitFor(row, 8000), await ctx.page.evaluate('document.body.innerText'));
-    await ctx.page.evaluate(row + '.click()');
+    await pickExport(ctx.page, 'PDF');
     assert.equal(await until('window.__printed', 15000, inShell), 'printed, marked: true', 'the frame\'s shell printed the page\'s frame');
     assert.match(String(await inShell('[...document.querySelectorAll("style")].map(s => s.textContent).join("")')), /@media print\{[^]*iframe\[data-printing\]\{[^}]*height:\d+px!important/);
     // Laid out as on paper: its print rule holds, its scroll box shows everything, and its break starts a sheet.

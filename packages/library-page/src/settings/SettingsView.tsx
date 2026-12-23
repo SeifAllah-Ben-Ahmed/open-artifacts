@@ -59,7 +59,7 @@ interface Resolved {
   label: string;
   icon: ReactNode;
   description: string;
-  render(): ReactNode;
+  render(start?: string): ReactNode;
 }
 
 function resolve(entry: SettingsSectionEntry, t: Translate, canCreate: boolean, browserKeys: boolean, gallery: boolean, languages: boolean): Resolved | null {
@@ -68,12 +68,12 @@ function resolve(entry: SettingsSectionEntry, t: Translate, canCreate: boolean, 
   // Only a host that keeps a choice of language has that section. Send targets are this computer's: a site's page
   // (keys kept in this browser) has none.
   if (!shared || (entry === 'language' && !languages) || (entry === 'send' && browserKeys)) return null;
-  const render = (): ReactNode => {
+  const render = (start?: string): ReactNode => {
     switch (entry) {
       case 'sharing':
         return <SharingSection />;
       case 'send':
-        return <SendTargetsSection />;
+        return <SendTargetsSection start={start} />;
       case 'models':
         return <ModelsSection />;
       case 'access':
@@ -120,10 +120,13 @@ export interface SettingsViewProps {
   gallery?: boolean;
 }
 
-/** The view. It shows the store's section (`settings`), the first one when that names none of them. */
+/**
+ * The view. It shows the store's section (`settings`), the first one when that names none of them. After a `/`, a
+ * section may be told where to start: `send/<service>` opens the steps that set up a target there.
+ */
 export function SettingsView({ sections = DEFAULT_SETTINGS_SECTIONS, canCreate, gallery = false }: SettingsViewProps) {
   const { t, settings } = usePageEnv();
-  const at = usePage((s) => s.settings);
+  const [at, start] = usePage((s) => s.settings ?? '').split('/');
   const openSettings = usePage((s) => s.openSettings);
   const entries = sections.map((entry) => resolve(entry, t, canCreate, !!settings?.browserKeys, gallery, !!settings?.language)).filter((entry): entry is Resolved => entry !== null);
   const current = entries.find((entry) => entry.id === at) ?? entries[0];
@@ -176,7 +179,7 @@ export function SettingsView({ sections = DEFAULT_SETTINGS_SECTIONS, canCreate, 
               {current.description && <p>{current.description}</p>}
             </header>
             <SectionBoundary key={current.id} t={t}>
-              {current.render()}
+              {current.render(start)}
             </SectionBoundary>
           </section>
         )}

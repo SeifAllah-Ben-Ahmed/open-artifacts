@@ -1360,7 +1360,7 @@ export const SETTINGS_EN: Record<SettingsKey, string> = {
   mediaBaseUrlBad: 'The address must start with http:// or https://.',
   // Settings → Send targets: the services a doc is sent to; the Shell’s "Send to" says a failure in the same words.
   settingsSend: 'Send targets',
-  settingsSendSub: 'Where a doc can be sent from its Export tab: a WeChat Official Account, Feishu, Google Docs, or a program of your own. The keys stay on this computer.',
+  settingsSendSub: 'Where a doc can be sent from its Export page: a WeChat Official Account, Feishu, Google Docs, or a program of your own. The keys stay on this computer.',
   sendCouldNotLoad: 'Could not read the send targets: {error}',
   sendNone: 'No send targets yet.',
   sendAdd: 'Add a target',
@@ -1387,7 +1387,7 @@ export const SETTINGS_EN: Record<SettingsKey, string> = {
   sendProgramSettingsHint: 'Optional. One name=value a line. Not for keys.',
   sendProgramSettingsBad: 'This line is not name=value: {line}',
   sendLabel: 'What to call it',
-  sendLabelHint: 'Optional. The account’s name, say: the Export tab shows it.',
+  sendLabelHint: 'Optional. The account’s name, say: the Export page shows it.',
   sendNameHint: 'Letters, digits, dot, dash or underscore. Agents and the command line use it.',
   sendSettingApiBase: 'API address (optional)',
   sendSettingApiBaseHint: 'Only for a proxy of your own with a fixed IP address.',

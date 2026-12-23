@@ -186,6 +186,8 @@ describe('the add-a-target steps', () => {
     assert.equal(draft.service, 'wechat');
     assert.equal(draft.name, 'wechat');
     assert.equal(newSendDraft({ targets: [target('wechat')], providers: SEND_PROVIDERS }).name, 'wechat-2');
+    assert.deepEqual([newSendDraft(LIST, 'google').service, newSendDraft(LIST, 'google').name], ['google', 'google-2']);
+    assert.equal(newSendDraft(LIST, 'fax').service, 'wechat', 'a service there is none of');
     assert.deepEqual(withSendService(draft, 'feishu', SEND_PROVIDERS).settings, { region: 'feishu' });
     assert.equal(sendDefaultName(SEND_PROGRAM, []), 'my-program');
   });

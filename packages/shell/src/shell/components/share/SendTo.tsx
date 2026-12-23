@@ -1,14 +1,15 @@
 /**
- * "Send to" in the Export tab: a row for each place this artifact can be sent to (Settings → Send targets), and the
- * page a row opens in the panel, in the tabs' place: the form, then how far the send is, then what it made. What it
- * shows is decided in `send.ts`; the form and the send are in the store, so closing the panel loses neither.
+ * "Send to" on the Export page: a row for each place this artifact can be sent to (Settings → Send targets), the
+ * services to connect (on the page with the rest), and the page a row opens in the panel: the form, then how far the send
+ * is, then what it made. What it shows is decided in `send.ts`; the form and the send are in the store, so closing the panel loses neither.
  */
 
 import type { SendError, SendField, SendRun, SendTargetView } from '@openartifactsai/protocol';
-import { sendLength } from '@openartifactsai/protocol';
-import { sendCallbackOf, sendErrorDetail, sendErrorSetting, sendErrorWords, sendIpWhere, sendTargetKind, sendTargetState, sendTargetTitle, sendText } from '@openartifactsai/library-page/settings';
+import { SEND_PROVIDERS, sendLength } from '@openartifactsai/protocol';
+import { ServiceLogo } from '@openartifactsai/library-page';
+import { sendCallbackOf, sendErrorDetail, sendErrorSetting, sendErrorWords, sendIpWhere, sendServiceName, sendTargetKind, sendTargetState, sendTargetTitle, sendText } from '@openartifactsai/library-page/settings';
 import { Button, IconButton, SwitchInput, TextArea, TextInput, cn } from '@openartifactsai/ui';
-import { ArrowLeft, Check, ChevronRight, CircleCheck, Copy, ExternalLink, FileText, ImagePlus, LoaderCircle, Newspaper, Plus, Send, SquareTerminal, TriangleAlert, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, CircleCheck, Copy, ExternalLink, FileText, ImagePlus, LoaderCircle, Newspaper, Plus, Send, SquareTerminal, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '../../../lib/api.ts';
 import { ago, copyText } from '../../../lib/format.ts';
@@ -17,20 +18,22 @@ import { openExternal } from '../../bridge.ts';
 import { cancelSend, changeSend, leaveSendPage, openSendPage, openSendSettings, sendAsNew, signInSend, startSend, uploadSendPicture } from '../../send-actions.ts';
 import { canUpdate, docTabs, errorField, fieldWords, formPart, lookAt, noteGroups, partsOf, remediesOf, resultLink, resultWords, sendView, shownRun, stepShare, stepWords, type SendForm, type SendPart, type SendRemedy, type SendState, type Words } from '../../send.ts';
 import { useBoot, useShell } from '../../store.ts';
+import { PanelLine, PanelRow, RowGroup } from './PanelRows.tsx';
 
 const said = (words: Words): string => ('key' in words ? t(words.key) : words.text);
 const titleOf = (target: SendTargetView): string => sendText(sendTargetTitle(target), t);
 
-/** A place's mark: a doc for a service that makes one, a paper for one that takes articles, a terminal for a program. */
+/** A place's mark: the service's logo, or a terminal for a program. */
 function TargetIcon({ target }: { target: SendTargetView }) {
-  const Icon = target.provider === undefined ? SquareTerminal : target.format === 'article' ? Newspaper : FileText;
-  return <Icon className="size-[18px]" />;
+  return target.provider === undefined ? <SquareTerminal className="size-[18px]" /> : <ServiceIcon service={target.provider} article={target.format === 'article'} />;
 }
 
-// ---- the group in the Export tab ------------------------------------------------------------------------------------
+function ServiceIcon({ service, article }: { service: string; article: boolean }) {
+  const Icon = article ? Newspaper : FileText;
+  return <ServiceLogo service={service} fallback={<Icon className="size-[18px]" />} />;
+}
 
-const ROW_CLASS = 'flex w-full items-center gap-3 rounded-[10px] px-2 py-1.5 text-left outline-none hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-accent';
-const TILE_CLASS = 'grid size-9 shrink-0 place-items-center rounded-[10px] border border-line';
+// ---- the rows of the Export page and the one behind it -------------------------------------------------------------
 
 /** The line under a target's name: the send that runs, what is missing, the last send, or what it is. */
 function rowLine(send: SendState, target: SendTargetView): { text: string; tone?: 'warning' } {
@@ -45,10 +48,9 @@ function rowLine(send: SendState, target: SendTargetView): { text: string; tone?
   return { text: kind === titleOf(target) ? (target.leaves === 'draft' ? t('sendOutToDrafts') : '') : kind };
 }
 
-/** The group under the file formats; nothing for a type that cannot be sent. */
-export function SendGroup() {
+/** The places set up for this artifact, each opening its page. */
+export function SendRows() {
   const send = useShell((state) => state.send);
-  const heading = useId();
   const list = useRef<HTMLDivElement>(null);
   const { targets, left } = send;
   // Back from a target's page: its row has the keyboard again.
@@ -57,47 +59,63 @@ export function SendGroup() {
     [...(list.current?.querySelectorAll<HTMLElement>('[data-send-row]') ?? [])].find((row) => row.dataset.sendRow === left)?.focus();
     useShell.getState().updateSend((state) => (state.left === null ? state : { ...state, left: null }));
   }, [left]);
-  if (!targets) return null;
   return (
-    <section aria-labelledby={heading} data-send-group="" className="mt-3 border-t border-line pt-3">
-      <h3 id={heading} className="m-0 text-[13px] font-normal text-fg-muted">
-        {t('sendOutGroup')}
-      </h3>
-      <div ref={list} className="-mx-2 mt-1">
-        {targets.map((target) => {
-          const line = rowLine(send, target);
-          const running = send.runs[target.name]?.state === 'running';
-          return (
-            <button key={target.name} type="button" data-send-row={target.name} className={ROW_CLASS} onClick={() => openSendPage(target.name)}>
-              <span className={TILE_CLASS}>{running ? <LoaderCircle className="size-[18px] animate-spin" /> : <TargetIcon target={target} />}</span>
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span dir="auto" className="truncate">
-                  {titleOf(target)}
-                </span>
-                {line.text ? <span className={cn('text-xs', line.tone === 'warning' ? 'text-warning' : 'text-fg-muted')}>{line.text}</span> : null}
+    <div ref={list}>
+      {targets?.map((target) => {
+        const line = rowLine(send, target);
+        const running = send.runs[target.name]?.state === 'running';
+        return (
+          <PanelRow
+            key={target.name}
+            icon={running ? <LoaderCircle className="size-[18px] animate-spin" /> : <TargetIcon target={target} />}
+            trailing={<ChevronRight className="size-[18px] shrink-0 text-fg-muted rtl:rotate-180" />}
+            data-send-row={target.name}
+            onClick={() => openSendPage(target.name)}
+          >
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span dir="auto" className="truncate">
+                {titleOf(target)}
               </span>
-              <ChevronRight className="size-4 shrink-0 text-fg-muted" />
-            </button>
-          );
-        })}
-        <button type="button" data-send-add="" className={ROW_CLASS} onClick={openSendSettings}>
-          <span className={cn(TILE_CLASS, 'border-dashed')}>
-            <Plus className="size-[18px]" />
-          </span>
-          <span className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate">{t('sendOutAdd')}</span>
-            {targets.length ? null : <span className="text-xs text-fg-muted">{t('sendOutAddHint')}</span>}
-          </span>
-          <ExternalLink className="size-4 shrink-0 text-fg-muted" />
-        </button>
-      </div>
-    </section>
+              {line.text ? <span className={cn('text-xs', line.tone === 'warning' ? 'text-warning' : 'text-fg-muted')}>{line.text}</span> : null}
+            </span>
+          </PanelRow>
+        );
+      })}
+    </div>
+  );
+}
+
+/** The services no target goes to yet, each with Connect; then a target of any kind, a program of the person's too. */
+export function ConnectGroup({ targets }: { targets: readonly SendTargetView[] }) {
+  const heading = useId();
+  return (
+    <RowGroup id={heading} label={t('exportConnect')} data-send-connect="">
+      {SEND_PROVIDERS.filter((service) => !targets.some((target) => target.provider === service.id)).map((service) => {
+        const name = sendText(sendServiceName(service), t);
+        return (
+          <PanelLine
+            key={service.id}
+            icon={<ServiceIcon service={service.id} article={service.format === 'article'} />}
+            action={
+              <Button variant="soft" data-send-connect-to={service.id} aria-label={t('exportConnectTo', { service: name })} onClick={() => openSendSettings(service.id)}>
+                {t('exportConnectButton')}
+              </Button>
+            }
+          >
+            {name}
+          </PanelLine>
+        );
+      })}
+      <PanelRow dashed icon={<Plus className="size-[18px]" />} trailing={<ExternalLink className="size-4 shrink-0 text-fg-muted" />} data-send-add="" onClick={() => openSendSettings()}>
+        <span className="min-w-0 flex-1 truncate">{t('sendOutAdd')}</span>
+      </PanelRow>
+    </RowGroup>
   );
 }
 
 // ---- a target's page ------------------------------------------------------------------------------------------------
 
-/** The page of the target `target`, in the tabs' place. */
+/** The page of the target `target`, in the Export page's place. */
 export function SendPage({ target, onClose }: { target: SendTargetView; onClose: () => void }) {
   const send = useShell((state) => state.send);
   const page = useRef<HTMLDivElement>(null);
@@ -118,7 +136,7 @@ export function SendPage({ target, onClose }: { target: SendTargetView; onClose:
   return (
     <div ref={page} data-send-page={target.name} data-send-view={view}>
       <div className="mb-1.5 flex items-center gap-3">
-        <IconButton label={t('detailsBack')} icon={<ArrowLeft className="size-[18px]" />} size="lg" className="-ml-2" data-send-back="" onClick={leaveSendPage} />
+        <IconButton label={t('detailsBack')} icon={<ChevronLeft className="size-[18px] rtl:rotate-180" />} size="lg" className="-ml-2" data-send-back="" onClick={leaveSendPage} />
         <h2 ref={heading} tabIndex={-1} className="m-0 min-w-0 flex-1 truncate text-[17px] font-semibold tracking-[-0.01em] outline-none">
           {t('sendOutTitle', { target: title })}
         </h2>
@@ -173,7 +191,7 @@ function Blocked({ target, title, words, signIn, error }: { target: SendTargetVi
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
           {signIn ? <SignIn target={target} primary /> : null}
-          <Button size="lg" variant={signIn ? 'secondary' : 'primary'} data-send-settings="" onClick={openSendSettings}>
+          <Button size="lg" variant={signIn ? 'secondary' : 'primary'} data-send-settings="" onClick={() => openSendSettings()}>
             {t('sendOutSettings')}
           </Button>
         </div>
@@ -222,7 +240,7 @@ function Failure({ error, target, title, remedies = true }: { error: SendError; 
         return <SignIn key={remedy} target={target} primary={first} />;
       case 'settings':
         return (
-          <Button key={remedy} size="lg" variant={variant} data-send-settings="" onClick={openSendSettings}>
+          <Button key={remedy} size="lg" variant={variant} data-send-settings="" onClick={() => openSendSettings()}>
             {t('sendOutSettings')}
           </Button>
         );

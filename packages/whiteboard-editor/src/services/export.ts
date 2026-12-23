@@ -2,7 +2,7 @@
  * Downloads of the whole board: a PNG picture, an animated GIF and an MP4
  * video (while the board has flowing arrows) and the board file (JSON).
  *
- * The Shell's Share panel lists these formats in its Export tab. The board
+ * The Shell's Share panel lists these formats on its Export page. The board
  * reports availability and progress, and saves the requested file through
  * the host's downloads capability or a browser download. While it works it
  * shows an `Exporting …` notice; a file the host saved (no download shows in

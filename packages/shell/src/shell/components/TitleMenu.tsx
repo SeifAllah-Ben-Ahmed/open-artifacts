@@ -57,7 +57,7 @@ import {
 import { mayEdit, ownsOnSite, pageSiteName } from '../../lib/cloud.ts';
 import { useAgentName, useCanOpenSession, useCloud, useOwner, useRole, useTitle } from '../hooks.ts';
 import { actionLabel, whyText } from '../labels.ts';
-import { actionOf, hasExportTab, menuActions, offersBrowser, offersSwitch, switchPool } from '../model.ts';
+import { actionOf, hasExportPage, menuActions, offersBrowser, offersSwitch, switchPool } from '../model.ts';
 import { exportAllowed, useBoot, useShell } from '../store.ts';
 import { modelsServed } from '../../lib/models-backend.ts';
 import { manageUrl } from '../../lib/web-share.ts';
@@ -329,7 +329,7 @@ export function TitleMenu() {
         <MenuItem icon={<Share className="size-3.5" />} onSelect={() => store.openShare('share')}>
           {t('share')}
         </MenuItem>
-        {canExport ? <MenuItem icon={<Download className="size-3.5" />} disabled={!hasExportTab(report)} onSelect={() => store.openShare('export')}>
+        {canExport ? <MenuItem icon={<Download className="size-3.5" />} disabled={!hasExportPage(report)} onSelect={() => store.openShare('export')}>
           {t('export')}
         </MenuItem> : null}
         {modelsHere ? (

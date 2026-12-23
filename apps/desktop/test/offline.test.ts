@@ -33,8 +33,8 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
 import { launchApp, library } from './lib/app.ts';
-import { buttonNamed } from './lib/cdp.ts';
 import { editorFrame, TYPES } from './lib/editing.ts';
+import { pickExport } from './lib/export-panel.ts';
 import { cleanEnv, closeHttpServer, daemonState, electronBinary, freePort, leftovers, makeProfile, processes, stopDaemon, treeOf, until } from './lib/env.ts';
 
 const T = { timeout: 240_000 };
@@ -181,9 +181,7 @@ describe('offline: each type works with no network', () => {
         const downloads = join(profile.home, 'Downloads');
         const files = () => (existsSync(downloads) ? readdirSync(downloads) : []);
         const before = files();
-        await view.clickOn(how.share === 'Share' ? "document.querySelector('button[aria-label=Share]')" : buttonNamed('Artifact options'));
-        await view.clickOn(buttonNamed('Export'));
-        await view.clickOn(`document.querySelector('[data-export-row="${how.export.row}"]:not([disabled])')`, { timeoutMs: 15_000 });
+        await pickExport(view, how.export.row, { from: how.share });
         let name: string | null | undefined = null;
         await until(() => (name = files().find((f) => !before.includes(f) && f.endsWith(how.export.ext))), 60_000);
         assert.ok(name, `no ${how.export.ext} exported: ${files().join(', ')}\n${app.lines.slice(-15).join('\n')}`);
@@ -245,9 +243,7 @@ describe('offline: each type works with no network', () => {
       const files = () => (existsSync(downloads) ? readdirSync(downloads) : []);
       const before = files();
       const row = 'PowerPoint · Current fonts';
-      await view.clickOn(buttonNamed('Artifact options'));
-      await view.clickOn(buttonNamed('Export'));
-      await view.clickOn(`document.querySelector('[data-export-row="${row}"]:not([disabled])')`, { timeoutMs: 15_000 });
+      await pickExport(view, row);
       let name: string | null | undefined = null;
       await until(() => (name = files().find((f) => !before.includes(f) && f.endsWith('.pptx'))), 90_000);
       if (name) {

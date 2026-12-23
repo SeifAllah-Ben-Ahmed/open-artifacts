@@ -1,97 +1,71 @@
 /**
- * The Share button and its panel, laid out like share dialog: a popover with a caret under the button.
+ * The Share button and its panel: a popover with a caret under the button, on one of a few pages. The pages behind the
+ * first have Back in their title row.
  *
- * - **Share**: on this computer, one card per site the artifact can be shared to (./share/ShareTargets.tsx): this
+ * - **The first page**: who the artifact is shared with. The title row has the artifact's title, Copy link on this
+ *   computer (`panelLink`), and, for those who may change them, Edit details (./ShareDetails.tsx), a page of its own.
+ *   Below it, on this computer, one card per site the artifact can be shared to (./share/ShareTargets.tsx): this
  *   network first, then the official site, then the sites added here, each with the same blocks. On a site's own
  *   Shell, that site's sharing (./share/CloudShareTab.tsx). On a type server's own Shell, this network's sharing. A
  *   daemon from before sites gets its older sections (./share/legacy.tsx).
- * - **Export**: "send a link instead", the page's formats (`formats`, run
- *   with `export_format`) or a v1 page's downloads (`chrome_exports`), and
- *   last the whole folder as a zip (`artifact.archive`). Under them, on this computer, "Send to" (./share/SendTo.tsx):
- *   the places a doc can be sent to, each with a page of its own in the tabs' place.
- *
- * Above the tabs, for those who may change them, the details card: the artifact's thumbnail and title, and Edit details
- * (./ShareDetails.tsx), which takes the tabs' place while it is open.
+ *   The panel's foot opens the next two.
+ * - **Export** and the page behind it with the rest (./share/ExportPages.tsx): the page's formats (`formats`, run with
+ *   `export_format`) or a v1 page's downloads (`chrome_exports`), last the whole folder as a zip (`artifact.archive`),
+ *   and on this computer the places a doc can be sent to, each with a page of its own (./share/SendTo.tsx).
+ * - **Turn into** (./share/TurnInto.tsx), on this computer: asks the agent for the same content as another type.
  *
  * On a site's own Shell, the title row has a gear for the owner (and a site admin): the sharing settings
- * (./share/CloudShareTab.tsx's `CloudSettings`) on a page of their own, with Back, in the tabs' place. On this
+ * (./share/CloudShareTab.tsx's `CloudSettings`) on a page of their own, with Back. On this
  * computer, an open site card has its own gear in its row: that card's settings (./share/CardSettings.tsx), on such a
  * page too.
  *
  * The Share button carries one mark: how many places the artifact is shared in, listed in its tooltip.
  *
  * Escape closes the confirm box (or a share's confirmation), then an open menu, then Edit details, the settings or a
- * place's page, then the panel.
+ * place's page (back to the page before), then the panel.
  */
 
 import { Popover as BasePopover } from '@base-ui/react/popover';
-import type { HostDestination } from '@openartifactsai/protocol';
-import { ArrowLeft, ChevronRight, Code, Copy, Download, File, FileText, Folder, Image, Presentation, Settings, Share2, TriangleAlert, Users, Video, X } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Button, IconButton, Segmented, toast } from '@openartifactsai/ui';
-import { formatKind, type FormatKind } from '../../lib/format.ts';
+import { LOCAL_SITE } from '@openartifactsai/protocol';
+import { Check, Download, Files, Link, Lock, Settings, Share2, TriangleAlert } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Button, IconButton } from '@openartifactsai/ui';
 import { copyPlan } from '../../lib/share-link.ts';
 import { t } from '../../lib/i18n.ts';
-import { cardSettingsOffered, sharePlaces, siteName, type SharePlace } from '../../lib/share-targets.ts';
-import { command, exportFormat, requestExports } from '../bridge.ts';
+import { cardSettingsOffered, panelLink, sharePlaces, siteName, type SharePlace } from '../../lib/share-targets.ts';
+import { command, requestExports } from '../bridge.ts';
 import {
   checkWebShare,
-  cloudMayExport,
   closeWebShareConfirm,
   copyShareLink,
-  downloadArchive,
   publishPanelClosed,
   refreshRemotes,
   refreshShare,
   refreshWebShare,
-  sendToDestination,
   shellLink,
   webSharePanelClosed,
 } from '../actions.ts';
-import { useAgentName, useTitle } from '../hooks.ts';
-import { closeCardSettings, closeShareConfirm, refreshShares, refreshSitesOnce, sharesOffered, sharingPanelClosed } from '../share-actions.ts';
-import { DetailsCard, DetailsEditor, useDetailsRights } from './ShareDetails.tsx';
-import { whyText } from '../labels.ts';
-import { exportEntries, hasExportTab, isShared, offersArchive } from '../model.ts';
+import { useMayAsk, useTitle } from '../hooks.ts';
+import { closeCardSettings, closeShareConfirm, copyNetworkLink, copySiteLink, refreshShares, refreshSitesOnce, sharesOffered, sharingPanelClosed } from '../share-actions.ts';
+import { DetailsButton, DetailsEditor, useDetailsRights } from './ShareDetails.tsx';
+import { hasExportPage, isShared, offersArchive } from '../model.ts';
 import { leaveSendPage, loadSend } from '../send-actions.ts';
 import { maySend, targetOf } from '../send.ts';
-import { exportAllowed, useBoot, useShell } from '../store.ts';
+import { exportAllowed, isExportPage, useBoot, useShell, type SharePage } from '../store.ts';
 import { CardSettings } from './share/CardSettings.tsx';
 import { CloudSettings, CloudShareTab, hasCloudSettings } from './share/CloudShareTab.tsx';
+import { ExportPage, MorePage, moreTitle } from './share/ExportPages.tsx';
 import { LanSharing, OlderShareTab } from './share/legacy.tsx';
 import { LinkCopy } from './share/blocks/Links.tsx';
+import { PanelHeader, StepRow } from './share/PanelRows.tsx';
 import { AskBox, CopyButton, LayersContext, ROLE_NAME, type AskSpec, type Layers } from './share/parts.tsx';
-import { SendGroup, SendPage } from './share/SendTo.tsx';
+import { SendPage } from './share/SendTo.tsx';
 import { ShareTargets } from './share/ShareTargets.tsx';
+import { TurnPage } from './share/TurnInto.tsx';
 
-/** A coloured file tile. */
-function FileTile({ color, text, size, y }: { color: string; text: string; size: number; y: number }) {
-  return (
-    <svg viewBox="0 0 22 22" width="22" height="22" aria-hidden="true">
-      <rect width="22" height="22" rx="5" fill={color} />
-      <text x="11" y={y} textAnchor="middle" fontSize={size} fontWeight="700" fontFamily="ui-sans-serif, system-ui, sans-serif" fill="#fff">
-        {text}
-      </text>
-    </svg>
-  );
-}
+// ---- the first page -------------------------------------------------------------------------------------------------
 
-const FORMAT_ICON: Record<FormatKind, ReactNode> = {
-  folder: <Folder className="size-[18px]" />,
-  pdf: <FileTile color="#e0342b" text="PDF" size={8} y={14.6} />,
-  document: <FileTile color="#2b579a" text="W" size={11} y={15.4} />,
-  slides: <Presentation className="size-[18px]" />,
-  spreadsheet: <FileTile color="#1d7044" text="X" size={11} y={15.4} />,
-  image: <Image className="size-[18px]" />,
-  html: <Code className="size-[18px]" />,
-  video: <Video className="size-[18px]" />,
-  text: <FileText className="size-[18px]" />,
-  file: <File className="size-[18px]" />,
-};
-
-// ---- the Share tab -------------------------------------------------------------------------------------------------
-
-function ShareTab() {
+function SharingPage() {
   const boot = useBoot();
   const { view, unsupported } = useShell((state) => state.share);
   const missing = useShell((state) => state.sharing.missing);
@@ -129,134 +103,6 @@ function ShareTab() {
   return <ShareTargets />;
 }
 
-// ---- the Export tab ------------------------------------------------------------------------------------------------
-
-/** One export row: its tile, name and note, and a download arrow or, when it asks first, a chevron. */
-function ExportRow({
-  kind,
-  label,
-  description,
-  disabled,
-  reason,
-  more,
-  prints,
-  copies,
-  onPick,
-}: {
-  kind: FormatKind;
-  label: string;
-  description?: string | undefined;
-  disabled?: boolean | undefined;
-  reason?: string | undefined;
-  more?: boolean | undefined;
-  /** It opens the browser's print dialog: nothing downloads. */
-  prints?: boolean | undefined;
-  /** It goes to the clipboard: nothing downloads. */
-  copies?: boolean | undefined;
-  onPick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      disabled={disabled}
-      title={disabled ? reason : undefined}
-      data-export-row={label}
-      className="flex w-full items-center gap-3 rounded-[10px] px-2 py-1.5 text-left outline-none hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-45 disabled:hover:bg-transparent"
-      onClick={() => {
-        useShell.getState().closeShare();
-        onPick();
-      }}
-    >
-      <span className="grid size-9 shrink-0 place-items-center rounded-[10px] border border-line">{FORMAT_ICON[kind]}</span>
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate">{label}</span>
-        {description ? <span className="text-xs text-fg-muted">{description}</span> : null}
-      </span>
-      {more ? <ChevronRight className="size-4 shrink-0 text-fg-muted" /> : prints ? null : copies ? <Copy className="size-[18px] shrink-0 text-fg-muted" /> : <Download className="size-[18px] shrink-0 text-fg-muted" />}
-    </button>
-  );
-}
-
-const NO_DESTINATIONS: HostDestination[] = [];
-
-/** The page's rows, then the folder's zip, then the host's destinations. */
-function ExportRows() {
-  const standalone = useShell(state => state.boot?.typeServer);
-  const report = useShell((state) => state.report);
-  const exports = useShell((state) => state.share.exports);
-  const agent = useAgentName();
-  const boot = useBoot();
-  const entries = exportEntries(report);
-  const v1 = !entries.length && !!report.exports;
-  // Older editors have no preflight of their own. Check before dispatching their label command.
-  async function exportByLabel(label: string) {
-    if (boot.cloud) {
-      try {
-        if (!await cloudMayExport()) return toast.add({ title: t('exportDenied'), type: 'error' });
-      } catch {
-        return toast.add({ title: t('exportCheckFailed'), type: 'error' });
-      }
-    }
-    command({ cmd: 'export', label });
-  }
-  // A declared host's own places to send an export to (never on a cloud host or a type server's own Shell).
-  const destinations = useShell((state) => (state.host?.declared && !state.boot?.cloud && !standalone ? state.host.destinations : NO_DESTINATIONS));
-  return (
-    <div className="-mx-2 mt-2.5">
-      {report.hasContent === false ? <div className="px-2 py-2 text-xs text-fg-muted">{t('nothingToExport')}</div> : null}
-      {entries.map((entry) => (
-        <ExportRow
-          key={entry.key}
-          kind={formatKind(entry.kind)}
-          label={entry.label}
-          description={entry.description ?? (entry.prints ? t('printDescription') : entry.interactive ? t('exportOptions') : undefined)}
-          disabled={entry.disabled}
-          reason={entry.disabledReason ?? whyText(entry.why, agent)}
-          more={entry.more}
-          prints={entry.prints}
-          copies={entry.copies}
-          onPick={() => exportFormat(entry)}
-        />
-      ))}
-      {v1 && exports === null ? <div className="px-2 py-2 text-xs text-fg-muted">{t('loading')}</div> : null}
-      {v1
-        ? (exports ?? []).map((item) => (
-            <ExportRow
-              key={item.label}
-              kind={formatKind(item.label)}
-              label={item.label}
-              description={item.description}
-              disabled={item.disabled}
-              reason={item.disabledReason}
-              more={item.more}
-              onPick={() => void exportByLabel(item.label)}
-            />
-          ))
-        : null}
-      {standalone?.role === 'owner' && boot.type === 'docs' ? (
-        <ExportRow kind="folder" label={t('archiveLabel')} description={t('archiveDescription')} onPick={() => {
-          const link = document.createElement('a');
-          link.href = new URL('_api/frame/archive', location.href).href;
-          link.download = '';
-          link.click();
-        }} />
-      ) : null}
-      {!standalone && offersArchive(report) ? (
-        <ExportRow kind="folder" label={t('archiveLabel')} description={t('archiveDescription')} onPick={() => void downloadArchive()} />
-      ) : null}
-      {destinations.map((destination) => (
-        <ExportRow
-          key={`destination:${destination.id}`}
-          kind="file"
-          label={destination.label}
-          description={t('destinationDescription', { agent })}
-          onPick={() => void sendToDestination(destination, agent)}
-        />
-      ))}
-    </div>
-  );
-}
-
 /** The page's warning about sharing it (`shareNotice`). */
 function ShareNotice() {
   const notice = useShell((state) => state.report.shareNotice);
@@ -284,54 +130,31 @@ function ShareNotice() {
   );
 }
 
-function ExportTab() {
-  const view = useShell((state) => state.share.view);
-  const sends = useShell((state) => maySend(state.boot, state.report));
-  const store = useShell.getState();
-  if (view?.cloud) {
-    const cloud = view.cloud;
-    return (
-      <>
-        <div className="mt-3.5 flex gap-3 rounded-[14px] bg-surface-2 p-4">
-          <Users className="mt-0.5 size-4 shrink-0 text-fg-muted" />
-          <div className="min-w-0">
-            <h3 className="m-0 text-sm font-semibold">{t('sendingTitle')}</h3>
-            <p className="mb-3 mt-1 text-fg-muted">{t(cloud.access === 'public' ? 'sendingBody' : 'addressHint')}</p>
-            <div className="flex flex-wrap gap-2">
-              {cloud.canManage ? (
-                <Button size="lg" variant="primary" icon={<Users className="size-3.5" />} onClick={() => store.setShareTab('share')}>
-                  {t('invitePeople')}
-                </Button>
-              ) : null}
-              <CopyButton which="cloud" url={cloud.url} label={t('copyArtifactAddress')} />
-            </div>
-          </div>
-        </div>
-        <ExportRows />
-      </>
-    );
-  }
+/** The title row's Copy link: the link of the first place it is shared in, or its address on this computer. */
+function HeaderLink() {
+  const view = useShell((state) => state.sharing.view);
+  const link = view ? panelLink([...view.sites, ...view.lingering], shellLink()) : null;
+  const copied = useShell((state) => !!link && state.share.copied === link.which);
+  // Until the shares are read there is no saying whose link it is.
+  if (!link) return null;
+  const copy = (): void => {
+    if (link.site === null) void copyShareLink(link.which, link.url);
+    else if (link.site === LOCAL_SITE) void copyNetworkLink(link.which, link.url, false);
+    else void copySiteLink(link.which, link.url);
+  };
   return (
-    <>
-      <div className="mt-3.5 flex gap-3 rounded-[14px] bg-surface-2 p-4">
-        <Users className="mt-0.5 size-4 shrink-0 text-fg-muted" />
-        <div className="min-w-0">
-          <h3 className="m-0 text-sm font-semibold">{t('sendingTitle')}</h3>
-          <p className="mb-3 mt-1 text-fg-muted">{t('sendingBody')}</p>
-          <div className="flex flex-wrap gap-2">
-            {view ? (
-              <Button size="lg" variant="primary" icon={<Users className="size-3.5" />} onClick={() => store.setShareTab('share')}>
-                {t('invitePeople')}
-              </Button>
-            ) : null}
-            <CopyButton which="page" url={shellLink()} label={t('copyArtifactAddress')} />
-          </div>
-          <p className="mb-0 mt-2.5 text-xs text-fg-muted">{t('onlyHereLink')}</p>
-        </div>
-      </div>
-      <ExportRows />
-      {sends ? <SendGroup /> : null}
-    </>
+    <Button
+      size="lg"
+      variant="ghost"
+      data-share-link={link.site ?? ''}
+      title={t(link.line)}
+      tone={copied ? 'success' : undefined}
+      className="shrink-0 gap-1.5 px-2 font-normal"
+      icon={copied ? <Check className="size-4" /> : link.site === null ? <Lock className="size-4" /> : <Link className="size-4" />}
+      onClick={copy}
+    >
+      {copied ? t('copied') : t(link.site === null ? 'copyPrivateLink' : 'copyLink')}
+    </Button>
   );
 }
 
@@ -360,7 +183,7 @@ export function SharePanel() {
   const boot = useBoot();
   const title = useTitle();
   const open = useShell((state) => state.shareOpen);
-  const tab = useShell((state) => state.shareTab);
+  const asked = useShell((state) => state.sharePage);
   const details = useShell((state) => state.shareDetails);
   const rights = useDetailsRights();
   const [detailsSaved, setDetailsSaved] = useState(false);
@@ -453,18 +276,34 @@ export function SharePanel() {
   useEffect(() => {
     if (open && v1Exports) void loadExports();
   }, [open, v1Exports]);
-  const exportTab = standalone ? standalone.role === 'owner' && Boolean(report.formats?.length) : allowed && hasExportTab(report);
+  const exports = standalone ? standalone.role === 'owner' && Boolean(report.formats?.length) : allowed && hasExportPage(report);
+  // An older version's page: the agent would work from the artifact as it is now.
+  const turns = useMayAsk() && local && offersArchive(report);
+  const page: SharePage = (isExportPage(asked) && !exports) || (asked === 'turn' && !turns) ? 'share' : asked;
   const cloudSettings = hasCloudSettings(view?.cloud);
 
-  // Where it can be sent to, read each time the Export tab shows (the doc has another tab open, or was sent since).
+  // Where it can be sent to, read each time the Export page shows (the doc has another tab open, or was sent since).
   const sends = maySend(boot, report);
-  const exporting = open && tab === 'export' && exportTab && sends;
+  const exporting = open && isExportPage(page) && sends;
   useEffect(() => {
     if (exporting) void loadSend();
   }, [exporting, boot.id]);
   const sendTarget = useShell((state) => targetOf(state.send, state.send.page));
 
-  /** Back from Edit details to the tabs (opened from the title menu, it closes the panel). */
+  // Another page: it starts at its top, with the keyboard on Back, or on the row of the page the person came back from.
+  const box = useRef<HTMLDivElement>(null);
+  const shown = useRef<SharePage | null>(null);
+  useLayoutEffect(() => {
+    const from = shown.current;
+    shown.current = open ? page : null;
+    const popup = box.current?.parentElement;
+    if (!open || !from || from === page || !box.current || !popup) return;
+    box.current.scrollTop = 0;
+    const row = popup.querySelector<HTMLElement>(`[data-share-step="${from}"]`) ?? popup.querySelector<HTMLElement>('[data-share-back]');
+    row?.focus({ preventScroll: true });
+  }, [open, page]);
+
+  /** Back from Edit details to the first page (opened from the title menu, it closes the panel). */
   const leaveDetails = (saved: boolean): void => {
     if (useShell.getState().shareDetails === 'thumbnail') return store.closeShare();
     store.closeDetails();
@@ -485,7 +324,7 @@ export function SharePanel() {
         if (useShell.getState().shareDetails === 'all') return leaveDetails(false);
         if (settingsRef.current) return setSettings(false);
         if (useShell.getState().sharing.settings) return closeCardSettings();
-        if (exporting && sendTarget) return leaveSendPage();
+        if (exporting && page === 'export' && sendTarget) return leaveSendPage();
         break;
       case 'outside-press': {
         const target = details.event.target;
@@ -500,6 +339,9 @@ export function SharePanel() {
     }
     store.closeShare();
   };
+
+  // The first page itself, with nothing in its place.
+  const first = page === 'share' && !(details && rights) && !(settingsCard && cardSettingsOffered(settingsCard)) && !(settings && cloudSettings);
 
   const placeName = (place: SharePlace): string => place.name || t('siteLocal');
   const tooltip = local
@@ -535,8 +377,8 @@ export function SharePanel() {
         }
       />
       <BasePopover.Portal>
-        {/* Always under its button: a Share tab taller than the room below scrolls inside the panel, rather than the
-            panel moving beside the button over the page and back under it when the shorter Export tab is picked. */}
+        {/* Always under its button: a page taller than the room below scrolls inside the panel, rather than the panel
+            moving beside the button over the artifact and back under it when a shorter page opens. */}
         <BasePopover.Positioner side="bottom" align="end" sideOffset={10} collisionPadding={12} collisionAvoidance={{ fallbackAxisSide: 'none' }} className="z-[1000]">
           <BasePopover.Popup
             data-share-pop=""
@@ -545,27 +387,19 @@ export function SharePanel() {
           >
             <BasePopover.Arrow className="size-3.5 rotate-45 rounded-tl-[3px] border-l border-t border-line bg-surface data-[side=bottom]:-top-[7px]" />
             <LayersContext.Provider value={layers}>
-              <div className="min-h-0 overflow-auto overscroll-contain px-5 pb-5 pt-[18px]">
+              <div ref={box} className="min-h-0 overflow-auto overscroll-contain px-5 pb-4 pt-[18px]">
                 {details && rights ? (
                   <DetailsEditor only={details} rights={rights} onClose={() => store.closeShare()} onDone={leaveDetails} />
-                ) : tab === 'share' && settingsCard && cardSettingsOffered(settingsCard) ? (
+                ) : page === 'share' && settingsCard && cardSettingsOffered(settingsCard) ? (
                   <>
-                    <div className="mb-1.5 flex items-center gap-3">
-                      <IconButton label={t('detailsBack')} icon={<ArrowLeft className="size-[18px]" />} size="lg" className="-ml-2" data-share-settings-back="" onClick={() => closeCardSettings()} />
-                      <h2 className="m-0 min-w-0 flex-1 truncate text-[17px] font-semibold tracking-[-0.01em]">{t('cardSettings', { site: siteName(settingsCard.site) })}</h2>
-                      <IconButton label={t('close')} icon={<X className="size-[18px]" />} size="lg" noTooltip onClick={() => store.closeShare()} />
-                    </div>
+                    <PanelHeader title={t('cardSettings', { site: siteName(settingsCard.site) })} onBack={() => closeCardSettings()} back={{ 'data-share-settings-back': '' }} />
                     <CardSettings card={settingsCard} enabled={sharesEnabled} />
                   </>
-                ) : exporting && sendTarget ? (
+                ) : exporting && page === 'export' && sendTarget ? (
                   <SendPage target={sendTarget} onClose={() => store.closeShare()} />
                 ) : settings && cloudSettings && view?.cloud ? (
                   <>
-                    <div className="mb-1.5 flex items-center gap-3">
-                      <IconButton label={t('detailsBack')} icon={<ArrowLeft className="size-[18px]" />} size="lg" className="-ml-2" data-share-settings-back="" onClick={() => setSettings(false)} />
-                      <h2 className="m-0 min-w-0 flex-1 truncate text-[17px] font-semibold tracking-[-0.01em]">{t('shareSettings')}</h2>
-                      <IconButton label={t('close')} icon={<X className="size-[18px]" />} size="lg" noTooltip onClick={() => store.closeShare()} />
-                    </div>
+                    <PanelHeader title={t('shareSettings')} onBack={() => setSettings(false)} back={{ 'data-share-settings-back': '' }} />
                     <CloudSettings cloud={view.cloud} />
                     {error ? (
                       <div role="alert" className="mt-3 text-xs text-danger">
@@ -573,30 +407,33 @@ export function SharePanel() {
                       </div>
                     ) : null}
                   </>
+                ) : page === 'export' ? (
+                  <>
+                    <PanelHeader title={t('export')} onBack={() => store.setSharePage('share')} />
+                    <ShareNotice />
+                    <ExportPage />
+                  </>
+                ) : page === 'more' ? (
+                  <>
+                    <PanelHeader title={moreTitle(sends)} onBack={() => store.setSharePage('export')} />
+                    <MorePage />
+                  </>
+                ) : page === 'turn' ? (
+                  <>
+                    <PanelHeader title={t('turnInto')} onBack={() => store.setSharePage('share')} />
+                    <TurnPage />
+                  </>
                 ) : (
                   <>
-                    <div className="mb-1.5 flex items-center gap-3">
-                      <h2 className="m-0 min-w-0 flex-1 truncate text-[17px] font-semibold tracking-[-0.01em]">{rights ? t('shareTitle') : title || t('shareTitle')}</h2>
-                      {cloudSettings && tab === 'share' ? (
+                    <PanelHeader title={title || t('shareTitle')}>
+                      {local ? <HeaderLink /> : null}
+                      {rights ? <DetailsButton saved={detailsSaved} focusEdit={detailsLeft} /> : null}
+                      {cloudSettings ? (
                         <IconButton label={t('shareSettings')} icon={<Settings className="size-[18px]" />} size="lg" data-share-settings-open="" onClick={() => setSettings(true)} />
                       ) : null}
-                      <IconButton label={t('close')} icon={<X className="size-[18px]" />} size="lg" noTooltip onClick={() => store.closeShare()} />
-                    </div>
-                    {rights ? <DetailsCard saved={detailsSaved} focusEdit={detailsLeft} /> : null}
-                    {exportTab ? (
-                      <Segmented
-                        aria-label={t('share')}
-                        className="mt-2.5 h-8"
-                        value={tab}
-                        onChange={(next) => store.setShareTab(next)}
-                        options={[
-                          { value: 'share', label: t('share') },
-                          { value: 'export', label: t('export') },
-                        ]}
-                      />
-                    ) : null}
+                    </PanelHeader>
                     <ShareNotice />
-                    {tab === 'export' && exportTab ? <ExportTab /> : <ShareTab />}
+                    <SharingPage />
                     {error ? (
                       <div role="alert" className="mt-3 text-xs text-danger">
                         {error}
@@ -605,6 +442,12 @@ export function SharePanel() {
                   </>
                 )}
               </div>
+              {first && (exports || turns) ? (
+                <div data-share-foot="" className="shrink-0 rounded-b-2xl border-t border-line bg-surface-2 px-3 py-2">
+                  {exports ? <StepRow step="export" icon={<Download className="size-[18px]" />} label={t('export')} onOpen={() => store.setSharePage('export')} /> : null}
+                  {turns ? <StepRow step="turn" icon={<Files className="size-[18px]" />} label={t('turnInto')} onOpen={() => store.setSharePage('turn')} /> : null}
+                </div>
+              ) : null}
               {asking ? (
                 <AskBox
                   spec={asking}

@@ -63,9 +63,11 @@ export const LayersContext = createContext<Layers>({ menu: () => {}, ask: (spec)
 export interface PanelMenuItem {
   key: string;
   label: string;
-  sub?: string;
+  sub?: string | undefined;
   checked?: boolean;
   disabled?: boolean;
+  /** Why it is disabled: its tooltip, and read out. */
+  reason?: string | undefined;
   danger?: boolean;
   run: () => void;
 }
@@ -127,6 +129,7 @@ export function PanelMenu({ trigger, items, align = 'end' }: { trigger: ReactEle
                 key={item.key}
                 data-share-item={item.key}
                 disabled={item.disabled}
+                title={item.reason}
                 onClick={item.run}
                 {...(radio ? { role: 'menuitemradio', 'aria-checked': !!item.checked } : {})}
                 className="flex w-full cursor-default select-none items-center gap-4 rounded-lg py-2 pl-3 pr-2.5 text-left outline-none data-[highlighted]:bg-hover data-[disabled]:opacity-45"
@@ -134,6 +137,7 @@ export function PanelMenu({ trigger, items, align = 'end' }: { trigger: ReactEle
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className={cn('whitespace-pre-wrap break-words', item.danger && 'text-danger')}>{item.label}</span>
                   {item.sub ? <span className="break-words text-xs text-fg-muted">{item.sub}</span> : null}
+                  {item.reason ? <span className="sr-only">{item.reason}</span> : null}
                 </span>
                 {radio ? <span className="flex w-[18px] shrink-0 justify-center text-accent">{item.checked ? <Check className="size-4" /> : null}</span> : null}
               </BaseMenu.Item>

@@ -606,6 +606,7 @@ describe('library page: settings in the address', () => {
     assert.equal(hashOfSettings(null), '');
     assert.equal(hashOfSettings(''), '#settings');
     assert.equal(hashOfSettings('a b'), '#settings/a%20b');
+    assert.equal(hashOfSettings('send/google'), '#settings/send/google');
     for (const id of ['models', 'access', 'a b', 'x/y']) assert.equal(settingsOfHash(hashOfSettings(id)), id);
   });
 

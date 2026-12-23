@@ -11,7 +11,7 @@ import type { CloudInfo, ConnectStart, RemoteInfo } from '../lib/publish.ts';
 import type { FailureAction } from '../lib/share-targets.ts';
 import type { DeviceAnswer, DeviceRow } from './device-permission.ts';
 import { withAsk, withoutAsks } from './grant.ts';
-import { hasExportTab, normalizeReport, type HostInfo, type SentMessage } from './model.ts';
+import { hasExportPage, normalizeReport, type HostInfo, type SentMessage } from './model.ts';
 import { mayExport, roleOf } from '../lib/cloud.ts';
 import { closePage, EMPTY_SEND, type SendState } from './send.ts';
 import { noticeOnEvent, type UsageNotice } from './usage.ts';
@@ -24,8 +24,10 @@ export function exportAllowed({ boot, artifact, share }: Pick<ShellState, 'boot'
   return mayExport(roleOf(boot), share.view?.cloud?.settings ?? boot.cloud.settings);
 }
 
-/** Which tab of the Share panel shows. */
-export type ShareTab = 'share' | 'export';
+/** Which page of the Share panel shows: the sharing, the exports, the page behind them with the rest, or "Turn into". */
+export type SharePage = 'share' | 'export' | 'more' | 'turn';
+/** Whether `page` lists what the artifact can be exported as. */
+export const isExportPage = (page: SharePage): boolean => page === 'export' || page === 'more';
 /** Edit details in the Share panel: the title and the thumbnail, or (from the title menu) the thumbnail alone. */
 export type ShareDetails = 'all' | 'thumbnail';
 
@@ -189,19 +191,19 @@ export interface ShellState {
   menuOpen: boolean;
   /** The Share panel is open. */
   shareOpen: boolean;
-  shareTab: ShareTab;
-  /** Edit details is open in the Share panel in place of its tabs; `null` when it is not. */
+  sharePage: SharePage;
+  /** Edit details is open in the Share panel in place of its pages; `null` when it is not. */
   shareDetails: ShareDetails | null;
   /**
-   * The Export tab was asked for before the page reported its formats: the
-   * panel shows it as soon as they come (until it closes or the tab changes).
+   * The Export page was asked for before the page reported its formats: the
+   * panel shows it as soon as they come (until it closes or another page is opened).
    */
   exportWanted: boolean;
   share: ShareState;
   publish: PublishState;
   webShare: WebShareState;
   sharing: SharingState;
-  /** The Export tab's "Send to": its targets, forms and sends, kept while the panel is closed (`send.ts`). */
+  /** The Export page's "Send to": its targets, forms and sends, kept while the panel is closed (`send.ts`). */
   send: SendState;
   /** The "Ask agent" pane is open. */
   askOpen: boolean;
@@ -275,17 +277,17 @@ export interface ShellActions {
   setBarHidden(hidden: boolean): void;
   setMenuOpen(open: boolean): void;
   /**
-   * Opens the Share panel on a tab (Export only when it has rows: the
+   * Opens the Share panel on a page (Export only when it has rows: the
    * page's exports, or the folder's zip).
-   * With `wait`, an Export tab the page has not reported formats for yet
+   * With `wait`, an Export page the page has not reported formats for yet
    * shows once it does.
    */
-  openShare(tab: ShareTab, options?: { wait?: boolean }): void;
+  openShare(page: 'share' | 'export', options?: { wait?: boolean }): void;
   closeShare(): void;
-  setShareTab(tab: ShareTab): void;
+  setSharePage(page: SharePage): void;
   /** Opens Edit details: in the open panel, or (the title menu's Edit thumbnail) a panel that opens for it. */
   openDetails(details: ShareDetails): void;
-  /** Back from Edit details to the panel's tabs. */
+  /** Back from Edit details to the panel's first page. */
   closeDetails(): void;
   patchShare(patch: Partial<ShareState>): void;
   patchPublish(patch: Partial<PublishState>): void;
@@ -335,7 +337,7 @@ export const useShell = create<ShellState & ShellActions>()((set, get) => ({
   barHidden: false,
   menuOpen: false,
   shareOpen: false,
-  shareTab: 'share',
+  sharePage: 'share',
   shareDetails: null,
   exportWanted: false,
   share: EMPTY_SHARE,
@@ -374,10 +376,10 @@ export const useShell = create<ShellState & ShellActions>()((set, get) => ({
   setFrameLoading: () => set({ report: {}, pageReady: false }),
   setPageReady: (pageReady) => set({ pageReady }),
   setTrashed: (trashed) => set({ trashed }),
-  setArtifact: (artifact) => set({
+  setArtifact: (artifact) => set((state) => ({
     artifact,
-    ...(artifact?.permissions?.export === false && { shareTab: 'share' as const, exportWanted: false }),
-  }),
+    ...(artifact?.permissions?.export === false && { sharePage: isExportPage(state.sharePage) ? 'share' : state.sharePage, exportWanted: false }),
+  })),
   mergeArtifact: (patch) => {
     const current = get().artifact;
     if (current) set({ artifact: { ...current, ...patch } });
@@ -393,22 +395,22 @@ export const useShell = create<ShellState & ShellActions>()((set, get) => ({
     }
     return {
       report, rememberedChrome,
-      ...(state.exportWanted && state.shareOpen && exportAllowed(state) && hasExportTab(report) && { shareTab: 'export', exportWanted: false }),
+      ...(state.exportWanted && state.shareOpen && exportAllowed(state) && hasExportPage(report) && { sharePage: 'export', exportWanted: false }),
     };
   }),
   setHost: (host) => set({ host }),
   setLibrary: (library) => set({ library }),
   setBarHidden: (barHidden) => set({ barHidden }),
   setMenuOpen: (menuOpen) => set((state) => (menuOpen ? { menuOpen, shareOpen: false, send: closePage(state.send) } : { menuOpen })),
-  openShare: (tab, options) =>
+  openShare: (page, options) =>
     set((state) => {
-      const exportNow = tab === 'export' && exportAllowed(state) && hasExportTab(state.report);
+      const exportNow = page === 'export' && exportAllowed(state) && hasExportPage(state.report);
       return {
         shareOpen: true,
         menuOpen: false,
-        shareTab: exportNow ? 'export' : 'share',
+        sharePage: exportNow ? 'export' : 'share',
         shareDetails: null,
-        exportWanted: tab === 'export' && exportAllowed(state) && !exportNow && !!options?.wait,
+        exportWanted: page === 'export' && exportAllowed(state) && !exportNow && !!options?.wait,
         share: state.shareOpen ? state.share : { ...EMPTY_SHARE, view: state.share.view, unsupported: state.share.unsupported },
       };
     }),
@@ -418,12 +420,12 @@ export const useShell = create<ShellState & ShellActions>()((set, get) => ({
       shareOpen: true,
       menuOpen: false,
       shareDetails: details,
-      shareTab: 'share',
+      sharePage: 'share',
       exportWanted: false,
       share: state.shareOpen ? state.share : { ...EMPTY_SHARE, view: state.share.view, unsupported: state.share.unsupported },
     })),
   closeDetails: () => set({ shareDetails: null }),
-  setShareTab: (tab) => set((state) => ({ shareTab: tab === 'export' && (!exportAllowed(state) || !hasExportTab(state.report)) ? 'share' : tab, exportWanted: false })),
+  setSharePage: (page) => set((state) => ({ sharePage: isExportPage(page) && (!exportAllowed(state) || !hasExportPage(state.report)) ? 'share' : page, exportWanted: false })),
   patchShare: (patch) => set((state) => ({ share: { ...state.share, ...patch } })),
   patchPublish: (patch) => set((state) => ({ publish: { ...state.publish, ...patch } })),
   patchWebShare: (patch) => set((state) => ({ webShare: { ...state.webShare, ...patch } })),

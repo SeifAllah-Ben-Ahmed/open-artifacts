@@ -23,8 +23,10 @@ same daemon routes, so what you set in one shows in the other.
 
 ### Sending an address or an invitation
 
-- **Copy artifact address** in the title menu or Export gives the current location, including the slide or heading
-  when available. On a site, send the address (`/a/<id>`) to someone who already has access. A public artifact opens
+- **Copy artifact address** in the title menu gives the current location, including the slide or heading when available.
+  On your computer, the link button at the top of the Share panel copies the same address while the artifact is shared
+  nowhere (**Copy private link**: it opens on this computer only), and the link of the first place it is shared in after
+  that (**Copy link**). On a site, send the address (`/a/<id>`) to someone who already has access. A public artifact opens
   at that address for everyone. Copying an address leaves network sharing alone.
 - To invite someone new, open **Share**. Under **General access** there is one **Copy link**, with a line beside it
   that says who the link lets in (for example "People with this link can view"). With **Anyone with the link**, the
