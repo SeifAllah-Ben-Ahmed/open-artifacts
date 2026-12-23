@@ -335,6 +335,46 @@ describe('open-artifacts agents', { skip }, () => {
     assert.ok(fs.existsSync(path.join(home, '.cursor', 'plugins', 'local', 'open-artifacts', '.open-artifacts-install.json')));
   });
 
+  it('(e2) replaces a Copilot plugin that is on from another folder, then removes the old marketplace', T, async () => {
+    // A checkout registered under both names, its plugin on from each; the old name's own plugin is gone.
+    const checkout = path.join(root, 'copilot-checkout');
+    writeJson(path.join(checkout, '.github', 'plugin', 'marketplace.json'), { name: 'open-artifacts', plugins: [{ name: 'open-artifacts', source: './copilot' }] });
+    writeJson(path.join(checkout, 'copilot', 'plugin.json'), { name: 'open-artifacts', version: '0.24.0' });
+    const settings = path.join(home, '.copilot', 'settings.json');
+    const source = { source: { source: 'directory', path: checkout } };
+    writeJson(settings, {
+      extraKnownMarketplaces: { 'open-artifact': source, 'open-artifacts': source },
+      enabledPlugins: { 'open-artifact@open-artifact': true, 'open-artifacts@open-artifacts': true, 'open-artifacts@open-artifact': true },
+    });
+    const listed = appOf((await agents(['list', '--json'])).json, 'copilot');
+    assert.equal(listed.plugin.state, 'outdated');
+    assert.ok(listed.notes.some(n => n.code === 'legacy-dangling'));
+
+    clearCalls();
+    const refused = await agents(['update', 'copilot', '--json']);
+    assert.equal(refused.code, 1);
+    assert.equal(refused.json.error.code, 'needs_replace');
+    assert.deepEqual(callLines(), []);
+    const updated = await agents(['update', 'copilot', '--replace', '--json']);
+    assert.equal(updated.code, 0, updated.stdout + updated.stderr);
+    assert.equal(updated.json.app.plugin.state, 'current');
+    assert.equal(updated.json.app.plugin.source, 'managed');
+    const removed = await agents(['remove-legacy', 'copilot', '--json']);
+    assert.equal(removed.code, 0, removed.stdout + removed.stderr);
+    assert.deepEqual(callLines(), [
+      'copilot plugin marketplace remove open-artifacts --force',
+      `copilot plugin marketplace add ${market()}`,
+      'copilot plugin install open-artifacts@open-artifacts',
+      'copilot plugin uninstall open-artifact@open-artifact',
+      'copilot plugin marketplace remove open-artifact --force',
+    ]);
+    assert.deepEqual(readJson(settings), {
+      extraKnownMarketplaces: { 'open-artifacts': { source: { source: 'directory', path: market() } } },
+      enabledPlugins: { 'open-artifacts@open-artifacts': true },
+    });
+    assert.ok(fs.existsSync(path.join(checkout, 'copilot', 'plugin.json')), 'the checkout itself is left alone');
+  });
+
   it('(f) installs the skill globally and into projects (light, and a whole copy by default), lists and removes it', T, async () => {
     const global = path.join(home, '.agents', 'skills', 'open-artifacts');
     const installed = await agents(['skill', 'install', '--global', '--json']);

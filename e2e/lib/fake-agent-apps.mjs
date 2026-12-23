@@ -15,8 +15,9 @@
  *            what is not installed exits 1; the cache (plugins/cache/<m>/<p>/<version>) is never cleaned
  *   codex    marketplace add of a name from another folder exits 1; plugin add again replaces the cached version;
  *            plugin remove always exits 0 and removes the cache
- *   copilot  marketplace add of a registered name exits 1 (even the same folder); uninstall leaves the key, false;
- *            marketplace remove exits 1 when the registered folder is gone
+ *   copilot  marketplace add of a registered name exits 1 (even the same folder); uninstall leaves the key, false, and
+ *            exits 1 when the marketplace's folder is gone or does not hold the plugin; marketplace remove exits 1 when
+ *            the registered folder is gone or a plugin from it is on, unless --force, which takes those keys away
  *   grok     install of an installed name exits 1; update exits 0 and changes nothing; uninstall keeps the name in
  *            config.toml's enabled list
  *   workbuddy  (the command line inside WorkBuddy) runs only with CODEBUDDY_FORCE_LITE_WB_BUNDLE=1 and
@@ -316,7 +317,12 @@ function copilot(args, home) {
   if (sub === 'marketplace' && a === 'remove') {
     const entry = s.extraKnownMarketplaces[b];
     if (!entry) return fail(`Marketplace "${b}" not found`);
-    if (!marketOf(entry.source.path, join('.github', 'plugin', 'marketplace.json'))) return fail(`Failed to load marketplace "${b}"`);
+    const on = Object.keys(s.enabledPlugins).filter((key) => key.endsWith(`@${b}`) && s.enabledPlugins[key] === true);
+    if (!args.includes('--force')) {
+      if (!marketOf(entry.source.path, join('.github', 'plugin', 'marketplace.json'))) return fail(`Failed to remove marketplace: Cannot verify marketplace dependents: Could not read live marketplace "${b}" at ${entry.source.path}`);
+      if (on.length) return fail(`Cannot remove marketplace "${b}".\nInstalled plugins from this marketplace: ${on.map((key) => split(key)[0]).join(', ')}\nUse --force to remove the marketplace and uninstall all its plugins.`);
+    }
+    for (const key of on) delete s.enabledPlugins[key];
     delete s.extraKnownMarketplaces[b];
     writeJsonFile(settings, s);
     return ok();
@@ -331,7 +337,10 @@ function copilot(args, home) {
     return ok(`Plugin "${a}" installed`);
   }
   if (sub === 'uninstall') {
-    if (!(a in s.enabledPlugins)) return fail(`Plugin "${a}" is not installed`);
+    const [name, marketName] = split(a);
+    const entry = s.extraKnownMarketplaces[marketName];
+    const market = entry ? marketOf(entry.source.path, join('.github', 'plugin', 'marketplace.json')) : null;
+    if (!(a in s.enabledPlugins) || !market || !pluginSource(entry.source.path, market, name)) return fail(`Failed to uninstall plugin: Plugin "${a}" is not installed`);
     s.enabledPlugins[a] = false;
     writeJsonFile(settings, s);
     return ok(`Plugin "${a}" uninstalled`);
