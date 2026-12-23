@@ -1131,6 +1131,15 @@ line has them). `lib/fake-agent-bin.mjs` runs it as a program and appends its ar
 - (b) The shell is killed outright: watch exits.
 - (c) The app is killed and its shell stays (as a monitor does on Windows): watch exits, and the shell ends after it.
 
+**A comment wakes an idle session of the Claude desktop app** (`rewake-hook.test.mjs`, no browser)
+
+- The hooks of `plugins/claude-code/hooks/hooks.json`, run from source as Claude Code runs them (their input on stdin, `CLAUDE_CODE_ENTRYPOINT=claude-desktop`), against a real daemon in a temporary `OPEN_ARTIFACTS_HOME`. Claude Code starts no plugin monitor in its desktop app, so the background `Stop` hook waits there.
+- (a) A request from the page (`artifacts.ask`, answered `nudged: true`) ends the waiting hook with exit code 2 and a notice that names the artifact and none of the request's text; the `UserPromptSubmit` hook of the turn that starts has the request.
+- (b) In the terminal (`cli`), in `claude -p` (`sdk-cli`) and in a session with no artifact the hook ends at once with 0.
+- (c) The hook of the next turn replaces the one that waits (exit 0), and only the new one wakes the session.
+- (d) The daemon restarts while the hook waits: a request sent afterwards still wakes the session.
+- (e) The app is killed: its hook ends.
+
 **Quitting DSH** (`dsh-quit.test.mjs`, no browser)
 
 - The built DSH plugin (`plugins/dsh/lib`, `vendor/`) runs in a process standing in for DSH (`lib/dsh-app.mjs`), in a temporary `OPEN_ARTIFACTS_HOME`. It starts the daemon from the vendored runtime and opens a data dashboard through its own `Artifact` tool, so a Data type server runs too. Skipped when the plugin is not built.

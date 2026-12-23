@@ -345,6 +345,10 @@ On a design canvas the reviewer can close the card with **Esc** as soon as they 
 
 Comments sent from the page arrive prefixed with `[Artifact comment sent to agent]` or `[Artifact edit request sent to agent]` via plugin hooks, background monitors, tool result `messages`, or `ArtifactComments {action: "wait", timeout_ms: 600000}`.
 
+An idle Claude Code session starts a turn by itself when comments arrive: in the terminal once it has used the skill (a
+monitor), in the Claude desktop app once it owns an artifact (a background hook). They go to the session that owns the
+artifact, even when another session changed it last.
+
 In Codex, approve the plugin's hooks in `/hooks` after installation and each update. On Windows, Codex supplies
 `PLUGIN_ROOT` to the hooks automatically in both PowerShell and `cmd.exe`.
 

@@ -15,7 +15,7 @@
  *   open-artifacts open <url|id>                          print the view url (and ask the owner's harness to show it)
  *   open-artifacts wait [--timeout <ms>]                  wait for this session's next messages (OPEN_ARTIFACTS_SESSION / --session)
  *   open-artifacts hook <event> [--harness <name>]        harness hooks: SessionStart, UserPromptSubmit, Stop
- *   open-artifacts watch [--harness <name>]               print a line whenever comments wait for this session (a harness monitor)
+ *   open-artifacts watch [--harness <name>] [--rewake]    print a line whenever comments wait for this session (a harness monitor; --rewake: a background Stop hook that ends with exit code 2 once they do)
  *   open-artifacts chatgpt [--port <n>] [--workspace <dir>] [--rotate]   the tools over HTTP for ChatGPT on the web (behind an HTTPS tunnel)
  *   open-artifacts home                                   print the Open Artifacts home folder
  *   open-artifacts config [list] | get <key> | set <key> <value> | unset <key>   [--project | --local] [--workspace <dir>]   settings (config.ts)
@@ -175,7 +175,8 @@ open-artifacts artifact '<json args>'                 the Artifact tool; also: o
 open-artifacts open <url|id>                          print the view url (and ask the owner's harness to show it)
 open-artifacts wait [--timeout <ms>]                  wait for this session's next messages (OPEN_ARTIFACTS_SESSION / --session)
 open-artifacts hook <event> [--harness <name>]        harness hooks: SessionStart, UserPromptSubmit, Stop
-open-artifacts watch [--harness <name>]               print a line whenever comments wait for this session (a harness monitor)
+open-artifacts watch [--harness <name>] [--rewake]    print a line whenever comments wait for this session (a harness monitor)
+                                                     --rewake: a background Stop hook, ends with exit code 2 once they do
 open-artifacts chatgpt [--port <n>] [--workspace <dir>] [--rotate]   the tools over HTTP for ChatGPT on the web (behind an HTTPS tunnel)
 open-artifacts home                                   print the Open Artifacts home folder
 ${MEDIA_USAGE}
@@ -473,7 +474,7 @@ function watchWakes(options: {
       api<{ url?: string; title?: string; owner?: { harness?: string; session?: string | null } | null }>(state, 'artifact', undefined, { query: { id } }).catch(() => null),
     ]);
     if (!me?.session || !artifact?.url || artifact.owner?.harness !== me.harness || artifact.owner?.session !== me.session) return;
-    options.notify({ url: artifact.url, title: String(artifact.title ?? 'an artifact').replace(/\s+/g, ' ').slice(0, 120) });
+    options.notify({ url: artifact.url, title: noticeTitle(artifact.title) });
   };
   const connect = async (): Promise<void> => {
     for (;;) {
@@ -516,6 +517,9 @@ function watchWakes(options: {
   void connect();
 }
 
+/** An artifact's title as a notice says it: one line, not too long. */
+const noticeTitle = (title: unknown): string => String(title ?? 'an artifact').replace(/\s+/g, ' ').slice(0, 120);
+
 /** The one-line notice of comments waiting for the agent (it carries no comment text, so it cannot be forged from a page). */
 function wakeNotice(url: string, title: string): string {
   return `The person sent comments or requests from the artifact "${title}". Call ArtifactComments {action: "read", url: "${url}"} to receive them, then handle them.`;
@@ -530,6 +534,7 @@ function wakeNotice(url: string, title: string): string {
  * an app that quits does not always stop its monitor (on Windows a child outlives its parent).
  */
 async function watch(): Promise<void> {
+  if (argv.includes('--rewake')) return rewake();
   process.stdout.on('error', () => process.exit(0));
   exitWithHolders();
   const harness = flag('harness', process.env.OPEN_ARTIFACTS_HARNESS ?? 'mcp');
@@ -805,16 +810,62 @@ async function mcpBridge(): Promise<void> {
 /** An `events/stream` request as the bridge relays it. */
 type McpStreamRequest = { jsonrpc?: '2.0'; id: string | number; method: 'events/stream'; params?: Record<string, unknown> & { cursor?: unknown } };
 
+/** What the harness wrote on a hook's stdin (`{}` when it is no JSON). */
+function hookInput(): Record<string, unknown> {
+  try {
+    const text = readFileSync(0, 'utf8');
+    return text.trim() ? (JSON.parse(text) as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** What `session.idle` answers (no `end` from a daemon that does not know it). */
+interface IdleAnswer {
+  end?: 'messages' | 'replaced' | 'timeout' | 'none';
+  artifacts?: Array<{ url: string; title: string }>;
+}
+
+/** The apps (`CLAUDE_CODE_ENTRYPOINT`) that keep a Claude Code session open between turns and start no plugin monitor. */
+const REWAKE_ENTRYPOINTS = new Set(['claude-desktop']);
+
+/**
+ * `open-artifacts watch --rewake --harness claude-code`: the plugin's background `Stop` hook (`asyncRewake`). It waits
+ * until messages wait for the idle session, writes a notice on stderr and ends with exit code 2, which starts a turn
+ * there; that turn's `UserPromptSubmit` hook hands the messages over (idle-wait.ts). It ends at once where a monitor runs
+ * (the terminal) and where the process is to end after its turn (`claude -p`, which would wait for this hook), in a
+ * session that owns no artifact, once a later `Stop` started another, and with the app that started it.
+ */
+async function rewake(): Promise<void> {
+  if (!REWAKE_ENTRYPOINTS.has(process.env.CLAUDE_CODE_ENTRYPOINT ?? '')) return;
+  const harness = flag('harness', process.env.OPEN_ARTIFACTS_HARNESS ?? 'mcp');
+  const session = hookDialectOf(harnessProfile(harness)).session(hookInput()) ?? sessionFromEnv(harness);
+  if (!session) return;
+  exitWithHolders();
+  let again = false;
+  for (;;) {
+    const state = await readDaemon();
+    // No answer: the daemon ended or restarted, and what waits is still in the inbox for the next try.
+    const answer: IdleAnswer | null = state
+      ? await api<IdleAnswer>(state, 'session.idle', { harness, session, timeoutMs: 240_000, again }).catch(() => null)
+      : null;
+    if (answer?.end === 'messages') {
+      const notices = (answer.artifacts ?? []).map(({ url, title }) => wakeNotice(url, noticeTitle(title)));
+      const text = notices.length ? notices.join('\n') : 'Messages wait for this session: they come with this notice, or in `messages` of your next Open Artifacts call.';
+      process.stderr.write(`Open Artifacts: ${text}\n`, () => process.exit(2));
+      return;
+    }
+    // Nothing can come for it, a newer hook waits, or a daemon from before `session.idle`.
+    if (answer && answer.end !== 'timeout') return process.exit(0);
+    again = !!answer;
+    if (!answer) await new Promise((done) => setTimeout(done, 5000));
+  }
+}
+
 /** A harness hook: registers the session and hands it what waited. */
 async function hook(event: string | undefined): Promise<void> {
   if (!event) die('hook <event>');
-  let input: Record<string, unknown> = {};
-  try {
-    const text = readFileSync(0, 'utf8');
-    input = text.trim() ? (JSON.parse(text) as Record<string, unknown>) : {};
-  } catch {
-    input = {};
-  }
+  const input = hookInput();
   const harness = flag('harness', process.env.OPEN_ARTIFACTS_HARNESS ?? 'mcp');
   // The harness's hook format (its profile's `hookDialect`, see hook-dialects.ts): event names, input and answer.
   const dialect = hookDialectOf(harnessProfile(harness));

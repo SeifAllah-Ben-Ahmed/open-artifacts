@@ -174,6 +174,7 @@ import { archiveEntries, sendArchive as sendFolderArchive, zipBytes } from '@ope
 import { DATA_TYPE, DataRefresher } from './data-refresh.ts';
 import { HarnessHub, SESSION_MODEL_TEXT_MAX, systemBrowse, systemLaunchDesktop, type PollParams } from './harness.ts';
 import { embedOrigins, remoteOf, type ViewSink } from './harness-embed.ts';
+import { IdleWaits } from './idle-wait.ts';
 import { Inbox } from './inbox.ts';
 import { linkedArtifacts } from './linked-artifacts.ts';
 import { RequestLedger } from './requests.ts';
@@ -785,6 +786,8 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
   /** The default design system: a folder's, else the person's own (`design-defaults.ts`). */
   readonly designDefaults: DesignDefaults;
   readonly inbox: Inbox;
+  /** Idle sessions whose own background hook waits for messages (`session.idle`). */
+  private readonly idleWaits: IdleWaits;
   /** MCP clients' event streams and polls, and the logs of what they took (`mcp-events.ts`). */
   readonly mcpEvents: McpEventsHub;
   /** Where what pages sent to the agent stands, by request (`requests.ts`). */
@@ -1030,6 +1033,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
       queued: (key, messages) => {
         this.requests.waiting(messages);
         this.wake?.follow(key, messages);
+        this.idleWaits.queued(key);
       },
       taken: (key, messages) => {
         this.requests.taken(messages, key);
@@ -1039,8 +1043,10 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
         this.requests.waiting(messages);
         this.wakesMoved(key, messages, 'inbox');
         this.wake?.follow(key, messages);
+        this.idleWaits.queued(key);
       },
     });
+    this.idleWaits = new IdleWaits({ waits: (key) => this.inbox.count(key) > 0 });
     // What the ledger says waits and no inbox holds went nowhere while the daemon was down.
     this.requests.reconcile(this.inbox.all());
     this.mcpEvents = new McpEventsHub({
@@ -1083,6 +1089,8 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
       // A session in an Orca terminal, where nothing else starts its turn: a line typed there does, instead of its
       // profile's nudge (Codex's `codex queue` included), as the Orca plugin does where it runs.
       nudge: (target, payload) => {
+        // A background hook of the session waits for this message and starts the turn itself (`session.idle`).
+        if (this.idleWaits.has(sessionKeyOf(target))) return true;
         if (this.orcaWaker.claims(target)) {
           this.orcaWaker.add(target, payload);
           return true;
@@ -1830,6 +1838,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
     this.statistics.close();
     this.runtime.close();
     this.orcaWaker.stop();
+    this.idleWaits.close();
     this.servers.closeAll();
     for (const id of [...this.watchers.keys()]) this.unwatch(id);
     for (const stop of [...this.pendingOpens.values()]) stop();
@@ -2090,7 +2099,8 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
   }
 
   private async onRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    this.lastActivity = Date.now();
+    // An idle session that waits for messages, again and again, is no use of the daemon: it may still end.
+    if (!req.url?.startsWith('/api/open-artifacts.session.idle')) this.lastActivity = Date.now();
     if (!this.ownerRequests.has(req) && !this.hostAllowed(req)) {
       req.resume();
       res.writeHead(421, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Misdirected request');
@@ -2748,9 +2758,10 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
     return subagent;
   }
 
-  /** Whether the daemon can start a turn in an unattached `target` session now (Orca terminal or profile `nudge`). */
+  /** Whether a turn can be started in an unattached `target` session now (its own idle wait, Orca terminal or profile `nudge`). */
   private wakesSession(target: SessionRef | null | undefined): boolean {
     if (!target) return false;
+    if (this.idleWaits.has(sessionKeyOf(target))) return true;
     if (this.orcaWaker.claims(target)) return true;
     if (this.customNudge) return !!target.session;
     if (!nudgeableSession(target.session)) return false;
@@ -5753,6 +5764,25 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
           }
         }
         return sendJson(res, 200, { messages });
+      }
+      case 'session.idle': {
+        // A background hook of an idle session waits for messages (`open-artifacts watch --rewake`, idle-wait.ts): answers
+        // once some wait in its inbox, without taking them, with the artifacts they come from. `end: 'none'` for a
+        // session that owns no artifact: nothing can come for it. `again`: the same hook goes on after its time was up.
+        const body = await readJsonBody<{ harness?: string; session?: string; timeoutMs?: number; again?: boolean }>(req);
+        const key = typeof body.session === 'string' && body.session ? sessionKeyOf({ harness: String(body.harness ?? 'mcp'), session: body.session, workspace: null }) : null;
+        if (!key || (!this.inbox.count(key) && !this.store.list().some((record) => sessionKeyOf(record.owner) === key))) return sendJson(res, 200, { end: 'none' });
+        if (body.again !== true) this.log(`idle ${key}: a background hook waits`);
+        const abort = new AbortController();
+        res.on('close', () => abort.abort());
+        const end = await this.idleWaits.wait(key, Math.min(Math.max(Number(body.timeoutMs) || 0, 1000), 240_000), abort.signal);
+        const ids = end === 'messages' ? [...new Set(this.inbox.peek(key).flatMap((message) => (message.artifactId ? [message.artifactId] : [])))] : [];
+        const artifacts = ids.flatMap((id) => {
+          const record = this.store.get(id);
+          return record ? [{ url: artifactUrl(id), title: record.title }] : [];
+        });
+        if (end === 'messages') this.log(`idle ${key}: its background hook starts a turn`);
+        return sendJson(res, 200, { end, artifacts });
       }
       case 'session.resolve': {
         // Which session a hook registered for these processes (an MCP bridge asks for its own, to watch its wakes).

@@ -1,0 +1,124 @@
+/**
+ * Idle waits (`session.idle`, idle-wait.ts): a background hook of an idle session hears that messages wait for it and
+ * starts the turn that takes them.
+ */
+
+import { tempDir } from './helpers.ts';
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import type { DaemonState, SessionRef } from '@openartifactsai/protocol';
+import { readDaemon } from '../src/client.ts';
+import { startDaemon, type Daemon } from '../src/daemon.ts';
+import { IdleWaits } from '../src/idle-wait.ts';
+
+const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+const pending = async (wait: Promise<unknown>, ms = 60): Promise<boolean> => (await Promise.race([wait.then(() => 'ended'), sleep(ms).then(() => 'open')])) === 'open';
+
+function waits(settleMs = 20) {
+  const inbox = new Set<string>();
+  return { inbox, idle: new IdleWaits({ waits: (key) => inbox.has(key), settleMs }) };
+}
+
+test('a wait ends once messages wait for its session, and leaves another session alone', async () => {
+  const { inbox, idle } = waits();
+  const mine = idle.wait('a', 5000);
+  const other = idle.wait('b', 5000);
+  assert.deepEqual([idle.has('a'), idle.has('b'), idle.has('c'), idle.has(null)], [true, true, false, false]);
+  inbox.add('a');
+  idle.queued('a');
+  assert.equal(await mine, 'messages');
+  assert.equal(idle.has('a'), false);
+  assert.ok(await pending(other));
+  idle.close();
+  assert.equal(await other, 'timeout');
+});
+
+test('messages already there end the wait; ones the end of the turn took meanwhile do not', async () => {
+  const { inbox, idle } = waits(40);
+  inbox.add('a');
+  assert.equal(await idle.wait('a', 5000), 'messages');
+  // The Stop hook of the same turn runs beside this one and takes them.
+  const wait = idle.wait('a', 5000);
+  inbox.delete('a');
+  assert.ok(await pending(wait, 120));
+  assert.ok(idle.has('a'));
+  idle.close();
+});
+
+test('several messages at once end the wait once, after the last', async () => {
+  const { inbox, idle } = waits(80);
+  const started = Date.now();
+  const wait = idle.wait('a', 5000);
+  inbox.add('a');
+  idle.queued('a');
+  await sleep(50);
+  idle.queued('a');
+  assert.equal(await wait, 'messages');
+  assert.ok(Date.now() - started >= 120, 'the second message starts the quiet time again');
+});
+
+test('a session has one wait: a newer one replaces it; a wait ends with its time and its caller', async () => {
+  const { idle } = waits();
+  const first = idle.wait('a', 5000);
+  const second = idle.wait('a', 40);
+  assert.equal(await first, 'replaced');
+  assert.ok(idle.has('a'), 'the end of the first does not close the second');
+  assert.equal(await second, 'timeout');
+  const gone = new AbortController();
+  const third = idle.wait('a', 5000, gone.signal);
+  gone.abort();
+  assert.equal(await third, 'timeout');
+  assert.equal(await idle.wait('a', 5000, gone.signal), 'timeout');
+  assert.equal(idle.has('a'), false);
+});
+
+// ---- through the daemon ----
+
+let daemon: Daemon;
+let state: DaemonState;
+const workspace = tempDir('oa-idle-wait-ws-');
+
+before(async () => {
+  daemon = await startDaemon({ port: 0, quiet: true, shellDir: tempDir('oa-shell-'), homeDir: tempDir('oa-home-') });
+  state = (await readDaemon())!;
+});
+after(() => daemon.close());
+
+async function call<T>(name: string, body: unknown): Promise<T> {
+  const res = await fetch(`${state.url}/api/open-artifacts.${name}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${state.token}` },
+    body: JSON.stringify(body),
+  });
+  return (await res.json()) as T;
+}
+type IdleAnswer = { end: string; artifacts?: Array<{ url: string; title: string }> };
+const idle = (ref: SessionRef, timeoutMs = 10_000) => call<IdleAnswer>('session.idle', { harness: ref.harness, session: ref.session, timeoutMs });
+const until = async (check: () => boolean): Promise<void> => {
+  for (let i = 0; i < 200 && !check(); i++) await sleep(10);
+  assert.ok(check());
+};
+
+test('a request from the page ends the idle wait of the session that owns the artifact, which takes it from its inbox', async () => {
+  const ref: SessionRef = { harness: 'claude-code', session: 'idle-1', workspace };
+  assert.deepEqual(await idle(ref), { end: 'none' }, 'a session with no artifact has nothing to wait for');
+
+  const record = daemon.store.create({ root: join(workspace, 'plan'), type: 'page', owner: ref, title: 'Plan' });
+  const key = 'claude-code:idle-1';
+  // Nobody waits: the page is told that the request stays in the inbox.
+  const unheard = await call<{ via: string; nudged?: boolean }>('artifacts.ask', { id: record.id, text: 'First' });
+  assert.deepEqual([unheard.via, unheard.nudged], ['inbox', undefined]);
+  assert.equal((await call<{ messages: string[] }>('hook', { event: 'UserPromptSubmit', harness: ref.harness, session: ref.session, workspace, pids: [] })).messages.length, 1);
+  await call('hook', { event: 'Stop', harness: ref.harness, session: ref.session, workspace, pids: [] });
+
+  const waiting = idle(ref);
+  await until(() => daemon.artifactView(daemon.store.get(record.id)!).owner !== null && (daemon as unknown as { idleWaits: IdleWaits }).idleWaits.has(key));
+  const sent = await call<{ via: string; nudged?: boolean }>('artifacts.ask', { id: record.id, text: 'Second' });
+  assert.deepEqual([sent.via, sent.nudged], ['inbox', true], 'the page says it was sent, not that it waits for the next turn');
+  assert.deepEqual(await waiting, { end: 'messages', artifacts: [{ url: `open-artifacts://artifact/${record.id}`, title: 'Plan' }] });
+  assert.equal(daemon.inbox.count(key), 1, 'the wait took nothing');
+  const { messages } = await call<{ messages: string[] }>('hook', { event: 'UserPromptSubmit', harness: ref.harness, session: ref.session, workspace, pids: [] });
+  assert.equal(messages.length, 1);
+  assert.match(messages[0]!, /Second/);
+});

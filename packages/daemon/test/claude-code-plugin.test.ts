@@ -26,3 +26,18 @@ test('the comments monitor starts the first time the session uses the open-artif
   assert.equal(monitor!.when, `on-skill-invoke:${plugin}:${skill}`);
   assert.match(monitor!.command, / watch --harness claude-code$/);
 });
+
+// 2026-12-23: Claude Code starts a plugin's monitor only in its terminal, so a comment for an idle session of the desktop
+// app waited until the person wrote there. The second `Stop` hook waits in the background and wakes the session.
+test('a background Stop hook wakes an idle session where no monitor runs', () => {
+  type Hook = { command: string; args: string[]; asyncRewake?: boolean; timeout: number };
+  const { hooks } = json('hooks/hooks.json') as { hooks: Record<string, Array<{ hooks: Hook[] }>> };
+  const [handOver, wake, ...rest] = hooks.Stop!.flatMap((entry) => entry.hooks);
+  assert.deepEqual(rest, []);
+  assert.deepEqual(handOver!.args.slice(1), ['hook', 'Stop', '--harness', 'claude-code']);
+  assert.equal(handOver!.asyncRewake, undefined, 'the hook that hands messages over at the end of a turn answers in time');
+  assert.deepEqual(wake!.args.slice(1), ['watch', '--rewake', '--harness', 'claude-code']);
+  assert.equal(wake!.asyncRewake, true);
+  // Claude Code still ends such a hook at its timeout (seconds), and a timer cannot be longer than 2^31 - 1 ms.
+  assert.ok(wake!.timeout >= 24 * 3600 && wake!.timeout * 1000 < 2 ** 31);
+});
