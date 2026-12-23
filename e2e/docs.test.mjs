@@ -6,13 +6,14 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { inflateSync } from 'node:zlib';
 import { after, afterEach, before, describe, it } from 'node:test';
 import { findChrome, launch, screenshots } from './lib/browser.mjs';
 import { cli } from './lib/cli.mjs';
 import { png, until } from './lib/http.mjs';
 import { buttonNamed, checkCanvasPinch, chromeSkip, clickOn, pinchOver, startWait, textIn } from './lib/editor.mjs';
-import { browserOff, install, removeTmp, tmpDir, typePath } from './lib/target.mjs';
+import { browserOff, install, removeTmp, repoRoot, tmpDir, typePath } from './lib/target.mjs';
 import { assertCardPicture, assertClearStart, assertMarkInHeader, drawnAt, pressLandsOn } from './lib/annotate-drawing.mjs';
 import { walkAnnotateKeys } from './lib/annotate-keys.mjs';
 import { exportOptions, exportRow, listExports, pickExport } from './lib/export-panel.mjs';
@@ -148,6 +149,24 @@ describe(TYPE, { skip: skip() }, () => {
     const word = (await tabs(ctx.root)).find(file => file.name === 'From Word');
     const back = await ctx.cli.run(['export', ctx.root, '--tab', word.id]);
     assert.match(back.stdout, /None yet, \*\*so far\*\*\./);
+  });
+
+  it('import makes a quote of a one-cell table ruled down the left, and the title of large first words', T, async () => {
+    const { zipXlsxParts } = await import(pathToFileURL(path.join(repoRoot, 'packages/type-server/src/sheets/files.ts')).href);
+    const word = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+    const run = (text, size, bold = '') => `<w:p><w:r><w:rPr>${bold}<w:sz w:val="${size}"/></w:rPr><w:t>${text}</w:t></w:r></w:p>`;
+    const side = (name, val) => `<w:${name} w:val="${val}"/>`;
+    const quote = `<w:tbl><w:tr><w:tc><w:tcPr><w:tcBorders>${side('top', 'nil')}${side('left', 'single')}${side('bottom', 'nil')}${side('right', 'nil')}</w:tcBorders></w:tcPr>${run('Quoted from the report.', 22)}</w:tc></w:tr></w:tbl>`;
+    const body = run('The yearly report', 52, '<w:b/>') + run('The rest of the file is set in the smaller size that its body uses.', 22) + quote;
+    const file = path.join(tmpDir('docs-styled-src'), 'mailed.docx');
+    fs.writeFileSync(file, zipXlsxParts([{ path: 'word/document.xml', xml: `<w:document ${word}><w:body>${body}</w:body></w:document>` }]));
+    const root = path.join(tmpDir('docs-styled'), 'report');
+    const made = await ctx.cli.json(['import', root, file]);
+    assert.equal(made.created.name, 'The yearly report');
+    const markdown = (await ctx.cli.run(['export', root])).stdout;
+    assert.match(markdown, /^# The yearly report$/m);
+    assert.match(markdown, /^> Quoted from the report\.$/m);
+    assert.doesNotMatch(markdown, /^\|/m);
   });
 
   it('export prints a PDF with Chrome, and import reads its words back', { ...T, skip: browserOff ? 'E2E_BROWSER=0' : findChrome() ? false : 'no Chrome found' }, async () => {

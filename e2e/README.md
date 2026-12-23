@@ -456,6 +456,10 @@ line has them). `lib/fake-agent-bin.mjs` runs it as a program and appends its ar
 - Numbers: threads 7, 42 (resolved), 128 (a reply since) and 1024 written into `comments.json` next to the comment with marks, the page reloaded: the open card's header reads `#1024 · …`, the card that opens under the mouse on G18 reads `#128`, and All comments (from the Shell's More comment options) lists `#7`, `#128`, `#1024` and the marked one with its thumbnail decoded, and `#42` once Show resolved is ticked.
 - The keyboard's way (`lib/annotate-keys.mjs`): F6 from the grid reaches the toolbar, a `toolbar` named "Marking tools" that is one Tab stop and whose controls are all named buttons; P there takes the pen. After one pen stroke, Home and the arrows reach Write comment, Return puts the keys in the comment field, Escape (the field emptied) brings them back to the toolbar, and F6 goes back to the grid; End, Return, Tab and Return answer Close's question with Discard. Before, F6 never reached the toolbar.
 
+**Docs: a Word file styled by hand** (`docs.test.mjs`, one case)
+
+- `import` of a `.docx` written in the test, with a large bold first line, a body in a smaller size and a one-cell table ruled only down its left side, into an empty folder: the doc is named by the first line, `export` has it as `#` and the cell as `>`, and no table. Before, the line stayed an ordinary paragraph, the doc took the file's name and the quote came in as a table.
+
 **Docs writing and review** (`docs-writing.test.mjs`, Chrome) exercises permission, cancellation, outdated replies, rewriting and undo with a local test model.
 **Docs collaboration and visuals** (`docs.test.mjs`) checks a rewrite by a second writer, words added inside a deletion, folding and keyboard access, chart source rows, a label change and the confirmation before a proposed diagram is shown.
 

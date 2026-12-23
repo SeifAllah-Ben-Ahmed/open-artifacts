@@ -4,6 +4,9 @@
  * merged cells and column widths, quotes, code, rules, links, pictures, footnotes. What a doc has no place for (page
  * layout, headers and footers, comments, drawn shapes) stays out, and the notes count what a reader would miss.
  *
+ * Some editors style by hand what Word has a style for, so two things are also known by their look: a one-cell table
+ * ruled down its left side alone is a quote, and large first words are the title.
+ *
  * Tracked changes are read as if accepted: what was inserted stays, what was deleted goes.
  */
 import { type Block, blockHref, blocksFromJson, CELL_FILLS, type IdSource, imageInfo, validPictureCrop, TEXT_COLORS, walk } from '@openartifactsai/docs-core';
@@ -182,6 +185,11 @@ interface Style {
   numId?: string | undefined;
   ilvl?: number | undefined;
   run: RunProps;
+  /** In half points. */
+  size?: number | undefined;
+  align?: string | undefined;
+  /** A table style's lines. */
+  borders?: XmlNode | undefined;
 }
 
 interface Level {
@@ -199,8 +207,23 @@ const TEXT_COLOR_NAMES = new Map(Object.entries(TEXT_COLORS).map(([name, hex]) =
 const CHECK_OPEN = /[☐□❏❑○◻]|^$|^$/;
 const CHECK_DONE = /[☑☒✓✔✅■]|^$|^$/;
 const BULLET_TEXT = /^\s*[•◦▪▫‣●○■□·∙]\s+/;
+/** How much larger than the body a title is at least, and how long it is at most. */
+const TITLE_SCALE = 1.5;
+const TITLE_LENGTH = 200;
 const EMU_PER_PIXEL = 9525;
 const TWIPS_PER_PIXEL = 15;
+
+/** A paragraph's runs that show words, under whatever wraps them (a link, a tracked insertion); not a text box's. */
+function wordedRuns(node: XmlNode, out: XmlNode[] = []): XmlNode[] {
+  for (const item of elements(node)) {
+    if (item.name === 'w:r') {
+      if (all(item, 'w:t').some(text => textOf(text).trim())) out.push(item);
+    } else if (!['w:pPr', 'w:del', 'w:moveFrom', 'mc:AlternateContent'].includes(item.name)) wordedRuns(item, out);
+  }
+  return out;
+}
+
+const paragraphsIn = (node: XmlNode): XmlNode[] => elements(node).flatMap(item => (item.name === 'w:p' ? [item] : paragraphsIn(item)));
 
 /** A run's own shading is its highlight; a style's isn't (a code style shades every run it marks). */
 function runPropsOf(rPr: XmlNode | undefined, shading = true): RunProps {
@@ -266,6 +289,11 @@ class DocxReader {
   /** The bookmarks each block's JSON holds; and those met between paragraphs, for the next block that is made. */
   private bookmarks = new WeakMap<Json, string[]>();
   private loose: string[] = [];
+  /** The paragraph style and the size a paragraph that names neither is drawn in (Word's own default is 10 pt). */
+  private defaultStyle: string | undefined;
+  private defaultSize = 20;
+  /** The paragraph that is the title by its look. */
+  private headline: XmlNode | undefined;
 
   constructor(zip: Map<string, () => Buffer>, images: ImportImages, notes: ImportNotes) {
     this.zip = zip;
@@ -285,12 +313,15 @@ class DocxReader {
   }
 
   load(): void {
-    for (const style of all(child(this.part('word/styles.xml'), 'w:styles'), 'w:style')) {
+    const styles = child(this.part('word/styles.xml'), 'w:styles');
+    this.defaultSize = Number(val(child(child(child(child(styles, 'w:docDefaults'), 'w:rPrDefault'), 'w:rPr'), 'w:sz'))) || this.defaultSize;
+    for (const style of all(styles, 'w:style')) {
       const id = style.attrs['w:styleId'];
       if (!id) continue;
       const pPr = child(style, 'w:pPr');
       const numPr = child(pPr, 'w:numPr');
       const outline = val(child(pPr, 'w:outlineLvl'));
+      if (style.attrs['w:type'] === 'paragraph' && ['1', 'true', 'on'].includes(style.attrs['w:default'] ?? '')) this.defaultStyle = id;
       this.styles.set(id, {
         id,
         name: (val(child(style, 'w:name')) ?? id).toLowerCase(),
@@ -300,6 +331,9 @@ class DocxReader {
         numId: val(child(numPr, 'w:numId')),
         ilvl: val(child(numPr, 'w:ilvl')) === undefined ? undefined : Number(val(child(numPr, 'w:ilvl'))),
         run: runPropsOf(child(style, 'w:rPr'), false),
+        size: Number(val(child(child(style, 'w:rPr'), 'w:sz'))) || undefined,
+        align: val(child(pPr, 'w:jc')),
+        borders: child(child(style, 'w:tblPr'), 'w:tblBorders'),
       });
     }
     const numbering = child(this.part('word/numbering.xml'), 'w:numbering');
@@ -375,6 +409,71 @@ class DocxReader {
       return { kind: 'bullet', level, numId };
     }
     return { kind: 'ordered', level, numId, start: number!.overrides.get(level) ?? definition.start };
+  }
+
+  // ---- what is known by its look ----
+
+  /** The size Word draws a run at, in half points. */
+  private sizeOf(run: XmlNode, styleId: string | undefined): number {
+    const rPr = child(run, 'w:rPr');
+    const own = Number(val(child(rPr, 'w:sz')));
+    if (own) return own;
+    for (const id of [val(child(rPr, 'w:rStyle')), styleId]) for (const style of this.chain(id)) if (style.size) return style.size;
+    return this.defaultSize;
+  }
+
+  /**
+   * The first words of a file that styles its title by hand: bold or centred, half again as large as the body, and
+   * larger than every heading.
+   */
+  private headlineOf(body: XmlNode): XmlNode | undefined {
+    const first = elements(body).find(node => node.name === 'w:tbl' || node.name === 'w:sdt' || (node.name === 'w:p' && wordedRuns(node).length > 0));
+    if (first?.name !== 'w:p') return undefined;
+    const pPr = child(first, 'w:pPr');
+    const styleId = val(child(pPr, 'w:pStyle')) ?? this.defaultStyle;
+    if (this.headingOf(styleId, pPr) || this.listPlaceOf(styleId, pPr) || this.styleMatches(styleId, /quote|引用|block ?text|^toc/i)) return undefined;
+    const runs = wordedRuns(first);
+    if (runs.map(run => all(run, 'w:t').map(textOf).join('')).join('').trim().length > TITLE_LENGTH) return undefined;
+    const styled = [...this.chain(styleId)];
+    const align = val(child(pPr, 'w:jc')) ?? styled.find(style => style.align)?.align;
+    const styleBold = styled.find(style => style.run.bold !== undefined)?.run.bold;
+    if (align !== 'center' && !runs.every(run => this.runProps(child(run, 'w:rPr')).bold ?? styleBold)) return undefined;
+    // The body's size is the one most of the file's characters are in.
+    const characters = new Map<number, number>();
+    let headings = 0;
+    for (const paragraph of paragraphsIn(body)) {
+      if (paragraph === first) continue;
+      const properties = child(paragraph, 'w:pPr');
+      const id = val(child(properties, 'w:pStyle')) ?? this.defaultStyle;
+      const heading = this.headingOf(id, properties) > 0;
+      for (const run of wordedRuns(paragraph)) {
+        const size = this.sizeOf(run, id);
+        if (heading) headings = Math.max(headings, size);
+        else characters.set(size, (characters.get(size) ?? 0) + all(run, 'w:t').map(textOf).join('').length);
+      }
+    }
+    const usual = [...characters].sort((a, b) => b[1] - a[1])[0]?.[0] ?? this.defaultSize;
+    const size = Math.min(...runs.map(run => this.sizeOf(run, styleId)));
+    return size >= usual * TITLE_SCALE && size > headings ? first : undefined;
+  }
+
+  /** The cell of a table that is a quote by its look: one cell, a line down its left side and none round the rest. */
+  private quoteCell(table: XmlNode): XmlNode | undefined {
+    const rows = all(table, 'w:tr');
+    const cells = rows.length === 1 ? all(rows[0], 'w:tc') : [];
+    if (cells.length !== 1) return undefined;
+    const tblPr = child(table, 'w:tblPr');
+    // The cell's own lines first, then the table's, then its style's.
+    const lines = [
+      child(child(cells[0], 'w:tcPr'), 'w:tcBorders'),
+      child(tblPr, 'w:tblBorders'),
+      ...[...this.chain(val(child(tblPr, 'w:tblStyle')))].map(style => style.borders),
+    ];
+    const ruled = (...sides: string[]) => {
+      const line = lines.flatMap(borders => sides.map(side => child(borders, `w:${side}`))).find(found => found);
+      return !!line && !['nil', 'none'].includes(val(line) ?? '');
+    };
+    return ruled('left', 'start') && !ruled('top') && !ruled('bottom') && !ruled('right', 'end') ? cells[0] : undefined;
   }
 
   // ---- inline ----
@@ -584,6 +683,12 @@ class DocxReader {
 
   // ---- blocks ----
 
+  /** The body's blocks. Only here can a paragraph be the title by its look: a cell or a note has none. */
+  body(node: XmlNode): Json[] {
+    this.headline = this.headlineOf(node);
+    return this.blocks(elements(node));
+  }
+
   private paragraphInline(paragraph: XmlNode, plain: boolean): Inline {
     const out: Inline = { nodes: [], extras: [], hasImage: false, allCode: true };
     this.inlineOf(elements(paragraph), undefined, plain, out, { depth: 0, showing: false, code: '' });
@@ -665,7 +770,11 @@ class DocxReader {
         closeList();
         closeCode();
         closeQuote();
-        out.push(this.table(node));
+        const quoted = this.quoteCell(node);
+        if (quoted) {
+          const words = this.blocks(elements(quoted).filter(item => item.name !== 'w:tcPr'));
+          out.push({ type: 'blockquote', content: words.length ? words : [{ type: 'paragraph' }] });
+        } else out.push(this.table(node));
         continue;
       }
       if (node.name !== 'w:p') continue;
@@ -679,7 +788,7 @@ class DocxReader {
         this.loose.push(...own);
         continue;
       }
-      const heading = this.headingOf(styleId, pPr);
+      const heading = node === this.headline ? 1 : this.headingOf(styleId, pPr);
       const inline = this.paragraphInline(node, heading > 0);
       const texty = inline.nodes.some(item => item.type !== 'text' || String(item.text).trim() !== '');
       const place = heading ? null : this.listPlaceOf(styleId, pPr);
@@ -898,7 +1007,7 @@ export function readDocx(bytes: Uint8Array, images: ImportImages, notes: ImportN
   const document = parseXml(zip.get('word/document.xml')!().toString('utf8'));
   const body = child(child(document, 'w:document'), 'w:body');
   if (!body) throw new ImportRefusal('not_docx', "This Word file is damaged: it holds no document body.");
-  const content = reader.blocks(elements(body));
+  const content = reader.body(body);
   content.push(...reader.noteBlocks());
   reader.finish();
   return { title: reader.title(), tabs: [{ make: ids => reader.make(content, ids) }] };
