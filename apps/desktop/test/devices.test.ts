@@ -13,8 +13,8 @@ import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import type { DeviceGrants } from '@openartifactsai/protocol';
-import { DeviceGate, frameArtifactId, unitsOf } from '../src/devices.ts';
+import { FRAME_DEVICE_CAPABILITIES, type DeviceGrants } from '@openartifactsai/protocol';
+import { DeviceGate, frameArtifactId, NOT_LENT, unitsOf } from '../src/devices.ts';
 import { launchApp, library } from './lib/app.ts';
 import type { TestApp as DesktopTestApp } from './lib/app.ts';
 import type { Page } from './lib/cdp.ts';
@@ -37,11 +37,16 @@ describe('which devices the app gives a page', () => {
       assert.equal(frameArtifactId(address), null, String(address));
   });
 
-  it('gives no device for screen sharing, sensors or a request that names no camera or microphone', () => {
+  it('gives no device for screen sharing, sensors, MIDI or a request that names no camera or microphone', () => {
     assert.deepEqual(unitsOf('media', { mediaTypes: ['video', 'audio'] }), ['camera', 'microphone']);
-    assert.deepEqual(unitsOf('midiSysex', {}), ['midi']);
-    for (const [permission, ask] of [['display-capture', { mediaTypes: ['video'] }], ['sensors', {}], ['media', {}], ['media', { mediaTypes: [] }], ['media', { mediaType: 'unknown' }], ['usb', {}]] as const)
+    for (const [permission, ask] of [['display-capture', { mediaTypes: ['video'] }], ['sensors', {}], ['midi', {}], ['midiSysex', {}], ['media', {}], ['media', { mediaTypes: [] }], ['media', { mediaType: 'unknown' }], ['usb', {}]] as const)
       assert.equal(unitsOf(permission, ask), null, `${permission} ${JSON.stringify(ask)}`);
+  });
+
+  it("tells its Shell exactly what it does not lend", () => {
+    const refused = NOT_LENT.split(', ').map((entry) => entry.replace('=()', ''));
+    const { midi, motion, screenshare } = FRAME_DEVICE_CAPABILITIES;
+    assert.deepEqual(refused.sort(), [...midi, ...motion, ...screenshare].sort());
   });
 
   it('lets a request through only for what the person allowed this artifact, in its own view', async () => {
@@ -92,12 +97,14 @@ describe('which devices the app gives a page', () => {
 
 const PAGE =
   '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Devices</title></head><body>' +
-  '<button id="camera">Use the camera</button><p id="out">Nothing yet</p>' +
+  '<button id="camera">Use the camera</button><button id="midi">Use MIDI</button><p id="out">Nothing yet</p>' +
   '<script>window.__out=[];function note(t){window.__out.push(t);document.getElementById("out").textContent=t}' +
   'document.getElementById("camera").onclick=function(){navigator.mediaDevices.getUserMedia({video:true}).then(' +
   // The track is held a moment: a permission taken as refused would end it.
   'function(s){var t=s.getTracks()[0];setTimeout(function(){note("camera: "+t.readyState);t.stop()},1500)},' +
-  'function(e){note("camera: "+e.name)})};</script></body></html>';
+  'function(e){note("camera: "+e.name)})};' +
+  'document.getElementById("midi").onclick=function(){navigator.requestMIDIAccess().then(' +
+  'function(){note("midi: access")},function(e){note("midi: "+e.name)})};</script></body></html>';
 
 describe("a page's devices in the app", () => {
   let profile: TestProfile;
@@ -150,7 +157,7 @@ describe("a page's devices in the app", () => {
     port = await freePort();
     app = await launchApp(profile, port, { args: ['--use-fake-device-for-media-stream'] });
     await app.connect();
-    const made = artifact({ action: 'publish', type_url: 'open-artifacts://type/page', title: 'Devices', capabilities: { camera: true }, open: 'never' });
+    const made = artifact({ action: 'publish', type_url: 'open-artifacts://type/page', title: 'Devices', capabilities: { camera: true, midi: true }, open: 'never' });
     artifact({ action: 'publish', url: made.url, files: { 'index.html': PAGE } });
     id = /art_[0-9a-z]+/.exec(made.url)![0];
     assert.ok((await app.open(id)).ok !== false);
@@ -182,5 +189,13 @@ describe("a page's devices in the app", () => {
     assert.equal(await inFrame(hasCamera), true);
     await press();
     await becomes('window.__out.at(-1)', 'camera: NotAllowedError', 'the app refuses a camera the person took back');
+  });
+
+  it('asks for no MIDI, which the app does not lend', T, async () => {
+    assert.equal(await view.evaluate("document.featurePolicy.allowsFeature('midi')"), false);
+    await inFrame("document.getElementById('midi').click(), true", true);
+    await until(async () => String(await inFrame('window.__out.at(-1)')).startsWith('midi: '), 20_000);
+    assert.match(String(await inFrame('window.__out.at(-1)')), /^midi: (NotAllowedError|SecurityError)$/);
+    assert.equal(await view.evaluate("!!document.querySelector('[data-device-allow]')"), false, 'nobody is asked');
   });
 });

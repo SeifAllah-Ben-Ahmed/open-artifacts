@@ -262,11 +262,14 @@ that device for that artifact. A decision taken back stops the next request.
 | --- | --- |
 | Camera, microphone | Yes. macOS asks once for the app too (`NSCameraUsageDescription`, `NSMicrophoneUsageDescription`). |
 | Location | Yes, from the computer's location service. |
-| MIDI | Yes, system-exclusive messages included: Electron asks for one permission for both. |
+| MIDI | No: Electron asks for one permission for notes and for the system-exclusive messages that rewrite a device. |
 | Screen sharing | No. Electron names a screen picked in a picker and one captured with none the same (`display-capture`). |
 | Speech recognition | No: it needs a speech service Electron does not have. |
 | Motion sensors | No. |
 | Pages of a site | No device: the person's decisions are kept in the site's own view, where the app cannot check them. |
+
+The app says in its views' `Permissions-Policy` header that MIDI, the motion sensors and screen capture are not lent
+(`NOT_LENT`), so the Shell there never asks the person for them: the page gets `unavailable`.
 
 A release is signed with the device entitlements (`build/entitlements.mac.plist`); an artifact installed as an app
 carries the same usage descriptions and is asked about under its own name.

@@ -387,8 +387,8 @@ it to the agent and others.
 - `unavailable`, with no dialog: in an embed, a card or a picture of the page, a view with nothing around the page to
   ask the person, and a browser that does not give the device. Someone viewing
   a shared page without an account is asked at each visit, and only for the camera, microphone, speech and motion.
-- Open Artifacts Desktop gives an artifact on the person's computer the camera, the microphone, the location and MIDI.
-  There a screen share is refused, speech recognition ends with a `network` error and no motion events arrive, even
+- Open Artifacts Desktop gives an artifact on the person's computer the camera, the microphone and the location.
+  `midi`, `motion` and `screenshare` are `unavailable` there, and speech recognition ends with a `network` error even
   where the state reads `granted`; a page of a site gets no device.
 
 ### `permissions`

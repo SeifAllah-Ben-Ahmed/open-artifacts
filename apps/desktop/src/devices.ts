@@ -1,6 +1,6 @@
 /**
- * The devices a page gets in the app: the camera, the microphone, the location and MIDI, and only once the person
- * allowed them for that artifact in the dialog of its Shell.
+ * The devices a page gets in the app: the camera, the microphone and the location, and only once the person allowed
+ * them for that artifact in the dialog of its Shell.
  *
  * In a browser there are two gates: the frame's `allow`, which the Shell writes for what was allowed, and the browser's
  * own question. The app has no second question, and the Shell delegates the camera and the microphone to the frame of
@@ -12,10 +12,10 @@
  * - for devices the person allowed for it.
  *
  * Not here: screen sharing (Electron names a picked screen and one taken without any picker the same,
- * `display-capture`), the motion sensors, and a site's pages (their decisions are kept in the site's own view).
- *
- * MIDI: Electron asks for `midiSysex` whether or not the page wants system-exclusive messages, so allowing MIDI here
- * allows those too.
+ * `display-capture`), the motion sensors, MIDI (Electron asks for `midiSysex` whether or not the page wants
+ * system-exclusive messages, so notes could not be given without the messages that rewrite a device), and a site's
+ * pages (their decisions are kept in the site's own view). The Shell is told what is not lent ({@link NOT_LENT}), so
+ * it does not ask the person for it.
  *
  * Electron only through what the caller passes: the tests check it without it.
  */
@@ -40,6 +40,9 @@ export interface DeviceGateOptions {
 
 const FRAME_SUFFIX = '.frame.localhost';
 
+/** The `Permissions-Policy` of the app's Shell pages: the features of the devices the app never gives a page. */
+export const NOT_LENT = 'midi=(), accelerometer=(), gyroscope=(), magnetometer=(), display-capture=()';
+
 /** The artifact on whose own origin `address` is (`http://<artifact id>.frame.localhost:<port>`), or null. */
 export function frameArtifactId(address: string | null | undefined): string | null {
   let url: URL;
@@ -56,7 +59,6 @@ export function frameArtifactId(address: string | null | undefined): string | nu
 /** The decisions a permission of Electron's needs, or null for one the app never gives a page. */
 export function unitsOf(permission: string, ask: DeviceAsk): DeviceConsentUnit[] | null {
   if (permission === 'geolocation' || permission === 'geolocation-approximate') return ['geolocation'];
-  if (permission === 'midi' || permission === 'midiSysex') return ['midi'];
   if (permission !== 'media') return null;
   const types = ask.mediaTypes ?? (ask.mediaType ? [ask.mediaType] : []);
   if (!types.length || !types.every((type) => type === 'video' || type === 'audio')) return null;

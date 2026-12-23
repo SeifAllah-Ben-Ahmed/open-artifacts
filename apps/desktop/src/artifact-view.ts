@@ -1,7 +1,7 @@
 import type { Harness } from '@openartifactsai/harness-kit';
 import type { EmbedArtifactOptions, EmbedSavedState, EmbedTransport, HostTheme } from '@openartifactsai/harness-kit/embed';
 import type { Session, WebContents, WebFrameMain } from 'electron';
-import type { DeviceGate } from './devices.ts';
+import { NOT_LENT, type DeviceGate } from './devices.ts';
 import type { OriginAllowlist } from './navigation.ts';
 import type { Log } from './types.ts';
 export interface NavigationOptions {
@@ -96,6 +96,11 @@ export function guardSession(ses: Session, allows: (origin: string) => boolean, 
     return !!devices && allows(from) && devices.check(permission, { requestingUrl: from, mediaType: details?.mediaType }, viewOf(contents));
   });
   ses.setDevicePermissionHandler(() => false);
+  if (!devices) return;
+  // A view's page, which holds the Shell and every frame under it, says what the app does not lend.
+  ses.webRequest.onHeadersReceived({ urls: ['<all_urls>'], types: ['mainFrame'] }, (details, callback) => {
+    callback(allows(details.url) ? { responseHeaders: { ...details.responseHeaders, 'Permissions-Policy': [NOT_LENT] } } : {});
+  });
 }
 
 /**

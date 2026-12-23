@@ -134,7 +134,10 @@ function Panel() {
       <ul data-device-panel="" className="m-0 flex list-none flex-col p-0">
         {panel.rows.map((row) => (
           <li key={row.unit} data-device-row={row.unit} className="flex min-h-9 items-center justify-between gap-3 text-[13px]">
-            <span>{t(NAMES[row.unit].label)}</span>
+            <span>
+              {t(NAMES[row.unit].label)}
+              {row.unit === 'midi' ? <span data-device-note="" className="block text-xs text-fg-muted">{t('deviceMidiNote')}</span> : null}
+            </span>
             <SwitchInput checked={row.on} aria-label={t(NAMES[row.unit].label)} onChange={(on) => panel.toggle(row.unit, on)} />
           </li>
         ))}

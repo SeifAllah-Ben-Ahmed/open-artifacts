@@ -110,6 +110,18 @@ describe("a page's devices", () => {
     assert.deepEqual(ui.asked, []);
   });
 
+  it('neither asks about nor lists a device this window cannot hand to a frame', async () => {
+    const { permissions, ui } = setup({ delegates: (name) => name !== 'midi' && name !== 'screenshare' });
+    assert.deepEqual(await permissions.declare(['camera', 'midi', 'screenshare']), { camera: 'prompt', midi: 'unavailable', screenshare: 'unavailable' });
+    await permissions.request(['midi'], true);
+    assert.deepEqual(ui.asked, []);
+    const open = permissions.manage({ byPage: false });
+    await turns();
+    assert.deepEqual(ui.rows, [{ unit: 'camera', on: false }]);
+    ui.close();
+    await open;
+  });
+
   it('a visitor is offered fewer devices, and is asked at each visit', async () => {
     const { permissions, ui } = setup({ visit: true });
     const states = await permissions.declare(ALL);

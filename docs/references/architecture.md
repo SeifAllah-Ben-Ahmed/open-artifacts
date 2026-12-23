@@ -927,6 +927,9 @@ when its controller is released, another replaces it or the page reloads.
   Open Artifacts Desktop has no browser question behind that gate, and the Shell delegates the camera and the
   microphone to every type's frame, so its session guard asks again: a request passes only from an artifact's own
   origin, in a view of that artifact's Shell, for what `grants.list` says the person allowed (`apps/desktop/src/devices.ts`).
+  What the app never lends (MIDI, the motion sensors, screen capture) its views' `Permissions-Policy` header refuses,
+  and the outer Shell answers `unavailable` for a device its own document cannot delegate (`delegates` in
+  `shell/device-shell.ts`), so nobody is asked for what would then be refused.
   The outer Shell decides (`shell/device-permission.ts`: the question, the cooldown after a refusal, the Permissions
   panel; `shell/components/DevicePermissions.tsx`) and keeps the answers (`lib/device-consent.ts`): on a computer in
   `grants.json` `artifacts[id].devices` (route `grants.devices`, the person's Shell only); on a site in the viewer's

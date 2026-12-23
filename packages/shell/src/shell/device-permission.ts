@@ -60,12 +60,14 @@ export interface DevicePermissionsOptions {
   /** A visitor asked at every visit. */
   visit: boolean;
   ui: DeviceUi;
+  /** Whether this window can hand the device to a frame at all. One it cannot is never asked about. */
+  delegates?: (name: DeviceCapability) => boolean;
   /** A decision changed in another tab. */
   changed?: (states: DeviceStates) => void;
   now?: () => number;
 }
 
-export function createDevicePermissions({ consent, visit, ui, changed, now: clock = Date.now }: DevicePermissionsOptions): DevicePermissions {
+export function createDevicePermissions({ consent, visit, ui, delegates = () => true, changed, now: clock = Date.now }: DevicePermissionsOptions): DevicePermissions {
   let declared: DeviceCapability[] = [];
   let grants: DeviceGrants = {};
   const refusals = { cooldownUntil: 0, settleUntil: 0, count: 0, byName: new Map<DeviceCapability, number>(), onClick: 0 };
@@ -74,7 +76,7 @@ export function createDevicePermissions({ consent, visit, ui, changed, now: cloc
   let opens = 0;
 
   const state = (name: DeviceCapability): DeviceStates[DeviceCapability] => {
-    if (visit && !VISIT_DEVICES.has(name)) return 'unavailable';
+    if (!delegates(name) || (visit && !VISIT_DEVICES.has(name))) return 'unavailable';
     const unit = deviceConsentUnit(name);
     // Screen capture: the browser asks which screen each time, so there is nothing to decide here.
     if (unit === null) return 'granted';

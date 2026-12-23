@@ -3,7 +3,7 @@
  * record, with the question and the Permissions panel drawn from the store (`components/DevicePermissions.tsx`).
  */
 
-import { deviceConsentUnit, type PageToShell, type ShellToPage } from '@openartifactsai/protocol';
+import { deviceConsentUnit, FRAME_DEVICE_CAPABILITIES, type DeviceCapability, type PageToShell, type ShellToPage } from '@openartifactsai/protocol';
 import { deviceConsentOf } from '../lib/device-consent.ts';
 import { createDevicePermissions, type DevicePermissions, type DeviceUi } from './device-permission.ts';
 import { useShell } from './store.ts';
@@ -13,6 +13,15 @@ type Send = (message: ShellToPage) => void;
 /** One per artifact shown; `send` is where its page is heard from. */
 let bound: { id: string; permissions: DevicePermissions } | null = null;
 let send: Send = () => undefined;
+
+/**
+ * Whether this window can hand the device to a frame at all: not where its host refuses it (an embed without it in
+ * `allow`, a `Permissions-Policy` header). A browser that cannot say is taken to.
+ */
+function delegates(name: DeviceCapability): boolean {
+  const policy = (document as Document & { featurePolicy?: { allowsFeature(feature: string): boolean } }).featurePolicy;
+  return !policy || FRAME_DEVICE_CAPABILITIES[name].some((feature) => policy.allowsFeature(feature));
+}
 
 const ui: DeviceUi = {
   ask: (units) =>
@@ -63,7 +72,7 @@ function permissionsHere(): DevicePermissions | null {
   if (bound?.id !== boot.id) {
     bound?.permissions.destroy();
     const { consent, visit } = deviceConsentOf(boot);
-    bound = { id: boot.id, permissions: createDevicePermissions({ consent, visit, ui, changed: (states) => send({ openArtifacts: 'devices_changed', states }) }) };
+    bound = { id: boot.id, permissions: createDevicePermissions({ consent, visit, ui, delegates, changed: (states) => send({ openArtifacts: 'devices_changed', states }) }) };
   }
   return bound.permissions;
 }

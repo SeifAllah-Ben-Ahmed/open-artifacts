@@ -992,6 +992,7 @@
   "deviceLocationLabel": "Localização",
   "deviceMotionLabel": "Sensores de movimento",
   "deviceMidiLabel": "Dispositivos MIDI",
+  "deviceMidiNote": "Este artefato pode controlar e reprogramar seus dispositivos MIDI.",
   "deviceCaptures": "Este artefato pode salvar o que capturar ou enviar ao agente ou a outras pessoas.",
   "deviceAllowReload": "Ao permitir, este artefato será recarregado.",
   "deviceAllowSpeech": "Ao permitir, este artefato será recarregado e poderá transformar o que você diz em texto usando o serviço de fala do navegador.",

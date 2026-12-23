@@ -160,6 +160,8 @@ describe("a page's devices", { skip: skip() }, () => {
 
     await openPermissions();
     assert.deepEqual(await ctx.page.evaluate("[...document.querySelectorAll('[data-device-row]')].map(r => [r.dataset.deviceRow, r.querySelector('[role=switch]').getAttribute('aria-checked')])"), [['camera', 'true'], ['microphone', 'false'], ['geolocation', 'false'], ['motion', 'false'], ['midi', 'false']]);
+    assert.equal(await ctx.page.evaluate("document.querySelector('[data-device-row=midi] [data-device-note]')?.textContent"), 'This artifact can control and reprogram your MIDI devices.');
+    assert.equal(await ctx.page.evaluate("document.querySelectorAll('[data-device-note]').length"), 1, 'only MIDI says more');
     await shot(ctx.page, 'devices-panel.png');
     // Taking the camera back closes the panel and loads the page without it.
     await toggle('camera');
