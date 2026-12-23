@@ -7,9 +7,17 @@ import { buttonNamed } from './cdp.ts';
 
 const inPanel = (selector: string) => `document.querySelector('[data-share-pop]:not([data-ending-style]) ${selector}')`;
 
+/** The panel is a dialog over the whole page and stays open after an export: Escape closes it. */
+async function closePanel(view: Page) {
+  if (!(await view.evaluate("!!document.querySelector('[data-share-pop]:not([data-ending-style])')"))) return;
+  await view.evaluate("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true, cancelable: true })), true");
+  await view.waitFor("!document.querySelector('[data-share-pop]')");
+}
+
 /** Exports `what`, as the panel names it: a format, or `<format> · <option>`; from Artifact options, or from Share. */
 export async function pickExport(view: Page, what: string, { from = 'Artifact options' } = {}) {
   const [format, option] = what.split(' · ');
+  await closePanel(view);
   await view.clickOn(from === 'Share' ? "document.querySelector('button[aria-label=Share]')" : buttonNamed(from));
   await view.clickOn(from === 'Share' ? inPanel('[data-share-step=export]') : buttonNamed('Export'));
   const row = inPanel(`[data-export-row="${format}"]:not([disabled])`);
