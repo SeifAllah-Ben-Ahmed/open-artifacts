@@ -12,7 +12,8 @@
  * - **Export** and the page behind it with the rest (./share/ExportPages.tsx): the page's formats (`formats`, run with
  *   `export_format`) or a v1 page's downloads (`chrome_exports`), last the whole folder as a zip (`artifact.archive`),
  *   and on this computer the places a doc can be sent to, each with a page of its own (./share/SendTo.tsx).
- * - **Turn into** (./share/TurnInto.tsx), on this computer: asks the agent for the same content as another type.
+ * - **Turn into** (./share/TurnInto.tsx), on this computer: asks the agent for the same content as another type. Hidden
+ *   for now (`TURN_INTO_SHOWN`).
  *
  * On a site's own Shell, the title row has a gear for the owner (and a site admin): the sharing settings
  * (./share/CloudShareTab.tsx's `CloudSettings`) on a page of their own, with Back. On this
@@ -48,7 +49,7 @@ import {
 import { useMayAsk, useTitle } from '../hooks.ts';
 import { closeCardSettings, closeShareConfirm, copyNetworkLink, copySiteLink, refreshShares, refreshSitesOnce, sharesOffered, sharingPanelClosed } from '../share-actions.ts';
 import { DetailsButton, DetailsEditor, useDetailsRights } from './ShareDetails.tsx';
-import { hasExportPage, isShared, offersArchive } from '../model.ts';
+import { TURN_INTO_SHOWN, hasExportPage, isShared, offersArchive } from '../model.ts';
 import { leaveSendPage, loadSend } from '../send-actions.ts';
 import { maySend, targetOf } from '../send.ts';
 import { exportAllowed, isExportPage, useBoot, useShell, type SharePage } from '../store.ts';
@@ -278,7 +279,7 @@ export function SharePanel() {
   }, [open, v1Exports]);
   const exports = standalone ? standalone.role === 'owner' && Boolean(report.formats?.length) : allowed && hasExportPage(report);
   // An older version's page: the agent would work from the artifact as it is now.
-  const turns = useMayAsk() && local && offersArchive(report);
+  const turns = useMayAsk() && TURN_INTO_SHOWN && local && offersArchive(report);
   const page: SharePage = (isExportPage(asked) && !exports) || (asked === 'turn' && !turns) ? 'share' : asked;
   const cloudSettings = hasCloudSettings(view?.cloud);
 

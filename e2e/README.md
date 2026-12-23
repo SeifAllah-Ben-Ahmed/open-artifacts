@@ -1193,11 +1193,11 @@ line has them). `lib/fake-agent-bin.mjs` runs it as a program and appends its ar
 
 **The Share panel's pages** (`shell-share-pages.test.mjs`, Chrome only)
 
-- A doc on a real daemon (in the test's process, folders of its own), shared nowhere. The title row has its title and Copy private link, which copies its address here; the foot has Export and Turn into. Opened with Enter on a page just loaded, with every answer 0.4 s late: the foot is in the same place while the cards load and after, and no tooltip lies over the panel.
+- A doc on a real daemon (in the test's process, folders of its own), shared nowhere. The title row has its title and Copy private link, which copies its address here; the foot has Export, and no Turn into while that is hidden. Opened with Enter on a page just loaded, with every answer 0.4 s late: the foot is in the same place while the cards load and after, and no tooltip lies over the panel.
 - Export lists Word, PDF and Markdown, one row each; More formats and apps has HTML, Text, Whole folder (.zip) and the three services to connect, each with its logo. Back returns to the page before with the keyboard on the row it came from. Escape closes the panel, which opens on its first page again.
 - PDF's row exports US Letter, as it says, and its menu A4. Escape closes the menu alone.
 - Connect on Google Docs opens Settings → Send targets with the form for Google Docs.
-- Turn into lists the other types, not Docs; Slides sends the agent one request for a new deck of this doc.
+- Skipped while Turn into is hidden (`TURN_INTO_SHOWN` in the Shell's `model.ts`): it lists the other types, not Docs; Slides sends the agent one request for a new deck of this doc.
 
 **The Share panel's menus, and people by email only** (`shell-share-menus.test.mjs`, Chrome only)
 

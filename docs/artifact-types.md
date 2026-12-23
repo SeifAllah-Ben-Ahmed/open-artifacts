@@ -174,15 +174,12 @@ video takes minutes and is answered as a task. A type's `"media"` in `artifact-t
 `["speech", "transcript", "image", "music", "sfx", "video"]`) decides nothing about what it may use: it puts those kinds first in the section, and
 **Settings → Models** lists the type under each of them.
 
-### Export and Turn into
+### Export
 
-Both are at the foot of the Share panel. **Export** lists one row per format, with **More formats** for the rest (**Whole
-folder (.zip)** among them). Pressing a row exports with the usual setting; when a format has several (the paper of a PDF,
-the fonts of a PowerPoint file, which artboards to save), the row says which one it uses and the arrow at its end opens
-the list. For a doc, the page also has the places you can [send it to](send.md).
-
-**Turn into** makes another artifact from this one: choose a type, and your agent gets the request to build it from this
-artifact's content. This one stays as it is. It shows on your own computer, where an agent can be asked.
+**Export** is at the foot of the Share panel. It lists one row per format, with **More formats** for the rest (**Whole
+folder (.zip)** among them). Pressing a row exports with the usual setting; when a format has several (the paper of a
+PDF, the fonts of a PowerPoint file, which artboards to save), the row says which one it uses and the arrow at its end
+opens the list. For a doc, the page also has the places you can [send it to](send.md).
 
 ### Where an export is saved
 

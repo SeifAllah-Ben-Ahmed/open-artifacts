@@ -2,14 +2,15 @@
 // built Docs type, in Chrome.
 //
 //  (a) The title row has the doc's title and Copy private link, which copies the address on this computer; the foot has
-//      Export and Turn into. The foot stays in place while the cards load, and opened with the keyboard, no tooltip
+//      Export. The foot stays in place while the cards load, and opened with the keyboard, no tooltip
 //      covers the cards.
 //  (b) Export lists three formats, one row each, and More formats and apps the rest, the whole folder last, then the
 //      services to connect. Back returns to the page before, with the keyboard on the row it came from; Escape closes.
 //  (c) PDF has one row: pressing it exports the paper it names, its menu exports the other. Escape closes the menu
 //      alone.
 //  (d) Connect opens Settings with that service chosen.
-//  (e) Turn into lists the other types and asks the agent for a new artifact of the one picked.
+//  (e) Turn into lists the other types and asks the agent for a new artifact of the one picked: skipped while the Shell
+//      hides it (`TURN_INTO_SHOWN`).
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -17,6 +18,7 @@ import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { findChrome, launch } from './lib/browser.mjs';
 import { exportOptions, listExports, pickExport } from './lib/export-panel.mjs';
+import { TURN_INTO_SHOWN } from '../packages/shell/src/shell/model.ts';
 import { until } from './lib/http.mjs';
 import { browserOff, removeTmp, repoRoot, skipFor, tmpDir, typePath } from './lib/target.mjs';
 
@@ -124,10 +126,10 @@ describe('The Share panel’s pages', { skip: skip() }, () => {
     })()`), 'a tooltip lies over the panel');
   });
 
-  it('has the title and Copy private link at the top, Export and Turn into at the foot', T, async () => {
+  it('has the title and Copy private link at the top, Export at the foot', T, async () => {
     await openPanel();
     assert.equal(await heading(), 'Field notes');
-    assert.deepEqual(await ctx.page.evaluate("[...document.querySelectorAll('[data-share-foot] [data-share-step]')].map(row => row.textContent)"), ['Export', 'Turn into']);
+    assert.deepEqual(await ctx.page.evaluate("[...document.querySelectorAll('[data-share-foot] [data-share-step]')].map(row => row.textContent)"), TURN_INTO_SHOWN ? ['Export', 'Turn into'] : ['Export']);
     await ctx.page.evaluate("Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: async text => { window.copied = text } })");
     assert.ok(await has(`${PANEL} [data-share-link]`));
     assert.equal(await ctx.page.evaluate("document.querySelector('[data-share-link]').textContent"), 'Copy private link');
@@ -205,7 +207,7 @@ describe('The Share panel’s pages', { skip: skip() }, () => {
     }
   });
 
-  it('asks the agent to turn the doc into another type', T, async () => {
+  it('asks the agent to turn the doc into another type', { ...T, skip: TURN_INTO_SHOWN ? false : 'Turn into is hidden' }, async () => {
     await openPanel();
     await clickOn(step('turn'));
     assert.ok(await has(`${PANEL} [data-turn-into=slides]`));

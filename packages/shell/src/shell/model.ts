@@ -355,6 +355,9 @@ export function destinationRequest(destination: HostDestination, artifactTitle: 
   return `Export "${artifactTitle}" and send it to the destination the person picked on the Export page: "${destination.label}" (destination id: ${destination.id}). The host app that embeds the Shell offered this destination.`;
 }
 
+/** Whether the Share panel offers "Turn into". Hidden for now: its page and its request are kept for when it is back. */
+export const TURN_INTO_SHOWN: boolean = false;
+
 /** A type "Turn into" offers. */
 export type TurnType = Pick<TypeView, 'id' | 'title' | 'source'>;
 
