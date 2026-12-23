@@ -49,6 +49,8 @@ export interface ExportSource {
   /** Optional document theme (`display.theme` in doc.json). */
   theme?: DocTheme | null;
   language: DocLanguage;
+  /** How dates are written (a locale); `en-US` when it does not say. */
+  dates?: string;
 }
 
 export interface ExportTab {
@@ -250,12 +252,12 @@ export interface Segment {
 }
 
 /** As the page and the exports show a date chip: `Oct 31, 2026`. A bare date is that day wherever this runs. */
-export function dateText(ts: unknown): string {
+export function dateText(ts: unknown, locale = 'en-US'): string {
   const raw = String(ts ?? '').trim();
   if (!raw) return '';
   const value = new Date(/^\d+$/.test(raw) ? Number(raw) : raw);
   if (Number.isNaN(value.getTime())) return raw;
-  return new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'short', day: 'numeric', ...(/^\d{4}-\d{2}-\d{2}$/.test(raw) ? { timeZone: 'UTC' } : {}) }).format(value);
+  return new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'short', day: 'numeric', ...(/^\d{4}-\d{2}-\d{2}$/.test(raw) ? { timeZone: 'UTC' } : {}) }).format(value);
 }
 
 function atomText(item: Atom, source: ExportSource): string {
@@ -265,7 +267,7 @@ function atomText(item: Atom, source: ExportSource): string {
     case 'hardBreak':
       return '\n';
     case 'date':
-      return dateText(attrs.ts);
+      return dateText(attrs.ts, source.dates);
     case 'mention':
       if (attrs.ref) return String(source.refs[String(attrs.ref)] ?? attrs.label ?? attrs.ref);
       return `@${String(attrs.name ?? source.names[String(attrs.principal)] ?? attrs.label ?? attrs.principal ?? 'someone')}`;

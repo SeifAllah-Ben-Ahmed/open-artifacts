@@ -48,6 +48,7 @@ import {
   type SegmentImage,
   segmentsOf,
   spanOf,
+  standaloneSvg,
   walk,
 } from '@openartifactsai/docs-core';
 import { writeZip } from '../archive.ts';
@@ -364,7 +365,7 @@ class DocumentWriter {
     if (drawing) {
       let ids = this.drawings.get(drawing);
       if (!ids) {
-        const svg = this.addImage(Buffer.from(drawing.svg), 'svg');
+        const svg = this.addImage(Buffer.from(standaloneSvg(drawing.svg, this.source.fonts.text)), 'svg');
         const png = this.previews.get(drawing);
         ids = png ? { svg, png: this.addImage(png, 'png') } : { svg };
         this.drawings.set(drawing, ids);
@@ -722,7 +723,7 @@ export async function renderDocx(source: ExportSource, allowBrowser = true): Pro
       }
     }
   }
-  const writer = new DocumentWriter(source, notes, await wordPreviews(drawings));
+  const writer = new DocumentWriter(source, notes, await wordPreviews(drawings, source.fonts.text));
   const { w, h } = PAGE[source.paper];
   const section = `<w:sectPr><w:pgSz w:w="${w}" w:h="${h}"/><w:pgMar w:top="${MARGIN}" w:right="${MARGIN}" w:bottom="${MARGIN}" w:left="${MARGIN}" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>`;
   // A body with no paragraph at all opens as a damaged file in some readers.

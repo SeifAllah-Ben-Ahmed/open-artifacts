@@ -44,6 +44,7 @@ import {
   type SegmentImage,
   segmentsOf,
   spanOf,
+  standaloneSvg,
   storedBlockStyle,
   themePrintCss,
   webFontBySlug,
@@ -233,7 +234,7 @@ function blockHtml(block: Block, source: ExportSource, notes: ExportNotes, numbe
       }
       const width = pixels ? `${pixels}px` : `${ratio * 100}%`;
       const height = frameHeight ? `;--visual-height:${frameHeight}px` : '';
-      const picture = imageHtml({ mime: 'image/svg+xml', bytes: Buffer.from(drawing.svg), alt: drawing.title });
+      const picture = imageHtml({ mime: 'image/svg+xml', bytes: Buffer.from(standaloneSvg(drawing.svg, source.fonts.text)), alt: drawing.title });
       const label = caption ? `<figcaption>${escapeXml(caption)}</figcaption>` : '';
       return `<figure${id} class="visual" style="text-align:${align}"><div style="display:inline-block;width:${width};max-width:100%${height}">${picture}</div>${label}</figure>`;
     }

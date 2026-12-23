@@ -62,12 +62,17 @@ WeChat takes no links to other sites and only some formatting, so a few things c
 | In the doc | In the draft |
 | --- | --- |
 | A link to another site | Its words with a number, and the address in a list at the end. Links to other WeChat articles and albums stay; when WeChat refuses one (the article was deleted, say), the address is written after the words instead. |
-| A chart, a diagram, an SVG, a cropped picture | A PNG on white. This needs Chrome on your computer; without it they are left out. |
-| Other pictures | Uploaded to WeChat, made smaller when they are over 1 MB. |
+| A chart, a diagram, an SVG, a cropped picture | A PNG on white. Charts and drawings are drawn large (usually 2160 pixels wide), as WeChat itself shows pictures at 1080 at most. This needs Chrome on your computer; without it they are left out. |
+| Other pictures | Uploaded to WeChat, made smaller when they are over 1 MB or wider than 2160 pixels. |
 | A video | Its still picture and its address. |
+| Code | Its lines and indents as they are. Lines wider than the phone scroll sideways. |
+| A table | A table. One too wide for a phone scrolls sideways, so that its columns stay readable. |
 | Checkboxes | ☑ and ☐ |
 | Footnotes | Notes at the end. |
-| A table of contents, links within the doc | The words, without the link. |
+| Links within the doc | The words, without the link. |
+| A table of contents | Not sent, nor a heading that only names it. |
+| A date | Written in the doc's language. |
+| You, in the line under the title, when your computer has no name for you | Left out: `@You` means nothing to a reader. |
 | Open suggestions, comments, unfinished sections | Not sent. |
 
 The panel lists what was left out. Readers' comments under the article are something else: **Open comments** turns them on,

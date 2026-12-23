@@ -1455,6 +1455,8 @@ line has them). `lib/fake-agent-bin.mjs` runs it as a program and appends its ar
 - `send <id> --to official` makes one draft with the doc's title: the photo, the crop, the SVG and the chart in their order, each at an address the account gave for a PNG or JPEG, with their descriptions; no SVG, placeholder or `data:` address; the link's address in the notes at the end; the photo as cover. Only the token, picture, material and draft calls are asked for: nothing is published.
 - After an edit, sending again replaces the draft, and so does `--tab all` once the doc has a second tab, with the text of both.
 - A link to a WeChat article stays a link and one to another page of WeChat's goes to the list at the end. With a link to a deleted article, for which the fake refuses the whole text as the real one does (45166), the text goes again with the addresses written out, into the same draft, and the command says so.
+- A table of contents and the heading 目录 over it are not in the draft; bold that opens on code ends where it was closed, with no `**` left; the chart's PNG is 2160 pixels wide.
+- The draft's own HTML on a page as wide as a phone, justified and with letters set apart as WeChat's is: a code block keeps its lines and indents and scrolls sideways, a table of five columns scrolls in its own box with every word whole, a small table does not scroll, and neither does the page.
 - Nothing the sends made is left in the artifact's folder, and neither the secret nor a token is in what the commands printed or in the daemon's log.
 
 **Sending a doc from the pages** (`send-pages.test.mjs`, Chrome only)

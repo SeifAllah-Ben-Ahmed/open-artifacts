@@ -1,8 +1,8 @@
 /**
  * A doc, or one tab of it, as an article: HTML for a service or an editor that takes the text into one of its own (a
  * WeChat draft, a blog's editor). Those throw away a page's stylesheet, so every style is inline and short, there is no
- * `<style>`, `class`, `id`, `position` or script, and what they can't do (a link inside the doc, a table of contents'
- * links) is left as words. It stands on a white page whatever the doc's own page is, so the theme's colours are made
+ * `<style>`, `class`, `id`, `position` or script. A link inside the doc is left as words, as they can't go to a place in a
+ * text, and a table of contents is left out. It stands on a white page whatever the doc's own page is, so the theme's colours are made
  * readable there.
  *
  * A picture is `<img src="oa-picture:p1">` and an entry of {@link Article.pictures}: whoever makes the article gives it
@@ -48,6 +48,7 @@ import { hostedVideoOf, UNTITLED_VIDEO } from './hosted-video.ts';
 import { type Atom, type Block, type Inline, isAtom, type Marks, walk } from './model.ts';
 import { DEVICE_FONTS, type DocFont, fontKindOf, isDeviceFont, isDocFont, isFontSize, lightTextOn, luminanceOf, storedBlockStyle } from './styles.ts';
 import { mixHex, resolveDocTheme, type ResolvedTheme, type ThemeStyleKey } from './theme.ts';
+import { standaloneSvg } from './visual-svg.ts';
 
 export interface ArticlePicture {
   /** `p1`, `p2`, …, as the HTML names it. The same picture used twice is one entry. */
@@ -96,10 +97,23 @@ export const DIGEST_MAX = 120;
 /** Whether a picture is a bitmap only once someone draws it: an SVG, or part of a picture. */
 export const needsMaking = (picture: Pick<ArticlePicture, 'source' | 'crop'>): boolean => picture.source.kind === 'svg' || !!picture.crop;
 
-/** The longest side of a picture made for an article, in pixels. */
+/** The longest side of an uploaded picture made again for an article, in pixels. */
 export const MADE_PICTURE_MAX = 2560;
-/** How many pixels an SVG gets for each of its own, up to {@link MADE_PICTURE_MAX}. */
-export const MADE_PICTURE_SCALE = 2;
+
+/** WeChat shows a picture at most this wide, and makes a wider one smaller itself. */
+const SHOWN_WIDTH = 1080;
+/** The longest side a drawing is made with. */
+const DRAWN_MAX = 8192;
+
+/**
+ * How many pixels a drawing `w` by `h` is made with, for each of its own: three, as the screen of a phone has. One
+ * that would then be wider than {@link SHOWN_WIDTH} is made exactly twice that. WeChat halves it, which keeps small
+ * words sharp where an uneven share such as 1520 to 1080 blurs them, and opened large it still has every pixel.
+ */
+export function drawnScale(w: number, h: number): number {
+  const wide = w * 3 <= SHOWN_WIDTH ? w * 3 : SHOWN_WIDTH * 2;
+  return Math.min(wide / w, DRAWN_MAX / Math.max(w, h));
+}
 
 /** `html` with each picture's address in place of its name. */
 export const placeArticlePictures = (html: string, addressOf: (name: string) => string): string =>
@@ -226,6 +240,58 @@ function wordsOf(block: Block, source: ExportSource): string {
   return segmentsOf(words, source, new ExportNotes()).map(segment => segment.text).join('');
 }
 
+/** How each language writes a date; a doc in English keeps the one its other files have. */
+const DATES: Record<DocLanguage, string> = { en: 'en-US', zh: 'zh-CN', ja: 'ja-JP', ko: 'ko-KR' };
+
+/** What stands between the parts of a line such as "Oct 31, 2026 · Ann · Draft". */
+const BETWEEN = /[·•|｜]/;
+
+/** Someone named only `You`: the doc's owner, on a computer that was told no name. */
+const isNameless = (item: Inline, source: ExportSource): boolean =>
+  isAtom(item) && item.atom === 'mention' && !item.attrs?.ref && item.attrs?.principal === 'owner' && String(item.attrs?.name ?? source.names.owner ?? '') === 'You';
+
+/** A line without a nameless owner who is a part of it by themselves: `You` is nobody to those who read the article. */
+function withoutNameless(line: Inline[], source: ExportSource): Inline[] {
+  let out = line;
+  for (let at = out.findIndex(item => isNameless(item, source)); at >= 0; at = out.findIndex((item, index) => index > at && isNameless(item, source))) {
+    const space = (item: Inline | undefined) => !!item && !isAtom(item) && !item.ch.trim();
+    const between = (item: Inline | undefined) => !!item && !isAtom(item) && BETWEEN.test(item.ch);
+    let from = at;
+    let to = at + 1;
+    while (space(out[from - 1])) from--;
+    while (space(out[to])) to++;
+    const opens = from === 0;
+    const closes = to === out.length;
+    if (!(opens || between(out[from - 1])) || !(closes || between(out[to]))) continue;
+    // One separator goes with the name: the one after it, or the one before the last part.
+    if (!closes) for (to++; space(out[to]); to++);
+    else if (!opens) for (from--; space(out[from - 1]); from--);
+    // The space before what follows is the one that stood before the name.
+    if (!closes && !opens) from = at;
+    out = [...out.slice(0, from), ...out.slice(to)];
+    at = from - 1;
+  }
+  return out;
+}
+
+/** The doc as someone reads it who has never seen the page: its dates in its own language, and nobody called `You`. */
+function forReaders(source: ExportSource): ExportSource {
+  const read = (blocks: Block[]): Block[] =>
+    blocks.flatMap(block => {
+      const inline = block.inline?.some(item => isNameless(item, source)) ? withoutNameless(block.inline, source) : block.inline;
+      if (inline !== block.inline && !inline!.length) return [];
+      return [inline !== block.inline || block.children ? { ...block, ...(inline ? { inline } : {}), ...(block.children ? { children: read(block.children) } : {}) } : block];
+    });
+  return { ...source, dates: DATES[source.language], tabs: source.tabs.map(tab => ({ ...tab, blocks: read(tab.blocks) })) };
+}
+
+/** A line of who and when, such as "Oct 31, 2026 · Ann · Draft": chips by themselves, or among parts. */
+function isByline(block: Block): boolean {
+  const items = (block.inline ?? []).filter(item => isAtom(item) || item.ch.trim());
+  const chips = items.filter(item => isAtom(item) && (item.atom === 'date' || (item.atom === 'mention' && !item.attrs?.ref)));
+  return chips.length > 0 && (items.every(isAtom) || items.some(item => !isAtom(item) && BETWEEN.test(item.ch)));
+}
+
 /** The doc without a first heading that is its title over again (`names`: what else that may say). */
 function withoutTitle(source: ExportSource, names: readonly string[]): ExportSource {
   const [first, ...rest] = source.tabs;
@@ -248,24 +314,25 @@ function repeatsTitle(block: Block | undefined, source: ExportSource, names: rea
 
 /**
  * What the text opens with, up to {@link DIGEST_MAX} characters: its paragraphs, lists and quotes, or its headings when
- * it has nothing else. The title over again (`names`: what else that may say) is not part of it.
+ * it has nothing else. The title over again (`names`: what else that may say) is not part of it, nor is a line of who
+ * and when, unless that is all there is.
  */
 export function articleDigest(given: ExportSource, names: readonly string[] = []): string {
-  const source = withoutTitle(given, names);
-  const read = (headings: boolean): string => {
+  const source = withoutTitle(forReaders(given), names);
+  const read = (headings: boolean, bylines = false): string => {
     let out = '';
     const visit = (blocks: Block[]): void => {
       for (const block of blocks) {
         if (out.length > DIGEST_MAX) return;
         if (block.type === 'table' || block.type === 'figure' || noteKeyOf(block) !== null) continue;
-        if (block.type === 'paragraph' && !!headingOf(block) === headings) out = oneLine(`${out} ${wordsOf(block, source)}`);
+        if (block.type === 'paragraph' && !!headingOf(block) === headings && (bylines || !isByline(block))) out = oneLine(`${out} ${wordsOf(block, source)}`);
         if (block.children) visit(block.children);
       }
     };
     for (const tab of source.tabs) visit(tab.blocks);
     return out;
   };
-  return cut(xmlSafe(read(false) || read(true)), DIGEST_MAX);
+  return cut(xmlSafe(read(false) || read(true) || read(false, true)), DIGEST_MAX);
 }
 
 /** An exporter's note in the words of a send. */
@@ -280,6 +347,12 @@ function sendNote(note: ExportNote): SendNote {
 interface Place {
   fill: string;
 }
+
+/**
+ * A service may set a text to both edges, as WeChat does. That pulls apart the short lines of a heading and a list of
+ * addresses, and the spaces code is laid out with.
+ */
+const LEFT = 'text-align:left';
 
 const HEADING_LOOK: Record<number, { size: number; margin: string }> = {
   1: { size: 26, margin: '1.2em 0 .5em' },
@@ -484,7 +557,7 @@ class ArticleWriter {
       // A chart given a height keeps its shape inside it.
       const widest = frameHeight ? Math.round((frameHeight * drawing.width) / drawing.height) : Infinity;
       const width = pixels ? `width:${Math.round(Math.min(pixels, widest))}px` : `width:${ratio === 1 / 3 ? 33.3 : ratio * 100}%`;
-      picture = this.picture({ kind: 'svg', svg: drawing.svg }, { mime: 'image/svg+xml', alt: drawing.title, w: drawing.width, h: drawing.height }, [
+      picture = this.picture({ kind: 'svg', svg: standaloneSvg(drawing.svg, this.source.fonts.text) }, { mime: 'image/svg+xml', alt: drawing.title, w: drawing.width, h: drawing.height }, [
         width,
         !pixels && Number.isFinite(widest) ? `max-width:${widest}px` : '',
       ]);
@@ -501,8 +574,13 @@ class ArticleWriter {
 
   // ---- blocks ----
 
+  /** A table of contents stays behind, with a heading that only names it: nothing outside the doc can go to its lines. */
   blocks(blocks: Block[], place: Place): string {
-    return blocks.map(block => this.block(block, place)).join('');
+    const namesContents = (block: Block, index: number) => {
+      const next = blocks.slice(index + 1).find(other => !blank(other));
+      return !!next && isContents(next) && !!headingOf(block) && CONTENTS_NAME.test(oneLine(plainText(block)));
+    };
+    return blocks.filter((block, index) => !isContents(block) && !namesContents(block, index)).map(block => this.block(block, place)).join('');
   }
 
   private block(block: Block, place: Place): string {
@@ -510,7 +588,7 @@ class ArticleWriter {
       case 'paragraph':
         return this.paragraph(block, place);
       case 'codeBlock':
-        return isContents(block) ? this.contents(block) : this.code(block);
+        return this.code(block);
       case 'horizontalRule':
         return `<hr${styleAttr(['margin:1.5em 0', 'border:0', `border-top:1px solid ${this.look.line}`])}>`;
       case 'pending':
@@ -544,6 +622,7 @@ class ArticleWriter {
       `line-height:${spec?.line ?? 1.35}`,
       color && `color:${readable(color, place.fill)}`,
       ...this.themed(key),
+      !css.some(style => style.startsWith('text-align:')) && LEFT,
     ];
     return `<h${level}${styleAttr([...own, ...css])}>${html}</h${level}>`;
   }
@@ -556,20 +635,13 @@ class ArticleWriter {
     if (level) return html ? this.heading(level, `${number ? `${escapeXml(number)} ` : ''}${html}`, paragraphStyle(block), place) : '';
     // A picture that could not come along leaves no empty line behind.
     if (!html && (block.inline ?? []).some(item => isAtom(item) && item.atom === 'media')) return '';
-    return `<p${styleAttr([`margin:${margin}`, ...paragraphStyle(block)])}>${html || '<br>'}</p>`;
+    return `<p${styleAttr([`margin:${margin}`, ...lineStyle(block)])}>${html || '<br>'}</p>`;
   }
 
+  /** Its lines stay whole, and it scrolls sideways where they are longer than the page is wide. */
   private code(block: Block): string {
     const text = segmentsOf(block.inline ?? [], this.source, this.notes).map(segment => segment.text).join('');
-    return `<pre${styleAttr(['margin:0 0 1em', 'padding:12px 14px', 'border-radius:4px', `background:${this.look.surface}`, `color:${this.look.text}`, 'font-family:Menlo,Consolas,monospace', 'font-size:13px', 'line-height:1.6', 'white-space:pre-wrap', 'word-break:break-word'])}><code>${codeHtml(text)}</code></pre>`;
-  }
-
-  /** The headings it lists, as lines: nothing outside the doc can go to them. */
-  private contents(block: Block): string {
-    const lines = this.source.anchors?.contents?.get(block.id) ?? [];
-    if (!lines.length) return '';
-    const items = lines.map(line => `<p${styleAttr([`margin:0 0 .3em ${line.indent ? `${line.indent * 1.2}em` : '0'}`, line.group && 'font-weight:600'])}>${escapeXml(line.text)}</p>`);
-    return `<section style="margin:0 0 1em">${items.join('')}</section>`;
+    return `<pre${styleAttr(['margin:0 0 1em', 'padding:12px 14px', 'border-radius:4px', `background:${this.look.surface}`, `color:${this.look.text}`, 'font-family:Menlo,Consolas,monospace', 'font-size:13px', 'line-height:1.6', LEFT, 'white-space:pre', 'word-break:normal', 'overflow-x:auto'])}><code>${codeHtml(text)}</code></pre>`;
   }
 
   private figure(block: Block, place: Place): string {
@@ -607,15 +679,24 @@ class ArticleWriter {
     const line = first?.type === 'paragraph' && !headingOf(first) ? first : null;
     const under = (blocks: Block[]) => blocks.map(child => (child.type === 'list' ? this.list(child, place, depth + 1) : child.type === 'paragraph' ? this.paragraph(child, place, '.3em 0 0') : this.block(child, place))).join('');
     const html = line ? `${box}${this.inline(line.inline ?? [], place)}${under(rest)}` : `${box}${under(item.children ?? [])}`;
-    return `<li${styleAttr(['margin:0 0 .3em', ...(line ? paragraphStyle(line) : [])])}>${html}</li>`;
+    return `<li${styleAttr(['margin:0 0 .3em', ...(line ? lineStyle(line) : [])])}>${html}</li>`;
   }
 
+  /** A table too wide for a phone keeps its columns wide enough to read and scrolls sideways there. */
   private table(block: Block): string {
     const rows = block.children ?? [];
     if (!rows.length) return '';
     const widths = (rows[0]!.children ?? []).map(cell => columnWidths(cell.attrs?.colwidth).reduce((sum, width) => sum + width, 0));
     const total = widths.reduce((sum, width) => sum + width, 0);
     const sized = widths.length > 0 && widths.every(width => width > 0);
+    const needs = columnNeeds(rows, cell => wordsIn(cell, this.source));
+    const need = needs.reduce((sum, width) => sum + width, 0);
+    const scrolls = need > PHONE_TABLE;
+    // The share of each column: as it was drawn, else as its words ask.
+    const shareOf = (column: number, across: number): number | undefined => {
+      if (sized) return widths[column]! / total;
+      return scrolls ? needs.slice(across, across + spanOf(rows[0]!.children![column]!.attrs?.colspan)).reduce((sum, width) => sum + width, 0) / need : undefined;
+    };
     const borders = storedBlockStyle('table', 'borders', block.attrs?.borders);
     const line = `1px solid ${this.look.line}`;
     const edge = borders === 'none' ? ['border:0'] : borders === 'horizontal' ? ['border:0', `border-top:${line}`, `border-bottom:${line}`] : [`border:${line}`];
@@ -630,6 +711,8 @@ class ArticleWriter {
         'padding:6px 10px',
         width !== undefined && `width:${width}%`,
         'vertical-align:top',
+        // A word is cut only when it is longer than a column is ever made.
+        'word-break:break-word',
         `text-align:${align === 'center' || align === 'right' ? align : 'left'}`,
         header && 'font-weight:600',
         fill !== PAPER && `background:${fill}`,
@@ -638,13 +721,22 @@ class ArticleWriter {
       const span = `${spanOf(colspan) > 1 ? ` colspan="${spanOf(colspan)}"` : ''}${spanOf(rowspan) > 1 ? ` rowspan="${spanOf(rowspan)}"` : ''}`;
       return `<${tag}${span}${styleAttr(css)}>${this.cell(cell.children ?? [], { fill })}</${tag}>`;
     };
-    const rowHtml = (row: Block, index: number) =>
-      `<tr>${(row.children ?? []).map((cell, column) => cellHtml(cell, index === 0 && sized ? Math.round((widths[column]! / total) * 1000) / 10 : undefined)).join('')}</tr>`;
+    const rowHtml = (row: Block, index: number) => {
+      let across = 0;
+      const cells = (row.children ?? []).map((cell, column) => {
+        const share = index === 0 ? shareOf(column, across) : undefined;
+        across += spanOf(cell.attrs?.colspan);
+        return cellHtml(cell, share === undefined ? undefined : Math.round(share * 1000) / 10);
+      });
+      return `<tr>${cells.join('')}</tr>`;
+    };
     const stored = storedBlockStyle('table', 'align', block.attrs?.align);
     // An aligned table is as wide as its columns ask, not the whole line.
     const width = stored === undefined || stored === 'full' ? 'width:100%' : sized ? `width:${total}px` : '';
     const side = stored === 'center' ? 'margin:0 auto 1em' : stored === 'right' ? 'margin:0 0 1em auto' : 'margin:0 0 1em';
-    return `<table${styleAttr([side, width, 'max-width:100%', 'border-collapse:collapse', 'font-size:.9em', 'line-height:1.5'])}><tbody>${rows.map(rowHtml).join('')}</tbody></table>`;
+    const least = scrolls ? `min-width:${Math.round(need)}px` : 'max-width:100%';
+    const html = `<table${styleAttr([scrolls ? side.replace('1em', '0') : side, width, least, 'border-collapse:collapse', `font-size:${TABLE_FONT}px`, 'line-height:1.5'])}><tbody>${rows.map(rowHtml).join('')}</tbody></table>`;
+    return scrolls ? `<section style="margin:0 0 1em;overflow-x:auto">${html}</section>` : html;
   }
 
   /** What a cell holds: one paragraph is the cell's own text. */
@@ -657,7 +749,7 @@ class ArticleWriter {
   // ---- the end ----
 
   private smallPrint(html: string[]): string {
-    const css = styleAttr(['margin:0 0 .4em', `color:${this.look.muted}`, 'font-size:.875em', 'word-break:break-word']);
+    const css = styleAttr(['margin:0 0 .4em', `color:${this.look.muted}`, 'font-size:.875em', LEFT, 'word-break:break-word']);
     return html.map(line => `<p${css}>${line}</p>`).join('');
   }
 
@@ -673,6 +765,53 @@ class ArticleWriter {
     const title = `<p${styleAttr(['margin:2em 0 .6em', 'font-weight:600'])}>${LINKS_TITLE[this.source.language]}</p>`;
     return title + this.smallPrint([...this.links].map(([href, { number, words }]) => `[${number}] ${words ? `${escapeXml(cut(words, 80))}: ` : ''}${escapeXml(href.replace(/^mailto:/i, ''))}`));
   }
+}
+
+/** The size of a table's words, and how wide a table a phone shows whole, in pixels (one may stand in a list). */
+const TABLE_FONT = 14;
+const PHONE_TABLE = 300;
+
+/** The words of a cell, a line for each of its paragraphs. */
+const wordsIn = (cell: Block, source: ExportSource): string[] => {
+  const lines: string[] = [];
+  for (const { block } of walk(cell.children ?? [])) if (block.inline) lines.push(wordsOf(block, source));
+  return lines;
+};
+
+/** About how wide words are, in ems: a letter is a bit over half as wide as a Chinese character. */
+const emsOf = (words: string): number => Array.from(words).reduce((sum, char) => sum + (/[\u1100-\u11ff\u2e80-\ud7ff\uf900-\ufaff\ufe30-\uffef]|[^\0-\uffff]/u.test(char) ? 1 : 0.6), 0);
+
+/** A word with the marks no line may part from it: one that opens before it, those that close after it. */
+const UNBROKEN = /[（《〈「『【“‘]*[!-~\u00a1-\u024f]+[）》〉」』】”’，。、；：！？]*/g;
+
+/**
+ * How wide each column has to be to be read, in pixels: its longest word whole, and its longest cell in about four
+ * lines of six characters or more, with a little over for a service that sets letters apart. A cell over several columns
+ * asks for nothing.
+ */
+function columnNeeds(rows: Block[], linesOf: (cell: Block) => string[]): number[] {
+  const needs: number[] = [];
+  const below: number[] = [];
+  for (const row of rows) {
+    let column = 0;
+    const skip = () => {
+      while (below[column]! > 0) below[column++]!--;
+    };
+    for (const cell of row.children ?? []) {
+      skip();
+      const [across, down] = [spanOf(cell.attrs?.colspan), spanOf(cell.attrs?.rowspan)];
+      const lines = linesOf(cell);
+      const word = Math.max(0, ...lines.flatMap(line => line.match(UNBROKEN) ?? []).map(emsOf));
+      const longest = Math.max(0, ...lines.map(emsOf));
+      const ems = across > 1 ? 0 : Math.max(Math.min(word, 16), Math.min(longest, 6), Math.min(longest / 4, 14));
+      for (let i = 0; i < across; i++, column++) {
+        needs[column] = Math.max(needs[column] ?? 0, Math.ceil(ems * TABLE_FONT * 1.05) + 22);
+        if (down > 1) below[column] = down - 1;
+      }
+    }
+    skip();
+  }
+  return needs;
 }
 
 const NUMBERINGS: Record<string, string> = { a: 'lower-alpha', A: 'upper-alpha', i: 'lower-roman', I: 'upper-roman' };
@@ -699,6 +838,21 @@ function paragraphStyle(block: Block): string[] {
   ];
 }
 
+/** What a heading over a table of contents says. */
+const CONTENTS_NAME = /^(?:(?:table of )?contents|目录|目錄|目次|もくじ|목차|차례)[:：]?$/i;
+
+/** Code in a line that is longer than this is laid out as code is: set to both edges, its spaces would be pulled apart. */
+const LONG_CODE = 20;
+
+/** The styles of a paragraph's own line. */
+function lineStyle(block: Block): string[] {
+  const style = paragraphStyle(block);
+  if (style.some(each => each.startsWith('text-align:'))) return style;
+  let run = 0;
+  const long = (block.inline ?? []).some(item => (run = !isAtom(item) && item.marks?.code ? run + 1 : 0) > LONG_CODE);
+  return long ? [...style, LEFT] : style;
+}
+
 const blank = (block: Block): boolean => block.type === 'paragraph' && (block.inline ?? []).every(item => (isAtom(item) ? item.atom === 'hardBreak' : !item.ch.trim()));
 
 /** The blocks without the empty lines before the first words and after the last. */
@@ -716,7 +870,7 @@ function trimmed(blocks: Block[]): Block[] {
  */
 export function renderArticle(source: ExportSource, request: ArticleRequest): Article {
   const title = oneLine(xmlSafe(source.title)) || 'Untitled';
-  const writer = new ArticleWriter(source, request);
+  const writer = new ArticleWriter(forReaders(source), request);
   const html = writer.root(writer.body());
   return {
     title,

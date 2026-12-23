@@ -168,7 +168,7 @@ export const SEND_PROVIDERS: readonly SendProviderInfo[] = Object.freeze([
     label: 'WeChat Official Account',
     format: 'article',
     // `media/uploadimg` takes JPEG and PNG under 1 MB.
-    article: { pictures: { types: ['image/png', 'image/jpeg'], maxBytes: 1_000_000, maxWidth: 2560 }, links: 'notes' },
+    article: { pictures: { types: ['image/png', 'image/jpeg'], maxBytes: 1_000_000, maxWidth: 2160 }, links: 'notes' },
     titleMax: 32,
     settings: [
       { name: 'appId', label: 'AppID', required: true, binds: true, placeholder: 'wx…' },

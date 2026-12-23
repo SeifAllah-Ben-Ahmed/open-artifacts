@@ -2,7 +2,7 @@
  * Pictures made in the person's Chrome: a chart or drawing as pixels, for a screenshot or a Word reader that needs a
  * bitmap, and the pictures of an article in the types and sizes a service takes.
  */
-import { imageInfo, MADE_PICTURE_MAX, MADE_PICTURE_SCALE, type PictureCrop, type RenderedVisual } from '@openartifactsai/docs-core';
+import { type DocFont, drawnScale, imageInfo, MADE_PICTURE_MAX, type PictureCrop, type RenderedVisual, standaloneSvg } from '@openartifactsai/docs-core';
 import type { ArticlePictureLimits } from '@openartifactsai/protocol/send';
 import { findChrome, launchChrome, type Page } from './chrome.ts';
 import { oneAtATime, within } from './print.ts';
@@ -10,11 +10,11 @@ import { oneAtATime, within } from './print.ts';
 const IMAGE_PAGE = 'data:text/html,' + encodeURIComponent(`<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:">`);
 
 /** Only the renderer's SVG travels into the browser, as an image. It never becomes part of the page. */
-async function pngIn(page: Page, drawing: RenderedVisual): Promise<Buffer> {
-  const width = Math.ceil(drawing.width);
-  const height = Math.ceil(drawing.height);
+async function pngIn(page: Page, drawing: RenderedVisual, { font, scale = 1 }: { font?: DocFont; scale?: number } = {}): Promise<Buffer> {
+  const width = Math.ceil(drawing.width * scale);
+  const height = Math.ceil(drawing.height * scale);
   if (!(width > 0 && height > 0 && width <= 8192 && height <= 8192 && width * height <= 17_000_000)) throw new Error('The drawing is too large for a screenshot.');
-  const data = Buffer.from(drawing.svg).toString('base64');
+  const data = Buffer.from(standaloneSvg(drawing.svg, font)).toString('base64');
   const image = await page.evaluate<string>(`(async () => {
     const image = new Image();
     image.src = 'data:image/svg+xml;base64,${data}';
@@ -53,13 +53,16 @@ export function visualPng(drawing: RenderedVisual): Promise<Buffer> {
   return drawInChrome(page => pngIn(page, drawing));
 }
 
-/** The SVG still travels in the file when this machine cannot make a PNG. */
-export async function wordPreviews(drawings: ReadonlySet<RenderedVisual>): Promise<Map<RenderedVisual, Buffer>> {
+/**
+ * What a reader of Word files that takes no SVG shows, sharp when printed or opened large. The SVG still travels in the
+ * file when this machine cannot make a PNG.
+ */
+export async function wordPreviews(drawings: ReadonlySet<RenderedVisual>, font?: DocFont): Promise<Map<RenderedVisual, Buffer>> {
   const pictures = new Map<RenderedVisual, Buffer>();
   if (drawings.size) {
     await drawInChrome(async page => {
       for (const drawing of drawings) {
-        const png = await pngIn(page, drawing).catch(() => null);
+        const png = await pngIn(page, drawing, { ...(font ? { font } : {}), scale: drawnScale(drawing.width, drawing.height) }).catch(() => null);
         if (png) pictures.set(drawing, png);
       }
     }).catch(() => undefined);
@@ -103,9 +106,9 @@ function asItIs(picture: PictureSource, limits: ArticlePictureLimits): FittedPic
 }
 
 /**
- * Runs in the page. A bitmap keeps its pixels (never more of them) and an SVG gets two for each of its own; both stay
- * within the longest side. Over the size limit it is made smaller once, then a JPEG of falling quality, then smaller
- * again until it fits. The ground is white: a JPEG has no see-through part, and the article's page is white.
+ * Runs in the page. A bitmap keeps its pixels (never more of them), within the longest side, and an SVG gets as many as
+ * `drawnScale` says. Over the size limit a PNG becomes a JPEG of falling quality, then smaller until it fits: fewer
+ * pixels would blur small words more. The ground is white: a JPEG has no see-through part, and the article's page is white.
  */
 const FIT_IN_PAGE = `async (job) => {
   const image = new Image();
@@ -115,7 +118,7 @@ const FIT_IN_PAGE = `async (job) => {
   const crop = job.crop || { x: 0, y: 0, w: 1, h: 1 };
   const own = { w: whole.w * crop.w, h: whole.h * crop.h };
   if (!(own.w >= 1 && own.h >= 1)) return null;
-  const largest = Math.min(1, job.longest / Math.max(own.w, own.h), job.maxWidth ? job.maxWidth / own.w : 1);
+  const largest = Math.min(1, job.longest ? job.longest / Math.max(own.w, own.h) : 1, job.maxWidth ? job.maxWidth / own.w : 1);
   const canvas = document.createElement('canvas');
   const draw = (fit) => {
     canvas.width = Math.max(1, Math.round(own.w * fit));
@@ -142,12 +145,9 @@ const FIT_IN_PAGE = `async (job) => {
   const jpeg = job.types.includes('image/jpeg');
   let fit = largest;
   if (png && !(jpeg && job.mime === 'image/jpeg')) {
-    for (const less of [1, 0.75]) {
-      fit = largest * less;
-      draw(fit);
-      const blob = await encode('image/png');
-      if (fits(blob)) return answer(blob);
-    }
+    draw(fit);
+    const blob = await encode('image/png');
+    if (fits(blob)) return answer(blob);
   }
   for (let round = 0; round < 12; round++) {
     draw(fit);
@@ -177,8 +177,8 @@ async function fitIn(page: Page, picture: PictureSource, limits: ArticlePictureL
     types: limits.types,
     maxBytes: limits.maxBytes ?? 0,
     maxWidth: limits.maxWidth ?? 0,
-    scale: MADE_PICTURE_SCALE,
-    longest: MADE_PICTURE_MAX,
+    scale: drawnScale(picture.w * (picture.crop?.w ?? 1), picture.h * (picture.crop?.h ?? 1)),
+    longest: picture.mime === 'image/svg+xml' ? 0 : MADE_PICTURE_MAX,
     smallest: SMALLEST_SIDE,
     qualities: JPEG_QUALITIES,
   };

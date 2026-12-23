@@ -1,3 +1,5 @@
+import { type DocFont, type FontFamilyKind, fontKindOf } from './styles.ts';
+
 /** Only the vocabulary below is printed, even when a document came from disk. No browser or XML parser is needed. */
 export interface RenderedVisual {
   svg: string;
@@ -202,6 +204,20 @@ function parse(svg: string): Element {
   for (const marker of referenced) if (!seen.has(`id/${marker}`)) bad(`Missing marker ${marker}.`);
   return root ?? bad('Use an SVG drawing.');
 }
+
+/** The page's own stacks (`--doc-sans`, `--doc-serif`), in the quotes an attribute can hold. */
+const PAGE_FONTS: Record<FontFamilyKind, string> = {
+  sans: "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
+  serif: 'ui-serif, Georgia, serif',
+  mono: 'ui-monospace, Menlo, Consolas, monospace',
+};
+
+/**
+ * A drawing for a file or a picture of its own. On the page, one that names no font takes that of the doc's text; by
+ * itself it would get the browser's default, a serif whose wider words run out of their boxes.
+ */
+export const standaloneSvg = (svg: string, font: DocFont = 'sans'): string =>
+  /^<svg\b[^>]*\sfont-family=/.test(svg) ? svg : svg.replace(/^<svg\b/, `<svg font-family="${PAGE_FONTS[fontKindOf(font)]}"`);
 
 export function staticSvgSize(source: string): { width: number; height: number } | null {
   try {

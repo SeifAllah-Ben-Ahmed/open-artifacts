@@ -3,7 +3,7 @@ import { diagram, type RenderedVisual } from './visual-svg.ts';
 import { renderDefinition } from './visual-chart.ts';
 
 export type * from './visual-definition.ts';
-export type { RenderedVisual } from './visual-svg.ts';
+export { standaloneSvg, type RenderedVisual } from './visual-svg.ts';
 
 export function renderVisual(input: unknown): RenderedVisual {
   assertVisual(input);

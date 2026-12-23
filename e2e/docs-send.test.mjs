@@ -20,7 +20,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { findChrome } from './lib/browser.mjs';
+import { findChrome, launch } from './lib/browser.mjs';
 import { DOC_LINK, makePictureDoc, startDocsDaemon } from './lib/docs-rig.mjs';
 import { startFakeSendServices } from './lib/fake-send-services.mjs';
 import { png } from './lib/http.mjs';
@@ -53,6 +53,7 @@ for (const [where, env] of [
     }, { timeout: 60000 });
 
     after(async () => {
+      await ctx.browser?.close();
       await ctx.daemon?.stop();
       await ctx.services?.close();
       removeTmp();
@@ -130,6 +131,46 @@ for (const [where, env] of [
       assert.match(await send('--to', 'official', '--tab', 'all'), /link \(its address\) \(2\)/);
       assert.match(content(), /A deleted article <span[^>]*>\(https:\/\/mp\.weixin\.qq\.com\/s\/gone\)<\/span>/);
       assert.deepEqual([...ctx.wechat.drafts.keys()], [ctx.draft]);
+    });
+
+    it('leaves the table of contents out, keeps bold that opens on code, and draws the chart large', T, async () => {
+      const [first] = JSON.parse(await send('--json')).facts.tabs;
+      const markdown = ['## 目录', '', '```toc', '```', '', '- **`.step`（跨 CAD 工业交换格式）**：可带入其他软件，不过**不会携带历史树**，也无法导出为 `STEP`。'].join('\n');
+      await ctx.daemon.command(['artifact', JSON.stringify({ action: 'call', url: `open-artifacts://artifact/${ctx.id}`, name: 'update', args: { call: { ref: { object: 'node', id: first.id }, payload: { ops: [{ op: 'insert', target: { kind: 'root' }, side: 'end', source: { markdown } }] } } } })]);
+      await send('--to', 'official', '--tab', 'all');
+      const { content } = ctx.wechat.drafts.get(ctx.draft);
+      const words = content.replace(/<strong>/g, '[').replace(/<\/strong>/g, ']').replace(/<[^>]*>/g, '');
+      assert.doesNotMatch(words, /目录|\*\*/);
+      assert.match(words.replaceAll('][', ''), /\[\.step（跨 CAD 工业交换格式）\]：可带入其他软件，不过\[不会携带历史树\]，也无法导出为 STEP。/);
+      const chart = ctx.wechat.pictures.get(pictures(content)[3].src);
+      assert.equal(chart.readUInt32BE(16), 2160, 'the chart is not as wide as twice what WeChat shows');
+    });
+
+    it('keeps code as it is laid out and a wide table’s columns readable, both scrolling sideways on a phone', T, async () => {
+      const [first] = JSON.parse(await send('--json')).facts.tabs;
+      const markdown = ['```', 'part "Arm" {', '    outline = slot(from: [0, 0], to: [length, 0], width: 24)', '}', '```', '', '| Compared | Three.js | Blender | Industrial CAD | Builds |', '| --- | --- | --- | --- | --- |', '| Geometry | Triangle meshes and shaders | Polygon meshes | Exact surfaces and solids | WebAssembly |', '', '| Yes | No |', '| --- | --- |', '| 1 | 2 |'].join('\n');
+      await ctx.daemon.command(['artifact', JSON.stringify({ action: 'call', url: `open-artifacts://artifact/${ctx.id}`, name: 'update', args: { call: { ref: { object: 'node', id: first.id }, payload: { ops: [{ op: 'insert', target: { kind: 'root' }, side: 'end', source: { markdown } }] } } } })]);
+      await send('--to', 'official', '--tab', 'all');
+      const { content } = ctx.wechat.drafts.get(ctx.draft);
+      // The page the draft is read on: a phone's width, words set to both edges, letters set apart.
+      ctx.browser = await launch({ width: 800, height: 900 });
+      const html = `<!doctype html><main style="width:335px;text-align:justify;letter-spacing:.034em">${content.replace(/<img[^>]*>/g, '')}</main>`;
+      const page = await ctx.browser.load(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`, { ready: "!!document.querySelector('table')", settle: 0 });
+      const seen = await page.evaluate(`(() => {
+        const lines = (node) => { const range = document.createRange(); range.selectNodeContents(node); return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size; };
+        const [wide, small] = document.querySelectorAll('table');
+        const pre = document.querySelector('pre');
+        return {
+          page: document.querySelector('main').scrollWidth <= 335,
+          code: { text: pre.innerText, align: getComputedStyle(pre).textAlign, scrolls: pre.scrollWidth > pre.clientWidth && getComputedStyle(pre).overflowX === 'auto' },
+          wide: { scrolls: wide.parentElement.scrollWidth > wide.parentElement.clientWidth && getComputedStyle(wide.parentElement).overflowX === 'auto', head: [...wide.rows[0].cells].map(lines), word: lines(wide.rows[1].cells[4]) },
+          small: { scrolls: small.parentElement.scrollWidth > small.parentElement.clientWidth },
+        };
+      })()`);
+      assert.equal(seen.page, true, 'the whole page scrolls sideways');
+      assert.deepEqual(seen.code, { text: 'part "Arm" {\n\u00a0\u00a0\u00a0\u00a0outline = slot(from: [0, 0], to: [length, 0], width: 24)\n}', align: 'left', scrolls: true });
+      assert.deepEqual(seen.wide, { scrolls: true, head: [1, 1, 1, 2, 1], word: 1 });
+      assert.equal(seen.small.scrolls, false);
     });
 
     it('leaves nothing behind in the doc’s folder and says no secret', T, async () => {

@@ -81,7 +81,7 @@ test('the action offers the format, which is how a target knows a doc can be sen
 
 test('every picture a service can’t take is made into one it can', { skip: noChrome }, async t => {
   const { root, out } = await example(t);
-  const made = await article(root, out, { links: 'notes', pictures: { types: ['image/png', 'image/jpeg'], maxBytes: 1_000_000, maxWidth: 2560 } });
+  const made = await article(root, out, { links: 'notes', pictures: { types: ['image/png', 'image/jpeg'], maxBytes: 1_000_000, maxWidth: 2160 } });
   assert.equal(made.v, 1);
   assert.equal(made.title, 'Report');
   assert.equal(made.digest, 'The first words.');
@@ -89,9 +89,9 @@ test('every picture a service can’t take is made into one it can', { skip: noC
   assert.deepEqual(made.pictures.map(({ name, file, mime, w, h }) => [name, file, mime, w, h]), [
     ['p1', 'pictures/p1.png', 'image/png', 300, 200],
     ['p2', 'pictures/p2.png', 'image/png', 150, 100],
-    ['p3', 'pictures/p3.png', 'image/png', 600, 240],
+    ['p3', 'pictures/p3.png', 'image/png', 900, 360],
     ['p4', 'pictures/p4.png', 'image/png', 1, 1],
-    ['p5', 'pictures/p5.png', 'image/png', 800, 320],
+    ['p5', 'pictures/p5.png', 'image/png', 2160, 864],
   ]);
   for (const picture of made.pictures) {
     const bytes = readFileSync(join(out, picture.file));
@@ -111,6 +111,7 @@ test('a picture over the size limit becomes a smaller JPEG', { skip: noChrome },
   assert.equal(made.pictures.length, 5);
   assert.ok(made.pictures.every(picture => picture.bytes <= maxBytes && picture.w <= 200), JSON.stringify(made.pictures));
   assert.equal(made.pictures[0]!.mime, 'image/jpeg');
+  assert.equal(made.pictures[0]!.w, 200, 'a JPEG that fits keeps every pixel');
   assert.match(made.pictures[0]!.file, /\.jpg$/);
 });
 
@@ -147,7 +148,7 @@ test('only the pictures that have to be made, by key, each made once', { skip: n
   };
   const first = await ask();
   // The crop, the SVG upload and the chart; the photo and the GIF have addresses of their own.
-  assert.deepEqual(first.map(({ alt, mime, w, h }) => [alt, mime, w, h]), [['Part', 'image/png', 150, 100], ['Drawn', 'image/png', 600, 240], ['Sales', 'image/png', 800, 320]]);
+  assert.deepEqual(first.map(({ alt, mime, w, h }) => [alt, mime, w, h]), [['Part', 'image/png', 150, 100], ['Drawn', 'image/png', 900, 360], ['Sales', 'image/png', 2160, 864]]);
   assert.deepEqual(readdirSync(made).sort(), first.map(({ key }) => `${key}.png`).sort());
   assert.equal(existsSync(join(root, 'exports')), false, 'no article is written');
 

@@ -155,10 +155,15 @@ person: HTML with inline styles only, in a folder with its pictures. `out` is th
 - `links`: `keep` (default), or `notes` for a service that takes links out: each becomes `words[1]` and its address is
   in a list at the end.
 - `pictures`: what the service takes, `{types, maxBytes?, maxWidth?}` (default PNG and JPEG). Charts, diagrams, SVG
-  uploads and cropped pictures are always made into bitmaps, and one that is too large is made smaller, then a JPEG.
+  uploads and cropped pictures are always made into bitmaps, a drawing at three pixels for each of its own, or 2160
+  wide where that is over 1080. One over `maxBytes` becomes a JPEG, then smaller.
   Chrome on this computer makes them; without it, those are left out and counted in `notes`. With `made`, a folder,
   no article is written: only the pictures that have to be made, as `<key>.png`, those already there not again.
 - `title`: the article's title, when it is not the doc's. A first heading that says the title is left out of the text.
+
+Code and tables too wide for a phone scroll sideways in their own box. Dates are in the doc's language, an owner with no
+name (`@You`) is left out of a byline, and `digest` does not open with that line. A table of contents is left out, with a
+heading that only names it.
 
 The folder holds `article.json` (`{v, title, digest, language, html, characters, pictures, notes}`), the same HTML as
 `article.html`, and `pictures/`. In the HTML a picture is `<img src="oa-picture:p1">`: put its address in place of that.

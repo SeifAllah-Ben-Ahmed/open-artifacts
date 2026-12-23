@@ -949,20 +949,22 @@ function findClose(text: string, open: number, delimiter: string): number {
     const before = text[open - 1];
     if (before && /\w/.test(before)) return -1;
   }
-  let index = open + delimiter.length + 1;
+  // What it opens on may itself be code or an escape, whose end is not the end of the run.
+  const first = open + delimiter.length;
+  let index = first;
   while (index <= text.length - delimiter.length) {
     if (text[index] === '`') {
-      const close = text.indexOf('`', index + 1);
-      if (close > 0) {
-        index = close + 1;
-        continue;
-      }
+      let end = index + 1;
+      while (text[end] === '`') end++;
+      const close = text.indexOf(text.slice(index, end), end);
+      index = close > 0 ? close + end - index : end;
+      continue;
     }
     if (text[index] === '\\') {
       index += 2;
       continue;
     }
-    if (text.startsWith(delimiter, index) && !/\s/.test(text[index - 1]!)) {
+    if (index > first && text.startsWith(delimiter, index) && !/\s/.test(text[index - 1]!)) {
       // ** inside a * run: skip doubled delimiters for single ones.
       if (delimiter.length === 1 && text[index + 1] === delimiter) {
         index += 2;

@@ -1,10 +1,10 @@
-import { renderVisual } from '@openartifactsai/docs-core';
+import { renderVisual, standaloneSvg } from '@openartifactsai/docs-core';
 import { uiText } from '@openartifactsai/ui/language';
 import type { Node as PMNode } from 'prosemirror-model';
 import { NodeSelection, Plugin } from 'prosemirror-state';
 import type { Decoration, EditorView, NodeView } from 'prosemirror-view';
 import { createStore } from 'zustand/vanilla';
-import { useDocs } from '../app/store.ts';
+import { displayOf, useDocs } from '../app/store.ts';
 import { docComments, setActive } from '../comments/store.ts';
 import { currentView } from '../editor/format.ts';
 import { blockDropped } from '../history/preview-doc.ts';
@@ -242,7 +242,7 @@ export class VisualView implements NodeView {
     if (!(content instanceof SVGSVGElement) || item.visual == null) return null;
     try {
       const { svg, width, height } = renderVisual(item.visual);
-      return width > 0 && height > 0 ? { svg, width, height } : null;
+      return width > 0 && height > 0 ? { svg: standaloneSvg(svg, displayOf(useDocs.getState().project?.display).textFont), width, height } : null;
     } catch {
       return null;
     }

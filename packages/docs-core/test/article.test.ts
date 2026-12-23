@@ -5,6 +5,7 @@ import { describe, it } from 'node:test';
 import {
   type ArticleRequest,
   articleDigest,
+  drawnScale,
   articleUploads,
   type Block,
   type ExportSource,
@@ -16,6 +17,7 @@ import {
   openingHeading,
   placeArticlePictures,
   renderArticle,
+  standaloneSvg,
   type DocTheme,
 } from '../src/index.ts';
 
@@ -94,8 +96,42 @@ describe('a doc as an article', () => {
     ]);
     assert.deepEqual([...html.matchAll(/href="([^"]*)"/g)].map(match => match[1]), ['mailto:me@example.com']);
     assert.match(textOf(html), /bad file call mail there/);
-    // The table of contents keeps its lines.
-    assert.match(html, /<section[^>]*><p[^>]*>Costs<\/p><\/section>/);
+  });
+
+  it('leaves out a table of contents, and a heading that only names it', () => {
+    const toc = () => code('', 'toc');
+    assert.equal(textOf(make([p('Before'), toc(), h(2, 'Costs'), p('After')]).html), 'BeforeCostsAfter');
+    for (const name of ['目录', 'Table of contents', 'Contents:', '目次']) assert.equal(textOf(make([p('Before'), h(2, name), p(''), toc(), h(2, 'Costs')]).html).replace(/\n/g, ''), 'BeforeCosts', name);
+    // Any other heading stays, and so does one that says so over something else.
+    assert.equal(textOf(make([p('Before'), h(2, 'Guide'), toc(), h(2, '目录'), p('After')]).html), 'BeforeGuide目录After');
+    assert.deepEqual(make([p('Before'), toc()]).notes, []);
+  });
+
+  it('keeps a line with long code in it to the left, where its spaces stay as they are', () => {
+    const styleOf = (block: Block) => /<(?:p|li) style="([^"]*)"/.exec(make([block]).html)![1]!;
+    const long = [...words('Run '), ...words('Use 3D Builds to design a bookshelf', { code: true })];
+    assert.match(styleOf(p(long)), /text-align:left/);
+    assert.match(styleOf(box('list', [box('listItem', [p(long)])]))!, /text-align:left/);
+    assert.doesNotMatch(styleOf(p([...words('Run '), ...words('npm test', { code: true }), ...words(' and '), ...words('npm run build', { code: true })])), /text-align/);
+    assert.match(styleOf(p(long, { align: 'center' })), /text-align:center$/);
+  });
+
+  it('draws a chart for a screen of three pixels a point, or twice as wide as WeChat shows', () => {
+    const size = (w: number, h: number) => [Math.round(w * drawnScale(w, h)), Math.round(h * drawnScale(w, h))];
+    assert.deepEqual(size(300, 200), [900, 600]);
+    assert.deepEqual(size(760, 286), [2160, 813]);
+    assert.deepEqual(size(1600, 400), [2160, 540]);
+    assert.deepEqual(size(760, 8000), [778, 8192]);
+  });
+
+  it('gives a drawing that names no font the one the page shows it in', () => {
+    const drawn = (svg: string, fonts = { headings: 'serif', text: 'sans' }) => {
+      const { pictures } = make([{ id: id(), type: 'embed', attrs: { ref: 'node/chart' } }], {}, { fonts, visual: () => ({ ...CHART, svg }) });
+      return (pictures[0]!.source as { svg: string }).svg;
+    };
+    assert.match(drawn('<svg xmlns="x"><text>A</text></svg>'), /^<svg font-family="ui-sans-serif, system-ui, [^"]*sans-serif" xmlns="x">/);
+    assert.match(drawn('<svg xmlns="x"></svg>', { headings: 'sans', text: 'serif' }), /^<svg font-family="ui-serif, Georgia, serif"/);
+    assert.equal(drawn('<svg xmlns="x" font-family="Arial"></svg>'), '<svg xmlns="x" font-family="Arial"></svg>');
   });
 
   it('leaves out a first heading that is the title over again, and no other', () => {
@@ -133,7 +169,7 @@ describe('a doc as an article', () => {
     const { html } = make(everything());
     assert.match(html, /<li[^>]*>☑ Done<\/li><li[^>]*>☐ Open<\/li>/);
     assert.match(html, /<ol start="3"[^>]*><li[^>]*>One<ol style="[^"]*list-style-type:lower-alpha"><li[^>]*>Inner/);
-    assert.match(html, /<pre style="[^"]*white-space:pre-wrap[^"]*"><code>if \(a\) \{<br>\u00a0\u00a0\u00a0\u00a0b\(\);<br>\u00a0\u00a0c\u00a0\u00a0d<br>\}<\/code><\/pre>/);
+    assert.match(html, /<pre style="[^"]*text-align:left;white-space:pre;[^"]*overflow-x:auto"><code>if \(a\) \{<br>\u00a0\u00a0\u00a0\u00a0b\(\);<br>\u00a0\u00a0c\u00a0\u00a0d<br>\}<\/code><\/pre>/);
   });
 
   it('gives each cell its own border, and words that can be read on its fill', () => {
@@ -145,6 +181,60 @@ describe('a doc as an article', () => {
     assert.notEqual(onDark, onWhite);
     assert.match(table({ borders: 'horizontal' }), /<td style="border:0;border-top:1px solid/);
     assert.match(table({ borders: 'none' }), /<td style="border:0;padding/);
+  });
+
+  it('makes a table a phone can’t show scroll, with columns wide enough to read, and leaves a small one alone', () => {
+    const table = (rows: string[][], over: (row: number, column: number) => Record<string, unknown> = () => ({})) =>
+      make([box('table', rows.map((row, y) => box('tableRow', row.map((text, x) => box('cell', [p(text)], { header: y === 0, ...over(y, x) })))))]).html;
+    const small = table([['平台', '能更新'], ['公众号', '能']]);
+    assert.doesNotMatch(small, /overflow-x|min-width/);
+    assert.match(small, /<table style="margin:0 0 1em;width:100%;max-width:100%/);
+
+    const wide = table([['对比', 'Three.js', 'Blender', 'CAD', 'Builds'], ['底层几何', '三角网格与渲染着色器', '多边形网格', '精确数学曲面与拓扑实体', 'WebAssembly']]);
+    const [, least] = /<section style="margin:0 0 1em;overflow-x:auto"><table style="margin:0 0 0;width:100%;min-width:(\d+)px/.exec(wide)!;
+    const shares = [...wide.matchAll(/<th style="[^"]*width:([\d.]+)%/g)].map(match => Number(match[1]));
+    assert.equal(shares.length, 5);
+    assert.ok(Math.abs(shares.reduce((sum, share) => sum + share, 0) - 100) < 0.5, shares.join());
+    // Each word whole: 11 letters of 14 px, the cell's own space beside them.
+    assert.ok((Number(least) * shares[4]!) / 100 > 11 * 0.6 * 14 + 20, `${least} ${shares.join()}`);
+    assert.doesNotMatch(wide, /<td style="[^"]*width:/);
+
+    // The marks around a word can't stand on another line than it, so they are part of how wide it is.
+    const least2 = (word: string) => Number(/min-width:(\d+)px/.exec(table([['一二三四五六七八', '一二三四五六七八', word]]))![1]);
+    assert.ok(least2('（WebAssembly）') - least2('WebAssembly') >= 2 * 14);
+
+    // As wide as someone drew them, but no narrower than their words ask.
+    const drawn = table([['a', 'b', 'c'], ['这一格里有很长很长很长很长很长的一段话', '同样有很长很长很长很长的一段话', '再来很长很长很长很长的一段话'], ['a', 'b', 'c']], (_, x) => ({ colwidth: [[100], [300], [100]][x] }));
+    assert.deepEqual([...drawn.matchAll(/<th style="[^"]*width:([\d.]+)%/g)].map(match => match[1]), ['20', '60', '20']);
+
+    // A cell over two columns asks for no width, and one over two rows moves the next row along.
+    const joined = table([['A', '很长很长很长很长很长很长的标题跨两列', ''].slice(0, 2), ['一二三四五六', '一二三四五六', '一二三四五六'], ['一二三四五六', '一二三四五六']], (y, x) => (y === 0 && x === 1 ? { colspan: 2 } : y === 1 && x === 0 ? { rowspan: 2 } : {}));
+    assert.match(joined, /min-width:333px/);
+    assert.deepEqual([...joined.matchAll(/<th[^>]* style="[^"]*width:([\d.]+)%/g)].map(match => match[1]), ['33.3', '66.7']);
+  });
+
+  it('writes dates in the doc’s language, and leaves out an owner who has no name', () => {
+    const you = () => atom('mention', { principal: 'owner', name: 'You' });
+    const date = () => atom('date', { ts: '2026-12-21' });
+    const line = (...items: Inline[]) => textOf(make([p('正文是中文写的，所以日期也是。'), p(items)]).html).replace('正文是中文写的，所以日期也是。', '');
+    assert.equal(line(date(), ...words(' · '), you(), ...words(' · 草稿')), '2026年12月21日 · 草稿');
+    assert.equal(line(you(), ...words(' · '), date()), '2026年12月21日');
+    assert.equal(line(date(), ...words(' · '), you()), '2026年12月21日');
+    assert.equal(line(you(), ...words(' | '), you(), ...words(' | 草稿')), '草稿');
+    assert.equal(make([p('正文'), p([you()])]).html, make([p('正文')]).html);
+    // Part of a sentence, or someone with a name: it stays.
+    assert.equal(line(...words('请 '), you(), ...words(' 确认')), '请 @You 确认');
+    assert.equal(line(date(), ...words(' · '), atom('mention', { principal: 'owner', name: '宝玉' })), '2026年12月21日 · @宝玉');
+    assert.match(textOf(make([p([date(), ...words(' is the day.')])]).html), /^Dec 21, 2026 is the day\.$/);
+  });
+
+  it('does not open the summary with a line of who and when', () => {
+    const date = () => atom('date', { ts: '2026-12-21' });
+    const digest = (...blocks: Block[]) => articleDigest(sourceOf(blocks));
+    assert.equal(digest(p([date(), ...words(' · Ann · Draft')]), p('The first words.')), 'The first words.');
+    assert.equal(digest(p([date()]), p('The first words.')), 'The first words.');
+    assert.equal(digest(p([...words('We meet on '), date(), ...words('.')]), p('Then we go.')), 'We meet on Dec 21, 2026. Then we go.');
+    assert.equal(digest(p([date(), ...words(' · Ann')])), 'Dec 21, 2026 · Ann', 'when there is nothing else');
   });
 
   it('takes the theme’s colours, made readable on a white page', () => {
@@ -166,7 +256,7 @@ describe('a doc as an article', () => {
     assert.deepEqual([...one.html.matchAll(/<img src="([^"]*)"/g)].map(match => match[1]), ['oa-picture:p1', 'oa-picture:p2', 'oa-picture:p3', 'oa-picture:p4']);
     for (const { key } of one.pictures) assert.match(key, /^[0-9a-f]{32}$/);
     // An upload's own id is its bytes' hash. The others are fixed: a snapshot's files are named by them.
-    assert.deepEqual(one.pictures.map(picture => picture.key), [PHOTO.slice(5), hashOf(`${PHOTO.slice(5)} 0.5 0 0.5 1`), hashOf(SVG_TEXT), hashOf(CHART.svg)]);
+    assert.deepEqual(one.pictures.map(picture => picture.key), [PHOTO.slice(5), hashOf(`${PHOTO.slice(5)} 0.5 0 0.5 1`), hashOf(SVG_TEXT), hashOf(standaloneSvg(CHART.svg))]);
     assert.deepEqual(make(everything()).pictures.map(picture => picture.key), one.pictures.map(picture => picture.key));
     const twice = make([p([atom('media', { blob: PHOTO })]), p([atom('media', { blob: PHOTO, width: 'small' })])]);
     assert.equal(twice.pictures.length, 1);

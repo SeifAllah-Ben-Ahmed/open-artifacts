@@ -248,13 +248,13 @@ async function cropAgain(target: ImageTarget, whole: WholePicture, crop: CropRec
   announce(uiText('Image cropped'));
 }
 
-/** The picture's cropped part as bytes of `type`, its longest side within `longest` pixels. */
-export async function partOf(src: string, crop: CropRect | null, type: string, longest = Infinity): Promise<Blob> {
+/** The picture's cropped part as bytes of `type`, its longest side within `longest` pixels. `drawn`: how many an SVG gets for each of its own. */
+export async function partOf(src: string, crop: CropRect | null, type: string, longest = Infinity, drawn = 1): Promise<Blob> {
   const image = await loadImage(src);
   const part = crop ?? FULL_CROP;
   const width = image.naturalWidth * part.w;
   const height = image.naturalHeight * part.h;
-  const scale = Math.min(1, longest / Math.max(width, height));
+  const scale = Math.min(drawn, longest / Math.max(width, height));
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(width * scale));
   canvas.height = Math.max(1, Math.round(height * scale));
