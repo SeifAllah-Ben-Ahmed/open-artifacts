@@ -233,16 +233,22 @@ export class CommentStore {
         fd = openSync(lock, 'wx');
         break;
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+        // EPERM on Windows: the lock is being removed while another process still reads it (a file pending deletion).
+        const { code } = error as NodeJS.ErrnoException;
+        if (code !== 'EEXIST' && !(code === 'EPERM' && process.platform === 'win32')) throw error;
         try {
           if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS) {
             rmSync(lock, { force: true });
             continue;
           }
         } catch {
-          continue;
+          // Let go of while we looked, or still being removed: wait and try again, within the same deadline.
         }
-        if (Date.now() - started > LOCK_WAIT_MS) throw new FrameError('unavailable', 'comments.json is locked by another writer.', 409);
+        if (Date.now() - started > LOCK_WAIT_MS) {
+          // Still EPERM after the whole wait: the folder cannot be written, so say that.
+          if (code === 'EPERM') throw error;
+          throw new FrameError('unavailable', 'comments.json is locked by another writer.', 409);
+        }
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
       }
     }

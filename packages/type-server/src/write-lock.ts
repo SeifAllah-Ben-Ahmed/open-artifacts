@@ -26,12 +26,14 @@ export function takeWriteLock(file: string, busy: () => Error, oneWriter = false
     return () => leave(file, false);
   }
   const giveUpAt = Date.now() + LOCK_WAIT_MS;
-  while (!madeLockFile(file)) {
+  let refused: NodeJS.ErrnoException | null;
+  while ((refused = tryLockFile(file))) {
     if (abandoned(file)) {
       fs.rmSync(file, { force: true });
       continue;
     }
-    if (Date.now() > giveUpAt) throw busy();
+    // Still refused with EPERM after the whole wait: the folder cannot be written, so say that.
+    if (Date.now() > giveUpAt) throw refused.code === 'EPERM' ? refused : busy();
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
   }
   inside.set(file, 1);
@@ -48,13 +50,15 @@ function leave(file: string, madeFile: boolean): void {
   if (madeFile) fs.rmSync(file, { force: true });
 }
 
-/** Makes the lock file, naming this process; false when another process has it. */
-function madeLockFile(file: string): boolean {
+/** Makes the lock file, naming this process. Answers null once made, or why not while another process has it. */
+function tryLockFile(file: string): NodeJS.ErrnoException | null {
   let fd: number;
   try {
     fd = fs.openSync(file, 'wx');
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false;
+    // EPERM on Windows: its holder is letting go while another process still reads it (a file pending deletion).
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === 'EEXIST' || (code === 'EPERM' && process.platform === 'win32')) return error as NodeJS.ErrnoException;
     throw error;
   }
   try {
@@ -62,7 +66,7 @@ function madeLockFile(file: string): boolean {
   } finally {
     fs.closeSync(fd);
   }
-  return true;
+  return null;
 }
 
 /** Whether the lock's writer is gone: its process ended, or it has held the lock too long to still be writing. */
