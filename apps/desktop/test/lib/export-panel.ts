@@ -5,13 +5,13 @@
 import type { Page } from './cdp.ts';
 import { buttonNamed } from './cdp.ts';
 
-const inPanel = (selector: string) => `document.querySelector('[data-share-pop]:not([data-ending-style]) ${selector}')`;
+const inPanel = (selector: string) => `document.querySelector('[data-share-pop]:not([data-closed]) ${selector}')`;
 
-/** The panel is a dialog over the whole page and stays open after an export: Escape closes it. */
+/** The panel is a dialog over the whole page and stays open after an export: Escape closes it (see `clickOn`). */
 async function closePanel(view: Page) {
-  if (!(await view.evaluate("!!document.querySelector('[data-share-pop]:not([data-ending-style])')"))) return;
+  if (!(await view.evaluate("!!document.querySelector('[data-share-pop]:not([data-closed])')"))) return;
   await view.evaluate("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true, cancelable: true })), true");
-  await view.waitFor("!document.querySelector('[data-share-pop]')");
+  await view.waitFor("!document.querySelector('[data-share-pop]:not([data-closed])')");
 }
 
 /** Exports `what`, as the panel names it: a format, or `<format> · <option>`; from Artifact options, or from Share. */
@@ -29,6 +29,6 @@ export async function pickExport(view: Page, what: string, { from = 'Artifact op
   await view.waitFor(`!!${row}`);
   await view.clickOn(inPanel(`[data-export-options="${format}"]`));
   return view.clickOn(
-    `[...document.querySelectorAll('[data-share-menu] [data-share-item]:not([data-disabled])')].find((item) => item.firstElementChild.firstElementChild.textContent === ${JSON.stringify(option)})`,
+    `[...document.querySelectorAll('[data-share-menu] [data-share-item]:not([data-disabled])')].find((item) => !item.closest('[data-closed]') && item.firstElementChild.firstElementChild.textContent === ${JSON.stringify(option)})`,
   );
 }

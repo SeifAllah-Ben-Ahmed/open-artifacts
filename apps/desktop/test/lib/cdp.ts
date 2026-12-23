@@ -279,11 +279,15 @@ export class Page {
    * it (a menu still opening moves its rows): the element's own `click()` (a window that is never shown gets no real
    * mouse). It is scrolled into view first, as a person would (a smaller window, such as a CI runner's, leaves a
    * panel's lower rows out of sight). Throws when there is nothing to click in `timeoutMs`.
+   *
+   * A closed dialog or menu (`data-closed`) covers nothing. Windows draws no frames in a window that is never shown,
+   * so there a closing transition never ends: what was closed stays in the page, its backdrop over everything.
    */
   async clickOn(element: string, { timeoutMs = 10_000 } = {}) {
     const middle = `(() => { const el = (${element}); el?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
       const r = el?.getBoundingClientRect(); if (!r?.width) return null;
-      const x = r.x + r.width / 2, y = r.y + r.height / 2; const hit = document.elementFromPoint(x, y);
+      const x = r.x + r.width / 2, y = r.y + r.height / 2;
+      const hit = document.elementsFromPoint(x, y).find((at) => !at.closest('[data-closed]'));
       return hit && (hit === el || el.contains(hit)) ? [x, y] : null; })()`;
     const deadline = Date.now() + timeoutMs;
     let was: [number, number] | null = null;
@@ -305,6 +309,6 @@ export class Page {
   }
 }
 
-/** A button or menu item by its words or its aria-label (an expression for `clickOn`). */
+/** A button or menu item by its words or its aria-label (an expression for `clickOn`), not one already closed. */
 export const buttonNamed = (name: string) =>
-  `[...document.querySelectorAll('button, [role="menuitem"]')].find((b) => b.getAttribute('aria-label') === ${JSON.stringify(name)} || b.textContent.trim() === ${JSON.stringify(name)})`;
+  `[...document.querySelectorAll('button, [role="menuitem"]')].find((b) => !b.closest('[data-closed]') && (b.getAttribute('aria-label') === ${JSON.stringify(name)} || b.textContent.trim() === ${JSON.stringify(name)}))`;

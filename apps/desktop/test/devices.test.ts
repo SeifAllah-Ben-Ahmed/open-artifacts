@@ -196,6 +196,7 @@ describe("a page's devices in the app", () => {
     await inFrame("document.getElementById('midi').click(), true", true);
     await until(async () => String(await inFrame('window.__out.at(-1)')).startsWith('midi: '), 20_000);
     assert.match(String(await inFrame('window.__out.at(-1)')), /^midi: (NotAllowedError|SecurityError)$/);
-    assert.equal(await view.evaluate("!!document.querySelector('[data-device-allow]')"), false, 'nobody is asked');
+    // The answered question's dialog can still be in the page, closed (see `clickOn`): it asks nobody.
+    assert.equal(await view.evaluate("[...document.querySelectorAll('[data-device-allow]')].some((button) => !button.closest('[data-closed]'))"), false, 'nobody is asked');
   });
 });
