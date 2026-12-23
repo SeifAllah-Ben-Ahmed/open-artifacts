@@ -89,6 +89,58 @@ describe('the Chrome harness asks frames, not workers', { skip }, () => {
   });
 });
 
+// A Sheet's chart is drawn by a worker in a sandboxed frame, which clears every name off its global object and refuses
+// to run if one stays. The binding the harness gives the frames for crashes is such a name: given to workers too, it now
+// and then arrived during the clearing and the chart showed "This chart can’t be shown", about one load in fifty on a
+// slowed computer.
+/** A worker that says, a second after it starts, which names of the harness are on its global object. */
+const NAMING = `setTimeout(() => postMessage(Object.getOwnPropertyNames(globalThis).filter(name => name.startsWith('__openArtifacts'))), 1000);`;
+const START = `const start = tell => { new Worker(URL.createObjectURL(new Blob([${JSON.stringify(NAMING)}]))).onmessage = event => tell(event.data); };`;
+const NAMING_FRAME = `<script>${START} start(names => parent.postMessage(names, '*'));</script>`;
+const WORKERS = `<!doctype html><title>workers</title><body>
+<script>
+  window.names = {};
+  addEventListener('message', event => { window.names.ofFrameWorker = event.data; });
+  ${START}
+  start(names => { window.names.ofPageWorker = names; });
+  const frame = document.createElement('iframe');
+  frame.sandbox = 'allow-scripts';
+  frame.srcdoc = ${JSON.stringify(NAMING_FRAME).replaceAll('</', '<\\/')};
+  document.body.append(frame);
+</script></body>`;
+
+describe('the Chrome harness leaves a worker’s global object alone', { skip }, () => {
+  const ctx = {};
+
+  before(async () => {
+    ctx.server = http.createServer((req, res) => {
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.end(WORKERS);
+    });
+    await new Promise(resolve => ctx.server.listen(0, '127.0.0.1', resolve));
+    ctx.url = `http://127.0.0.1:${ctx.server.address().port}/`;
+    ctx.browser = await launch({ width: 800, height: 600 });
+  });
+
+  after(async () => {
+    await ctx.browser?.close();
+    ctx.server?.closeAllConnections?.();
+    ctx.server?.close();
+  });
+
+  it('gives its binding to the page and its frame, and nothing to their workers', T, async () => {
+    const page = await ctx.browser.load(ctx.url, { ready: "document.title === 'workers'", ignore: [/favicon/] });
+    try {
+      assert.ok(await page.waitFor('window.names?.ofPageWorker && window.names.ofFrameWorker', 20000), 'a worker never answered');
+      assert.deepEqual(await page.evaluate('window.names'), { ofPageWorker: [], ofFrameWorker: [] });
+      assert.deepEqual(await page.evaluateAll('typeof globalThis.__openArtifactsE2ePageCrashed'), ['function', 'function']);
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+});
+
 // The real mouse (`page.click`) and out-of-process frames. Chrome sends a mouse event to the frame whose region it is in
 // as of the last frame the tab drew, not as the document stands. A Shell dialog or menu added over the artifact's frame
 // (another site, so another process) and pressed at once, before the tab drew it, took the press into the frame under

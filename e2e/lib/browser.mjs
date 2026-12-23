@@ -475,8 +475,10 @@ export async function launch({ chrome = findChrome(), width = 1440, height = 900
      */
     const askable = session => session === top || ['page', 'iframe'].includes(kinds.get(session));
     const enable = session => Promise.all([
-      // Before Runtime.enable, so the frames' contexts have it by the time CRASH_WATCH goes into them.
-      call('Runtime.addBinding', { name: CRASH_BINDING }, session),
+      // Before Runtime.enable, so the frames' contexts have it by the time CRASH_WATCH goes into them. Never in a
+      // worker: a binding is a name on the global object, and a Sheet chart's worker, which clears its own global,
+      // refuses to run when one arrives while it does.
+      ...(askable(session) ? [call('Runtime.addBinding', { name: CRASH_BINDING }, session)] : []),
       call('Runtime.enable', {}, session),
       call('Inspector.enable', {}, session),
       call('Log.enable', {}, session),
