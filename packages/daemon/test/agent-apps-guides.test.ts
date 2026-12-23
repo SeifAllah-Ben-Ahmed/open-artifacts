@@ -992,7 +992,7 @@ test('grok-bot: prepare writes the ZIP a Bot is given, from the plugin carried h
 
 // ---- the list
 
-test('the list carries all nineteen apps in order and reads only; the steps by hand come after the actions', async () => {
+test('the list carries every app in order and reads only; the steps by hand come after the actions', async () => {
   const w = world({ programs: ['hermes', 'devin', 'pi'] });
   const report = await listAgents(w.ctx);
   assert.deepEqual(report.apps.map((app) => [app.id, app.method]), [
@@ -1014,6 +1014,7 @@ test('the list carries all nineteen apps in order and reads only; the steps by h
     ['doubao', 'cli'],
     ['kimi', 'cli'],
     ['minimax', 'copy'],
+    ['trae', 'copy'],
     ['gemini', 'copy'],
     ['grok-bot', 'guide'],
   ]);

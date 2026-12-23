@@ -14,7 +14,7 @@ plain folders on disk.
 | `skills/open-artifacts/` | Unified `/open-artifacts <type>` skill + vendored daemon. |
 | `packages/` | Core platform (`daemon`, `shell`, `protocol`, `runtime`, `type-server`, `server-sdk`, `live-store`, `host*`, `harness-kit`, `library-page`, `model-gateway`, `media-providers`: the only place vendor media calls live: speech, transcripts, pictures, music, sound effects, video), 8 type pairs (`<type>-core` + `<type>-editor`), shared UI/canvas/export kits, and `wasm-*` bindings. |
 | `crates/` | Rust crates compiled to WebAssembly (`packages/wasm-*/generated/` is committed). |
-| `plugins/` | Per-app agent plugins (`claude-code`, `codex`, `cursor`, `copilot`, `antigravity`, `grok`, `zcode`, `devin`, `workbuddy`, `kimi`, `dsh`, `pi`, `omp`, `opencode`, `hermes`, `chatgpt`, `minimax`, a light plugin whose launcher runs the computer's runtime, `doubao`, a light skill uploaded as a ZIP, and `grok-bot`, a skill given to a Bot as a ZIP) and the Orca app plugin (`orca`). |
+| `plugins/` | Per-app agent plugins (`claude-code`, `codex`, `cursor`, `copilot`, `antigravity`, `grok`, `zcode`, `devin`, `workbuddy`, `kimi`, `dsh`, `pi`, `omp`, `opencode`, `hermes`, `chatgpt`, `trae`, `minimax`, a light plugin whose launcher runs the computer's runtime, `doubao`, a light skill uploaded as a ZIP, and `grok-bot`, a skill given to a Bot as a ZIP) and the Orca app plugin (`orca`). |
 | `examples/` | Runnable agent-app integrations (`harness-node`, `harness-electron`, `harness-stdio`) and host plugins. |
 | `apps/desktop/` | Open Artifacts Desktop (Electron, strict TypeScript): sidebar, tabs of artifacts, the library page as home, bundled runtime, no agent. Own `package.json`; not a workspace, not in `npm test`. |
 | `docs/` | Bilingual user & agent guides (`*.md` and `*.zh-CN.md`), `docs/types/`, the integrator guide (`docs/integrating*`, `docs/spec/`), and contributor `docs/references/`. |
@@ -115,7 +115,7 @@ The first release with the anonymous statistics (`docs/statistics.md`) needs the
 is sent. Until then the published policy says that nothing is.
 
 1. Raise the version everywhere it is kept (`@openartifactsai/*` packages, `plugins/dsh`, `plugins/pi`, `plugins/omp`, `plugins/opencode`, `plugins/hermes`, every plugin
-   manifest including `plugins/orca/orca-plugin.json`, `plugins/doubao/plugin.json`, `plugins/grok-bot/plugin.json`, `plugins/kimi/kimi.plugin.json`, `plugins/minimax/.minimax-plugin/plugin.json` and `plugins/gemini/plugin.json`, the marketplaces, and `apps/desktop/package.json` with
+   manifest including `plugins/orca/orca-plugin.json`, `plugins/doubao/plugin.json`, `plugins/grok-bot/plugin.json`, `plugins/kimi/kimi.plugin.json`, `plugins/minimax/.minimax-plugin/plugin.json`, `plugins/trae/.trae-plugin/plugin.json` and `plugins/gemini/plugin.json`, the marketplaces, and `apps/desktop/package.json` with
    `apps/desktop/package-lock.json` share one version).
 2. Run `node scripts/changelog.mjs` to list commits since the last `v*` tag (`node scripts/changelog.mjs <from> <to>`
    for another range).

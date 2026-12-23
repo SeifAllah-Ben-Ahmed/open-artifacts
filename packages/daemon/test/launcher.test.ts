@@ -112,6 +112,8 @@ test('launcher: without --harness it goes by the variables', () => {
   assert.deepEqual(caller(['artifact', '{}'], { ANTIGRAVITY_AGENT: '1' }), { harness: 'antigravity', session: null });
   // Kimi Work's shell commands carry the session they run in (its hooks' `session_id`).
   assert.deepEqual(caller(['artifact', '{}'], { KIMI_CODE_SESSION_ID: 'kimi-session', KIMI_CODE_WORKSPACE_ID: 'w-1' }), { harness: 'kimi', session: 'kimi-session' });
+  // And Trae's (its MCP calls name the same chat, `chatSessionId`).
+  assert.deepEqual(caller(['artifact', '{}'], { TRAE_CHAT_SESSION_ID: 'trae-chat', TRAE_PROJECT_ID: 'p-1' }), { harness: 'trae', session: 'trae-chat' });
   assert.deepEqual(caller(['artifact', '{}'], {}), { harness: null, session: null });
   // Variables the person set win over both.
   assert.deepEqual(caller(['mcp', '--harness', 'cursor'], { ...claudeCode, ...antigravity, OPEN_ARTIFACTS_HARNESS: 'x', OPEN_ARTIFACTS_SESSION: 's' }), {

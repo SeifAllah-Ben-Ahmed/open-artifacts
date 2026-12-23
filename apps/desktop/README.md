@@ -341,7 +341,9 @@ page shows and does is the carried command line's `open-artifacts agents … --j
   it has no Uninstall (its Steps… say how to remove it in the app). MiniMax Code's Install, Update and Uninstall copy
   the plugin folder into its plugins folder, or remove it, as for Cursor; its row's note says when another folder there
   holds Open Artifacts too (`minimax-name-taken`) or when its folder is a link MiniMax Code never loads
-  (`minimax-link-skipped`), and the next step is a new MiniMax Code session.
+  (`minimax-link-skipped`), and the next step is a new MiniMax Code session. Trae's copy the plugin folder and add its
+  hooks to `~/.trae/hooks.json`, or remove both; its row's note says when the hooks are missing (`trae-hooks-missing`) or
+  when Trae has another copy (`trae-other-copy`), and the next step is a new Trae window.
   For Gemini on macOS, Install copies the launcher and registers a local MCP connector after **Allow Full Access**
   (file and network access). Repair fixes a copy left without a connector. Uninstall removes the exact launcher
   registration and folder. Quit and reopen Gemini after a change to refresh **Customize → Connectors → Custom apps**.

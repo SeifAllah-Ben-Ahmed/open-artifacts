@@ -31,6 +31,7 @@ import { omp } from './drivers/omp.ts';
 import { opencode } from './drivers/opencode.ts';
 import { orca } from './drivers/orca.ts';
 import { pi } from './drivers/pi.ts';
+import { trae } from './drivers/trae.ts';
 import { workbuddy } from './drivers/workbuddy.ts';
 import { zcode } from './drivers/zcode.ts';
 
@@ -53,6 +54,7 @@ export const AGENT_DRIVERS: readonly AgentDriver[] = [
   doubao,
   kimi,
   minimax,
+  trae,
   gemini,
   grokBot,
 ];

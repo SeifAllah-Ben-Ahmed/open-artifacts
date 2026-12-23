@@ -64,7 +64,7 @@ export const STATISTICS_PLATFORMS: readonly string[] = Object.freeze(['darwin-ar
 /** The agent apps, by the name of the profile this version ships for each (`packages/daemon/harnesses/`). */
 export const STATISTICS_AGENTS: readonly string[] = Object.freeze([
   'antigravity', 'chatgpt', 'claude-code', 'codex', 'copilot', 'cursor', 'devin', 'doubao', 'dsh', 'gemini', 'grok', 'grok-bot', 'hermes', 'kimi',
-  'minimax', 'omp', 'opencode', 'orca', 'pi', 'workbuddy', 'zcode',
+  'minimax', 'omp', 'opencode', 'orca', 'pi', 'trae', 'workbuddy', 'zcode',
 ]);
 
 /** The longer periods a report can be the computer's first of, in the order it lists them. */

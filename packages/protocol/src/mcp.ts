@@ -58,6 +58,8 @@ export interface McpMeta {
   sessionId?: string;
   threadId?: string;
   conversationId?: string;
+  /** Trae's name for it. */
+  chatSessionId?: string;
   workspace?: string;
 }
 

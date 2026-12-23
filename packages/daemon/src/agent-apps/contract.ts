@@ -231,6 +231,8 @@ export const AGENT_CODES = {
   'kimi-installed-elsewhere': 'Kimi Work has Open Artifacts installed from {path}, not from its Personal plugins: uninstall it in Kimi Work (Plugins, the Installed tab) before Open Artifacts can register its own.',
   'minimax-link-skipped': 'MiniMax Code skips links in its plugins folder, so it does not load {path}: put a copy of the folder there instead.',
   'minimax-name-taken': '{path} holds Open Artifacts too, and MiniMax Code loads only one plugin of a name: remove that folder.',
+  'trae-other-copy': 'Trae also has Open Artifacts in {path}: remove that folder, so that Trae runs the copy installed here.',
+  'trae-hooks-missing': 'Trae’s hooks file {path} does not run Open Artifacts, so comments you send from a page do not reach Trae by themselves. Repair adds the hooks.',
   'gemini-not-added': 'The launcher is installed, but Gemini has no connector for it. Click Repair to add Open Artifacts.',
   'gemini-tools-missing': 'The Gemini connector is missing Open Artifacts tools. Click Repair to restore them.',
   gemini_store_missing: 'Open Gemini and go to Customize → Connectors, then try again. Gemini has not created its connector store yet.',
@@ -259,6 +261,7 @@ export const AGENT_CODES = {
   'kimi-install-in-app': 'In Kimi Work, open Plugins, the Personal tab, and install Open Artifacts (+): chats use it without a restart.',
   'kimi-update-in-app': 'In Kimi Work, open Plugins, the Personal tab, and click Update on Open Artifacts.',
   'minimax-new-session': 'Start a new session in MiniMax Code: it picks up the change to its plugins folder by itself, with no restart.',
+  'trae-new-window': 'Quit Trae and open it again, or open a new window: Trae looks for plugins when a window opens.',
   'gemini-restart': 'Quit and reopen Gemini to refresh Customize → Connectors.',
   'pi-reload': 'In Pi, run /reload or start a new session.',
   'omp-new-session': 'Start a new OMP session.',
@@ -319,6 +322,7 @@ export const AGENT_CODES = {
   'guide-grok-bot-comments': 'Comments sent from a page are read when you go back to the Bot and say “check the comments”: Open Artifacts cannot wake a Bot.',
   'guide-grok-bot-update': 'To update the skill after you update Open Artifacts, do the same again with the new ZIP ({path}).',
   'guide-grok-bot-remove': 'To remove it: in Grok Bot, open Connect apps, then the connected count next to the title, then open-artifacts under Private skills, and choose Delete skill. That removes it for all your Bots.',
+  'guide-trae-hooks': 'Add the three hooks of plugins/trae/README.md to {path}, beside any others there: they bring the comments sent from a page to Trae.',
   // ---- step labels
   'step-assemble': 'Assemble the plugin folder.',
   'step-zip': 'Zip the plugin.',
@@ -358,6 +362,8 @@ export const AGENT_CODES = {
   'step-dbx-upload': 'Upload the plugin to Doubao.',
   'step-dbx-status': 'Check the upload with Doubao’s command line.',
   'step-kimi-register': 'Register the plugin folder in Kimi Work’s Personal plugins.',
+  'step-trae-hooks': 'Add the hooks to Trae’s hooks file.',
+  'step-trae-hooks-remove': 'Take the hooks out of Trae’s hooks file.',
   // ---- errors
   unknown_app: 'No app is called {app}.',
   not_available: '{action} is not offered for {title} now ({state}).',
@@ -381,6 +387,7 @@ export const AGENT_CODES = {
   doubao_refused: 'Doubao did not take the plugin: {detail}',
   kimi_refused: 'Kimi Work did not register the plugin: {detail}',
   kimi_installed_elsewhere: 'Kimi Work has Open Artifacts installed from {path}: uninstall it in Kimi Work (Plugins, the Installed tab), then run again.',
+  trae_hooks_unreadable: 'Trae’s hooks file {path} cannot be read as Trae’s hooks (JSON with a list for each event), so nothing was changed: put it right, then run again.',
 } as const;
 
 /** A code the engine says. */

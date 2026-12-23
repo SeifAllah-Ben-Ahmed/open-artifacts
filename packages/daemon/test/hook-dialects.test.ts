@@ -70,6 +70,7 @@ const INSTALLED: Record<string, string[]> = {
   zcode: ['SessionStart', 'UserPromptSubmit', 'Stop'],
   devin: ['SessionStart', 'UserPromptSubmit', 'Stop'],
   minimax: ['SessionStart', 'UserPromptSubmit', 'Stop'],
+  trae: ['SessionStart', 'UserPromptSubmit', 'Stop'],
   cursor: ['sessionStart', 'postToolUse', 'stop'],
   copilot: ['sessionStart', 'userPromptTransformed', 'postToolUse', 'agentStop'],
   antigravity: ['SessionStart', 'PreInvocation', 'Stop'],
@@ -97,6 +98,7 @@ test('each shipped profile names its hook dialect', () => {
   assert.equal(profile('grok').hookDialect, 'grok');
   assert.equal(profile('kimi').hookDialect, 'kimi');
   assert.equal(profile('minimax').hookDialect, 'claude-code', 'MiniMax Code reads Claude Code’s hook answers');
+  assert.equal(profile('trae').hookDialect, 'claude-code', 'and so does Trae');
   // No hooks: the format the command line always had.
   assert.equal(profile('dsh').hookDialect, undefined);
   assert.equal(profile('chatgpt').hookDialect, undefined);

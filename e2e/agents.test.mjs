@@ -59,11 +59,21 @@
 //      `prepare`, which writes <home>/agent-plugins/grok-bot/open-artifacts-grok-bot.zip alone (the built plugin zipped),
 //      and the guide names it and gives the message for a Bot; with the Open Artifacts home in the home folder, first
 //      the message that names the ZIP's path. Inside a Grok Bot shell `prepare` is refused.
+//  (o) Trae (copy), found by a fake `Trae.app` (macOS) or its data folder `~/.trae`: install from an older runtime puts the
+//      whole plugin in ~/.trae/plugins/local/open-artifacts/current and its three hooks in ~/.trae/hooks.json beside the
+//      person's own; the list from the built runtime says outdated, update leaves the built plugin (`dist/plugins/trae`,
+//      byte for byte, plus the install mark) and the hooks file as it was. The plugin then runs as Trae runs it, on a
+//      daemon of its own: a SessionStart hook by the command in hooks.json, and the MCP server of its .mcp.json started
+//      in the plugin's folder, whose call (naming its chat in `_meta.chatSessionId`) makes an artifact in the folder that
+//      hook named. A command of a Trae chat (TRAE_CHAT_SESSION_ID) may not install; uninstall leaves the person's hooks
+//      alone; and a hooks file that is not JSON stops an install before anything changes.
 //
 import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createInterface } from 'node:readline';
 import { after, before, describe, it } from 'node:test';
 import { doubaoZipBytes, doubaoZipProblems } from '../packages/daemon/src/doubao-package.ts';
 import { GROK_BOT_PATH_PROMPT, GROK_BOT_PROMPT } from '../packages/daemon/src/agent-apps/contract.ts';
@@ -72,6 +82,7 @@ import { miniMaxPluginProblems } from '../packages/daemon/src/minimax-package.ts
 import { unpackEntrySync, zipEntries } from '../packages/server-sdk/src/zip.ts';
 import { run } from './lib/cli.mjs';
 import { approveDbxSignIn, clickKimiInstall, readDbxState } from './lib/fake-agent-apps.mjs';
+import { freePort } from './lib/npm-registry.mjs';
 import { removeTmp, repoRoot, tmpDir } from './lib/target.mjs';
 
 const T = { timeout: 180000 };
@@ -98,6 +109,26 @@ const treeOf = dir =>
     .filter(file => fs.lstatSync(path.join(dir, file)).isFile())
     .map(file => `${file.split(path.sep).join('/')} ${createHash('sha256').update(fs.readFileSync(path.join(dir, file))).digest('hex')}`)
     .sort();
+
+/** The answers (by id) of an MCP server started as an app starts it, to `messages` sent one after the other. */
+function mcpAnswers(server, cwd, env, messages) {
+  return new Promise((done, fail) => {
+    const child = spawn(server.command, server.args, { cwd, env: { ...env, ...server.env }, stdio: ['pipe', 'pipe', 'inherit'] });
+    const answers = new Map();
+    const timer = setTimeout(() => (child.kill(), fail(new Error(`answered only ${[...answers.keys()]}`))), 60000);
+    child.on('error', fail);
+    createInterface({ input: child.stdout }).on('line', line => {
+      const message = JSON.parse(line);
+      if (message.id === undefined) return;
+      answers.set(message.id, message);
+      if (answers.size < messages.length) return child.stdin.write(messages[answers.size]);
+      clearTimeout(timer);
+      child.kill();
+      done(answers);
+    });
+    child.stdin.write(messages[0]);
+  });
+}
 
 describe('open-artifacts agents', { skip }, () => {
   let root;
@@ -137,7 +168,7 @@ describe('open-artifacts agents', { skip }, () => {
     fs.cpSync(path.join(SKILL, 'vendor', 'agent-plugins'), path.join(oldRuntime, 'vendor', 'agent-plugins'), { recursive: true });
     fs.writeFileSync(path.join(oldRuntime, 'vendor', 'runtime.json'), JSON.stringify({ version: '0.24.0' }));
     fs.copyFileSync(path.join(SKILL, 'SKILL.md'), path.join(oldRuntime, 'SKILL.md'));
-    for (const [wrapper, manifest] of [['claude-code', '.claude-plugin/plugin.json'], ['codex', 'plugin.json'], ['copilot', 'plugin.json'], ['grok', '.grok-plugin/plugin.json'], ['workbuddy', '.codebuddy-plugin/plugin.json'], ['kimi', 'kimi.plugin.json'], ['cursor', '.cursor-plugin/plugin.json'], ['antigravity', 'plugin.json'], ['minimax', '.minimax-plugin/plugin.json']]) {
+    for (const [wrapper, manifest] of [['claude-code', '.claude-plugin/plugin.json'], ['codex', 'plugin.json'], ['copilot', 'plugin.json'], ['grok', '.grok-plugin/plugin.json'], ['workbuddy', '.codebuddy-plugin/plugin.json'], ['kimi', 'kimi.plugin.json'], ['cursor', '.cursor-plugin/plugin.json'], ['antigravity', 'plugin.json'], ['minimax', '.minimax-plugin/plugin.json'], ['trae', '.trae-plugin/plugin.json']]) {
       const file = path.join(oldRuntime, 'vendor', 'agent-plugins', wrapper, manifest);
       fs.writeFileSync(file, JSON.stringify({ ...readJson(file), version: '0.24.0' }, null, 2));
     }
@@ -165,7 +196,7 @@ describe('open-artifacts agents', { skip }, () => {
     assert.equal(result.code, 0, result.stderr);
     const report = result.json;
     assert.equal(report.version, version);
-    assert.deepEqual(report.apps.map(a => a.id), ['claude-code', 'codex', 'copilot', 'grok', 'workbuddy', 'cursor', 'antigravity', 'hermes', 'devin', 'pi', 'omp', 'opencode', 'dsh', 'orca', 'zcode', 'doubao', 'kimi', 'minimax', 'gemini', 'grok-bot']);
+    assert.deepEqual(report.apps.map(a => a.id), ['claude-code', 'codex', 'copilot', 'grok', 'workbuddy', 'cursor', 'antigravity', 'hermes', 'devin', 'pi', 'omp', 'opencode', 'dsh', 'orca', 'zcode', 'doubao', 'kimi', 'minimax', 'trae', 'gemini', 'grok-bot']);
     for (const id of ['claude-code', 'codex', 'copilot', 'grok']) {
       const app = appOf(report, id);
       assert.equal(app.app.by, 'cli', id);
@@ -1037,5 +1068,103 @@ describe('open-artifacts agents', { skip }, () => {
     const said = (await agents(['guide', 'grok-bot'], env)).stdout;
     assert.ok(said.startsWith('1. To install the skill or update it, send this message to one of your Bots'), said);
     assert.ok(said.includes(`\n   ${message}\n`), said);
+  });
+
+  it('(o) Trae (copy): the whole plugin and its hooks, run as Trae runs them', T, async () => {
+    const apps = path.join(root, 'Applications-trae');
+    fs.mkdirSync(path.join(apps, 'Trae.app', 'Contents'), { recursive: true });
+    const withApp = { OPEN_ARTIFACTS_AGENTS_APP_DIRS: apps };
+    const old = { ...withApp, OPEN_ARTIFACTS_AGENTS_RUNTIME: oldRuntime };
+    const data = path.join(home, '.trae');
+    const folder = path.join(data, 'plugins', 'local', 'open-artifacts', 'current');
+    const hooksFile = path.join(data, 'hooks.json');
+    const built = path.join(repoRoot, 'dist', 'plugins', 'trae');
+    const staged = () => fs.readdirSync(data).filter(name => name.startsWith('.current.'));
+    const mac = process.platform === 'darwin';
+    if (!mac) fs.mkdirSync(data, { recursive: true });
+
+    const listed = appOf((await agents(['list', '--json'], withApp)).json, 'trae');
+    assert.deepEqual([listed.title, listed.method, listed.app.by, listed.plugin.state, listed.actions], ['Trae', 'copy', mac ? 'bundle' : 'config', 'absent', ['install']]);
+    assert.equal(fs.existsSync(data), !mac, 'the list makes nothing');
+
+    // A hooks file Trae could not read either: refused, nothing changed.
+    fs.mkdirSync(data, { recursive: true });
+    fs.writeFileSync(hooksFile, '{ "hooks": ');
+    const refused = await agents(['install', 'trae', '--json'], old);
+    assert.equal(refused.code, 1);
+    assert.equal(refused.json.error.code, 'trae_hooks_unreadable');
+    assert.deepEqual([fs.readFileSync(hooksFile, 'utf8'), fs.existsSync(folder)], ['{ "hooks": ', false]);
+
+    // Install from an older runtime, beside a hook of the person's.
+    const mine = { version: 1, hooks: { Stop: [{ hooks: [{ type: 'command', command: './mine.sh' }] }] } };
+    writeJson(hooksFile, mine);
+    clearCalls();
+    const installed = await agents(['install', 'trae', '--json'], old);
+    assert.equal(installed.code, 0, installed.stdout + installed.stderr);
+    assert.deepEqual(installed.json.steps.map(step => step.label), ['step-swap', 'step-trae-hooks']);
+    assert.deepEqual(installed.json.next, [{ code: 'trae-new-window' }]);
+    const { plugin } = installed.json.app;
+    assert.deepEqual([plugin.state, plugin.version, plugin.path, plugin.source], ['current', '0.24.0', folder, 'managed']);
+    const { hooks } = readJson(hooksFile);
+    assert.deepEqual(Object.keys(hooks).sort(), ['SessionStart', 'Stop', 'UserPromptSubmit']);
+    assert.deepEqual(hooks.Stop[0], mine.hooks.Stop[0]);
+    assert.deepEqual([hooks.Stop.length, hooks.Stop[1].loop_limit], [2, 10]);
+    assert.deepEqual(callLines(), [], 'nothing of Trae’s runs');
+
+    // The built runtime: outdated; update puts the built plugin in its place and leaves the hooks file alone.
+    const behind = appOf((await agents(['list', '--json'], withApp)).json, 'trae');
+    assert.deepEqual([behind.plugin.state, behind.actions], ['outdated', ['update', 'uninstall', 'repair']]);
+    const hooksText = fs.readFileSync(hooksFile, 'utf8');
+    const updated = await agents(['update', 'trae'], withApp);
+    assert.equal(updated.code, 0, updated.stdout + updated.stderr);
+    const now = appOf((await agents(['list', '--json'], withApp)).json, 'trae');
+    assert.deepEqual([now.plugin.state, now.plugin.version, now.notes], ['current', version, []]);
+    assert.equal(fs.readFileSync(hooksFile, 'utf8'), hooksText);
+    if (fs.existsSync(built)) {
+      const mark = treeOf(folder).filter(line => line.startsWith('.open-artifacts-install.json '));
+      assert.deepEqual(treeOf(folder), [...treeOf(built), ...mark].sort(), 'the build’s dist/plugins/trae, byte for byte, and the mark');
+    }
+    assert.deepEqual([fs.readdirSync(path.dirname(folder)), staged()], [['current'], []]);
+
+    // Run as Trae runs it, on a daemon of its own.
+    const project = path.join(root, 'trae-project');
+    fs.mkdirSync(project, { recursive: true });
+    const port = String(await freePort());
+    const traeEnv = { ...env, OPEN_ARTIFACTS_PORT: port, OPEN_ARTIFACTS_HOME: path.join(root, 'trae-oa-home'), OPEN_ARTIFACTS_HOME_WORKSPACE: path.join(root, 'trae-home-workspace') };
+    try {
+      const command = hooks.SessionStart[0].hooks[0].command;
+      const input = { hook_event_name: 'SessionStart', session_id: 'trae-e2e', cwd: project, workspace_roots: [project], source: 'startup' };
+      const started = spawnSync('/bin/sh', ['-c', command], { cwd: project, env: traeEnv, input: JSON.stringify(input), encoding: 'utf8', timeout: 30000 });
+      assert.equal(started.status, 0, started.stderr);
+
+      const server = readJson(path.join(folder, '.mcp.json')).mcpServers['open-artifacts'];
+      const call = (id, method, params) => `${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`;
+      const answers = await mcpAnswers(server, folder, traeEnv, [
+        call(1, 'initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'Trae', version: '3.6.38' } }),
+        call(2, 'tools/call', {
+          name: 'Artifact',
+          arguments: { action: 'publish', type_url: 'open-artifacts://type/design', title: 'Made in Trae', open: 'never' },
+          _meta: { chatSessionId: 'trae-e2e', messageId: 'm-1', planItemId: 'p-1', callId: 'c-1' },
+        }),
+      ]);
+      const made = answers.get(2).result;
+      assert.equal(made.isError, false, JSON.stringify(made));
+      const where = fs.readdirSync(path.join(project, 'artifacts'));
+      assert.equal(where.length, 1, 'in the folder the chat’s hook named');
+      assert.equal(fs.existsSync(path.join(folder, 'artifacts')), false, 'nothing in the plugin’s folder');
+    } finally {
+      assert.equal((await run(CLI, ['daemon', 'stop'], { cwd: root, env: traeEnv, timeout: 30000 })).code, 0);
+    }
+
+    // A command of a Trae chat may not change what is installed; the person's own uninstall leaves their hook.
+    const inTrae = await agents(['uninstall', 'trae'], { ...withApp, TRAE_CHAT_SESSION_ID: 'trae-e2e' });
+    assert.equal(inTrae.code, 1);
+    assert.match(inTrae.stderr, /runs inside an agent session \(trae: TRAE_CHAT_SESSION_ID is set\)/);
+    const removed = await agents(['uninstall', 'trae', '--json'], withApp);
+    assert.equal(removed.code, 0, removed.stdout + removed.stderr);
+    assert.equal(removed.json.app.plugin.state, 'absent');
+    assert.deepEqual(readJson(hooksFile), mine);
+    assert.deepEqual([fs.existsSync(path.dirname(folder)), staged()], [false, []]);
+    assert.equal(readJson(path.join(market(), 'installs.json')).apps.trae, undefined);
   });
 });

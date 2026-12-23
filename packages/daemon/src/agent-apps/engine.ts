@@ -20,7 +20,7 @@ import type { AgentDriver, Detection, FoundPlugin, StepIo } from './driver.ts';
 import type { AgentPluginSource } from './contract.ts';
 import { INSTALL_MARK } from './drivers/copy.ts';
 import { managedRoot, preparedFolder, type PreparedFolder } from './drivers/shared.ts';
-import { assemblePlugin, readText, removeFolder, replaceFolder, wrappersOf, type FolderSwap } from './files.ts';
+import { assemblePlugin, readText, removeFolder, replaceFile, replaceFolder, wrappersOf, type FolderSwap } from './files.ts';
 import { readLedger, updateLedger, type LedgerApp } from './ledger.ts';
 import { childEnv, commandLine, findBundle, findProgram, probeNode } from './programs.ts';
 import { AGENT_DRIVERS, driverOf } from './registry.ts';
@@ -345,28 +345,6 @@ function legacyLeft(after: Inspection): AgentMessage | null {
   return { code: 'legacy-left', args: legacy!.leftover ? { what: legacy!.leftover.what, path: legacy!.leftover.path } : { what: `open-artifact ${legacy!.version ?? ''}`.trim(), path: legacy!.path ?? '' } };
 }
 
-/** A file put in place, which can be put back. */
-function replaceFile(target: string, content: string): FolderSwap {
-  const before = readText(target);
-  let settled = false;
-  if (before !== content) {
-    mkdirSync(dirname(target), { recursive: true });
-    writeFileSync(target, content);
-  }
-  return {
-    target,
-    commit() {
-      settled = true;
-    },
-    rollback() {
-      if (settled || before === content) return;
-      settled = true;
-      if (before === null) rmSync(target, { force: true });
-      else writeFileSync(target, before);
-    },
-  };
-}
-
 /** Removes `root/file` and the folders it leaves empty (never `root`). */
 function removeFile(root: string, file: string): void {
   rmSync(join(root, file), { force: true });
@@ -673,7 +651,10 @@ async function runCopy(ctx: AgentsContext, before: Inspection, action: AgentActi
     default:
       throw new AgentsError('not_available', { action, title: before.status.title, state: before.status.plugin.state });
   }
-  if (register) await fileStep(steps, action === 'uninstall' ? 'step-plugin-uninstall' : 'step-plugin-install', register);
+  if (register) {
+    const swap = await fileStep(steps, copy.registrationStep?.[action === 'uninstall' ? 'uninstall' : 'install'] ?? (action === 'uninstall' ? 'step-plugin-uninstall' : 'step-plugin-install'), register);
+    if (swap) swaps.push(swap);
+  }
 }
 
 /** `agents update --all`: every app whose plugin is older than this one (never a migration, never a replacement). */

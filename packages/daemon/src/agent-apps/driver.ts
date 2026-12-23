@@ -150,8 +150,13 @@ export interface CopyTarget {
    * them from its plugin folder (MiniMax Code: its data folder, the plugin folder's parent); left out: beside it.
    */
   aside?(ctx: AgentsContext): string;
-  /** Check approval before changing any files. The returned step runs after the folder swap and before verification. */
-  prepareRegistration?(ctx: AgentsContext, action: AgentAction, approve: string | null): (() => Promise<void>) | null;
+  /**
+   * Check approval before changing any files. The returned step runs after the folder swap and before verification; what
+   * it answers (a file it wrote, `replaceFile`) is kept or put back with the folder.
+   */
+  prepareRegistration?(ctx: AgentsContext, action: AgentAction, approve: string | null): (() => Promise<FolderSwap | void>) | null;
+  /** What that step is called (default: `step-plugin-install` and `step-plugin-uninstall`). */
+  registrationStep?: { install: AgentCode; uninstall: AgentCode };
 }
 
 /** A `guide` app whose manual install needs a local plugin folder: `prepare` assembles it in the managed folder. */

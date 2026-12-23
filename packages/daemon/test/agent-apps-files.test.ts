@@ -193,7 +193,7 @@ test('every code has an English sentence; arguments fill it', () => {
   for (const [code, text] of Object.entries(AGENT_CODES)) assert.ok(text.length > 5, code);
   assert.equal(agentText({ code: 'app-not-found', args: { title: 'Cursor' } }), 'Cursor was not found on this computer.');
   const ids = AGENT_DRIVERS.map((driver) => driver.id);
-  assert.deepEqual(ids, ['claude-code', 'codex', 'copilot', 'grok', 'workbuddy', 'cursor', 'antigravity', 'hermes', 'devin', 'pi', 'omp', 'opencode', 'dsh', 'orca', 'zcode', 'doubao', 'kimi', 'minimax', 'gemini', 'grok-bot']);
+  assert.deepEqual(ids, ['claude-code', 'codex', 'copilot', 'grok', 'workbuddy', 'cursor', 'antigravity', 'hermes', 'devin', 'pi', 'omp', 'opencode', 'dsh', 'orca', 'zcode', 'doubao', 'kimi', 'minimax', 'trae', 'gemini', 'grok-bot']);
 });
 
 test('a plugin that carries the skill at its root: assembled beside its own files, its version read there; a clash refused', async () => {
@@ -233,7 +233,7 @@ const built = ['claude-code', 'minimax'].every((name) => existsSync(join(SKILL, 
 test('a plugin assembled from the skill is dist/plugins/<name>/, byte for byte', { skip: !built && 'needs npm run build, node scripts/build-skill.mjs and node scripts/build-plugins.mjs (with MiniMax Code’s plugin)' }, async () => {
   const w = world();
   const ctx: AgentsContext = { ...w.ctx, runtimeDir: SKILL, copyTree: (from, to) => cp(from, to, { recursive: true, verbatimSymlinks: true, errorOnExist: true, force: false }) };
-  for (const name of ['claude-code', 'cursor', 'workbuddy', 'kimi', 'minimax']) {
+  for (const name of ['claude-code', 'cursor', 'workbuddy', 'kimi', 'minimax', 'trae']) {
     const dest = join(w.userHome, 'assembled', name);
     await assemblePlugin(ctx, name, dest, AGENT_DRIVERS.find((driver) => driver.wrapper === name)?.skillAt);
     assert.deepEqual(digest(dest), digest(join(REPO, 'dist', 'plugins', name)), name);

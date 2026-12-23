@@ -66,7 +66,7 @@ export function bridgeSession(lookup: PidLookup, pids: number[], harness: string
 }
 
 function namedSession(meta: McpMeta): string | null {
-  return [meta.sessionId, meta.threadId, meta.conversationId].find((id) => typeof id === 'string' && id.length > 0) ?? null;
+  return [meta.sessionId, meta.threadId, meta.conversationId, meta.chatSessionId].find((id) => typeof id === 'string' && id.length > 0) ?? null;
 }
 
 function bridgeWorkspace(request: IncomingMessage): string | null {

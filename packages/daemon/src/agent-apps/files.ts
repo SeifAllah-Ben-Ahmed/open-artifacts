@@ -4,7 +4,7 @@
  * that a failure leaves the old one where it was.
  */
 
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, symlinkSync, unlinkSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 import type { AgentsContext } from './context.ts';
 import { yamlScalar } from './yaml.ts';
@@ -297,6 +297,28 @@ export function linkFolder(ctx: AgentsContext, target: string, to: string): Fold
       if (isLink(target)) removeEntry(target);
       if (old) renameSync(old, target);
       else removeMade(parent, made);
+    },
+  };
+}
+
+/** A file put in place, which can be put back. */
+export function replaceFile(target: string, content: string): FolderSwap {
+  const before = readText(target);
+  let settled = false;
+  if (before !== content) {
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, content);
+  }
+  return {
+    target,
+    commit() {
+      settled = true;
+    },
+    rollback() {
+      if (settled || before === content) return;
+      settled = true;
+      if (before === null) rmSync(target, { force: true });
+      else writeFileSync(target, before);
     },
   };
 }

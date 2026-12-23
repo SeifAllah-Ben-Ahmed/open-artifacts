@@ -217,7 +217,7 @@ function pick(p: ReturnType<typeof artifactsPlacement>): [string, string, string
 
 describe('harness profiles', () => {
   test('every shipped profile but pi, opencode and gemini keeps artifacts in the workspace; an app without a profile says nothing', () => {
-    for (const name of ['antigravity', 'chatgpt', 'claude-code', 'codex', 'copilot', 'cursor', 'devin', 'doubao', 'dsh', 'grok', 'minimax', 'orca', 'zcode']) {
+    for (const name of ['antigravity', 'chatgpt', 'claude-code', 'codex', 'copilot', 'cursor', 'devin', 'doubao', 'dsh', 'grok', 'minimax', 'orca', 'trae', 'zcode']) {
       assert.equal(harnessProfile(name).policy?.artifacts, 'workspace', name);
     }
     assert.equal(harnessProfile('pi').policy?.artifacts, undefined);

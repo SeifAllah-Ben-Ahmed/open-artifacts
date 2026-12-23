@@ -68,7 +68,7 @@ export const LIGHT_SKILL = {
  * The wrappers the skill carries (`vendor/agent-plugins/<name>/`): the plugins a person's computer can install from a
  * local folder. Not Orca or ChatGPT (neither installs a local folder), nor DSH, Pi, OMP and OpenCode (npm packages).
  */
-export const AGENT_PLUGIN_WRAPPERS = ['claude-code', 'codex', 'copilot', 'grok', 'cursor', 'antigravity', 'zcode', 'devin', 'hermes', 'workbuddy', 'doubao', 'kimi', 'minimax', 'gemini', 'grok-bot'];
+export const AGENT_PLUGIN_WRAPPERS = ['claude-code', 'codex', 'copilot', 'grok', 'cursor', 'antigravity', 'zcode', 'devin', 'hermes', 'workbuddy', 'doubao', 'kimi', 'minimax', 'trae', 'gemini', 'grok-bot'];
 /** The folder of marketplace files inside `vendor/agent-plugins/`. */
 export const AGENT_PLUGINS_MARKETPLACE = 'marketplace';
 

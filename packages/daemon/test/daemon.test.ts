@@ -403,7 +403,7 @@ test('Antigravity: MCP binds a design and its comments only to an identifiable c
 
   await t.test('a shared bridge cannot pair a conversation with another project', async () => {
     const fromA = { ...shared, 'X-Open-Artifacts-Session': a.session, 'X-Open-Artifacts-Workspace': encodeURIComponent(wsA) };
-    for (const meta of [{ sessionId: b.session }, { conversationId: b.session }, { threadId: b.session }, { workspace: wsB }]) {
+    for (const meta of [{ sessionId: b.session }, { conversationId: b.session }, { threadId: b.session }, { chatSessionId: b.session }, { workspace: wsB }]) {
       const made = await publish('AG Request B', fromA, meta);
       assert.deepEqual(made.owner, b);
       assert.equal(dirname(made.root), join(wsB, 'artifacts'));
