@@ -35,8 +35,8 @@ export function NetworkAccess({ view, change, aside }: { view: ShareView; change
             { key: 'lan', label: t('onLan'), sub: t('onLanSub'), checked: view.lan, run: () => !view.lan && void change({ lan: true }) },
           ]}
         />
-        <div className="break-words text-xs text-fg-muted">{where}</div>
-        {view.lan && view.tailnet ? <div className="mt-0.5 break-words text-xs text-fg-muted">{t('onTailnet', { address: `${view.tailnet.address}${port}` })}</div> : null}
+        <div className="break-words text-note text-fg-muted">{where}</div>
+        {view.lan && view.tailnet ? <div className="mt-0.5 break-words text-note text-fg-muted">{t('onTailnet', { address: `${view.tailnet.address}${port}` })}</div> : null}
       </div>
       {aside ? <div className="shrink-0">{aside}</div> : null}
     </div>
@@ -77,11 +77,11 @@ export function SiteAccess({ current, choices, onPick, signedIn = false, aside }
             }))}
           />
         ) : (
-          <div className="flex min-h-8 items-center font-medium" aria-label={t('generalAccess')}>
+          <div className="flex min-h-7 items-center font-medium" aria-label={t('generalAccess')}>
             {t(words(current).name)}
           </div>
         )}
-        <div className="break-words text-xs text-fg-muted">{t(words(current).note)}</div>
+        <div className="break-words text-note text-fg-muted">{t(words(current).note)}</div>
       </div>
       {aside ? <div className="shrink-0">{aside}</div> : null}
     </div>

@@ -246,7 +246,7 @@ Give `embedArtifact` a `capture` (a JPEG of the view) and a `saveThumbnail` (sto
 `saveThumbnail(url, jpeg)`). The kit captures 2 seconds after the Shell is ready, then after a place change at most once
 a minute. A browser page should not hold the daemon token: send the bytes to your adapter and save them there.
 
-A person can choose the thumbnail themselves (Edit details in the Share panel). The Library then shows that one
+A person can choose the thumbnail themselves (Edit thumbnail in the Share panel). The Library then shows that one
 (`thumbnailPicked` on the artifact) and keeps the ones you save for when they go back to the captured one, so you go
 on capturing as before.
 
@@ -314,11 +314,12 @@ hides the whole bar. [Embed reference](../spec/embed.md#snapshot-view) has the f
 
 ## Edit details on a type server's own Shell
 
-A page that mounts the Shell's `App` itself for a type server's boot (`typeServer`: no Library behind it) has no
-Edit details, unless it keeps the artifact's title and thumbnail itself. Say so with
-`setDetailsHost` from `packages/shell/src/shell/details-host.ts`: the Share panel then has Edit details at its top, and
-it saves through your callbacks. Leave out what you do not keep: without `viewPicture` there is no Use
-current view, without `rename` no title (a doc's page renames its own either way).
+A page that mounts the Shell's `App` itself for a type server's boot (`typeServer`: no Library behind it)
+offers no way to change the artifact's title and thumbnail, unless it keeps them itself. Say so with
+`setDetailsHost` from `packages/shell/src/shell/details-host.ts`: the gear at the top of the Share panel, Edit details,
+then opens a Settings page that shows them and saves through your callbacks. Leave out what you do not keep: without
+`viewPicture` there is no Take screenshot, without `rename` the title has no Edit (a doc's page renames its own either
+way).
 
 ```ts
 import { setDetailsHost } from '<shell>/src/shell/details-host.ts';
@@ -326,7 +327,7 @@ import { setDetailsHost } from '<shell>/src/shell/details-host.ts';
 setDetailsHost({
   thumbnail: null, // what shows at first: an address an <img> loads, or null for none
   async rename(title) {
-    await save({ title }); // a throw is a failed save: Edit details says so and stays open
+    await save({ title }); // a throw is a failed save: the page says so and keeps the typed title
   },
   async pickThumbnail(picture) { // a 1200×630 JPEG data: URL, or null for your own again
     await save({ thumbnail: picture });

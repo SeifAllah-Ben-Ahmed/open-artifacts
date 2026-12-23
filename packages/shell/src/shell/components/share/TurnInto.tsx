@@ -13,7 +13,7 @@ import { turnInto } from '../../actions.ts';
 import { useAgentName } from '../../hooks.ts';
 import { turnTypes, type TurnType } from '../../model.ts';
 import { useBoot, useShell } from '../../store.ts';
-import { PanelRow } from './PanelRows.tsx';
+import { PanelRow, RowList } from './PanelRows.tsx';
 
 export function TurnPage() {
   const boot = useBoot();
@@ -32,19 +32,19 @@ export function TurnPage() {
   }, [boot.type]);
   if (error) {
     return (
-      <div role="alert" className="py-3 text-xs text-danger">
+      <div role="alert" className="py-3 text-note text-danger">
         {t('shareError', { error })}
       </div>
     );
   }
-  if (!types?.length) return <div className="py-3 text-xs text-fg-muted">{t(types ? 'turnNone' : 'loading')}</div>;
+  if (!types?.length) return <div className="py-3 text-note text-fg-muted">{t(types ? 'turnNone' : 'loading')}</div>;
   return (
-    <div className="-mx-2 mt-2.5">
+    <RowList>
       {types.map((type) => (
         <PanelRow
           key={type.id}
           icon={<TypeIcon type={type.id} />}
-          trailing={<ArrowRight className="size-[18px] shrink-0 text-fg-muted rtl:rotate-180" />}
+          trailing={<ArrowRight className="size-[18px] shrink-0 rtl:rotate-180" />}
           data-turn-into={type.id}
           onClick={() => {
             useShell.getState().closeShare();
@@ -56,6 +56,6 @@ export function TurnPage() {
           </span>
         </PanelRow>
       ))}
-    </div>
+    </RowList>
   );
 }

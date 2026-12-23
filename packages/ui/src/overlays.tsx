@@ -5,10 +5,10 @@ import { useControlLabels } from './control-language.ts';
 import { Dialog as BaseDialog } from '@base-ui/react/dialog';
 import { Popover as BasePopover } from '@base-ui/react/popover';
 import { X } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
+import { forwardRef, useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { Button } from './button.tsx';
 import { cn } from './cn.ts';
-import { useDialogRoom } from './dialog-room.ts';
+import { useDialogRoom, type DialogAnchor } from './dialog-room.ts';
 import { fullyInView } from './focusables.ts';
 import { createEscapeHandoff, EscapeHandoffContext, handEscapeToPopup, useEscapeHandoffRef } from './escape-to-popup.ts';
 import { blocksEarlyPress, guardHeldActivation, isSelectAllLetter, preventRepeatedActivation, type EarlyPressTimes } from './keys.ts';
@@ -99,6 +99,34 @@ function useDialogSelectAll(popupRef: RefObject<HTMLElement | null>, open: boole
   }, [popupRef, open]);
 }
 
+/**
+ * What every dialog does: Select All stays in it, it keeps clear of an on-screen keyboard, and the repeats of a held
+ * Enter that closed it don't press what gets the focus next. For the popup: its ref and its key handler.
+ */
+function useDialogBox(open: boolean, anchor: DialogAnchor = 'middle', onKeyCapture?: (event: KeyboardEvent<HTMLElement>) => void) {
+  const enterHeld = useRef(false);
+  const wasOpen = useRef(open);
+  const popup = useRef<HTMLDivElement | null>(null);
+  const [mounted, setMounted] = useState(false);
+  const popupRef = useCallback((element: HTMLDivElement | null) => {
+    popup.current = element;
+    setMounted(element !== null);
+  }, []);
+  useDialogSelectAll(popup, open && mounted);
+  useDialogRoom(popup, open && mounted, anchor);
+  useEffect(() => {
+    if (open === wasOpen.current) return;
+    wasOpen.current = open;
+    if (!open && enterHeld.current) guardHeldActivation(window, 'Enter', () => false);
+    enterHeld.current = false;
+  }, [open]);
+  const keyCapture = (event: KeyboardEvent<HTMLElement>): void => {
+    onKeyCapture?.(event);
+    if (event.key === 'Enter') enterHeld.current = event.type === 'keydown';
+  };
+  return { popupRef, keyCapture };
+}
+
 /** Props of {@link Dialog}. */
 export interface DialogProps {
   open: boolean;
@@ -142,27 +170,8 @@ export interface DialogPlace {
  */
 export function Dialog({ open, onOpenChange, title, description, children, footer, className, onOpenChangeComplete, onKeyCapture, initialFocus, finalFocus, keepOnOutsideClick, place }: DialogProps) {
   const { uiText } = useControlLabels();
-  const enterHeld = useRef(false);
-  const wasOpen = useRef(open);
   const [handoff] = useState(createEscapeHandoff);
-  const popupRef = useRef<HTMLDivElement | null>(null);
-  const [mounted, setMounted] = useState(false);
-  const popupMounted = useCallback((element: HTMLDivElement | null) => {
-    popupRef.current = element;
-    setMounted(element !== null);
-  }, []);
-  useDialogSelectAll(popupRef, open && mounted);
-  useDialogRoom(popupRef, open && mounted);
-  useEffect(() => {
-    if (open === wasOpen.current) return;
-    wasOpen.current = open;
-    if (!open && enterHeld.current) guardHeldActivation(window, 'Enter', () => false);
-    enterHeld.current = false;
-  }, [open]);
-  const keyCapture = (event: KeyboardEvent<HTMLElement>) => {
-    onKeyCapture?.(event);
-    if (event.key === 'Enter') enterHeld.current = event.type === 'keydown';
-  };
+  const { popupRef, keyCapture } = useDialogBox(open, 'middle', onKeyCapture);
   return (
     <EscapeHandoffContext.Provider value={handoff}>
     <BaseDialog.Root
@@ -181,7 +190,7 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
         )}
         <BaseDialog.Popup
           data-modal-dialog=""
-          ref={popupMounted}
+          ref={popupRef}
           className={
             place != null
               ? 'fixed z-[901] flex overflow-hidden rounded-md bg-surface/95 text-fg shadow-popup outline-none'
@@ -224,6 +233,72 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
     </EscapeHandoffContext.Provider>
   );
 }
+
+/** How the person closed a {@link DialogPanel}. */
+export type DialogCloseReason = 'escape-key' | 'outside-press';
+
+/** Props of {@link DialogPanel}. */
+export interface DialogPanelProps extends Partial<Record<`data-${string}`, string>> {
+  open: boolean;
+  onClose: (reason: DialogCloseReason) => void;
+  /** The dialog's accessible name: its title row is its children's. */
+  label: string;
+  children: ReactNode;
+  className?: string;
+  initialFocus?: BaseDialog.Popup.Props['initialFocus'];
+  finalFocus?: BaseDialog.Popup.Props['finalFocus'];
+}
+
+/**
+ * A modal dialog of several pages, all of it drawn by its children (a column: a title row, a part that scrolls, a
+ * foot). It hangs from a line above the middle of the window and grows down, so its title row stays put from one page
+ * to the next whatever their heights. It goes at once when it closes.
+ */
+export const DialogPanel = forwardRef<HTMLDivElement, DialogPanelProps>(function DialogPanel({ open, onClose, label, children, className, initialFocus, finalFocus, ...data }, ref) {
+  const [handoff] = useState(createEscapeHandoff);
+  const { popupRef, keyCapture } = useDialogBox(open, 'top');
+  const setPopup = useCallback(
+    (element: HTMLDivElement | null) => {
+      popupRef(element);
+      if (typeof ref === 'function') ref(element);
+      else if (ref) ref.current = element;
+    },
+    [popupRef, ref],
+  );
+  return (
+    <EscapeHandoffContext.Provider value={handoff}>
+      <BaseDialog.Root
+        open={open}
+        onOpenChange={(next, details) => {
+          if (next || handEscapeToPopup(handoff, details)) return;
+          if (details.reason === 'escape-key' || details.reason === 'outside-press') onClose(details.reason);
+        }}
+      >
+        <BaseDialog.Portal>
+          <BaseDialog.Backdrop className="fixed inset-0 z-[900] bg-(--open-artifacts-scrim,rgb(0_0_0/0.4)) transition-opacity duration-200 ease-out data-[ending-style]:transition-none data-[starting-style]:opacity-0 motion-reduce:transition-none" />
+          <BaseDialog.Popup
+            data-modal-dialog=""
+            {...data}
+            ref={setPopup}
+            aria-label={label}
+            className={cn(
+              '[--panel-top:max(calc(1rem_+_env(safe-area-inset-top,0px)),calc(50vh_-_19rem))] [--panel-room:calc(100dvh_-_var(--panel-top)_-_1rem)]',
+              'fixed inset-x-0 top-(--panel-top) z-[901] mx-auto flex max-h-[max(min(var(--panel-room),15rem),calc(var(--panel-room)_-_5rem))] w-[min(520px,calc(100vw-24px))] flex-col overflow-clip rounded-2xl bg-surface text-sm text-fg shadow-popup outline-none [@media(max-height:30em)]:max-h-(--panel-room)',
+              'transition-[opacity,scale] duration-200 ease-out data-[ending-style]:transition-none data-[starting-style]:scale-[0.98] data-[starting-style]:opacity-0 motion-reduce:transition-none',
+              className,
+            )}
+            onKeyDownCapture={keyCapture}
+            onKeyUpCapture={keyCapture}
+            initialFocus={initialFocus}
+            finalFocus={finalFocus}
+          >
+            {children}
+          </BaseDialog.Popup>
+        </BaseDialog.Portal>
+      </BaseDialog.Root>
+    </EscapeHandoffContext.Provider>
+  );
+});
 
 /** Props of {@link ConfirmDialog}. */
 export interface ConfirmDialogProps {

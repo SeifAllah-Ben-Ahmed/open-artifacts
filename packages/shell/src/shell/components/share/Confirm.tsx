@@ -13,19 +13,18 @@
 
 import type { ShareFacts, ShareStartRequest } from '@openartifactsai/protocol';
 import { useEffect, useId, useRef, useState } from 'react';
-import { Button } from '@openartifactsai/ui';
 import { t } from '../../../lib/i18n.ts';
 import { hostLabel } from '../../../lib/publish.ts';
 import { convertText } from '../../../lib/share-targets.ts';
 import { factsLine, leftOutLines, refusalText } from '../../../lib/web-share.ts';
-import { OutLink, said } from './parts.tsx';
+import { OutLink, PanelButton, said } from './parts.tsx';
 
 export type StartChoice = Omit<ShareStartRequest, 'id' | 'site'>;
 
 function Terms({ terms, privacy }: { terms?: string | undefined; privacy?: string | undefined }) {
   if (!terms && !privacy) return null;
   return (
-    <p className="mb-0 mt-2 text-xs text-fg-muted">
+    <p className="mb-0 mt-2 text-note text-fg-muted">
       {t('wsAgree')} {terms ? <OutLink href={terms}>{t('wsTermsLink')}</OutLink> : null}
       {terms && privacy ? ' · ' : null}
       {privacy ? <OutLink href={privacy}>{t('wsPrivacyLink')}</OutLink> : null}
@@ -35,7 +34,7 @@ function Terms({ terms, privacy }: { terms?: string | undefined; privacy?: strin
 
 function Check({ label, hint, checked, onChange, which }: { label: string; hint?: string; checked: boolean; onChange: (on: boolean) => void; which: string }) {
   return (
-    <label className="mt-2 flex items-start gap-2 text-xs">
+    <label className="mt-2 flex items-start gap-2 text-note">
       <input type="checkbox" data-share-confirm-check={which} className="mt-0.5" checked={checked} onChange={(event) => onChange(event.target.checked)} />
       <span>
         <span className="font-medium">{label}</span>
@@ -100,11 +99,11 @@ export function ShareConfirmBox({ facts, title, site, terms, privacy, onShare, o
           <div id={headingId} className="font-medium">
             {t('wsConfirmTitle', { title: snapshot.title })}
           </div>
-          <div data-share-facts="" className="mt-1 text-xs text-fg-muted">
+          <div data-share-facts="" className="mt-1 text-note text-fg-muted">
             {counted ? t(counted.key, counted.vars) : null} · {hostLabel(snapshot.endpoint)}
           </div>
           {left.length ? (
-            <div data-share-left-out="" className="mt-2 text-xs text-fg-muted">
+            <div data-share-left-out="" className="mt-2 text-note text-fg-muted">
               {t('wsLeftOut')}
               <ul className="m-0 mt-0.5 list-disc pl-4">
                 {left.map((line) => (
@@ -114,12 +113,12 @@ export function ShareConfirmBox({ facts, title, site, terms, privacy, onShare, o
             </div>
           ) : null}
           {snapshot.flattened ? (
-            <p data-share-flattened={snapshot.flattened.type} className="mb-0 mt-2 text-xs text-fg-muted">
+            <p data-share-flattened={snapshot.flattened.type} className="mb-0 mt-2 text-note text-fg-muted">
               {t('wsFlattened', { type: snapshot.flattened.title || snapshot.flattened.type })}
               {snapshot.flattened.network.length ? ` ${t('wsFlattenedNetwork')}` : null}
             </p>
           ) : null}
-          <p className="mb-0 mt-2 text-xs">{t('wsAnyoneCanView')}</p>
+          <p className="mb-0 mt-2 text-note">{t('wsAnyoneCanView')}</p>
           {snapshot.can_share ? (
             <>
               <Check which="allow-copy" label={t('wsAllowCopy')} hint={t('wsAllowCopyHint')} checked={allowCopy} onChange={setAllowCopy} />
@@ -129,7 +128,7 @@ export function ShareConfirmBox({ facts, title, site, terms, privacy, onShare, o
               <Terms terms={snapshot.terms_url ?? terms} privacy={snapshot.privacy_url ?? privacy} />
             </>
           ) : (
-            <div role="alert" data-share-refusal={snapshot.refusal?.code ?? ''} className="mt-2 text-xs text-danger">
+            <div role="alert" data-share-refusal={snapshot.refusal?.code ?? ''} className="mt-2 text-note text-danger">
               {t('wsCannotShare', { reason: snapshot.refusal ? refusalText(snapshot.refusal, said) : t('wsFailed', { error: '' }) })}
             </div>
           )}
@@ -139,30 +138,30 @@ export function ShareConfirmBox({ facts, title, site, terms, privacy, onShare, o
           <div id={headingId} className="font-medium">
             {t('shareLiveConfirmTitle', { title, host: hostLabel(live.host) })}
           </div>
-          <p className="mb-0 mt-1 text-xs text-fg-muted">{t('shareLiveConfirmBody')}</p>
+          <p className="mb-0 mt-1 text-note text-fg-muted">{t('shareLiveConfirmBody')}</p>
           {live.guests === false ? (
-            <p data-share-confirm-signed-in="" className="mb-0 mt-1 text-xs">
+            <p data-share-confirm-signed-in="" className="mb-0 mt-1 text-note">
               {t('shareLiveSignedInOnly', { site })}
             </p>
           ) : null}
-          {live.user ? <p className="mb-0 mt-1 text-xs text-fg-muted">{t('shareLiveAs', { name: live.user.name || live.user.email || '' })}</p> : null}
+          {live.user ? <p className="mb-0 mt-1 text-note text-fg-muted">{t('shareLiveAs', { name: live.user.name || live.user.email || '' })}</p> : null}
           {live.asksForData ? <Check which="data" label={t('shareLiveData')} hint={t('shareLiveDataHint')} checked={data} onChange={setData} /> : null}
           {live.sendsType ? <Check which="type" label={t('shareLiveType')} hint={t('shareLiveTypeHint', { host: hostLabel(live.host) })} checked={withType} onChange={setWithType} /> : null}
           <Terms terms={terms} privacy={privacy} />
         </>
       ) : (
-        <div id={headingId} role="alert" className="text-xs text-danger">
+        <div id={headingId} role="alert" className="text-note text-danger">
           {t('wsFailed', { error: '' })}
         </div>
       )}
       <div className="mt-3 flex justify-end gap-2">
-        <Button ref={canShare ? undefined : share} size="lg" onClick={onCancel}>
+        <PanelButton ref={canShare ? undefined : share} onClick={onCancel}>
           {t('cancel')}
-        </Button>
+        </PanelButton>
         {canShare ? (
-          <Button ref={share} type="submit" size="lg" variant="primary" data-share-confirm-ok="">
+          <PanelButton ref={share} type="submit" variant="primary" data-share-confirm-ok="">
             {t('wsShare')}
-          </Button>
+          </PanelButton>
         ) : null}
       </div>
     </form>
@@ -212,7 +211,7 @@ export function ConvertConfirmBox({ facts, site, title, newLink, onConvert, onCa
       <div id={headingId} className="font-medium">
         {t(text.title)}
       </div>
-      <ul data-share-convert-lines="" className="m-0 mt-1.5 list-disc space-y-1 pl-4 text-xs">
+      <ul data-share-convert-lines="" className="m-0 mt-1.5 list-disc space-y-1 pl-4 text-note">
         {text.lines.map((line) => (
           <li key={line.key} className="break-words">
             {said(line)}
@@ -222,12 +221,12 @@ export function ConvertConfirmBox({ facts, site, title, newLink, onConvert, onCa
       {live?.asksForData ? <Check which="data" label={t('shareLiveData')} hint={t('shareLiveDataHint')} checked={data} onChange={setData} /> : null}
       {live?.sendsType ? <Check which="type" label={t('shareLiveType')} hint={t('shareLiveTypeHint', { host: hostLabel(live.host) })} checked={withType} onChange={setWithType} /> : null}
       <div className="mt-3 flex justify-end gap-2">
-        <Button size="lg" onClick={onCancel}>
+        <PanelButton onClick={onCancel}>
           {t('cancel')}
-        </Button>
-        <Button ref={ok} type="submit" size="lg" variant="primary" data-share-convert-ok={convert.to}>
+        </PanelButton>
+        <PanelButton ref={ok} type="submit" variant="primary" data-share-convert-ok={convert.to}>
           {t(text.ok)}
-        </Button>
+        </PanelButton>
       </div>
     </form>
   );

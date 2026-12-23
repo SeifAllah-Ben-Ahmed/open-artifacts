@@ -22,7 +22,7 @@ import { SiteIcon } from '@openartifactsai/library-page';
 import { viewerInvite, type GeneralAccess, type ShareRole, type ShareSiteView, type SitePeopleKind, type SyncMode, type WebShareEnded } from '@openartifactsai/protocol';
 import { ChevronDown, ChevronRight, Globe, LoaderCircle, Lock, Network, Settings, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
-import { Button, IconButton, cn } from '@openartifactsai/ui';
+import { IconButton, cn } from '@openartifactsai/ui';
 import { RolePick } from '../../../components/CloudShare.tsx';
 import { accessRequest, peopleKindsOf } from '../../../lib/cloud.ts';
 import { locale, t } from '../../../lib/i18n.ts';
@@ -77,7 +77,7 @@ import { CardFooter } from './blocks/Footer.tsx';
 import { LinkCopy } from './blocks/Links.tsx';
 import { PeopleBlock, type ShareChange } from './blocks/People.tsx';
 import { ConvertConfirmBox, ShareConfirmBox } from './Confirm.tsx';
-import { Circle, CopyButton, OutLink, PILL, ROW, said } from './parts.tsx';
+import { Circle, CopyButton, OutLink, PanelButton, ROW, said } from './parts.tsx';
 import { SignInBox, SignInCode } from './SignIn.tsx';
 
 /**
@@ -120,7 +120,7 @@ function SyncChoice({ card, options, current }: { card: ShareSiteView; options: 
             }}
           >
             <div className="font-medium">{t(option.sync === 'snapshot' ? 'syncSnapshot' : 'syncLive')}</div>
-            <div className="text-xs text-fg-muted" data-share-sync-reason={option.usable ? undefined : (option.reason ?? '')}>
+            <div className="text-note text-fg-muted" data-share-sync-reason={option.usable ? undefined : (option.reason ?? '')}>
               {option.usable ? t(option.sync === 'snapshot' ? 'syncSnapshotSub' : 'syncLiveSub') : option.reason ? t(option.reason) : null}
               {option.upgradeUrl ? (
                 <>
@@ -142,7 +142,7 @@ function SyncChoice({ card, options, current }: { card: ShareSiteView; options: 
 function LockedLine({ parts }: { parts: LockedPart[] }) {
   if (!parts.length) return null;
   return (
-    <div data-share-locked-line="" className="mt-1 flex items-start gap-1.5 text-xs text-fg-muted">
+    <div data-share-locked-line="" className="mt-1 flex items-start gap-1.5 text-note text-fg-muted">
       <Lock className="mt-px size-3.5 shrink-0" />
       <span className="min-w-0 flex-1">
         {parts.map((part, i) => {
@@ -178,7 +178,7 @@ function LocalCannot() {
         </Circle>
         <div className="min-w-0 flex-1">
           <div>{t('onlyThisComputer')}</div>
-          <div className="text-xs text-fg-muted">{t('cannotShare', { type: typeNameOf(boot.typeTitle, boot.type) })}</div>
+          <div className="text-note text-fg-muted">{t('cannotShare', { type: typeNameOf(boot.typeTitle, boot.type) })}</div>
         </div>
         <CopyButton which="page" url={shellLink()} label={t('copyArtifactAddress')} />
       </div>
@@ -204,7 +204,7 @@ function SharingBlocks({ card, sync }: { card: ShareSiteView; sync: SyncMode | n
   const editable = editableView(card);
   if (isLocal(card)) {
     if (card.refusal) return <LocalCannot />;
-    if (!editable) return <div className="py-2 text-xs text-fg-muted">{t('loading')}</div>;
+    if (!editable) return <div className="py-2 text-note text-fg-muted">{t('loading')}</div>;
     // The links work on this network once it is open: copying one opens it.
     const plan = cardCopyPlan(card, sync, shellLink(), picked);
     return (
@@ -262,15 +262,15 @@ function SharingBlocks({ card, sync }: { card: ShareSiteView; sync: SyncMode | n
         />
       ) : null}
       {blocks.reconnect ? (
-        <div data-share-reconnect={site} className="mt-3 flex items-center gap-2 text-xs text-fg-muted">
+        <div data-share-reconnect={site} className="mt-3 flex items-center gap-2 text-note text-fg-muted">
           <span className="min-w-0 flex-1">{t('reconnectLine', { site: name })}</span>
-          <Button size="sm" variant="soft" className={PILL} onClick={() => void signInSite(site, 'live')}>
+          <PanelButton size="sm" variant="soft" onClick={() => void signInSite(site, 'live')}>
             {t('pubReconnect')}
-          </Button>
+          </PanelButton>
         </div>
       ) : null}
       {blocks.manageOnSite && (card.live?.view_url ?? card.target?.url ?? card.site.url) ? (
-        <p data-share-manage-site={site} className="mb-0 mt-3 text-xs text-fg-muted">
+        <p data-share-manage-site={site} className="mb-0 mt-3 text-note text-fg-muted">
           {t('manageOnSiteNote', { site: name })} <OutLink href={(card.live?.view_url ?? card.target?.url ?? card.site.url)!}>{t('manageOnSite')}</OutLink>
         </p>
       ) : null}
@@ -287,11 +287,10 @@ function StartBlock({ card, sync, choiceShown }: { card: ShareSiteView; sync: Sy
   const sentence = choiceShown ? t(sync === 'live' ? 'shareStartLive' : 'shareStartSnapshot') : t(sync === 'snapshot' ? 'wsIntro' : 'shareStartLive');
   return (
     <div className={ROW}>
-      <div className="min-w-0 flex-1 text-xs text-fg-muted" data-share-intro="">
+      <div className="min-w-0 flex-1 text-note text-fg-muted" data-share-intro="">
         {sentence}
       </div>
-      <Button
-        size="lg"
+      <PanelButton
         variant="primary"
         data-share-start={site}
         disabled={loading || !!busy}
@@ -299,7 +298,7 @@ function StartBlock({ card, sync, choiceShown }: { card: ShareSiteView; sync: Sy
         onClick={() => void openShareConfirm(site, sync)}
       >
         {loading ? t('wsChecking') : t('wsShareButton')}
-      </Button>
+      </PanelButton>
     </div>
   );
 }
@@ -343,7 +342,7 @@ function LockedNotice({ card }: { card: ShareSiteView }) {
   if (!locked) return null;
   const site = card.site.id;
   return (
-    <div role="status" data-share-locked-notice={locked.code} className="mt-2 rounded-xl border border-warning/40 bg-warning/5 p-3 text-xs">
+    <div role="status" data-share-locked-notice={locked.code} className="mt-2 rounded-xl border border-warning/40 bg-warning/5 p-3 text-note">
       <div className="flex items-start gap-1.5 font-medium text-warning">
         <TriangleAlert className="mt-px size-3.5 shrink-0" />
         <span className="min-w-0 flex-1">{t('lockedTitle', { site: siteName(card.site) })}</span>
@@ -353,14 +352,14 @@ function LockedNotice({ card }: { card: ShareSiteView }) {
       </p>
       <div className="mt-2 flex flex-wrap justify-end gap-2">
         {locked.snapshot ? (
-          <Button size="sm" variant="soft" className={PILL} disabled={!!busy} data-share-locked-back={site} onClick={() => void openShareConfirm(site, 'snapshot')}>
+          <PanelButton size="sm" variant="soft" disabled={!!busy} data-share-locked-back={site} onClick={() => void openShareConfirm(site, 'snapshot')}>
             {t('lockedBack')}
-          </Button>
+          </PanelButton>
         ) : null}
         {locked.url ? (
-          <Button size="sm" variant="primary" data-share-locked-upgrade={site} onClick={() => openExternal(locked.url!)}>
+          <PanelButton size="sm" variant="primary" data-share-locked-upgrade={site} onClick={() => openExternal(locked.url!)}>
             {t('shareUpgrade')}
-          </Button>
+          </PanelButton>
         ) : null}
       </div>
     </div>
@@ -374,7 +373,7 @@ export function CardError({ card }: { card: ShareSiteView }) {
   const action = useShell((state) => state.sharing.actions[site] ?? null);
   if (!error) return null;
   return (
-    <div role="alert" data-share-error={site} data-share-error-action={action?.kind} className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs text-danger">
+    <div role="alert" data-share-error={site} data-share-error-action={action?.kind} className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-note text-danger">
       <span className="min-w-0 flex-1 break-words">
         {error}
         {action?.kind === 'upgrade' && action.url ? (
@@ -387,9 +386,9 @@ export function CardError({ card }: { card: ShareSiteView }) {
         ) : null}
       </span>
       {action?.kind === 'reconnect' ? (
-        <Button size="sm" variant="soft" className={PILL} data-share-signin-again={site} onClick={() => void signInSite(site, 'live')}>
+        <PanelButton size="sm" variant="soft" data-share-signin-again={site} onClick={() => void signInSite(site, 'live')}>
           {t('shareSignInAgain')}
-        </Button>
+        </PanelButton>
       ) : null}
     </div>
   );
@@ -400,7 +399,7 @@ export function CardNotices({ site }: { site: string }) {
   const notices = useShell((state) => state.sharing.notices[site] ?? null);
   if (!notices?.length) return null;
   return (
-    <div role="status" data-share-warnings={site} className="mt-2 flex items-start gap-1.5 text-xs text-warning">
+    <div role="status" data-share-warnings={site} className="mt-2 flex items-start gap-1.5 text-note text-warning">
       <TriangleAlert className="mt-px size-3.5 shrink-0" />
       <span className="min-w-0 flex-1 break-words">
         {t('changeWarnings')} {notices.join(' ')}
@@ -480,7 +479,7 @@ export function TargetCard({ card, enabled, ended }: { card: ShareSiteView; enab
           onClick={() => toggleCard(site)}
         >
           {open ? <ChevronDown className="size-4 shrink-0 text-fg-muted" /> : <ChevronRight className="size-4 shrink-0 text-fg-muted" />}
-          <span className="grid size-7 shrink-0 place-items-center rounded-full bg-surface-2">
+          <span className="grid size-7 shrink-0 place-items-center rounded-full bg-line">
             {local ? <Network className="size-4" /> : <SiteIcon site={card.site} size={20} className="size-5 rounded text-accent" fallback={<Globe className="size-4" />} />}
           </span>
           <span className="min-w-0 flex-1" title={local && card.refusal ? card.refusal.message : undefined}>
@@ -494,7 +493,7 @@ export function TargetCard({ card, enabled, ended }: { card: ShareSiteView; enab
                 </span>
               ) : null}
             </span>
-            <span data-share-summary="" className={cn('block truncate text-xs', shared ? (card.target!.locked ? 'text-warning' : 'text-success') : 'text-fg-muted')}>
+            <span data-share-summary="" className={cn('block truncate text-note', shared ? (card.target!.locked ? 'text-warning' : 'text-success') : 'text-fg-muted')}>
               {said(summary)}
               {!local && card.site.url ? <span className="text-fg-muted"> · {host}</span> : null}
             </span>
@@ -504,7 +503,6 @@ export function TargetCard({ card, enabled, ended }: { card: ShareSiteView; enab
           <IconButton
             label={t('cardSettings', { site: name })}
             icon={<Settings className="size-4" />}
-            size="lg"
             data-share-card-settings={site}
             onClick={() => openCardSettings(site)}
           />
@@ -513,22 +511,22 @@ export function TargetCard({ card, enabled, ended }: { card: ShareSiteView; enab
           <CopyButton primary which={`${site}:viewer`} url={invite} onCopy={() => void copySiteLink(`${site}:viewer`, invite)} />
         ) : null}
         {!open && canBegin ? (
-          <Button size="lg" variant="soft" className={PILL} data-share-begin={site} disabled={!!busy} onClick={begin}>
+          <PanelButton variant="soft" data-share-begin={site} disabled={!!busy} onClick={begin}>
             {t('share')}
-          </Button>
+          </PanelButton>
         ) : null}
       </div>
       {open ? (
         <div data-share-card-body={site}>
           {card.site.problem ? (
-            <div role="status" className="mt-1 flex items-start gap-1.5 text-xs text-warning">
+            <div role="status" className="mt-1 flex items-start gap-1.5 text-note text-warning">
               <TriangleAlert className="mt-px size-3.5 shrink-0" />
               <span className="min-w-0 flex-1 break-words">{card.site.problem}</span>
             </div>
           ) : null}
-          {card.site.insecure ? <div className="mt-1 text-xs text-warning">{t('pubInsecureWarning')}</div> : null}
+          {card.site.insecure ? <div className="mt-1 text-note text-warning">{t('pubInsecureWarning')}</div> : null}
           {endedSaid ? (
-            <div role="status" data-share-ended={ended?.status} className="mt-1 flex items-start gap-1.5 text-xs text-warning">
+            <div role="status" data-share-ended={ended?.status} className="mt-1 flex items-start gap-1.5 text-note text-warning">
               <TriangleAlert className="mt-px size-3.5 shrink-0" />
               <span className="min-w-0 flex-1 break-words">
                 {said(endedSaid)} {t(ended?.status === 'removed' ? 'wsShareAgainRemoved' : 'wsShareAgain')}
@@ -537,7 +535,7 @@ export function TargetCard({ card, enabled, ended }: { card: ShareSiteView; enab
           ) : null}
           {options ? <SyncChoice card={card} options={options} current={blocks.sync} /> : null}
           {blocks.refusal && !local ? (
-            <div role="status" data-share-refusal={blocks.refusal.code} className="mt-2 text-xs text-fg-muted">
+            <div role="status" data-share-refusal={blocks.refusal.code} className="mt-2 text-note text-fg-muted">
               {blocks.refusal.message}
             </div>
           ) : null}
@@ -558,7 +556,7 @@ export function TargetCard({ card, enabled, ended }: { card: ShareSiteView; enab
             <StartBlock card={card} sync={blocks.sync} choiceShown={!!options} />
           ) : null}
           {shared && confirmStep === 'loading' ? (
-            <div role="status" className="mt-2 flex items-center gap-2 text-xs text-fg-muted">
+            <div role="status" className="mt-2 flex items-center gap-2 text-note text-fg-muted">
               <LoaderCircle className="size-3.5 animate-spin" />
               {t('wsChecking')}
             </div>

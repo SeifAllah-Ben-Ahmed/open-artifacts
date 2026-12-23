@@ -11,7 +11,7 @@
  */
 
 import type { HostDestination } from '@openartifactsai/protocol';
-import { ArrowUpRight, ChevronDown, ChevronRight, Code, Copy, Download, File, FileText, Folder, Image, LayoutGrid, Presentation, Video } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpRight, ChevronDown, Code, Copy, File, FileText, Folder, Image, LayoutGrid, Presentation, Video } from 'lucide-react';
 import { useId, type ReactNode } from 'react';
 import { IconButton, cn, toast } from '@openartifactsai/ui';
 import { formatKind, type FormatKind } from '../../../lib/format.ts';
@@ -23,14 +23,14 @@ import { whyText } from '../../labels.ts';
 import { DOWNLOADS_SHOWN, exportFormats, offersArchive, type ExportEntry } from '../../model.ts';
 import { maySend } from '../../send.ts';
 import { useBoot, useShell } from '../../store.ts';
-import { PanelRow, RowGroup } from './PanelRows.tsx';
+import { OPENS, PanelRow, RowGroup, RowList } from './PanelRows.tsx';
 import { PanelMenu, type PanelMenuItem } from './parts.tsx';
 import { ConnectGroup, SendRows } from './SendTo.tsx';
 
 /** A coloured file tile. */
 function FileTile({ color, text, size, y }: { color: string; text: string; size: number; y: number }) {
   return (
-    <svg viewBox="0 0 22 22" width="22" height="22" aria-hidden="true">
+    <svg viewBox="0 0 22 22" width="20" height="20" aria-hidden="true">
       <rect width="22" height="22" rx="5" fill={color} />
       <text x="11" y={y} textAnchor="middle" fontSize={size} fontWeight="700" fontFamily="ui-sans-serif, system-ui, sans-serif" fill="#fff">
         {text}
@@ -56,9 +56,9 @@ const FORMAT_ICON: Record<FormatKind, ReactNode> = {
 type Outcome = 'download' | 'ask' | 'copy' | 'print';
 
 const OUTCOME_ICON: Record<Outcome, ReactNode> = {
-  download: <Download className="size-[18px] shrink-0 text-fg-muted" />,
-  ask: <ChevronRight className="size-[18px] shrink-0 text-fg-muted rtl:rotate-180" />,
-  copy: <Copy className="size-[18px] shrink-0 text-fg-muted" />,
+  download: <ArrowDownToLine className="size-[18px] shrink-0" />,
+  ask: OPENS,
+  copy: <Copy className="size-[18px] shrink-0" />,
   print: null,
 };
 
@@ -98,7 +98,7 @@ function DownloadRow({ kind, label, choice, about, disabled, reason, outcome, op
         <span className={cn('flex min-w-0 flex-1 items-baseline gap-2', options && 'pe-8')}>
           <span className="shrink-0 truncate">{label}</span>
           {choice ? (
-            <span data-export-choice="" className="min-w-0 truncate text-xs text-fg-muted">
+            <span data-export-choice="" className="min-w-0 truncate text-note font-normal text-fg-muted">
               {choice}
             </span>
           ) : null}
@@ -214,9 +214,9 @@ export function ExportPage() {
   const destinations = useShell((state) => (state.host?.declared && !boot.cloud && !boot.typeServer ? state.host.destinations : NO_DESTINATIONS));
   return (
     <>
-      {report.hasContent === false ? <p className="mb-0 mt-2 text-xs text-fg-muted">{t('nothingToExport')}</p> : null}
+      {report.hasContent === false ? <p className="mb-4 mt-0 text-note text-fg-muted">{t('nothingToExport')}</p> : null}
       <RowGroup id={heading} label={t('exportDownloads')} data-export-downloads="">
-        {listing ? <div className="px-2 py-2 text-xs text-fg-muted">{t('loading')}</div> : null}
+        {listing ? <div className="px-2 py-2 text-note text-fg-muted">{t('loading')}</div> : null}
         {downloads.slice(0, DOWNLOADS_SHOWN).map(({ key, ...row }) => (
           <DownloadRow key={key} {...row} />
         ))}
@@ -228,7 +228,7 @@ export function ExportPage() {
             <PanelRow
               key={destination.id}
               icon={FORMAT_ICON.file}
-              trailing={<ArrowUpRight className="size-[18px] shrink-0 text-fg-muted" />}
+              trailing={<ArrowUpRight className="size-[18px] shrink-0" />}
               data-export-row={destination.label}
               title={t('destinationDescription', { agent })}
               onClick={() => {
@@ -244,11 +244,11 @@ export function ExportPage() {
         </RowGroup>
       ) : null}
       {downloads.length > DOWNLOADS_SHOWN || targets ? (
-        <div className="-mx-2 mt-1">
+        <RowList className="mt-4">
           <PanelRow icon={<LayoutGrid className="size-[18px]" />} trailing={OUTCOME_ICON.ask} data-share-step="more" onClick={() => useShell.getState().setSharePage('more')}>
             <span className="min-w-0 flex-1 truncate">{moreTitle(maySend(boot, report))}</span>
           </PanelRow>
-        </div>
+        </RowList>
       ) : null}
     </>
   );
@@ -264,11 +264,11 @@ export function MorePage() {
   return (
     <>
       {downloads.length ? (
-        <div className="-mx-2 mt-2.5" data-export-downloads="more">
+        <RowList data-export-downloads="more">
           {downloads.map(({ key, ...row }) => (
             <DownloadRow key={key} {...row} />
           ))}
-        </div>
+        </RowList>
       ) : null}
       {targets ? <ConnectGroup targets={targets} /> : null}
     </>

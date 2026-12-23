@@ -24,12 +24,19 @@ export function exportAllowed({ boot, artifact, share }: Pick<ShellState, 'boot'
   return mayExport(roleOf(boot), share.view?.cloud?.settings ?? boot.cloud.settings);
 }
 
-/** Which page of the Share panel shows: the sharing, the exports, the page behind them with the rest, or "Turn into". */
-export type SharePage = 'share' | 'export' | 'more' | 'turn';
+/**
+ * Which page of the Share dialog shows: the sharing, its settings and the thumbnail behind them, the exports and the
+ * page behind them with the rest, or "Turn into".
+ */
+export type SharePage = 'share' | 'settings' | 'thumbnail' | 'export' | 'more' | 'turn';
 /** Whether `page` lists what the artifact can be exported as. */
 export const isExportPage = (page: SharePage): boolean => page === 'export' || page === 'more';
-/** Edit details in the Share panel: the title and the thumbnail, or (from the title menu) the thumbnail alone. */
-export type ShareDetails = 'all' | 'thumbnail';
+/** The title being edited on the Settings page. */
+export interface TitleEdit {
+  /** What was typed; `null` until then, while the field follows a rename from elsewhere. */
+  text: string | null;
+  saving: boolean;
+}
 
 type RememberedChrome = Pick<ChromeReport, 'history' | 'comments'>;
 
@@ -192,8 +199,10 @@ export interface ShellState {
   /** The Share panel is open. */
   shareOpen: boolean;
   sharePage: SharePage;
-  /** Edit details is open in the Share panel in place of its pages; `null` when it is not. */
-  shareDetails: ShareDetails | null;
+  /** The thumbnail's page was opened by itself (the title menu): no way back, and it closes when done. */
+  thumbnailAlone: boolean;
+  /** Kept when the dialog closes with a title typed and not saved: it opens on Settings again, where it was left. */
+  titleEdit: TitleEdit | null;
   /**
    * The Export page was asked for before the page reported its formats: the
    * panel shows it as soon as they come (until it closes or another page is opened).
@@ -285,10 +294,9 @@ export interface ShellActions {
   openShare(page: 'share' | 'export', options?: { wait?: boolean }): void;
   closeShare(): void;
   setSharePage(page: SharePage): void;
-  /** Opens Edit details: in the open panel, or (the title menu's Edit thumbnail) a panel that opens for it. */
-  openDetails(details: ShareDetails): void;
-  /** Back from Edit details to the panel's first page. */
-  closeDetails(): void;
+  /** Opens the dialog on the thumbnail's page alone. */
+  openThumbnail(): void;
+  setTitleEdit(edit: TitleEdit | null): void;
   patchShare(patch: Partial<ShareState>): void;
   patchPublish(patch: Partial<PublishState>): void;
   patchWebShare(patch: Partial<WebShareState>): void;
@@ -321,6 +329,9 @@ const EMPTY_WEB_SHARE: WebShareState = { account: null, status: null, signIn: { 
 const EMPTY_SHARING: SharingState = { view: null, missing: false, open: {}, picked: {}, busy: null, errors: {}, actions: {}, notices: {}, signIns: {}, confirm: null, add: { step: 'closed' }, settings: null };
 const EMPTY_PUBLISH: PublishState = { remotes: null, cloud: null, missing: false, connect: { step: 'closed' }, busy: null, error: '', data: null };
 
+/** An edit of the title with something typed; one with nothing typed ends with the dialog. */
+const typedOnly = (edit: TitleEdit | null): TitleEdit | null => (edit?.text == null ? null : edit);
+
 /** The Shell's store. */
 export const useShell = create<ShellState & ShellActions>()((set, get) => ({
   boot: null,
@@ -338,7 +349,8 @@ export const useShell = create<ShellState & ShellActions>()((set, get) => ({
   menuOpen: false,
   shareOpen: false,
   sharePage: 'share',
-  shareDetails: null,
+  thumbnailAlone: false,
+  titleEdit: null,
   exportWanted: false,
   share: EMPTY_SHARE,
   publish: EMPTY_PUBLISH,
@@ -369,7 +381,7 @@ export const useShell = create<ShellState & ShellActions>()((set, get) => ({
       boot, bootError: error, canRetry, bootGen: state.bootGen + 1,
       pageReady: !boot?.pending && (!boot?.page || !!boot.empty || !!boot.problem),
       // Another artifact's targets, forms and sends are not this one's.
-      ...(state.boot && state.boot.id !== boot?.id && { send: EMPTY_SEND }),
+      ...(state.boot && state.boot.id !== boot?.id && { send: EMPTY_SEND, titleEdit: null }),
       report: {}, rememberedChrome: boot && (boot.pending || (boot.page && !boot.empty && !boot.problem)) ? restoreSlots(boot.id) : {},
     };
   }),
@@ -408,23 +420,23 @@ export const useShell = create<ShellState & ShellActions>()((set, get) => ({
       return {
         shareOpen: true,
         menuOpen: false,
-        sharePage: exportNow ? 'export' : 'share',
-        shareDetails: null,
+        sharePage: exportNow ? 'export' : page === 'share' && state.titleEdit ? 'settings' : 'share',
+        thumbnailAlone: false,
         exportWanted: page === 'export' && exportAllowed(state) && !exportNow && !!options?.wait,
         share: state.shareOpen ? state.share : { ...EMPTY_SHARE, view: state.share.view, unsupported: state.share.unsupported },
       };
     }),
-  closeShare: () => set((state) => ({ shareOpen: false, shareDetails: null, exportWanted: false, send: closePage(state.send) })),
-  openDetails: (details) =>
+  closeShare: () => set((state) => ({ shareOpen: false, titleEdit: typedOnly(state.titleEdit), exportWanted: false, send: closePage(state.send) })),
+  openThumbnail: () =>
     set((state) => ({
       shareOpen: true,
       menuOpen: false,
-      shareDetails: details,
-      sharePage: 'share',
+      thumbnailAlone: true,
+      sharePage: 'thumbnail',
       exportWanted: false,
       share: state.shareOpen ? state.share : { ...EMPTY_SHARE, view: state.share.view, unsupported: state.share.unsupported },
     })),
-  closeDetails: () => set({ shareDetails: null }),
+  setTitleEdit: (titleEdit) => set({ titleEdit }),
   setSharePage: (page) => set((state) => ({ sharePage: isExportPage(page) && (!exportAllowed(state) || !hasExportPage(state.report)) ? 'share' : page, exportWanted: false })),
   patchShare: (patch) => set((state) => ({ share: { ...state.share, ...patch } })),
   patchPublish: (patch) => set((state) => ({ publish: { ...state.publish, ...patch } })),
@@ -439,7 +451,7 @@ export const useShell = create<ShellState & ShellActions>()((set, get) => ({
   setAskStatus: (askStatus) => set({ askStatus }),
   setRenaming: (renaming) => set({ renaming, menuOpen: false }),
   setConfirmingDelete: (confirmingDelete) => set({ confirmingDelete }),
-  closePopups: () => set((state) => ({ menuOpen: false, shareOpen: false, shareDetails: null, exportWanted: false, send: closePage(state.send) })),
+  closePopups: () => set((state) => ({ menuOpen: false, shareOpen: false, titleEdit: typedOnly(state.titleEdit), exportWanted: false, send: closePage(state.send) })),
   addGrantAsk: (event) => set((state) => {
     const grantAsks = state.boot ? withAsk(state.grantAsks, event, state.boot.id) : state.grantAsks;
     return grantAsks === state.grantAsks ? {} : { grantAsks };

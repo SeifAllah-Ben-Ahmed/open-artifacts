@@ -1281,7 +1281,7 @@ export function exportRequestId(random: (n: number) => Uint8Array = (n) => crypt
   return [...random(24)].map((b) => REQUEST_ALPHABET[b % REQUEST_ALPHABET.length]).join('');
 }
 
-/** How long Edit details waits for the page to say whether a new title was saved. */
+/** How long the title's Save waits for the page to say whether a new title was saved. */
 export const RENAME_TIMEOUT_MS = 15_000;
 
 /**

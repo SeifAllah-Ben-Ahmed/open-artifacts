@@ -1,36 +1,35 @@
 /**
- * The Share button and its panel: a popover with a caret under the button, on one of a few pages. The pages behind the
- * first have Back in their title row.
+ * The Share button and its dialog, on one of a few pages. The pages behind the first have Back in their title row.
  *
  * - **The first page**: who the artifact is shared with. The title row has the artifact's title, Copy link on this
- *   computer (`panelLink`), and, for those who may change them, Edit details (./ShareDetails.tsx), a page of its own.
+ *   computer (`panelLink`), and a gear for those who may change something on the next page.
  *   Below it, on this computer, one card per site the artifact can be shared to (./share/ShareTargets.tsx): this
  *   network first, then the official site, then the sites added here, each with the same blocks. On a site's own
  *   Shell, that site's sharing (./share/CloudShareTab.tsx). On a type server's own Shell, this network's sharing. A
  *   daemon from before sites gets its older sections (./share/legacy.tsx).
- *   The panel's foot opens the next two.
+ *   The dialog's foot opens Export and Turn into.
+ * - **Settings**: the artifact's card, with its thumbnail and its title (./ShareDetails.tsx), then on a site's own
+ *   Shell the sharing settings of the owner and a site admin (./share/CloudShareTab.tsx's `CloudSettings`). The page
+ *   that makes the thumbnail is behind it; the title menu opens that one by itself.
  * - **Export** and the page behind it with the rest (./share/ExportPages.tsx): the page's formats (`formats`, run with
  *   `export_format`) or a v1 page's downloads (`chrome_exports`), last the whole folder as a zip (`artifact.archive`),
  *   and on this computer the places a doc can be sent to, each with a page of its own (./share/SendTo.tsx).
  * - **Turn into** (./share/TurnInto.tsx), on this computer: asks the agent for the same content as another type. Hidden
  *   for now (`TURN_INTO_SHOWN`).
  *
- * On a site's own Shell, the title row has a gear for the owner (and a site admin): the sharing settings
- * (./share/CloudShareTab.tsx's `CloudSettings`) on a page of their own, with Back. On this
- * computer, an open site card has its own gear in its row: that card's settings (./share/CardSettings.tsx), on such a
- * page too.
+ * On this computer, an open site card has a gear of its own in its row: that card's settings
+ * (./share/CardSettings.tsx), on such a page too.
  *
  * The Share button carries one mark: how many places the artifact is shared in, listed in its tooltip.
  *
- * Escape closes the confirm box (or a share's confirmation), then an open menu, then Edit details, the settings or a
- * place's page (back to the page before), then the panel.
+ * Escape closes the confirm box (or a share's confirmation), then an open menu, then ends an edit of the title, then
+ * closes the dialog, whatever page it is on. A title typed and not saved is there when it opens again.
  */
 
-import { Popover as BasePopover } from '@base-ui/react/popover';
 import { LOCAL_SITE } from '@openartifactsai/protocol';
-import { Check, Download, Files, Link, Lock, Settings, Share2, TriangleAlert } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Button, IconButton } from '@openartifactsai/ui';
+import { ArrowDownToLine, Files, Link, Lock, Settings, Share2, TriangleAlert } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Button, DialogPanel, IconButton, cn, type DialogCloseReason } from '@openartifactsai/ui';
 import { copyPlan } from '../../lib/share-link.ts';
 import { t } from '../../lib/i18n.ts';
 import { cardSettingsOffered, panelLink, sharePlaces, siteName, type SharePlace } from '../../lib/share-targets.ts';
@@ -48,9 +47,9 @@ import {
 } from '../actions.ts';
 import { useMayAsk, useTitle } from '../hooks.ts';
 import { closeCardSettings, closeShareConfirm, copyNetworkLink, copySiteLink, refreshShares, refreshSitesOnce, sharesOffered, sharingPanelClosed } from '../share-actions.ts';
-import { DetailsButton, DetailsEditor, useDetailsRights } from './ShareDetails.tsx';
+import { DetailsCard, ThumbnailPage, useDetailsRights } from './ShareDetails.tsx';
 import { TURN_INTO_SHOWN, hasExportPage, isShared, offersArchive } from '../model.ts';
-import { leaveSendPage, loadSend } from '../send-actions.ts';
+import { loadSend } from '../send-actions.ts';
 import { maySend, targetOf } from '../send.ts';
 import { exportAllowed, isExportPage, useBoot, useShell, type SharePage } from '../store.ts';
 import { CardSettings } from './share/CardSettings.tsx';
@@ -58,8 +57,8 @@ import { CloudSettings, CloudShareTab, hasCloudSettings } from './share/CloudSha
 import { ExportPage, MorePage, moreTitle } from './share/ExportPages.tsx';
 import { LanSharing, OlderShareTab } from './share/legacy.tsx';
 import { LinkCopy } from './share/blocks/Links.tsx';
-import { PanelHeader, StepRow } from './share/PanelRows.tsx';
-import { AskBox, CopyButton, LayersContext, ROLE_NAME, type AskSpec, type Layers } from './share/parts.tsx';
+import { PanelBody, PanelHeader, StepRow } from './share/PanelRows.tsx';
+import { AskBox, CopyButton, CopyWords, LayersContext, PanelButton, ROLE_NAME, type AskSpec, type Layers } from './share/parts.tsx';
 import { SendPage } from './share/SendTo.tsx';
 import { ShareTargets } from './share/ShareTargets.tsx';
 import { TurnPage } from './share/TurnInto.tsx';
@@ -74,20 +73,20 @@ function SharingPage() {
   if (boot.cloud) {
     // A cloud host's sharing, not loaded yet (or the host cannot share this type): no "this computer" here.
     return unsupported ? (
-      <div className="mt-3">
-        <p className="mb-2 mt-0 text-xs text-fg-muted">{t('cannotShareCloud', { type: boot.typeTitle })}</p>
+      <div>
+        <p className="mb-2 mt-0 text-note text-fg-muted">{t('cannotShareCloud', { type: boot.typeTitle })}</p>
         <CopyButton which="page" url={shellLink()} />
       </div>
     ) : (
-      <div className="py-3 text-xs text-fg-muted">{t('loading')}</div>
+      <div className="py-3 text-note text-fg-muted">{t('loading')}</div>
     );
   }
   if (boot.typeServer && !boot.typeServer.sharePath) {
     const { invite, role } = boot.typeServer;
     if (role === 'owner' || !invite) {
       return <>
-        <div className="mb-2 mt-[18px] text-[13px] text-fg-muted">{t(role === 'owner' ? 'onlyThisComputer' : 'yourRole', { role: role === 'owner' ? t('owner') : t(ROLE_NAME[role]) })}</div>
-        {role === 'owner' && <p className="mb-2 text-xs text-fg-muted">{t('standaloneShare')}</p>}
+        <div className="mb-2 text-note text-fg-muted">{t(role === 'owner' ? 'onlyThisComputer' : 'yourRole', { role: role === 'owner' ? t('owner') : t(ROLE_NAME[role]) })}</div>
+        {role === 'owner' && <p className="mb-2 text-note text-fg-muted">{t('standaloneShare')}</p>}
         <CopyButton which="page" url={shellLink()} />
       </>;
     }
@@ -110,7 +109,7 @@ function ShareNotice() {
   if (!notice) return null;
   const action = notice.action;
   return (
-    <div role="note" className="mt-3 flex gap-2.5 rounded-lg border border-line bg-surface-2 p-3 text-xs">
+    <div role="note" className="mb-4 flex gap-2.5 rounded-lg border border-line bg-surface-2 p-3 text-note">
       <TriangleAlert className="mt-px size-3.5 shrink-0 text-danger" />
       <div className="min-w-0">
         <p className="m-0 whitespace-pre-wrap break-words">{notice.text}</p>
@@ -144,28 +143,21 @@ function HeaderLink() {
     else void copySiteLink(link.which, link.url);
   };
   return (
-    <Button
-      size="lg"
-      variant="ghost"
-      data-share-link={link.site ?? ''}
-      title={t(link.line)}
-      tone={copied ? 'success' : undefined}
-      className="shrink-0 gap-1.5 px-2 font-normal"
-      icon={copied ? <Check className="size-4" /> : link.site === null ? <Lock className="size-4" /> : <Link className="size-4" />}
-      onClick={copy}
-    >
-      {copied ? t('copied') : t(link.site === null ? 'copyPrivateLink' : 'copyLink')}
-    </Button>
+    <PanelButton size="sm" variant="ghost" data-share-link={link.site ?? ''} title={t(link.line)} onClick={copy}>
+      <CopyWords copied={copied} icon={link.site === null ? <Lock className="-ms-1 size-4" /> : <Link className="-ms-1 size-4" />}>
+        {t(link.site === null ? 'copyPrivateLink' : 'copyLink')}
+      </CopyWords>
+    </PanelButton>
   );
 }
 
-/** Loads a v1 page's export items into the panel. */
+/** Loads a v1 page's export items into the dialog. */
 async function loadExports(): Promise<void> {
   const items = await requestExports();
   if (useShell.getState().shareOpen) useShell.getState().patchShare({ exports: items });
 }
 
-// ---- the button and the popover ------------------------------------------------------------------------------------
+// ---- the button and the dialog ------------------------------------------------------------------------------------
 
 /** The places the artifact is shared in, for the Share button's mark: the panel's view, else the library's, else the older marks. */
 function useSharePlaces(): SharePlace[] {
@@ -179,19 +171,16 @@ function useSharePlaces(): SharePlace[] {
   return sharePlaces({ view, summaries, network, webShareUrl, remoteUrl });
 }
 
-/** The Share panel's popover and its button: the share icon, "Share", and how many places it is shared in. */
+/** The Share dialog and its button: the share icon, "Share", and how many places it is shared in. */
 export function SharePanel() {
   const boot = useBoot();
   const title = useTitle();
   const open = useShell((state) => state.shareOpen);
   const asked = useShell((state) => state.sharePage);
-  const details = useShell((state) => state.shareDetails);
+  const thumbnailAlone = useShell((state) => state.thumbnailAlone);
+  const editingTitle = useShell((state) => state.titleEdit !== null);
   const rights = useDetailsRights();
-  const [detailsSaved, setDetailsSaved] = useState(false);
-  const [detailsLeft, setDetailsLeft] = useState(false);
-  const [settings, setSettings] = useState(false);
-  const settingsRef = useRef(false);
-  settingsRef.current = settings;
+  const [titleSaved, setTitleSaved] = useState(false);
   const error = useShell((state) => state.share.error);
   const unsupported = useShell((state) => state.share.unsupported);
   const view = useShell((state) => state.share.view);
@@ -223,12 +212,7 @@ export function SharePanel() {
 
   const standalone = useShell(state => state.boot?.typeServer);
   useEffect(() => {
-    if (!open) {
-      setAsking(null);
-      setDetailsSaved(false);
-      setDetailsLeft(false);
-      setSettings(false);
-    }
+    if (!open) setAsking(null);
   }, [open]);
 
   // This computer's own Shell: the artifact's shares on every site, read while open and polled every 4 s (uploads,
@@ -280,8 +264,9 @@ export function SharePanel() {
   const exports = standalone ? standalone.role === 'owner' && Boolean(report.formats?.length) : allowed && hasExportPage(report);
   // An older version's page: the agent would work from the artifact as it is now.
   const turns = useMayAsk() && TURN_INTO_SHOWN && local && offersArchive(report);
-  const page: SharePage = (isExportPage(asked) && !exports) || (asked === 'turn' && !turns) ? 'share' : asked;
   const cloudSettings = hasCloudSettings(view?.cloud);
+  const offered: Record<SharePage, boolean> = { share: true, settings: !!rights || cloudSettings, thumbnail: !!rights?.thumbnail, export: exports, more: exports, turn: turns };
+  const page: SharePage = offered[asked] ? asked : 'share';
 
   // Where it can be sent to, read each time the Export page shows (the doc has another tab open, or was sent since).
   const sends = maySend(boot, report);
@@ -291,58 +276,147 @@ export function SharePanel() {
   }, [exporting, boot.id]);
   const sendTarget = useShell((state) => targetOf(state.send, state.send.page));
 
-  // Another page: it starts at its top, with the keyboard on Back, or on the row of the page the person came back from.
-  const box = useRef<HTMLDivElement>(null);
-  const shown = useRef<SharePage | null>(null);
+  const card = settingsCard && cardSettingsOffered(settingsCard) ? settingsCard : null;
+  // What is shown: a page, or one that takes a page's place.
+  const at = page === 'share' && card ? 'card' : exporting && page === 'export' && sendTarget ? 'send' : page;
+  useEffect(() => {
+    if (!open || at !== 'settings' || editingTitle) setTitleSaved(false);
+  }, [open, at, editingTitle]);
+
+  // Another page has the keyboard on Back, or on what opened the page the person came back from.
+  const popup = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const shown = useRef<string | null>(null);
   useLayoutEffect(() => {
     const from = shown.current;
-    shown.current = open ? page : null;
-    const popup = box.current?.parentElement;
-    if (!open || !from || from === page || !box.current || !popup) return;
-    box.current.scrollTop = 0;
-    const row = popup.querySelector<HTMLElement>(`[data-share-step="${from}"]`) ?? popup.querySelector<HTMLElement>('[data-share-back]');
-    row?.focus({ preventScroll: true });
-  }, [open, page]);
+    shown.current = open ? at : null;
+    // A place's page takes the keyboard to its own heading, and an edit of the title to its field.
+    if (!open || !from || from === at || at === 'send' || (at === 'settings' && editingTitle)) return;
+    const opener = from === 'card' ? '[data-share-card-settings]' : `[data-share-step="${from}"]`;
+    const next = popup.current?.querySelector<HTMLElement>(opener) ?? popup.current?.querySelector<HTMLElement>('[data-share-back]');
+    next?.focus({ preventScroll: true });
+  }, [open, at, editingTitle]);
 
-  /** Back from Edit details to the first page (opened from the title menu, it closes the panel). */
-  const leaveDetails = (saved: boolean): void => {
-    if (useShell.getState().shareDetails === 'thumbnail') return store.closeShare();
-    store.closeDetails();
-    setDetailsSaved(saved);
-    setDetailsLeft(true);
-  };
+  /** What has the keyboard as the dialog opens: the first export on that page, a title left half typed, else the page's title. */
+  const firstFocus = (): HTMLElement | null =>
+    popup.current?.querySelector<HTMLElement>(at === 'export' ? '[data-export-row]:not(:disabled)' : at === 'settings' ? '[data-details-title]' : '[data-share-title]') ??
+    popup.current?.querySelector<HTMLElement>('[data-share-title]') ??
+    null;
 
-  const onOpenChange = (next: boolean, details: BasePopover.Root.ChangeEventDetails): void => {
-    // Where the person left off: a send that runs, or a form they filled in.
-    if (next) return store.openShare(sends && sendTarget ? 'export' : 'share');
-    switch (details.reason) {
-      case 'escape-key':
-        // The top layer first: the confirm box, then a share's confirmation, then a menu (which closes itself), then the panel.
-        if (askingRef.current) return setAsking(null);
-        if (useShell.getState().sharing.confirm) return closeShareConfirm();
-        if (useShell.getState().webShare.confirm.step === 'open') return closeWebShareConfirm();
-        if (menus.current.size || performance.now() - menuEscapedAt.current < 250) return;
-        if (useShell.getState().shareDetails === 'all') return leaveDetails(false);
-        if (settingsRef.current) return setSettings(false);
-        if (useShell.getState().sharing.settings) return closeCardSettings();
-        if (exporting && page === 'export' && sendTarget) return leaveSendPage();
-        break;
-      case 'outside-press': {
-        const target = details.event.target;
-        if (target instanceof Element && target.closest('[data-share-menu]')) return;
-        break;
-      }
-      case 'focus-out':
-        // Focus moves into the panel's menus (outside the popup); a press elsewhere closes it.
-        return;
-      default:
-        break;
+  const onClose = (reason: DialogCloseReason): void => {
+    // The top layer first: the confirm box, a share's confirmation, a menu (which closes itself), the title's edit.
+    if (askingRef.current) return reason === 'escape-key' ? setAsking(null) : undefined;
+    if (reason === 'escape-key') {
+      const { sharing, webShare, titleEdit, setTitleEdit } = useShell.getState();
+      if (sharing.confirm) return closeShareConfirm();
+      if (webShare.confirm.step === 'open') return closeWebShareConfirm();
+      if (menus.current.size || performance.now() - menuEscapedAt.current < 250) return;
+      if (titleEdit && at === 'settings') return titleEdit.saving ? undefined : setTitleEdit(null);
     }
     store.closeShare();
   };
 
-  // The first page itself, with nothing in its place.
-  const first = page === 'share' && !(details && rights) && !(settingsCard && cardSettingsOffered(settingsCard)) && !(settings && cloudSettings);
+  /** From the thumbnail's page: back to Settings, or away when the title menu opened it by itself. */
+  const leaveThumbnail = (): void => (thumbnailAlone ? store.closeShare() : store.setSharePage('settings'));
+
+  const errorLine = error ? (
+    <div role="alert" className="mt-3 text-note text-danger">
+      {error}
+    </div>
+  ) : null;
+
+  const content = (): ReactNode => {
+    if (at === 'card' && card) {
+      return (
+        <>
+          <PanelHeader title={t('cardSettings', { site: siteName(card.site) })} onBack={closeCardSettings} back={{ 'data-share-settings-back': '' }} />
+          <PanelBody>
+            <CardSettings card={card} enabled={sharesEnabled} />
+          </PanelBody>
+        </>
+      );
+    }
+    if (at === 'send' && sendTarget) return <SendPage target={sendTarget} />;
+    switch (page) {
+      case 'settings':
+        return (
+          <>
+            <PanelHeader title={t('shareSettings')} onBack={() => store.setSharePage('share')} back={{ 'data-share-settings-back': '' }}>
+              {titleSaved ? (
+                <span aria-hidden data-details-saved="" className="me-1 shrink-0 self-center text-note text-fg-muted">
+                  {t('detailsSavedMark')}
+                </span>
+              ) : null}
+              <span role="status" aria-live="polite" className="sr-only">
+                {titleSaved ? t('detailsSaved') : ''}
+              </span>
+            </PanelHeader>
+            <PanelBody>
+              {rights ? <DetailsCard rights={rights} onSaved={() => setTitleSaved(true)} /> : null}
+              {cloudSettings && view?.cloud ? (
+                <>
+                  {rights ? <div className="-mx-6 mb-2 mt-6 border-t border-line max-sm:-mx-4 max-sm:mt-4" /> : null}
+                  <CloudSettings cloud={view.cloud} />
+                  {errorLine}
+                </>
+              ) : null}
+            </PanelBody>
+          </>
+        );
+      case 'thumbnail':
+        return rights ? <ThumbnailPage rights={rights} onBack={thumbnailAlone ? undefined : leaveThumbnail} onDone={leaveThumbnail} /> : null;
+      case 'export':
+        return (
+          <>
+            <PanelHeader title={t('export')} onBack={() => store.setSharePage('share')} />
+            <PanelBody>
+              <ShareNotice />
+              <ExportPage />
+            </PanelBody>
+          </>
+        );
+      case 'more':
+        return (
+          <>
+            <PanelHeader title={moreTitle(sends)} onBack={() => store.setSharePage('export')} />
+            <PanelBody>
+              <MorePage />
+            </PanelBody>
+          </>
+        );
+      case 'turn':
+        return (
+          <>
+            <PanelHeader title={t('turnInto')} onBack={() => store.setSharePage('share')} />
+            <PanelBody>
+              <TurnPage />
+            </PanelBody>
+          </>
+        );
+      case 'share':
+        return (
+          <>
+            <PanelHeader title={title || t('shareTitle')}>
+              {local ? <HeaderLink /> : null}
+              {offered.settings ? (
+                <IconButton size="sm" label={t(cloudSettings ? 'shareSettings' : 'detailsEdit')} icon={<Settings className="size-4 text-fg" />} className="hover:bg-line!" data-share-step="settings" {...(cloudSettings ? { 'data-share-settings-open': '' } : {})} onClick={() => store.setSharePage('settings')} />
+              ) : null}
+            </PanelHeader>
+            <PanelBody>
+              <ShareNotice />
+              <SharingPage />
+              {errorLine}
+            </PanelBody>
+            {exports || turns ? (
+              <div data-share-foot="" className="shrink-0 border-t border-line bg-hover bg-clip-padding px-4 py-4 max-sm:px-2 max-sm:py-2">
+                {exports ? <StepRow step="export" icon={<ArrowDownToLine className="size-[18px]" />} label={t('export')} onOpen={() => store.setSharePage('export')} /> : null}
+                {turns ? <StepRow step="turn" icon={<Files className="size-[18px]" />} label={t('turnInto')} onOpen={() => store.setSharePage('turn')} /> : null}
+              </div>
+            ) : null}
+          </>
+        );
+    }
+  };
 
   const placeName = (place: SharePlace): string => place.name || t('siteLocal');
   const tooltip = local
@@ -350,119 +424,52 @@ export function SharePanel() {
     : [t('share'), shared ? t(boot.cloud ? 'sharedWithOthers' : 'sharedOnNetwork') : ''].filter(Boolean).join(' · ');
 
   return (
-    <BasePopover.Root open={open} onOpenChange={onOpenChange}>
-      <BasePopover.Trigger
-        render={
-          <Button
-            size="lg"
-            variant="ghost"
-            title={tooltip}
-            aria-label={t('share')}
-            className="gap-1.5 px-2 font-normal data-[popup-open]:bg-hover"
-            icon={<Share2 className="size-4" />}
+    <>
+      <Button
+        ref={button}
+        size="lg"
+        variant="ghost"
+        title={tooltip}
+        aria-label={t('share')}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        className={cn('gap-1.5 px-2 font-normal', open && 'bg-hover')}
+        icon={<Share2 className="size-4" />}
+        // Where the person left off: a send that runs, or a form they filled in.
+        onClick={() => store.openShare(sends && sendTarget ? 'export' : 'share')}
+      >
+        <span className={boot.type === 'docs' ? undefined : 'max-sm:hidden'}>{t('share')}</span>
+        {shared && local ? (
+          <span
+            data-share-dot=""
+            data-share-count={places.length}
+            aria-label={t(places.length === 1 ? 'sharedPlaceOne' : 'sharedPlaces', { count: places.length })}
+            className="grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-success px-1 text-[10px] font-semibold leading-none text-white max-sm:absolute max-sm:right-0.5 max-sm:top-0.5"
           >
-            <span className={boot.type === 'docs' ? undefined : 'max-sm:hidden'}>{t('share')}</span>
-            {shared && local ? (
-              <span
-                data-share-dot=""
-                data-share-count={places.length}
-                aria-label={t(places.length === 1 ? 'sharedPlaceOne' : 'sharedPlaces', { count: places.length })}
-                className="grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-success px-1 text-[10px] font-semibold leading-none text-white max-sm:absolute max-sm:right-0.5 max-sm:top-0.5"
-              >
-                {places.length}
-              </span>
-            ) : shared ? (
-              <span aria-hidden data-share-dot="" className="size-1.5 shrink-0 rounded-full bg-success max-sm:absolute max-sm:right-1 max-sm:top-1" />
-            ) : null}
-          </Button>
-        }
-      />
-      <BasePopover.Portal>
-        {/* Always under its button: a page taller than the room below scrolls inside the panel, rather than the panel
-            moving beside the button over the artifact and back under it when a shorter page opens. */}
-        <BasePopover.Positioner side="bottom" align="end" sideOffset={10} collisionPadding={12} collisionAvoidance={{ fallbackAxisSide: 'none' }} className="z-[1000]">
-          <BasePopover.Popup
-            data-share-pop=""
-            aria-label={t('shareTitle')}
-            className="relative flex max-h-[min(var(--available-height),calc(100vh-24px))] w-[min(460px,calc(100vw-24px))] origin-[var(--transform-origin)] flex-col rounded-2xl bg-surface text-[13px] text-fg shadow-popup outline-none transition-[opacity,transform] duration-100 data-[ending-style]:opacity-0 data-[starting-style]:scale-95 data-[starting-style]:opacity-0"
-          >
-            <BasePopover.Arrow className="size-3.5 rotate-45 rounded-tl-[3px] border-l border-t border-line bg-surface data-[side=bottom]:-top-[7px]" />
-            <LayersContext.Provider value={layers}>
-              <div ref={box} className="min-h-0 overflow-auto overscroll-contain px-5 pb-4 pt-[18px]">
-                {details && rights ? (
-                  <DetailsEditor only={details} rights={rights} onClose={() => store.closeShare()} onDone={leaveDetails} />
-                ) : page === 'share' && settingsCard && cardSettingsOffered(settingsCard) ? (
-                  <>
-                    <PanelHeader title={t('cardSettings', { site: siteName(settingsCard.site) })} onBack={() => closeCardSettings()} back={{ 'data-share-settings-back': '' }} />
-                    <CardSettings card={settingsCard} enabled={sharesEnabled} />
-                  </>
-                ) : exporting && page === 'export' && sendTarget ? (
-                  <SendPage target={sendTarget} onClose={() => store.closeShare()} />
-                ) : settings && cloudSettings && view?.cloud ? (
-                  <>
-                    <PanelHeader title={t('shareSettings')} onBack={() => setSettings(false)} back={{ 'data-share-settings-back': '' }} />
-                    <CloudSettings cloud={view.cloud} />
-                    {error ? (
-                      <div role="alert" className="mt-3 text-xs text-danger">
-                        {error}
-                      </div>
-                    ) : null}
-                  </>
-                ) : page === 'export' ? (
-                  <>
-                    <PanelHeader title={t('export')} onBack={() => store.setSharePage('share')} />
-                    <ShareNotice />
-                    <ExportPage />
-                  </>
-                ) : page === 'more' ? (
-                  <>
-                    <PanelHeader title={moreTitle(sends)} onBack={() => store.setSharePage('export')} />
-                    <MorePage />
-                  </>
-                ) : page === 'turn' ? (
-                  <>
-                    <PanelHeader title={t('turnInto')} onBack={() => store.setSharePage('share')} />
-                    <TurnPage />
-                  </>
-                ) : (
-                  <>
-                    <PanelHeader title={title || t('shareTitle')}>
-                      {local ? <HeaderLink /> : null}
-                      {rights ? <DetailsButton saved={detailsSaved} focusEdit={detailsLeft} /> : null}
-                      {cloudSettings ? (
-                        <IconButton label={t('shareSettings')} icon={<Settings className="size-[18px]" />} size="lg" data-share-settings-open="" onClick={() => setSettings(true)} />
-                      ) : null}
-                    </PanelHeader>
-                    <ShareNotice />
-                    <SharingPage />
-                    {error ? (
-                      <div role="alert" className="mt-3 text-xs text-danger">
-                        {error}
-                      </div>
-                    ) : null}
-                  </>
-                )}
-              </div>
-              {first && (exports || turns) ? (
-                <div data-share-foot="" className="shrink-0 rounded-b-2xl border-t border-line bg-surface-2 px-3 py-2">
-                  {exports ? <StepRow step="export" icon={<Download className="size-[18px]" />} label={t('export')} onOpen={() => store.setSharePage('export')} /> : null}
-                  {turns ? <StepRow step="turn" icon={<Files className="size-[18px]" />} label={t('turnInto')} onOpen={() => store.setSharePage('turn')} /> : null}
-                </div>
-              ) : null}
-              {asking ? (
-                <AskBox
-                  spec={asking}
-                  onDone={(yes) => {
-                    setAsking(null);
-                    if (yes === 'alt') asking.alt?.run();
-                    else if (yes) asking.run();
-                  }}
-                />
-              ) : null}
-            </LayersContext.Provider>
-          </BasePopover.Popup>
-        </BasePopover.Positioner>
-      </BasePopover.Portal>
-    </BasePopover.Root>
+            {places.length}
+          </span>
+        ) : shared ? (
+          <span aria-hidden data-share-dot="" className="size-1.5 shrink-0 rounded-full bg-success max-sm:absolute max-sm:right-1 max-sm:top-1" />
+        ) : null}
+      </Button>
+      <DialogPanel ref={popup} open={open} onClose={onClose} label={t('shareTitle')} data-share-pop="" initialFocus={firstFocus} finalFocus={button}>
+        <LayersContext.Provider value={layers}>
+          {/* A page of its own each time: it starts at its top. */}
+          <div key={at} data-share-page={at} className="contents">
+            {content()}
+          </div>
+          {asking ? (
+            <AskBox
+              spec={asking}
+              onDone={(yes) => {
+                setAsking(null);
+                if (yes === 'alt') asking.alt?.run();
+                else if (yes) asking.run();
+              }}
+            />
+          ) : null}
+        </LayersContext.Provider>
+      </DialogPanel>
+    </>
   );
 }

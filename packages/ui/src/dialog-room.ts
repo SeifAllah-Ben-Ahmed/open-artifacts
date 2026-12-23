@@ -22,11 +22,14 @@ export interface KeyboardRoom {
   visible: number;
 }
 
-/** Where a dialog goes while a keyboard is open: its centre and its tallest height; undefined to stay put. */
-export function dialogPlacement(room: KeyboardRoom | null): { top: string; maxHeight: string } | undefined {
+/** What a dialog's `top` places: its middle, or its top edge (one that grows down from a fixed line). */
+export type DialogAnchor = 'middle' | 'top';
+
+/** Where a dialog goes while a keyboard is open: its `top` and its tallest height; undefined to stay put. */
+export function dialogPlacement(room: KeyboardRoom | null, anchor: DialogAnchor = 'middle'): { top: string; maxHeight: string } | undefined {
   if (room === null || room.visible < DIALOG_ROOM_MIN_PX) return undefined;
   return {
-    top: `calc(${room.offset + room.visible / 2}px + ${TOP_EDGE} / 2 - ${BOTTOM_EDGE} / 2)`,
+    top: anchor === 'top' ? `calc(${room.offset}px + ${TOP_EDGE})` : `calc(${room.offset + room.visible / 2}px + ${TOP_EDGE} / 2 - ${BOTTOM_EDGE} / 2)`,
     maxHeight: `calc(${room.visible}px - ${TOP_EDGE} - ${BOTTOM_EDGE})`,
   };
 }
@@ -97,7 +100,7 @@ function typingInside(dialog: HTMLElement): boolean {
 }
 
 /** Moves and fits an open dialog around an on-screen keyboard while a field in it has the focus; see the module note. */
-export function useDialogRoom(popup: RefObject<HTMLElement | null>, open: boolean): void {
+export function useDialogRoom(popup: RefObject<HTMLElement | null>, open: boolean, anchor: DialogAnchor = 'middle'): void {
   const [typing, setTyping] = useState(false);
   const [room, setRoom] = useState<KeyboardRoom | null>(null);
   useEffect(() => {
@@ -130,7 +133,7 @@ export function useDialogRoom(popup: RefObject<HTMLElement | null>, open: boolea
       viewport.removeEventListener('scroll', measure);
     };
   }, [popup, open, typing, room]);
-  const placement = open ? dialogPlacement(room) : undefined;
+  const placement = open ? dialogPlacement(room, anchor) : undefined;
   const top = placement?.top;
   const maxHeight = placement?.maxHeight;
   useLayoutEffect(() => {

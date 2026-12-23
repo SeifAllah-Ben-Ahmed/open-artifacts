@@ -255,7 +255,7 @@ export async function togglePin(): Promise<void> {
   }
 }
 
-/** What Edit details saves: a new title, and a new thumbnail (a JPEG `data:` URL, or `''` for the captured one again). */
+/** What the Settings page saves: a new title, and a new thumbnail (a JPEG `data:` URL, or `''` for the captured one again). */
 export interface DetailsChange {
   title?: string;
   picture?: string;
@@ -280,16 +280,16 @@ const THUMBNAIL_PROBLEM: Record<ReturnType<typeof thumbnailProblem>, MessageKey>
 const statusOf = (error: unknown): number => (error instanceof ApiError ? error.status : 0);
 
 /**
- * Saves a rename from the title menu or Edit details, then the thumbnail, if given. Says what failed in an error
- * toast, and whether the rest was saved before it; `false` when something was not saved.
+ * Saves a new title, then the thumbnail, if given. Tells `report` (an error toast) what failed, and whether the rest
+ * was saved before it; `false` when something was not saved.
  */
-export async function saveDetails(change: DetailsChange): Promise<boolean> {
+export async function saveDetails(change: DetailsChange, report: (problem: string) => void = errorToast): Promise<boolean> {
   const store = useShell.getState();
   const boot = bootOf();
   let saved = false;
   const failed = (key: MessageKey): false => {
     const problem = t(key);
-    errorToast(saved ? t('detailsRestSaved', { problem }) : problem);
+    report(saved ? t('detailsRestSaved', { problem }) : problem);
     return false;
   };
   // A type server's own Shell has no Library: the page that mounts it keeps the details (`setDetailsHost`).
@@ -320,7 +320,7 @@ export async function saveDetails(change: DetailsChange): Promise<boolean> {
       } catch (error) {
         if (write !== titleWrite) return false;
         if (statusOf(error) === 423) {
-          errorToast(t('couldNotRename', { error: errorText(error) }));
+          report(t('couldNotRename', { error: errorText(error) }));
           return false;
         }
         return failed(WORDS_PROBLEM[wordsProblem(statusOf(error))]);

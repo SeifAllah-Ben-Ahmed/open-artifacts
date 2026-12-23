@@ -11,6 +11,12 @@ describe('dialogPlacement', () => {
     assert.match(placed.maxHeight, /^calc\(400px - calc\(8px \+ env\(safe-area-inset-top, 0px\)\) - max\(8px, env\(safe-area-inset-bottom, 0px\)\)\)$/);
   });
 
+  it('puts the top edge of one that grows down where the room starts', () => {
+    const placed = dialogPlacement({ offset: 20, visible: 400 }, 'top');
+    assert.equal(placed?.top, 'calc(20px + calc(8px + env(safe-area-inset-top, 0px)))');
+    assert.equal(placed?.maxHeight, dialogPlacement({ offset: 20, visible: 400 })?.maxHeight);
+  });
+
   it('leaves the dialog alone without a keyboard, or with too little room', () => {
     assert.equal(dialogPlacement(null), undefined);
     assert.equal(dialogPlacement({ offset: 0, visible: DIALOG_ROOM_MIN_PX - 1 }), undefined);

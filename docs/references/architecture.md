@@ -2413,7 +2413,7 @@ the main action, whose state machine is `nextRunState`, and the rows of the menu
 with no daemon behind it (`bootAsKept`: `typeServer: { role: 'viewer' }`), and `App` leaves out the Ask pane and the
 usage notice. See [embedding](../integrating/embedding.md#a-read-only-snapshot-for-anyone-with-a-link). A page that mounts it for a type server's
 boot may keep the artifact's title and thumbnail itself (`setDetailsHost`, `shell/details-host.ts`): `detailsRights`
-then gives Edit details what that page keeps, and `saveDetails` saves through it instead of the Library. A doc keeps
+then gives the Share panel's Settings page what that page keeps, and `saveDetails` saves through it instead of the Library. A doc keeps
 its title in its own data, so `saveDetails` renames it through the page (`renameInPage` in `bridge.ts`): a
 `chrome_cmd rename` with a `request`, answered by `chrome_rename` (`done`, `refused` or `failed`; the page then shows
 no toast of its own). A page that does not answer within `RENAME_TIMEOUT_MS` (15 s) has saved it when the title it
@@ -2440,4 +2440,4 @@ cloud host the page path carries a page token that changes on every load, so per
 storage is keyed by that id (the whiteboard keeps its camera, saved copy, load marker and agent status this way). A page that keeps its notices
 in a corner column reports `toastPlace` (the column's foot, from the frame's top and end edges); the Shell's own toasts
 then stack down from there (`frame-toasts.ts`), and go back to the Shell's corner while the page reports none or is
-hidden under a Shell dialog.
+hidden under a Shell dialog, the Share panel included.

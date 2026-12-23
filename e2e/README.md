@@ -610,7 +610,7 @@ line has them). `lib/fake-agent-bin.mjs` runs it as a program and appends its ar
 - The real host (`packages/host`) on a free port, with its own data folder and an imported whiteboard. The app is on `localhost`, and each artifact is on its own `*.content.localhost` origin.
 - The owner opens the printed sign-in address. The fragment fills the key, a click signs in, and the home page lists the artifact by its own title. Opening it frames the page on the content origin, and its session says owner.
 - In Share, general access set to "Anyone with the link" shows the commenter link, which is on.
-- The Share panel's one Copy link: while Restricted there is no role picker and it copies the address ("Only people with access can open this link"); with "Anyone with the link" the picker starts at Can view and Copy link copies the viewer invitation, Can edit the editor invitation, and ⋯ → Copy artifact address the address. The gear opens Settings with "Viewers can download and export" and "Editors can ask"; a change is kept by the site, and Back and Escape return to the first page. A guest's panel has no gear.
+- The Share panel's one Copy link: while Restricted there is no role picker and it copies the address ("Only people with access can open this link"); with "Anyone with the link" the picker starts at Can view and Copy link copies the viewer invitation, Can edit the editor invitation, and ⋯ → Copy artifact address the address. The gear opens Settings with "Viewers can download and export" and "Editors can ask"; a change is kept by the site; Back returns to the first page, and Escape closes the panel. A guest's panel has no gear.
 - A second Chrome with nothing in it opens the link, types a name and joins. Its page may comment (200) but not edit (403).
 - The owner resets the commenter link. The guest's page loses access, and the old address says the link does not work.
 - A real daemon (`open-artifacts daemon run`, with its own home and port) is linked with `open-artifacts remote add`; the owner approves the code in Chrome. A local whiteboard folder is published with `open-artifacts publish <folder>`, and the cloud page draws it.
@@ -1191,9 +1191,17 @@ line has them). `lib/fake-agent-bin.mjs` runs it as a program and appends its ar
 - In Chinese (`--lang=zh-CN`): 我更新的版本 / 实时, and the conversion's 改为实时？.
 - With `OA_E2E_SHOTS=<folder>`, pictures of the panel at each step go there.
 
+**The Share panel's Settings page** (`shell-details.test.mjs`, Chrome only)
+
+- A deck on a real daemon, sharing to the web off. Share opens with the title in focus; the gear, named Edit details here, opens Settings with the thumbnail, the title and whose it is. Edit has a field in the title's place with the title selected; emptied, it says so and does not save; saved, the title shows there and in the Library, the header says Saved and the keyboard is back on Edit.
+- Escape ends the edit alone, then closes the panel, with the keyboard back on Share. A press outside closes it too, and the page under it is out of reach. A title typed and not saved is there when the panel opens again.
+- Edit thumbnail, a page behind Settings: an uploaded image moves with an arrow key and is saved as a 1200×630 JPEG; Use original goes back; a pasted image is staged and Escape closes the panel unsaved; a file dragged across the page keeps the highlight on. From the title menu it opens alone, with no Back; Take screenshot pictures the slide, and saving says so in a toast.
+- A doc whose own save of the name fails keeps the field with the typed title and one message under it, no toast; saved again, the panel and the doc have the new title. A board's title is written to its `db/board/meta.json` too.
+
 **The Share panel's pages** (`shell-share-pages.test.mjs`, Chrome only)
 
-- A doc on a real daemon (in the test's process, folders of its own), shared nowhere. The title row has its title and Copy private link, which copies its address here; the foot has Export, and no Turn into while that is hidden. Opened with Enter on a page just loaded, with every answer 0.4 s late: the foot is in the same place while the cards load and after, and no tooltip lies over the panel.
+- A doc on a real daemon (in the test's process, folders of its own), shared nowhere. The title row has its title and Copy private link, which copies its address here; the foot has Export, and no Turn into while that is hidden. Opened with Enter on a page just loaded, with every answer 0.4 s late: the foot is in the same place while the cards load and after, and no tooltip lies over the panel. Copied shows in a button that stays as wide.
+- The panel is a dialog in the middle of the window, 520 px wide; its place, its title row and ✕ are the same on Export; the page under it is out of reach, and a press there closes it.
 - Export lists Word, PDF and Markdown, one row each; More formats and apps has HTML, Text, Whole folder (.zip) and the three services to connect, each with its logo. Back returns to the page before with the keyboard on the row it came from. Escape closes the panel, which opens on its first page again.
 - PDF's row exports US Letter, as it says, and its menu A4. Escape closes the menu alone.
 - Connect on Google Docs opens Settings → Send targets with the form for Google Docs.

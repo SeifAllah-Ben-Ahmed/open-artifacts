@@ -48,8 +48,8 @@ function SiteDefaultBlock({ siteDefault }: { siteDefault: NonNullable<ShareCloud
       ) : (
         <p className="mb-0 mt-1">{t('siteDesignDefaultOn', { site })}</p>
       )}
-      <p className="mb-0 mt-1 text-xs text-fg-muted">{t('siteDesignDefaultAbout', { site })}</p>
-      {canSet && !on && !everyone && <p className="mb-0 mt-1 text-xs text-fg-muted" data-site-default-not-everyone="">{t('siteDesignDefaultNotEveryone', { site })}</p>}
+      <p className="mb-0 mt-1 text-note text-fg-muted">{t('siteDesignDefaultAbout', { site })}</p>
+      {canSet && !on && !everyone && <p className="mb-0 mt-1 text-note text-fg-muted" data-site-default-not-everyone="">{t('siteDesignDefaultNotEveryone', { site })}</p>}
     </div>
   );
 }
@@ -114,7 +114,7 @@ export function CloudShareTab({ view, cloud }: { view: ShareView; cloud: ShareCl
       {!cloud.canManage ? (
         <>
           <p className="mb-0 mt-2 text-fg-muted">{t('yourRole', { role: role === 'owner' ? t('owner') : t(ROLE_NAME[role]) })}</p>
-          <p className="mb-0 mt-1 text-xs text-fg-muted">{t('onlyOwnerShares')}</p>
+          <p className="mb-0 mt-1 text-note text-fg-muted">{t('onlyOwnerShares')}</p>
         </>
       ) : null}
       {cloud.siteDefault && !cloud.siteDefault.canSet ? <SiteDefaultBlock siteDefault={cloud.siteDefault} /> : null}

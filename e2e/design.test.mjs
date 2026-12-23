@@ -1132,7 +1132,7 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
         assert.ok(await shell.evaluate(`document.querySelector('[role="dialog"]').innerText.includes('Only this computer')`));
         assert.equal(await shell.evaluate("Boolean(document.querySelector('[data-share-role]'))"), false, 'no role picker');
         await clickOn(shell, copyLink, 'Copy link');
-        assert.ok(await shell.waitFor(buttonNamed('Copied')));
+        assert.ok(await shell.waitFor("document.querySelector('[role=dialog] [data-copied]')"), 'the button does not say Copied');
         const link = await shell.evaluate('navigator.clipboard.readText()');
         assert.equal(link, url + '#page=first');
         const reopened = await browser.load(link, { ready: onPage('First page') });

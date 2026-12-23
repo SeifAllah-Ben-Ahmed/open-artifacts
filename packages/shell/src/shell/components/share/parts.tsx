@@ -5,10 +5,10 @@
  * what it opens: the copy button, a setting's switch, a link out.
  */
 
-import { Check, Link } from 'lucide-react';
+import { Link } from 'lucide-react';
 import { type ReactNode } from 'react';
-import { Button, SwitchInput } from '@openartifactsai/ui';
-import { PILL } from '../../../components/CloudShare.tsx';
+import { SwitchInput } from '@openartifactsai/ui';
+import { CopyWords, PanelButton } from '../../../components/CloudShare.tsx';
 import { t } from '../../../lib/i18n.ts';
 import type { Said } from '../../../lib/publish.ts';
 import { copyShareLink } from '../../actions.ts';
@@ -21,11 +21,12 @@ export {
   ACCESS_NOTE,
   Confirm as AskBox,
   Circle,
+  CopyWords,
   Label,
   LayersContext,
   LINK_TITLE,
+  PanelButton,
   PanelMenu,
-  PILL,
   ROLE_NAME,
   ROLE_NOTE,
   ROW,
@@ -42,23 +43,17 @@ export const said = (what: Said): string => t(what.key, what.vars);
 export const openTab = (url: string): void => openExternal(url);
 
 /**
- * "Copy link", then "Copied" in green for a moment. `which` names the button (a role's name for this network's links,
- * or an explicit action when `onCopy` is supplied).
+ * "Copy link", then "Copied" for a moment. `which` names the button (a role's name for this network's links, or an
+ * explicit action when `onCopy` is supplied).
  */
 export function CopyButton({ which, url, label, primary, onCopy }: { which: string; url: string; label?: string; primary?: boolean; onCopy?: () => void }) {
   const copied = useShell((state) => state.share.copied === which);
   return (
-    <Button
-      size="lg"
-      variant={primary ? "primary" : "soft"}
-      icon={copied ? <Check className="size-3.5" /> : <Link className="size-3.5" />}
-      className={PILL}
-      tone={copied ? 'success' : undefined}
-      disabled={!url}
-      onClick={() => (onCopy ? onCopy() : void copyShareLink(which, url))}
-    >
-      {copied ? t('copied') : label ?? t('copyLink')}
-    </Button>
+    <PanelButton variant={primary ? 'primary' : 'soft'} disabled={!url} onClick={() => (onCopy ? onCopy() : void copyShareLink(which, url))}>
+      <CopyWords copied={copied} icon={<Link className="size-4" />}>
+        {label ?? t('copyLink')}
+      </CopyWords>
+    </PanelButton>
   );
 }
 
@@ -70,7 +65,7 @@ export function SettingSwitch({ label, hint, checked, disabled, onChange, which 
         <span className="min-w-0 flex-1">{label}</span>
         <SwitchInput checked={checked} disabled={disabled} aria-label={label} onChange={onChange} />
       </label>
-      {hint ? <div className="-mt-1 mb-1 text-xs text-fg-muted">{hint}</div> : null}
+      {hint ? <div className="-mt-1 mb-1 text-note text-fg-muted">{hint}</div> : null}
     </div>
   );
 }

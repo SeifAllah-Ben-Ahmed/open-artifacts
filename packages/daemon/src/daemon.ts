@@ -2710,7 +2710,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
   /** Opens a page in this computer's browser ({@link DaemonOptions.browse}). */
   private readonly browse: ((url: string) => boolean) | null;
 
-  /** One picture at a time for card previews and "Use current view": each is a headless Chrome of its own. */
+  /** One picture at a time for card previews and Take screenshot: each is a headless Chrome of its own. */
   private viewPictures: Promise<unknown> = Promise.resolve();
 
   /**

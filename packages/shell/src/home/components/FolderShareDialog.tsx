@@ -67,7 +67,7 @@ export function FolderShareDialog() {
         }
       }}
       title={shown ? t('folderShareTitle', { name: shown.name }) : ''}
-      className="w-[min(460px,calc(100vw-2rem))] text-[13px]"
+      className="w-[min(520px,calc(100vw-2rem))] text-sm"
     >
       <div data-folder-share-dialog={shown?.id ?? ''}>
         <LayersContext.Provider value={layers}>{shown ? <FolderShareBody key={shown.id} folder={shown} /> : null}</LayersContext.Provider>
@@ -150,11 +150,11 @@ function FolderShareBody({ folder }: { folder: SharingFolder }) {
 
   if (!view) {
     return error ? (
-      <div role="alert" className="text-xs text-danger">
+      <div role="alert" className="text-note text-danger">
         {error}
       </div>
     ) : (
-      <div className="py-2 text-xs text-fg-muted">{t('loading')}</div>
+      <div className="py-2 text-note text-fg-muted">{t('loading')}</div>
     );
   }
   const cloud = view.cloud;
@@ -176,7 +176,7 @@ function FolderShareBody({ folder }: { folder: SharingFolder }) {
       {sortedMembers(cloud.members).map((member) => (
         <MemberRow key={member.id} member={member} canManage={manage} share={share} removeBody={t('folderRemoveMemberBody')} kinds={kinds} />
       ))}
-      {manage && !cloud.members.length && !above.length ? <div className="pb-0.5 pt-1.5 text-xs text-fg-muted">{t('noMembers')}</div> : null}
+      {manage && !cloud.members.length && !above.length ? <div className="pb-0.5 pt-1.5 text-note text-fg-muted">{t('noMembers')}</div> : null}
       {guests.length ? (
         <section data-folder-guests="">
           <Label>{t('joinedPeople')}</Label>
@@ -190,7 +190,7 @@ function FolderShareBody({ folder }: { folder: SharingFolder }) {
           <Label>{t('folderInherited')}</Label>
           {above.map((from) => (
             <div key={from.id} data-folder-inherited-from={from.id}>
-              <div className="mb-0.5 text-xs font-medium text-fg-muted">{t('folderInheritedFrom', { name: from.name })}</div>
+              <div className="mb-0.5 text-note font-medium text-fg-muted">{t('folderInheritedFrom', { name: from.name })}</div>
               {sortedMembers(from.members).map((member) => (
                 <MemberRow key={member.id} member={member} canManage={false} share={share} kinds={kinds} />
               ))}
@@ -204,7 +204,7 @@ function FolderShareBody({ folder }: { folder: SharingFolder }) {
               ) : null}
             </div>
           ))}
-          <p className="mb-0 mt-1 text-xs text-fg-muted">{t('folderInheritedNote')}</p>
+          <p className="mb-0 mt-1 text-note text-fg-muted">{t('folderInheritedNote')}</p>
         </section>
       ) : null}
       <Label>{t('generalAccess')}</Label>
@@ -220,11 +220,11 @@ function FolderShareBody({ folder }: { folder: SharingFolder }) {
       {!manage ? (
         <>
           <p className="mb-0 mt-3 text-fg-muted">{t('folderYourRole', { role: role === 'owner' ? t('owner') : t(ROLE_NAME[role]) })}</p>
-          <p className="mb-0 mt-1 text-xs text-fg-muted">{t('onlyOwnerShares')}</p>
+          <p className="mb-0 mt-1 text-note text-fg-muted">{t('onlyOwnerShares')}</p>
         </>
       ) : null}
       {error ? (
-        <div role="alert" className="mt-3 text-xs text-danger">
+        <div role="alert" className="mt-3 text-note text-danger">
           {error}
         </div>
       ) : null}

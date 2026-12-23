@@ -11,7 +11,7 @@
 import type { ShareSiteView, WebShareProgress } from '@openartifactsai/protocol';
 import { Check, CloudOff, Folder, LoaderCircle } from 'lucide-react';
 import { useContext } from 'react';
-import { Button, cn } from '@openartifactsai/ui';
+import { cn } from '@openartifactsai/ui';
 import { ago } from '../../../../lib/format.ts';
 import { locale, t } from '../../../../lib/i18n.ts';
 import { hostLabel, syncText, type SyncView } from '../../../../lib/publish.ts';
@@ -21,7 +21,7 @@ import { autoNote, isRunning, progressShare, progressText } from '../../../../li
 import { refreshDataHere, setDataPublish } from '../../../actions.ts';
 import { copySiteLink, signInSite, updateShare } from '../../../share-actions.ts';
 import { useShell } from '../../../store.ts';
-import { CopyButton, LayersContext, PILL } from '../parts.tsx';
+import { CopyButton, LayersContext, PanelButton } from '../parts.tsx';
 
 /** An upload under way: how far, as a bar and a sentence. */
 export function ProgressRow({ progress }: { progress: WebShareProgress }) {
@@ -32,7 +32,7 @@ export function ProgressRow({ progress }: { progress: WebShareProgress }) {
       <div role="progressbar" aria-label={t(text.key, text.vars)} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value} className="h-1.5 overflow-hidden rounded-full bg-surface-2">
         <div className="h-full rounded-full bg-accent transition-[width] duration-200" style={{ width: `${value}%` }} />
       </div>
-      <div role="status" className="mt-1 flex items-center gap-1.5 text-xs text-fg-muted">
+      <div role="status" className="mt-1 flex items-center gap-1.5 text-note text-fg-muted">
         <LoaderCircle className="size-3.5 shrink-0 animate-spin" />
         {t(text.key, text.vars)}
       </div>
@@ -54,7 +54,7 @@ function FoldersOf({ card }: { card: ShareSiteView }) {
   const label = t('folderIn', { name: line.name });
   return (
     <div data-share-folders={card.site.id} className="mt-1">
-      <div className="flex min-h-8 items-center gap-1.5 text-xs text-fg-muted">
+      <div className="flex min-h-7 items-center gap-1.5 text-note text-fg-muted">
         <Folder className="size-3.5 shrink-0" />
         <span className="min-w-0 flex-1 truncate">
           {navigate ? (
@@ -99,32 +99,31 @@ export function SnapshotContent({ card, enabled }: { card: ShareSiteView; enable
             {target.behind ? <span data-share-behind=""> · {t('wsBehind')}</span> : null}
           </span>
           {enabled ? (
-            <Button
+            <PanelButton
               size="sm"
               variant="soft"
-              className={PILL}
               disabled={!!busy || !signedIn || !!progress}
               data-share-update=""
               icon={updating ? <LoaderCircle className="size-3.5 animate-spin" /> : undefined}
               onClick={() => void updateShare(site)}
             >
               {updating ? t('wsUpdating') : t('wsUpdateNow')}
-            </Button>
+            </PanelButton>
           ) : null}
         </div>
       ) : null}
       {progress ? <ProgressRow progress={progress} /> : null}
       {!enabled ? (
-        <p role="status" className="mb-0 mt-1 text-xs text-warning">
+        <p role="status" className="mb-0 mt-1 text-note text-warning">
           {t('wsOffShared')}
         </p>
       ) : null}
       {note && enabled ? (
-        <p data-share-auto-note={status?.auto.code ?? ''} className="mb-0 mt-1 text-xs text-warning">
+        <p data-share-auto-note={status?.auto.code ?? ''} className="mb-0 mt-1 text-note text-warning">
           {t(note.key, note.vars)}
         </p>
       ) : target.error && target.state === 'failed' ? (
-        <p role="alert" data-share-failed={target.error.code} className="mb-0 mt-1 text-xs text-danger">
+        <p role="alert" data-share-failed={target.error.code} className="mb-0 mt-1 text-note text-danger">
           {target.error.message}
         </p>
       ) : null}
@@ -146,7 +145,7 @@ function RedirectedFrom({ card }: { card: ShareSiteView }) {
   if (!url) return null;
   const which = `${card.site.id}:redirected`;
   return (
-    <div data-share-redirected={url} className="flex min-h-9 items-center gap-2 text-xs text-fg-muted" title={url}>
+    <div data-share-redirected={url} className="flex min-h-9 items-center gap-2 text-note text-fg-muted" title={url}>
       <span className="min-w-0 flex-1">
         <span className="block">{t('redirectedFrom')}</span>
         <span className="block truncate">{url}</span>
@@ -178,12 +177,12 @@ export function LiveContent({ card }: { card: ShareSiteView }) {
       <RedirectedFrom card={card} />
       <FoldersOf card={card} />
       {detail.autoPending ? (
-        <div role="status" data-share-auto-pending="" className="mt-0.5 flex items-start gap-1.5 text-xs text-fg-muted">
+        <div role="status" data-share-auto-pending="" className="mt-0.5 flex items-start gap-1.5 text-note text-fg-muted">
           <LoaderCircle className="mt-px size-3.5 shrink-0 animate-spin" />
           <span className="min-w-0 flex-1">{t('pubAutoPublishing', { host: hostLabel(host) })}</span>
         </div>
       ) : null}
-      <div className={cn('mt-0.5 flex items-start gap-1.5 text-xs', SYNC_TONE[sync.kind])} role="status" data-share-sync={sync.kind}>
+      <div className={cn('mt-0.5 flex items-start gap-1.5 text-note', SYNC_TONE[sync.kind])} role="status" data-share-sync={sync.kind}>
         {sync.kind === 'in_sync' ? <Check className="mt-px size-3.5 shrink-0" /> : sync.kind === 'waiting' ? <LoaderCircle className="mt-px size-3.5 shrink-0" /> : <CloudOff className="mt-px size-3.5 shrink-0" />}
         <span className="min-w-0 flex-1 break-words">
           {t(text.key, text.vars)}
@@ -199,7 +198,7 @@ export function LiveContent({ card }: { card: ShareSiteView }) {
           </button>
         ) : null}
       </div>
-      <p className="mb-0 mt-1 text-xs text-fg-muted">{t('pubOpensThere')}</p>
+      <p className="mb-0 mt-1 text-note text-fg-muted">{t('pubOpensThere')}</p>
       {detail.dataPublish !== null ? <PublishedData host={hostLabel(host)} showError /> : null}
     </section>
   );
@@ -217,34 +216,32 @@ export function PublishedData({ host, showError = false }: { host: string; showE
   if (!data?.live) return null;
   if (!data.publish)
     return (
-      <div data-publish-data="pending" className="mt-2 flex items-start gap-2 text-xs text-fg-muted">
+      <div data-publish-data="pending" className="mt-2 flex items-start gap-2 text-note text-fg-muted">
         <span className="min-w-0 flex-1">{t('pubDataPending')}</span>
-        <Button size="sm" variant="soft" className={PILL} disabled={!!busy} data-publish-data-confirm="" onClick={() => void setDataPublish(true)}>
+        <PanelButton size="sm" variant="soft" disabled={!!busy} data-publish-data-confirm="" onClick={() => void setDataPublish(true)}>
           {t('pubDataConfirm')}
-        </Button>
+        </PanelButton>
       </div>
     );
   return (
-    <div data-publish-data="on" className="mt-2 text-xs text-fg-muted">
+    <div data-publish-data="on" className="mt-2 text-note text-fg-muted">
       <div>{data.at ? t('pubDataAsOf', { time: new Date(data.at).toLocaleString() }) : t('pubDataNone')}</div>
       {data.lastError ? <div className="text-warning">{t('pubDataFailed', { reason: data.lastError })}</div> : null}
       {showError && error ? <div role="alert" className="text-danger">{error}</div> : null}
       <div className="mt-1 flex flex-wrap justify-end gap-2">
-        <Button
+        <PanelButton
           size="sm"
           variant="soft"
-          className={PILL}
           disabled={!!busy || data.running}
           data-publish-data-refresh=""
           icon={busy === 'data-refresh' || data.running ? <LoaderCircle className="size-3.5 animate-spin" /> : undefined}
           onClick={() => void refreshDataHere()}
         >
           {busy === 'data-refresh' || data.running ? t('pubDataRefreshing') : t('pubDataRefresh')}
-        </Button>
-        <Button
+        </PanelButton>
+        <PanelButton
           size="sm"
           variant="soft"
-          className={PILL}
           tone="danger"
           disabled={!!busy}
           data-publish-data-stop=""
@@ -258,7 +255,7 @@ export function PublishedData({ host, showError = false }: { host: string; showE
           }
         >
           {t('pubDataStop')}
-        </Button>
+        </PanelButton>
       </div>
     </div>
   );

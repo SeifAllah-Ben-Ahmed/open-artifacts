@@ -25,7 +25,7 @@ export function OwnerRow() {
   const name = boot.userName || t('you');
   return (
     <div className={ROW}>
-      <div className="grid size-9 shrink-0 place-items-center rounded-full text-[13px] font-semibold text-white" style={{ background: avatarColor(`local${name}`) }}>
+      <div className="grid size-8 shrink-0 place-items-center rounded-full text-[13px] font-semibold text-white" style={{ background: avatarColor(`local${name}`) }}>
         {initials(name)}
       </div>
       <div className="min-w-0 flex-1">
@@ -33,9 +33,9 @@ export function OwnerRow() {
           {name}
           {boot.userName ? <span className="text-fg-muted"> {t('you')}</span> : null}
         </div>
-        <div className="truncate text-xs text-fg-muted">{t('thisComputer')}</div>
+        <div className="truncate text-note text-fg-muted">{t('thisComputer')}</div>
       </div>
-      <span className="inline-flex h-8 items-center gap-1.5 px-2.5 text-fg-subtle">
+      <span className="inline-flex h-7 items-center gap-1.5 px-2.5 text-fg-subtle">
         {t('owner')}
         <ChevronDown className="size-3.5" />
       </span>
@@ -83,7 +83,7 @@ function Guests({ view, change, empty }: { view: ShareView; change: ShareChange;
   return (
     <>
       <Label>{t('joinedPeople')}</Label>
-      {guests.length ? guests.map((guest) => <GuestRow key={guest.id} guest={guest} view={view} change={change} />) : <div className="pb-0.5 pt-1.5 text-xs text-fg-muted">{t('noneJoined')}</div>}
+      {guests.length ? guests.map((guest) => <GuestRow key={guest.id} guest={guest} view={view} change={change} />) : <div className="pb-0.5 pt-1.5 text-note text-fg-muted">{t('noneJoined')}</div>}
     </>
   );
 }
@@ -113,7 +113,7 @@ export function PeopleBlock({ view, change, roles, kinds }: { view: ShareView; c
           inherited={!!cloud.inherited?.some((source) => source.members.some((person) => person.id === member.id))} {...(kinds ? { kinds } : {})} />
       ))}
       {cloud.canManage && !cloud.members.length && !cloud.inherited?.length && !cloud.shared && !view.guests?.length ? (
-        <div className="pb-0.5 pt-1.5 text-xs text-fg-muted">{t('noMembers')}</div>
+        <div className="pb-0.5 pt-1.5 text-note text-fg-muted">{t('noMembers')}</div>
       ) : null}
       {cloud.inherited?.length ? (
         <section data-share-inherited="">
@@ -131,11 +131,11 @@ export function PeopleBlock({ view, change, roles, kinds }: { view: ShareView; c
                 <MemberRow key={member.id} member={member} canManage={false} change={change} />
               ))}
               {source.link && source.name ? (
-                <div className="text-xs text-fg-muted">{t('folderInheritedLink', { name: source.name })}</div>
+                <div className="text-note text-fg-muted">{t('folderInheritedLink', { name: source.name })}</div>
               ) : null}
             </div>
           ))}
-          <p className="mb-0 mt-1 text-xs text-fg-muted">{t('inheritedNote')}</p>
+          <p className="mb-0 mt-1 text-note text-fg-muted">{t('inheritedNote')}</p>
         </section>
       ) : null}
       {cloud.canManage ? <Guests view={view} change={change} empty={false} /> : null}

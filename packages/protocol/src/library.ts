@@ -883,7 +883,7 @@ export const LIBRARY_ROUTES = {
   thumbnailPick: 'artifacts.thumbnail.pick',
   /**
    * `POST` {@link ThumbnailViewRequest}: a PNG of the artifact's page as the person sees it, at their view's size, taken
-   * in headless Chrome (`unsupported` when this computer has none). For "Use current view".
+   * in headless Chrome (`unsupported` when this computer has none). For Take screenshot.
    */
   thumbnailView: 'artifacts.thumbnail.view',
   restore: 'artifacts.restore',

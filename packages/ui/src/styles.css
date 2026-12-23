@@ -32,6 +32,7 @@
   --open-artifacts-warning: #b45309;
   --open-artifacts-success: #15803d;
   --open-artifacts-select: #2563eb;
+  --open-artifacts-scrim: rgb(0 0 0 / 0.4);
 }
 
 /* Dark theme: follows the system unless a page pins `data-theme`. */
@@ -54,6 +55,7 @@
     --open-artifacts-warning: #fbbf24;
     --open-artifacts-success: #4ade80;
     --open-artifacts-select: #60a5fa;
+    --open-artifacts-scrim: rgb(0 0 0 / 0.5);
   }
 }
 :root[data-theme="dark"] {
@@ -74,6 +76,7 @@
   --open-artifacts-warning: #fbbf24;
   --open-artifacts-success: #4ade80;
   --open-artifacts-select: #60a5fa;
+  --open-artifacts-scrim: rgb(0 0 0 / 0.5);
 }
 
 @layer base {

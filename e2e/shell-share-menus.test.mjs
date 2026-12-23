@@ -53,7 +53,7 @@ const sleep = ms => new Promise(done => setTimeout(done, ms));
 /** A picture of the Share panel alone, its whole height; put back after. */
 async function panelShot(page, name) {
   if (!shots.dir) return;
-  const UNCLIP = `[document.querySelector('[data-share-pop]'), ...document.querySelectorAll('[data-share-pop] .overflow-auto')]`;
+  const UNCLIP = `[document.querySelector('[data-share-pop]'), ...document.querySelectorAll('[data-share-body]')]`;
   await page.evaluate(`${UNCLIP}.forEach(e => e && (e.dataset.shotMax = e.style.maxHeight, e.style.maxHeight = 'none'))`);
   try {
     await sleep(150);

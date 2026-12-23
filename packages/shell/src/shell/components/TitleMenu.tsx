@@ -257,7 +257,7 @@ export function TitleMenu() {
     </button>}>
       {report.actions?.some(action => action.id === 'rename_doc') &&
         <MenuItem onSelect={() => runAction('rename_doc')}>{t('rename')}</MenuItem>}
-      {details?.thumbnail && <MenuItem onSelect={() => store.openDetails('thumbnail')}>{t('detailsEditThumbnail')}</MenuItem>}
+      {details?.thumbnail && <MenuItem onSelect={() => store.openThumbnail()}>{t('detailsEditThumbnail')}</MenuItem>}
       {boot.typeServer.role === 'owner' &&
         <MenuItem disabled={report.leaveLosesWork} onSelect={() => setCopying(true)}>{t('duplicate')}</MenuItem>}
       <MenuItem onSelect={() => store.openShare('share')}>{t('share')}</MenuItem>
@@ -365,7 +365,7 @@ export function TitleMenu() {
           </MenuItem>
         ) : null}
         {details?.thumbnail ? (
-          <MenuItem icon={<Image className="size-3.5" />} onSelect={() => store.openDetails('thumbnail')}>
+          <MenuItem icon={<Image className="size-3.5" />} onSelect={() => store.openThumbnail()}>
             {t('detailsEditThumbnail')}
           </MenuItem>
         ) : null}

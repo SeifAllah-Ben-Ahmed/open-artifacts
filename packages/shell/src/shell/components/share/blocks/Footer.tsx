@@ -8,13 +8,12 @@
 import type { ShareSiteView } from '@openartifactsai/protocol';
 import { LoaderCircle } from 'lucide-react';
 import { useContext } from 'react';
-import { Button } from '@openartifactsai/ui';
 import { t } from '../../../../lib/i18n.ts';
 import { hostLabel } from '../../../../lib/publish.ts';
 import { accountLines, isLocal, siteName } from '../../../../lib/share-targets.ts';
 import { signOutSite, stopShare } from '../../../share-actions.ts';
 import { useShell } from '../../../store.ts';
-import { LayersContext, OutLink } from '../parts.tsx';
+import { LayersContext, OutLink, PanelButton } from '../parts.tsx';
 
 /** Stop sharing on `card`, after asking; `before` runs once the person confirms (leaving a settings page). */
 export function StopButton({ card, before }: { card: ShareSiteView; before?: () => void }) {
@@ -50,8 +49,7 @@ export function StopButton({ card, before }: { card: ShareSiteView; before?: () 
     );
   if (!target) return null;
   return (
-    <Button
-      size="lg"
+    <PanelButton
       variant="ghost"
       tone="danger"
       disabled={!!busy}
@@ -60,7 +58,7 @@ export function StopButton({ card, before }: { card: ShareSiteView; before?: () 
       onClick={ask}
     >
       {stopping ? t('wsStopping') : t('wsStop')}
-    </Button>
+    </PanelButton>
   );
 }
 
@@ -75,7 +73,7 @@ export function AccountLine({ card, className }: { card: ShareSiteView; classNam
     accounts.length > 1 ? t('wsAccountTwo', { host, list: accounts.map((line) => way(line.sync, line.name)).join(' · ') }) : accounts[0] ? t('wsAccount', { host, name: accounts[0].name }) : '';
   if (!signedInAs) return null;
   return (
-    <div data-share-account={site} className={className ?? 'flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-muted'}>
+    <div data-share-account={site} className={className ?? 'flex flex-wrap items-center gap-x-3 gap-y-1 text-note text-fg-muted'}>
       <span className="min-w-0 flex-1 break-words">{signedInAs}</span>
       {card.site.account_url ? (
         <OutLink href={card.site.account_url} data-share-manage-all={site}>
@@ -97,7 +95,7 @@ export function CardFooter({ card }: { card: ShareSiteView }) {
   return (
     <footer data-share-block="footer" className="mt-3">
       {security ? (
-        <p data-share-security="" className="mb-2 mt-0 text-xs text-fg-muted">
+        <p data-share-security="" className="mb-2 mt-0 text-note text-fg-muted">
           {t('plainHttp')}
         </p>
       ) : null}

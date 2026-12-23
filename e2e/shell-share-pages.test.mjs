@@ -1,9 +1,9 @@
-// The pages of the Shell's Share panel, on a real daemon (in this process, from source, folders of its own) with the
+// The pages of the Shell's Share dialog, on a real daemon (in this process, from source, folders of its own) with the
 // built Docs type, in Chrome.
 //
 //  (a) The title row has the doc's title and Copy private link, which copies the address on this computer; the foot has
 //      Export. The foot stays in place while the cards load, and opened with the keyboard, no tooltip
-//      covers the cards.
+//      covers the cards. The title row stays where it is from page to page, 24px high like its buttons.
 //  (b) Export lists three formats, one row each, and More formats and apps the rest, the whole folder last, then the
 //      services to connect. Back returns to the page before, with the keyboard on the row it came from; Escape closes.
 //  (c) PDF has one row: pressing it exports the paper it names, its menu exports the other. Escape closes the menu
@@ -121,7 +121,7 @@ describe('The Share panel’s pages', { skip: skip() }, () => {
     assert.deepEqual(places.map(place => place.split(' ')[0]), ['loading', 'cards'], `the foot moved: ${places}`);
     assert.equal(places[0].split(' ')[1], places[1].split(' ')[1], `the foot moved: ${places}`);
     assert.ok(await ctx.page.evaluate(`(() => {
-      const button = document.querySelector('${PANEL} [data-details-edit]').getBoundingClientRect();
+      const button = document.querySelector('${PANEL} [data-share-step=settings]').getBoundingClientRect();
       return !!document.elementFromPoint(button.x + button.width / 2, button.bottom + 14)?.closest('[data-share-pop]');
     })()`), 'a tooltip lies over the panel');
   });
@@ -133,10 +133,34 @@ describe('The Share panel’s pages', { skip: skip() }, () => {
     await ctx.page.evaluate("Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: async text => { window.copied = text } })");
     assert.ok(await has(`${PANEL} [data-share-link]`));
     assert.equal(await ctx.page.evaluate("document.querySelector('[data-share-link]').textContent"), 'Copy private link');
+    const WIDTH = "document.querySelector('[data-share-link]').offsetWidth";
+    const wide = await ctx.page.evaluate(WIDTH);
     await clickOn(`${PANEL} [data-share-link]`);
     assert.ok(await ctx.page.waitFor('window.copied', 5000), 'nothing was copied');
     assert.equal(new URL(await ctx.page.evaluate('window.copied')).pathname, `/a/${ctx.id}`);
-    assert.equal(await ctx.page.evaluate("document.querySelector('[data-share-link]').textContent"), 'Copied');
+    // "Copied" is over the label, in a button that stays as wide.
+    assert.equal(await ctx.page.evaluate("document.querySelector('[data-share-link]').innerText.trim()"), 'Copied');
+    assert.equal(await ctx.page.evaluate(WIDTH), wide, 'the button changed its width');
+  });
+
+  it('is a dialog in the middle of the window whose title row keeps its place', T, async () => {
+    await openPanel();
+    // It grows a little as it opens.
+    assert.ok(await ctx.page.waitFor(`document.querySelector('${PANEL}').getBoundingClientRect().width === 520`, 3000), 'the dialog is not 520 wide');
+    const look = () => ctx.page.evaluate(`(() => {
+      const box = selector => { const r = document.querySelector('${PANEL}' + selector).getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round); };
+      const [x, y, width] = box('');
+      return { x, y, width, middle: Math.abs(x + width / 2 - innerWidth / 2) <= 1, title: box(' h2').slice(3), close: box(' [aria-label=Close]') };
+    })()`);
+    const share = await look();
+    assert.deepEqual([share.middle, share.title, share.close.slice(2)], [true, [24], [24, 24]], JSON.stringify(share));
+    await clickOn(step('export'));
+    assert.ok(await has(`${PANEL} [data-export-row=Word]`));
+    assert.deepEqual(await look(), share, 'the dialog moved from one page to the next');
+    // The page under it is out of reach, and a press there closes the dialog.
+    assert.equal(await ctx.page.evaluate("!!document.querySelector('iframe').closest('[inert], [aria-hidden=true]')"), true);
+    await ctx.page.click(20, 700);
+    assert.ok(await ctx.page.waitFor("!document.querySelector('[data-share-pop]')", 3000), 'a press outside did not close it');
   });
 
   it('lists three formats on Export and the rest behind More formats and apps', T, async () => {

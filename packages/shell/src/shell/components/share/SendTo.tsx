@@ -8,8 +8,8 @@ import type { SendError, SendField, SendRun, SendTargetView } from '@openartifac
 import { SEND_PROVIDERS, sendLength } from '@openartifactsai/protocol';
 import { ServiceLogo } from '@openartifactsai/library-page';
 import { sendCallbackOf, sendErrorDetail, sendErrorSetting, sendErrorWords, sendIpWhere, sendServiceName, sendTargetKind, sendTargetState, sendTargetTitle, sendText } from '@openartifactsai/library-page/settings';
-import { Button, IconButton, SwitchInput, TextArea, TextInput, cn } from '@openartifactsai/ui';
-import { Check, ChevronLeft, ChevronRight, CircleCheck, Copy, ExternalLink, FileText, ImagePlus, LoaderCircle, Newspaper, Plus, Send, SquareTerminal, TriangleAlert, X } from 'lucide-react';
+import { SwitchInput, TextArea, TextInput, cn } from '@openartifactsai/ui';
+import { Check, CircleCheck, Copy, ExternalLink, FileText, ImagePlus, LoaderCircle, Newspaper, Plus, Send, SquareTerminal, TriangleAlert } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '../../../lib/api.ts';
 import { ago, copyText } from '../../../lib/format.ts';
@@ -18,7 +18,8 @@ import { openExternal } from '../../bridge.ts';
 import { cancelSend, changeSend, leaveSendPage, openSendPage, openSendSettings, sendAsNew, signInSend, startSend, uploadSendPicture } from '../../send-actions.ts';
 import { canUpdate, docTabs, errorField, fieldWords, formPart, lookAt, noteGroups, partsOf, remediesOf, resultLink, resultWords, sendView, shownRun, stepShare, stepWords, type SendForm, type SendPart, type SendRemedy, type SendState, type Words } from '../../send.ts';
 import { useBoot, useShell } from '../../store.ts';
-import { PanelLine, PanelRow, RowGroup } from './PanelRows.tsx';
+import { OPENS, PanelBody, PanelHeader, PanelLine, PanelRow, RowGroup } from './PanelRows.tsx';
+import { PanelButton } from './parts.tsx';
 
 const said = (words: Words): string => ('key' in words ? t(words.key) : words.text);
 const titleOf = (target: SendTargetView): string => sendText(sendTargetTitle(target), t);
@@ -68,7 +69,7 @@ export function SendRows() {
           <PanelRow
             key={target.name}
             icon={running ? <LoaderCircle className="size-[18px] animate-spin" /> : <TargetIcon target={target} />}
-            trailing={<ChevronRight className="size-[18px] shrink-0 text-fg-muted rtl:rotate-180" />}
+            trailing={OPENS}
             data-send-row={target.name}
             onClick={() => openSendPage(target.name)}
           >
@@ -76,7 +77,7 @@ export function SendRows() {
               <span dir="auto" className="truncate">
                 {titleOf(target)}
               </span>
-              {line.text ? <span className={cn('text-xs', line.tone === 'warning' ? 'text-warning' : 'text-fg-muted')}>{line.text}</span> : null}
+              {line.text ? <span className={cn('text-note font-normal', line.tone === 'warning' ? 'text-warning' : 'text-fg-muted')}>{line.text}</span> : null}
             </span>
           </PanelRow>
         );
@@ -97,16 +98,16 @@ export function ConnectGroup({ targets }: { targets: readonly SendTargetView[] }
             key={service.id}
             icon={<ServiceIcon service={service.id} article={service.format === 'article'} />}
             action={
-              <Button variant="soft" data-send-connect-to={service.id} aria-label={t('exportConnectTo', { service: name })} onClick={() => openSendSettings(service.id)}>
+              <PanelButton variant="soft" data-send-connect-to={service.id} aria-label={t('exportConnectTo', { service: name })} onClick={() => openSendSettings(service.id)}>
                 {t('exportConnectButton')}
-              </Button>
+              </PanelButton>
             }
           >
             {name}
           </PanelLine>
         );
       })}
-      <PanelRow dashed icon={<Plus className="size-[18px]" />} trailing={<ExternalLink className="size-4 shrink-0 text-fg-muted" />} data-send-add="" onClick={() => openSendSettings()}>
+      <PanelRow dashed icon={<Plus className="size-[18px]" />} trailing={<ExternalLink className="size-[18px] shrink-0" />} data-send-add="" onClick={() => openSendSettings()}>
         <span className="min-w-0 flex-1 truncate">{t('sendOutAdd')}</span>
       </PanelRow>
     </RowGroup>
@@ -116,46 +117,41 @@ export function ConnectGroup({ targets }: { targets: readonly SendTargetView[] }
 // ---- a target's page ------------------------------------------------------------------------------------------------
 
 /** The page of the target `target`, in the Export page's place. */
-export function SendPage({ target, onClose }: { target: SendTargetView; onClose: () => void }) {
+export function SendPage({ target }: { target: SendTargetView }) {
   const send = useShell((state) => state.send);
   const page = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const title = titleOf(target);
   const shown = sendView(send, target, t);
   // The page is new to whoever opened it, and so is each thing it turns into: its heading has the keyboard, unless a
-  // field of the form is what is wrong. In a layout effect, before the popover gives the keyboard back to its box.
+  // field of the form is what is wrong. In a layout effect, before the dialog gives the keyboard back to its box.
   const { view } = shown;
   const atField = shown.view === 'form' && !!errorField(shown.error, target);
   useLayoutEffect(() => {
-    // The panel's box keeps the place it was scrolled to on the page before.
-    if (page.current?.parentElement) page.current.parentElement.scrollTop = 0;
+    if (page.current) page.current.scrollTop = 0;
     if (!atField) heading.current?.focus({ preventScroll: true });
     // Only when the page changes, not when a field turns out wrong while the person fills it in.
   }, [target.name, view]);
   const news = shown.view === 'running' ? said(stepWords(shown.run)) : shown.view === 'done' ? t(resultWords(shown.run, target), { target: title }) : '';
   return (
-    <div ref={page} data-send-page={target.name} data-send-view={view}>
-      <div className="mb-1.5 flex items-center gap-3">
-        <IconButton label={t('detailsBack')} icon={<ChevronLeft className="size-[18px] rtl:rotate-180" />} size="lg" className="-ml-2" data-send-back="" onClick={leaveSendPage} />
-        <h2 ref={heading} tabIndex={-1} className="m-0 min-w-0 flex-1 truncate text-[17px] font-semibold tracking-[-0.01em] outline-none">
-          {t('sendOutTitle', { target: title })}
-        </h2>
-        <IconButton label={t('close')} icon={<X className="size-[18px]" />} size="lg" noTooltip onClick={onClose} />
-      </div>
-      {/* Here from the start, so that each step and the end are read out. */}
-      <span role="status" aria-live="polite" className="sr-only">
-        {news}
-      </span>
-      {shown.view === 'running' ? (
-        <Progress run={shown.run} busy={send.busy[target.name] === 'cancel'} />
-      ) : shown.view === 'done' ? (
-        <Result run={shown.run} target={target} title={title} />
-      ) : shown.view === 'blocked' ? (
-        <Blocked target={target} title={title} words={sendText(shown.state.words, t)} signIn={shown.state.state !== 'incomplete'} error={shown.error} />
-      ) : (
-        <Form target={target} title={title} error={shown.error} />
-      )}
-    </div>
+    <>
+      <PanelHeader title={t('sendOutTitle', { target: title })} headingRef={heading} onBack={leaveSendPage} back={{ 'data-send-back': '' }} />
+      <PanelBody ref={page} data-send-page={target.name} data-send-view={view}>
+        {/* Here from the start, so that each step and the end are read out. */}
+        <span role="status" aria-live="polite" className="sr-only">
+          {news}
+        </span>
+        {shown.view === 'running' ? (
+          <Progress run={shown.run} busy={send.busy[target.name] === 'cancel'} />
+        ) : shown.view === 'done' ? (
+          <Result run={shown.run} target={target} title={title} />
+        ) : shown.view === 'blocked' ? (
+          <Blocked target={target} title={title} words={sendText(shown.state.words, t)} signIn={shown.state.state !== 'incomplete'} error={shown.error} />
+        ) : (
+          <Form target={target} title={title} error={shown.error} />
+        )}
+      </PanelBody>
+    </>
   );
 }
 
@@ -164,9 +160,9 @@ function SignIn({ target, primary }: { target: SendTargetView; primary?: boolean
   const url = useShell((state) => state.send.signIns[target.name]);
   const busy = useShell((state) => state.send.busy[target.name] === 'signin');
   return (
-    <Button size="lg" variant={primary ? 'primary' : 'secondary'} data-send-signin="" aria-busy={busy || undefined} disabled={busy} icon={busy ? <LoaderCircle className="size-3.5 animate-spin" /> : undefined} onClick={() => (url ? openExternal(url) : void signInSend(target.name))}>
+    <PanelButton variant={primary ? 'primary' : 'secondary'} data-send-signin="" aria-busy={busy || undefined} disabled={busy} icon={busy ? <LoaderCircle className="size-3.5 animate-spin" /> : undefined} onClick={() => (url ? openExternal(url) : void signInSend(target.name))}>
       {t(url || target.signIn?.state === 'expired' ? 'sendSignInAgain' : 'signIn')}
-    </Button>
+    </PanelButton>
   );
 }
 
@@ -174,7 +170,7 @@ function SignIn({ target, primary }: { target: SendTargetView; primary?: boolean
 function SignInWaits({ target }: { target: SendTargetView }) {
   const url = useShell((state) => state.send.signIns[target.name]);
   return (
-    <p role="status" className="m-0 mt-2 text-xs text-fg-muted empty:hidden">
+    <p role="status" className="m-0 mt-2 text-note text-fg-muted empty:hidden">
       {url ? t('sendSignInWaiting') : ''}
     </p>
   );
@@ -191,12 +187,12 @@ function Blocked({ target, title, words, signIn, error }: { target: SendTargetVi
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
           {signIn ? <SignIn target={target} primary /> : null}
-          <Button size="lg" variant={signIn ? 'secondary' : 'primary'} data-send-settings="" onClick={() => openSendSettings()}>
+          <PanelButton variant={signIn ? 'secondary' : 'primary'} data-send-settings="" onClick={() => openSendSettings()}>
             {t('sendOutSettings')}
-          </Button>
+          </PanelButton>
         </div>
         <SignInWaits target={target} />
-        {signIn && !waits && sendCallbackOf(target) ? <p className="m-0 mt-2 text-xs text-fg-muted">{t('sendOutCallback')}</p> : null}
+        {signIn && !waits && sendCallbackOf(target) ? <p className="m-0 mt-2 text-note text-fg-muted">{t('sendOutCallback')}</p> : null}
       </div>
       {error ? <Failure error={error} target={target} title={title} remedies={false} /> : null}
     </div>
@@ -213,15 +209,14 @@ function CopyIp({ ip }: { ip: string }) {
     return () => clearTimeout(timer);
   }, [copied]);
   return (
-    <Button
-      size="lg"
+    <PanelButton
       variant="primary"
       data-send-ip={ip}
       icon={copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
       onClick={() => void copyText(ip).then(setCopied)}
     >
       {copied ? t('copied') : t('sendOutCopyIp', { ip })}
-    </Button>
+    </PanelButton>
   );
 }
 
@@ -240,29 +235,29 @@ function Failure({ error, target, title, remedies = true }: { error: SendError; 
         return <SignIn key={remedy} target={target} primary={first} />;
       case 'settings':
         return (
-          <Button key={remedy} size="lg" variant={variant} data-send-settings="" onClick={() => openSendSettings()}>
+          <PanelButton key={remedy} variant={variant} data-send-settings="" onClick={() => openSendSettings()}>
             {t('sendOutSettings')}
-          </Button>
+          </PanelButton>
         );
       case 'ip':
         return <CopyIp key={remedy} ip={error.data?.ip ?? ''} />;
       case 'force':
         return (
-          <Button key={remedy} size="lg" variant={variant} data-send-force="" onClick={() => void startSend(name, { force: true })}>
+          <PanelButton key={remedy} variant={variant} data-send-force="" onClick={() => void startSend(name, { force: true })}>
             {t('sendOutForce')}
-          </Button>
+          </PanelButton>
         );
       case 'new':
         return (
-          <Button key={remedy} size="lg" variant={variant} data-send-new="" onClick={() => sendAsNew(name)}>
+          <PanelButton key={remedy} variant={variant} data-send-new="" onClick={() => sendAsNew(name)}>
             {t('sendOutNew')}
-          </Button>
+          </PanelButton>
         );
       case 'look':
         return (
-          <Button key={remedy} size="lg" variant={variant} data-send-look={there} icon={<ExternalLink className="size-3.5" />} onClick={() => openExternal(there)}>
+          <PanelButton key={remedy} variant={variant} data-send-look={there} icon={<ExternalLink className="size-3.5" />} onClick={() => openExternal(there)}>
             {t('sendOutLook')}
-          </Button>
+          </PanelButton>
         );
     }
   };
@@ -279,8 +274,8 @@ function Failure({ error, target, title, remedies = true }: { error: SendError; 
         <TriangleAlert className="mt-0.5 size-4 shrink-0 text-danger" />
         <span className="min-w-0 break-words">{sendText(sendErrorWords(error, about), t)}</span>
       </p>
-      {error.code === 'ip_not_allowed' ? <p className="m-0 mt-1.5 text-xs text-fg-muted">{t(sendIpWhere(provider))}</p> : null}
-      {detail ? <p className="m-0 mt-1.5 break-words text-xs text-fg-muted">{detail}</p> : null}
+      {error.code === 'ip_not_allowed' ? <p className="m-0 mt-1.5 text-note text-fg-muted">{t(sendIpWhere(provider))}</p> : null}
+      {detail ? <p className="m-0 mt-1.5 break-words text-note text-fg-muted">{detail}</p> : null}
       {helps.length ? <div className="mt-2.5 flex flex-wrap gap-2">{helps.map((remedy, index) => button(remedy, index === 0))}</div> : null}
       {helps.includes('signin') ? <SignInWaits target={target} /> : null}
     </div>
@@ -297,23 +292,23 @@ function Row({ id, label, count, max, hint, error, children }: { id: string; lab
   return (
     <div className="mt-3.5">
       <div className="mb-1.5 flex items-baseline justify-between gap-3">
-        <label htmlFor={id} className="min-w-0 break-words text-[13px] font-medium">
+        <label htmlFor={id} className="min-w-0 break-words text-note font-medium">
           {label}
         </label>
         {counts ? (
-          <span id={`${id}-count`} className={cn('shrink-0 text-xs tabular-nums', long ? 'text-danger' : 'text-fg-muted')}>
+          <span id={`${id}-count`} className={cn('shrink-0 text-note tabular-nums', long ? 'text-danger' : 'text-fg-muted')}>
             {t(long ? 'sendOutCountLong' : 'sendOutCount', { count, max })}
           </span>
         ) : null}
       </div>
       {children}
       {error ? (
-        <div id={`${id}-error`} role="alert" className="mt-1.5 text-xs text-danger">
+        <div id={`${id}-error`} role="alert" className="mt-1.5 text-note text-danger">
           {error}
         </div>
       ) : null}
       {hint ? (
-        <div id={`${id}-hint`} className="mt-1.5 text-xs text-fg-muted">
+        <div id={`${id}-hint`} className="mt-1.5 text-note text-fg-muted">
           {hint}
         </div>
       ) : null}
@@ -325,7 +320,7 @@ function Row({ id, label, count, max, hint, error, children }: { id: string; lab
 const describedBy = (id: string, { error, hint, long }: { error?: string | undefined; hint?: string | undefined; long?: boolean }): string | undefined =>
   [error && `${id}-error`, hint && `${id}-hint`, long && `${id}-count`].filter(Boolean).join(' ') || undefined;
 
-const SELECT_CLASS = 'h-9 w-full min-w-0 rounded-control border border-line bg-surface-2 px-2 text-[13px] text-fg outline-none focus:border-accent';
+const SELECT_CLASS = 'h-7 w-full min-w-0 rounded-control border border-line bg-surface-2 px-2 text-sm! text-fg outline-none focus:border-accent';
 
 function Form({ target, title, error }: { target: SendTargetView; title: string; error: SendError | null }) {
   const send = useShell((state) => state.send);
@@ -383,7 +378,7 @@ function Form({ target, title, error }: { target: SendTargetView; title: string;
               value={form.title}
               aria-invalid={!!titleError || titleLong || undefined}
               aria-describedby={describedBy(`${id}-title`, { error: titleError, long: titleLong })}
-              className={cn('h-9 text-[13px]', (titleError || titleLong) && 'border-danger')}
+              className={cn('h-7 text-sm!', (titleError || titleLong) && 'border-danger')}
               onChange={(event) => change('title', event.target.value)}
             />
           </Row>
@@ -391,7 +386,7 @@ function Form({ target, title, error }: { target: SendTargetView; title: string;
             <Field key={field.name} id={`${id}-${field.name}`} target={target} field={field} form={form} part={part} busy={send.busy[name] === 'upload'} error={wrong(field.name, said(fieldWords(target, field).label))} onChange={(value) => change(field.name, value)} />
           ))}
           <Mode target={target} form={form} part={part} name={`${id}-mode`} onChange={(mode) => change('mode', mode)} />
-          {target.leaves === 'draft' ? <p className="m-0 mt-3.5 text-xs text-fg-muted">{t('sendOutToDrafts')}</p> : null}
+          {target.leaves === 'draft' ? <p className="m-0 mt-3.5 text-note text-fg-muted">{t('sendOutToDrafts')}</p> : null}
         </>
       ) : error ? null : (
         <p role="status" className="m-0 mt-3.5 flex items-center gap-2 text-fg-muted">
@@ -402,16 +397,16 @@ function Form({ target, title, error }: { target: SendTargetView; title: string;
       {error && !at ? <Failure error={error} target={target} title={title} /> : null}
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
         {last?.url ? (
-          <Button size="lg" variant="ghost" className="-ml-3" icon={<ExternalLink className="size-3.5" />} onClick={() => openExternal(last.url ?? '')}>
+          <PanelButton variant="ghost" className="-ml-2.5" icon={<ExternalLink className="size-3.5" />} onClick={() => openExternal(last.url ?? '')}>
             {t('sendOutOpenLast')}
-          </Button>
+          </PanelButton>
         ) : (
           <span />
         )}
         {/* As it is, it would be refused again: the button in the failure is the one to press. */}
-        <Button type="submit" size="lg" variant={error?.code === 'remote_changed' || error?.code === 'previous_gone' ? 'secondary' : 'primary'} data-send-go="" aria-busy={send.busy[name] === 'start' || undefined} disabled={busy || !part} icon={send.busy[name] === 'start' ? <LoaderCircle className="size-3.5 animate-spin" /> : <Send className="size-3.5" />}>
+        <PanelButton type="submit" variant={error?.code === 'remote_changed' || error?.code === 'previous_gone' ? 'secondary' : 'primary'} data-send-go="" aria-busy={send.busy[name] === 'start' || undefined} disabled={busy || !part} icon={send.busy[name] === 'start' ? <LoaderCircle className="size-3.5 animate-spin" /> : <Send className="size-3.5" />}>
           {t('sendOutGo')}
-        </Button>
+        </PanelButton>
       </div>
     </form>
   );
@@ -430,11 +425,11 @@ function Field({ id, target, field, form, part, busy, error, onChange }: { id: s
           <SwitchInput checked={value === true} aria-label={label} onChange={onChange} />
         </label>
         {error ? (
-          <div role="alert" className="text-xs text-danger">
+          <div role="alert" className="text-note text-danger">
             {error}
           </div>
         ) : null}
-        {hint ? <div className="text-xs text-fg-muted">{hint}</div> : null}
+        {hint ? <div className="text-note text-fg-muted">{hint}</div> : null}
       </div>
     );
   }
@@ -469,7 +464,7 @@ function Field({ id, target, field, form, part, busy, error, onChange }: { id: s
       {field.type === 'textarea' ? (
         <TextArea {...shared} rows={3} autosize className={cn('max-h-40', (error || long) && 'border-danger')} onChange={(event) => onChange(event.target.value)} />
       ) : (
-        <TextInput {...shared} autoComplete="off" className={cn('h-9 text-[13px]', (error || long) && 'border-danger')} onChange={(event) => onChange(event.target.value)} />
+        <TextInput {...shared} autoComplete="off" className={cn('h-7 text-sm!', (error || long) && 'border-danger')} onChange={(event) => onChange(event.target.value)} />
       )}
     </Row>
   );
@@ -491,7 +486,7 @@ function PictureField({ id, name, field, label, hint, none, value, part, busy, e
   ];
   return (
     <div className="mt-3.5">
-      <div id={`${id}-label`} className="mb-1.5 text-[13px] font-medium">
+      <div id={`${id}-label`} className="mb-1.5 text-note font-medium">
         {label}
       </div>
       <div role="radiogroup" aria-labelledby={`${id}-label`} aria-invalid={!!wrong || undefined} aria-describedby={describedBy(id, { error: wrong, hint })} className="-m-1 grid max-h-[212px] grid-cols-3 gap-2 overflow-y-auto p-1 sm:grid-cols-4">
@@ -499,7 +494,7 @@ function PictureField({ id, name, field, label, hint, none, value, part, busy, e
           <label
             key={tile.ref || 'none'}
             title={tile.label}
-            className="relative flex h-[60px] cursor-pointer items-center justify-center overflow-hidden rounded-lg border border-line bg-surface-2 text-center text-xs text-fg-muted has-[:checked]:border-accent has-[:checked]:ring-1 has-[:checked]:ring-accent has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-1 has-[:focus-visible]:outline-accent"
+            className="relative flex h-[60px] cursor-pointer items-center justify-center overflow-hidden rounded-lg border border-line bg-surface-2 text-center text-note text-fg-muted has-[:checked]:border-accent has-[:checked]:ring-1 has-[:checked]:ring-accent has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-1 has-[:focus-visible]:outline-accent"
           >
             <input type="radio" name={id} value={tile.ref} checked={value === tile.ref} aria-label={tile.label} data-send-field={value === tile.ref ? field.name : undefined} data-send-picture={tile.ref} className="absolute inset-0 m-0 cursor-pointer opacity-0" onChange={() => onChange(tile.ref)} />
             {tile.src ? <img src={tile.src} alt="" loading="lazy" draggable={false} className={cn('pointer-events-none size-full object-cover', !tile.ref && 'opacity-35')} /> : null}
@@ -527,17 +522,17 @@ function PictureField({ id, name, field, label, hint, none, value, part, busy, e
             void uploadSendPicture(name, field.name, picked).then((message) => setProblem(message ?? ''));
           }}
         />
-        <Button size="lg" variant="soft" aria-busy={busy || undefined} disabled={busy} icon={busy ? <LoaderCircle className="size-3.5 animate-spin" /> : <ImagePlus className="size-3.5" />} onClick={() => file.current?.click()}>
+        <PanelButton variant="soft" aria-busy={busy || undefined} disabled={busy} icon={busy ? <LoaderCircle className="size-3.5 animate-spin" /> : <ImagePlus className="size-3.5" />} onClick={() => file.current?.click()}>
           {t(busy ? 'sendOutCoverUploading' : 'sendOutCoverUpload')}
-        </Button>
+        </PanelButton>
       </div>
       {wrong ? (
-        <div id={`${id}-error`} role="alert" className="mt-1.5 text-xs text-danger">
+        <div id={`${id}-error`} role="alert" className="mt-1.5 text-note text-danger">
           {wrong}
         </div>
       ) : null}
       {hint || (field.name === 'cover' && !pictures.length) ? (
-        <div id={`${id}-hint`} className="mt-1.5 text-xs text-fg-muted">
+        <div id={`${id}-hint`} className="mt-1.5 text-note text-fg-muted">
           {hint ?? t('sendOutCoverEmpty')}
         </div>
       ) : null}
@@ -548,14 +543,14 @@ function PictureField({ id, name, field, label, hint, none, value, part, busy, e
 /** Sent there before: the last one again, or a new one. A service that always makes a new one says so. */
 function Mode({ target, form, part, name, onChange }: { target: SendTargetView; form: SendForm; part: SendPart; name: string; onChange: (mode: SendForm['mode']) => void }) {
   const last = part.last[target.name];
-  if (!canUpdate(target, part)) return target.provider !== undefined && target.update !== 'replace' ? <p className="m-0 mt-3.5 text-xs text-fg-muted">{t('sendOutAlwaysNew')}</p> : null;
+  if (!canUpdate(target, part)) return target.provider !== undefined && target.update !== 'replace' ? <p className="m-0 mt-3.5 text-note text-fg-muted">{t('sendOutAlwaysNew')}</p> : null;
   const choices = [
     { mode: 'update' as const, label: t('sendOutUpdate'), hint: t('sendOutUpdateHint', { when: ago(last?.at) }) },
     { mode: 'new' as const, label: t('sendOutNew'), hint: t('sendOutNewHint') },
   ];
   return (
     <div role="radiogroup" aria-labelledby={`${name}-label`} className="mt-3.5">
-      <div id={`${name}-label`} className="mb-1.5 text-[13px] font-medium">
+      <div id={`${name}-label`} className="mb-1.5 text-note font-medium">
         {t('sendOutMode')}
       </div>
       <div className="-mx-2">
@@ -564,7 +559,7 @@ function Mode({ target, form, part, name, onChange }: { target: SendTargetView; 
             <input type="radio" name={name} value={mode} checked={form.mode === mode} aria-describedby={`${name}-${mode}`} className="mt-[3px] size-3.5 shrink-0 accent-accent" onChange={() => onChange(mode)} />
             <span className="flex min-w-0 flex-1 flex-col">
               <span>{label}</span>
-              <span id={`${name}-${mode}`} className="text-xs text-fg-muted">
+              <span id={`${name}-${mode}`} className="text-note text-fg-muted">
                 {hint}
               </span>
             </span>
@@ -585,7 +580,7 @@ function Progress({ run, busy }: { run: SendRun; busy: boolean }) {
       <div className="flex items-center gap-2.5">
         <LoaderCircle className="size-4 shrink-0 animate-spin text-fg-muted" />
         <span className="min-w-0 flex-1 break-words">{step}</span>
-        {share === null ? null : <span className="shrink-0 text-xs tabular-nums text-fg-muted">{t('sendOutStepCount', { done: run.done ?? 0, total: run.total ?? 0 })}</span>}
+        {share === null ? null : <span className="shrink-0 text-note tabular-nums text-fg-muted">{t('sendOutStepCount', { done: run.done ?? 0, total: run.total ?? 0 })}</span>}
       </div>
       <div
         role="progressbar"
@@ -597,11 +592,11 @@ function Progress({ run, busy }: { run: SendRun; busy: boolean }) {
       >
         <div className={cn('h-full rounded-full bg-accent transition-[width]', share === null && 'w-1/3 animate-pulse')} style={share === null ? undefined : { width: `${share * 100}%` }} />
       </div>
-      <p className="m-0 mt-3 text-xs text-fg-muted">{t('sendOutGoesOn')}</p>
+      <p className="m-0 mt-3 text-note text-fg-muted">{t('sendOutGoesOn')}</p>
       <div className="mt-3">
-        <Button size="lg" data-send-cancel="" disabled={busy} aria-busy={busy || undefined} onClick={() => void cancelSend(run.to)}>
+        <PanelButton data-send-cancel="" disabled={busy} aria-busy={busy || undefined} onClick={() => void cancelSend(run.to)}>
           {t(busy ? 'sendOutCancelling' : 'sendOutCancel')}
-        </Button>
+        </PanelButton>
       </div>
     </div>
   );
@@ -619,18 +614,18 @@ function Result({ run, target, title }: { run: SendRun; target: SendTargetView; 
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
           {link ? (
-            <Button size="lg" variant="primary" data-send-open={link} icon={<ExternalLink className="size-3.5" />} onClick={() => openExternal(link)}>
+            <PanelButton variant="primary" data-send-open={link} icon={<ExternalLink className="size-3.5" />} onClick={() => openExternal(link)}>
               {t(run.result?.state === 'draft' || target.leaves === 'draft' ? 'sendOutOpenDrafts' : 'sendOutOpen')}
-            </Button>
+            </PanelButton>
           ) : null}
-          <Button size="lg" data-send-again="" onClick={() => useShell.getState().updateSend((state) => ({ ...state, putAway: { ...state.putAway, [target.name]: run.id } }))}>
+          <PanelButton data-send-again="" onClick={() => useShell.getState().updateSend((state) => ({ ...state, putAway: { ...state.putAway, [target.name]: run.id } }))}>
             {t('sendOutAgain')}
-          </Button>
+          </PanelButton>
         </div>
       </div>
       {groups.map((group) => (
         <div key={group.code} data-send-notes={group.code} className="mt-3.5">
-          <h3 className="m-0 mb-1 text-[13px] font-medium">{t(group.title)}</h3>
+          <h3 className="m-0 mb-1 text-note font-medium">{t(group.title)}</h3>
           <ul className="m-0 list-disc pl-5 text-fg-muted">
             {group.lines.map((line) => {
               const what = said(line.what);

@@ -71,8 +71,8 @@ export function LinkCopy({ plan, which, copy, places, send, address, open, netwo
       {scannable && showQr ? (
         <div data-share-qr={role} className="mt-2 flex flex-col items-start gap-1.5">
           <QrCode text={invitationAddress(role!, plan.url!, preview ?? (places ? undefined : ''))} label={t('qrFor', { role: t(LINK_TITLE[role!]) })} />
-          <div className="text-xs text-fg-muted">{t(site ? 'scanOnSite' : 'scanOnNetwork')}</div>
-          {preview ? <div data-share-qr-preview="" className="text-xs text-fg-muted">{t('qrPreview')}</div> : null}
+          <div className="text-note text-fg-muted">{t(site ? 'scanOnSite' : 'scanOnNetwork')}</div>
+          {preview ? <div data-share-qr-preview="" className="text-note text-fg-muted">{t('qrPreview')}</div> : null}
         </div>
       ) : null}
     </CopyFooter>

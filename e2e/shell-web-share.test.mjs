@@ -324,25 +324,29 @@ describe('sharing an artifact from the Share panel’s site cards', { skip: skip
       };
     })()`);
     for (const [name, value] of Object.entries(layout)) assert.ok(Math.abs(value) < 1, `${name}: ${JSON.stringify(layout)}`);
-    // Sign in is a pill with the same grey fill as the rows' icons, not a transparent button; Copy link is the card's
-    // primary button, in the accent colour.
+    // Sign in is a pill with a grey fill, not a transparent button, and the rows' icons have a disc behind them; Copy
+    // link is the card's primary button, in the accent colour.
     const fills = await page.evaluate(`(() => {
       const fill = selector => getComputedStyle(document.querySelector(selector)).backgroundColor;
-      const probe = document.createElement('span');
-      probe.className = 'bg-accent';
-      document.body.append(probe);
-      const accent = getComputedStyle(probe).backgroundColor;
-      probe.remove();
+      const token = name => {
+        const probe = document.createElement('span');
+        probe.className = name;
+        document.body.append(probe);
+        const color = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return color;
+      };
       return {
         icon: fill('${inCard('local', '[data-share-block="access"] .rounded-full')}'),
         signIn: fill('${inCard('official', '[data-share-signin="official"]')}'),
         copy: fill('${inCard('local', '[data-share-copy-button] button')}'),
-        accent,
+        grey: token('bg-hover'),
+        accent: token('bg-accent'),
       };
     })()`);
     assert.notEqual(fills.icon, 'rgba(0, 0, 0, 0)', JSON.stringify(fills));
-    assert.notEqual(fills.accent, 'rgba(0, 0, 0, 0)', JSON.stringify(fills));
-    assert.deepEqual({ signIn: fills.signIn, copy: fills.copy }, { signIn: fills.icon, copy: fills.accent });
+    for (const name of ['grey', 'accent']) assert.notEqual(fills[name], 'rgba(0, 0, 0, 0)', JSON.stringify(fills));
+    assert.deepEqual({ signIn: fills.signIn, copy: fills.copy }, { signIn: fills.grey, copy: fills.accent });
     await shots(page, 'cards-nothing-shared.png');
   });
 
@@ -584,8 +588,8 @@ describe('sharing an artifact from the Share panel’s site cards', { skip: skip
     const page = ctx.page;
     const url = await addressOf(page, 'official');
     // The panel closes, then the title menu's Delete, with the real mouse.
-    await page.evaluate(`document.querySelector('header button[aria-label="Share"]').click()`);
-    assert.ok(await page.waitFor(`!document.querySelector('[data-share-targets]')`, 4000));
+    await page.press('Escape');
+    assert.ok(await page.waitFor(`!document.querySelector('[data-share-pop]')`, 4000));
     const centre = sel => page.evaluate(`(() => { const r = (${sel}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
     const [x, y] = await centre(`document.querySelector('header [aria-label="Artifact options"]')`);
     await page.click(x, y);

@@ -310,7 +310,7 @@ describe('cloud host in Chrome', { skip: skip() }, () => {
     assert.notEqual(links.editor.url, links.viewer.url);
 
     // 3. The gear: the settings page with the two switches and no Copy link; a change is kept by the site; Back returns
-    //    to the Share tab, and so does Escape, the panel still open.
+    //    to the first page; Escape closes the dialog.
     assert.ok(await page.waitFor(GEAR, 5000), 'the owner has no settings gear');
     await openSettings(page);
     assert.deepEqual(await page.evaluate(`[...${SETTINGS}.querySelectorAll('[data-share-setting]')].map(e => e.dataset.shareSetting)`), ['viewersCanExport', 'editorsCanAskAgent']);
@@ -325,9 +325,7 @@ describe('cloud host in Chrome', { skip: skip() }, () => {
     await setSetting(page, 'viewersCanExport', exportOn);
     assert.ok(await until(async () => (await shareView()).cloud.settings.viewersCanExport === exportOn, 10000), 'the site did not keep the setting turned back');
     await page.press('Escape');
-    assert.ok(await page.waitFor(`!${SETTINGS} && !!${FOOTER}`, 5000), 'Escape on the settings page did not return to the Share tab');
-    await page.press('Escape');
-    assert.ok(await page.waitFor("!document.querySelector('[data-share-pop]')", 5000), 'Escape on the Share tab did not close the panel');
+    assert.ok(await page.waitFor("!document.querySelector('[data-share-pop]')", 5000), 'Escape on the settings page did not close the dialog');
     assert.deepEqual(page.problems, []);
     await page.close();
   });

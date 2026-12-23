@@ -360,7 +360,7 @@ test('a new title is a change: Update now sends it; automatic updates send it al
   assert.equal(share!.title, 'Quarterly plan', 'the title sent is kept with the share');
   const contents = (): number => r.fake.requests.filter((q) => q.method === 'POST' && /\/contents$/.test(q.path)).length;
   const patches = (): number => r.fake.requests.filter((q) => q.method === 'PATCH' && q.path === `/api/v1/shares/${share!.id}`).length;
-  // Renamed (Edit details), automatic updates off: the web copy is behind, and Update now sends the title.
+  // Renamed, automatic updates off: the web copy is behind, and Update now sends the title.
   store.update(id, { title: 'Quarterly plan, v2' });
   r.hub.recordChanged(store.require(id));
   assert.equal(r.hub.status(id).behind, true);

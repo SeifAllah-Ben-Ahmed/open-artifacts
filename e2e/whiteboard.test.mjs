@@ -8972,31 +8972,25 @@ describe('whiteboard', { skip: skipFor('whiteboard') }, () => {
       } finally { await p.close(); }
     });
 
-    it('moves the Shell\'s toasts beside the Share panel while it is open, and to the corner under a dialog', { timeout: 60000 }, async () => {
+    it('puts the Shell\'s toasts back in the corner under a dialog', { timeout: 60000 }, async () => {
       const p = await open(board, ready);
       try {
         assert.ok(await until(async () => (await shellToasts(p))?.placed, 10000), 'the board never said where the Shell\'s toasts go');
         const bar = await onBoard(p, '.wb-pill');
         const column = async () => (await shellToasts(p)).box;
         await clickOn(p, `[...document.querySelectorAll('header button')].find(b => b.textContent.trim().startsWith('Share'))`, 'Share');
-        assert.ok(await p.waitFor(`document.querySelector('[data-share-pop]')`, 5000), 'the Share panel did not open');
-        const panel = await p.evaluate(`(r => ({ left: Math.round(r.left), top: Math.round(r.top), right: Math.round(r.right), bottom: Math.round(r.bottom) }))(document.querySelector('[data-share-pop]').getBoundingClientRect())`);
-        let box;
-        assert.ok(await until(async () => {
-          box = await column();
-          return near(box.right, panel.left - 16) && box.width === 360;
-        }, 3000), `the Shell's toasts at ${JSON.stringify(box)} are not beside the Share panel at ${JSON.stringify(panel)}`);
-        assert.ok(near(box.top, bar.bottom + 12), 'beside the panel, the toasts keep their top');
+        assert.ok(await p.waitFor(`document.querySelector('[data-share-pop]')`, 5000), 'the Share dialog did not open');
+        assert.ok(await until(async () => (await shellToasts(p)).placed === false, 3000), 'the Shell\'s toasts stayed in the board\'s column under the Share dialog');
         await p.press('Escape');
-        assert.ok(await p.waitFor(`!document.querySelector('[data-share-pop]')`, 5000), 'the Share panel did not close');
-        assert.ok(await until(async () => near((await column()).right, bar.right), 3000), `the Shell's toasts stay at ${JSON.stringify(await column())} once the panel closed`);
+        assert.ok(await p.waitFor(`!document.querySelector('[data-share-pop]')`, 5000), 'the Share dialog did not close');
+        assert.ok(await until(async () => (await shellToasts(p)).placed && near((await column()).right, bar.right), 3000), `the Shell's toasts stay at ${JSON.stringify(await column())} once the dialog closed`);
 
         // A dialog of the Shell's over the board (Delete asks first): its toasts go back to the corner until it closes.
         await clickOn(p, `document.querySelector('header [aria-label="Artifact options"]')`, 'the artifact options');
         const remove = `[...document.querySelectorAll('[role=menuitem]')].find(e => e.textContent.trim() === 'Delete')`;
         assert.ok(await until(() => p.evaluate(`!!${remove}`), 5000), 'no Delete in the artifact options');
         await clickOn(p, remove, 'Delete');
-        assert.ok(await p.waitFor(`[...document.querySelectorAll('[role=dialog]')].some(d => !d.hasAttribute('data-share-pop'))`, 5000), 'Delete asked nothing');
+        assert.ok(await p.waitFor(`[...document.querySelectorAll('[role=dialog]')].length > 0`, 5000), 'Delete asked nothing');
         assert.ok(await until(async () => (await shellToasts(p)).placed === false, 3000), 'the Shell\'s toasts stayed in the board\'s column under the dialog');
         await p.press('Escape');
         assert.ok(await until(async () => (await shellToasts(p)).placed && near((await column()).right, bar.right), 3000), 'the Shell\'s toasts did not come back to the board\'s column');
