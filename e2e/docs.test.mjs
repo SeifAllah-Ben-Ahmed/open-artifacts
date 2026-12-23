@@ -1416,6 +1416,54 @@ describe(`${TYPE} in Chrome: wide tables and folded sections`, { skip: skip() ||
     }
   });
 
+  // 2026-12-22: a click on a tab's chip only selected it, so the chip led nowhere.
+  it('a click on a tab’s chip goes to that tab, and so does Alt-Enter on a selected one, however its ref is written', T, async () => {
+    const root = path.join(tmpDir('docs-tab-chip'), 'guide');
+    const source = path.join(tmpDir('docs-tab-chip-src'), 'guide.md');
+    fs.writeFileSync(source, '# Summary\n\nRead the next part.\n');
+    const first = (await ctx.cli.json(['create', root, '--markdown', source, '--name', 'Guide'])).lids.f;
+    const second = (await ctx.cli.json(['batch', root, JSON.stringify({ batch: [{ $lid: 'notes', verb: 'create', object: 'file', payload: { name: 'Notes' } }, { verb: 'create', object: 'node', payload: { parent: { object: 'file', id: '$lid:notes' }, markdown: 'The notes tab.' } }] })])).lids.notes;
+    // As the editor writes a tab's chip (the bare id) and as an agent writes it (file/<id>).
+    await ctx.cli.json(['update', root, JSON.stringify({ tab: first, ops: [{ op: 'insert', target: { kind: 'find', text: 'next part.' }, side: 'after', source: { markdown: ' <?oa block bare?> and <?oa block path?>', blocks: { bare: { type: 'mention', ref: second }, path: { type: 'mention', ref: `file/${second}` } } } }] })]);
+    const { url } = await ctx.cli.json(['open', root, '--json']);
+    const browser = await launch();
+    const frame = `document.querySelector('iframe[name="open-artifacts-shell"]')?.contentDocument`;
+    const chip = index => `document.querySelectorAll('.doc-text .doc-mention-tab')[${index}]`;
+    const shows = words => `${frame}?.querySelector('.doc-text')?.innerText.includes(${JSON.stringify(words)})`;
+    try {
+      const page = await browser.load(url, { ready: textIn('Read the next part.'), ignore: [/\/favicon\.ico$/] });
+      assert.ok(await page.waitFor(`${frame}?.querySelectorAll('.doc-text .doc-mention-tab').length === 2`, 10000), 'two tab chips are drawn');
+      const back = async () => {
+        await page.evaluate(`document.querySelector('iframe[name="open-artifacts-shell"]').contentWindow.location.hash = '#${first}'`);
+        assert.ok(await page.waitFor(shows('Read the next part.'), 5000), 'back on the first tab');
+      };
+      for (const index of [0, 1]) {
+        await clickInEditor(page, chip(index));
+        assert.ok(await page.waitFor(shows('The notes tab.'), 5000), `a click on chip ${index} did not open its tab`);
+        await back();
+      }
+      // From the keyboard: an arrow onto the chip selects it as a whole, then Alt-Enter.
+      for (const index of [0, 1]) {
+        await page.evaluate(`(() => {
+          const doc = ${frame};
+          const range = doc.createRange();
+          range.setStartBefore(doc.querySelectorAll('.doc-text .doc-mention-tab')[${index}]);
+          doc.querySelector('.doc-text').focus();
+          doc.getSelection().removeAllRanges();
+          doc.getSelection().addRange(range);
+        })()`);
+        await new Promise(resolve => setTimeout(resolve, 300));
+        await page.press('ArrowRight');
+        assert.ok(await page.waitFor(`!!${frame}.querySelector('.doc-mention-tab.doc-selected')`, 5000), `chip ${index} is not selected`);
+        await page.press('Enter', { alt: true });
+        assert.ok(await page.waitFor(shows('The notes tab.'), 5000), `Alt-Enter on chip ${index} did not open its tab`);
+        await back();
+      }
+    } finally {
+      await browser.close();
+    }
+  });
+
   it('a right-click on a chip offers Copy, Duplicate and Delete chip; a chip only a suggestion adds is not duplicated; a chip gone while its menu was open is left alone', T, async () => {
     const root = path.join(tmpDir('docs-chip-menu'), 'chips');
     const source = path.join(tmpDir('docs-chip-menu-src'), 'chips.md');
