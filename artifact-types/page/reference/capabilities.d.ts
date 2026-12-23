@@ -118,17 +118,20 @@ export interface Downloads {
 }
 
 /**
- * `granted`, `denied`, `prompt` (a `sample` call, or a first call to an `mcp:<server>`, would ask first), or a browser
- * permission's own state.
+ * `granted`, `denied`, `prompt` (a `sample` call, a first call to an `mcp:<server>`, or a declared device such as
+ * `camera` would ask first), `unavailable`, or a browser permission's own state.
  */
 export type PermissionState = 'granted' | 'denied' | 'prompt' | 'unavailable';
 
 export interface Permissions {
   state(): Promise<Record<string, PermissionState>>;
   state(name: string): Promise<PermissionState>;
-  /** `request('sample')` opens the person's consent dialog (no model call); a bare `request()` asks nothing. */
+  /**
+   * `request('sample')` opens the person's consent dialog (no model call); declared devices are asked about in one
+   * dialog. A bare `request()` asks about every declared device.
+   */
   request(names?: string | string[]): Promise<Record<string, PermissionState>>;
-  /** Opens the AI models panel for a page that declares `sample`; otherwise does nothing. */
+  /** Opens the Permissions panel for a page that declares a device, else the AI models panel for one that declares `sample`. */
   manage(): Promise<void>;
 }
 

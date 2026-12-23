@@ -1501,6 +1501,12 @@ line has them). `lib/fake-agent-bin.mjs` runs it as a program and appends its ar
 - A sign-up form that ends with the field-keeping script, read as written from `artifact-types/page/SKILL.md`: a name and notes typed with the real keys, a size chosen, the checkbox clicked and a password typed, then a press on a button. After the agent rewrites the page, every field is back but the password, which stays empty. Without the script all of them were lost: only a focused draft came back.
 - A page's `#name` view follows into the Shell's address and back, and a link with it opens that view.
 
+**A page's devices** (`page-devices.test.mjs`, Chrome only, with a fake camera and microphone and Chrome's own prompt granted)
+
+- The page's frame has no camera until the person allows it: a click on the page's button asks in the Shell, Allow loads the page again with the camera and nothing else, and it works.
+- "Decline" is remembered and the page is not asked about again; decisions outlast a reload of the tab.
+- The Permissions panel takes the camera back at once, lifts a decline and gives location, motion sensors and MIDI: each reaches the page through both frames. Screen capture is only checked in the frame's policy, never opened.
+
 **Kinds of page** (`page-kinds.test.mjs`, Chrome only)
 
 - A daemon in the test's process makes six pages the way an agent does (`Artifact` publish with the capabilities each declares, then the files from `fixtures/page-kinds/`), each opened in the Shell.

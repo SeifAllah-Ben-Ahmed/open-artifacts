@@ -42,7 +42,7 @@ import type { MenuType } from './menu.ts';
 import { createHarness, readDaemon, runtimeInfo } from '@openartifactsai/harness-kit';
 import { thumbnailStamp } from '@openartifactsai/library-page/library';
 import { LIBRARY_ROUTES } from '@openartifactsai/protocol';
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, session, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, session, shell, systemPreferences } from 'electron';
 import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -53,6 +53,7 @@ import { updatesWithApp } from './app-update.ts';
 import { desktopChangelog, releaseNotesSources } from './changelog.ts';
 import { daemonHostGone, daemonHostLive } from './daemon-host.ts';
 import { desktopPage, rendererUrl } from './development.ts';
+import { DeviceGate } from './devices.ts';
 import { Downloads, downloadsFolder } from './downloads.ts';
 import { libraryDefaultFolder, newArtifactFolder } from './folders.ts';
 import { TabHistory, folderOfEntry, homeEntry, tabOfEntry } from './history.ts';
@@ -569,6 +570,12 @@ async function start() {
     window,
     harness,
     allowlist,
+    devices: new DeviceGate({
+      decisions: (id) => library.deviceGrants(id),
+      // macOS asks the first time the app uses the camera or the microphone. A test window asks nothing.
+      ...(process.platform === 'darwin' && !profile.testMode ? { system: (media: 'camera' | 'microphone') => systemPreferences.askForMediaAccess(media) } : {}),
+      log,
+    }),
     topInset: () => BAR_HEIGHT,
     leftInset: () => (settings.get('sidebarCollapsed') ? 0 : SIDEBAR_WIDTH),
     sidebarShown: () => !settings.get('sidebarCollapsed'),

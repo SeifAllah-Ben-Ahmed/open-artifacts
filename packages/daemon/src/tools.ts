@@ -48,6 +48,7 @@ import {
   FRAME_BACKED_CAPABILITIES,
   FRAME_STUBBED_CAPABILITIES,
   FRAME_UNDECLARED_CAPABILITIES,
+  isDeviceCapability,
   typeIdOf,
   typeReferencePath,
   typeUrl,
@@ -699,7 +700,7 @@ export function capabilityNotes(capabilities: Record<string, unknown> | null | u
   const names = Object.keys(declaredCapabilities(capabilities));
   const stubbed = names.filter((n) => FRAME_STUBBED_CAPABILITIES[n]);
   const undeclared = names.filter((n) => FRAME_UNDECLARED_CAPABILITIES.includes(n));
-  const unknown = names.filter((n) => !FRAME_STUBBED_CAPABILITIES[n] && !FRAME_BACKED_CAPABILITIES.includes(n) && !undeclared.includes(n));
+  const unknown = names.filter((n) => !FRAME_STUBBED_CAPABILITIES[n] && !FRAME_BACKED_CAPABILITIES.includes(n) && !isDeviceCapability(n) && !undeclared.includes(n));
   return [
     ...(stubbed.length ? [`${stubbed.join(', ')}: declared, but on this computer ${stubbed.length === 1 ? 'it answers' : 'they answer'} only with an error (${stubbed.map((n) => `${n}: ${FRAME_STUBBED_CAPABILITIES[n]}`).join(', ')}); the page should handle that.`] : []),
     ...(undeclared.length ? [`${undeclared.join(', ')}: needs no declaration; every page has ${undeclared.length === 1 ? 'it' : 'them'} on this computer.`] : []),

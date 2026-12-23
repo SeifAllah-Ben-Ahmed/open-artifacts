@@ -33,7 +33,7 @@ import {
 } from '../src/legacy.ts';
 import { isLink, linkedArtifact, opensOf, SCHEMES } from '../src/links.ts';
 import { artifactIdOf } from '../src/navigation.ts';
-import { infoPlistAdditions } from '../scripts/info-plist.ts';
+import { infoPlistAdditions, USAGE_DESCRIPTIONS } from '../scripts/info-plist.ts';
 import { sha256, writeUpdateFeed } from '../scripts/release.ts';
 
 const roots: string[] = [];
@@ -259,6 +259,7 @@ describe('links of before the rename', () => {
 
   it('a package that declares the scheme declares the old one beside it', () => {
     assert.deepEqual(infoPlistAdditions({ urlScheme: true }), {
+      ...USAGE_DESCRIPTIONS,
       CFBundleURLTypes: [{ CFBundleURLName: 'dev.openartifact.desktop.link', CFBundleURLSchemes: ['open-artifacts', 'open-artifact'], CFBundleTypeRole: 'Viewer' }],
     });
   });

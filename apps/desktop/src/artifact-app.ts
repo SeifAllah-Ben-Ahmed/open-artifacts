@@ -61,7 +61,7 @@ interface ArtifactStartOptions {
  *   Dock and ⌘Tab show it too, or "Open Artifacts", has not been checked (test mode shows no Dock icon).
  */
 import { createHarness, readDaemon, runtimeInfo } from '@openartifactsai/harness-kit';
-import { app, BrowserWindow, dialog, Menu, nativeTheme, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, Menu, nativeTheme, session, shell, systemPreferences } from 'electron';
 import { execFileSync, spawn as spawnChild } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -70,6 +70,7 @@ import { wordsFor } from '../renderer/src/words.ts';
 import { PARTITION, SERVER_PARTITION, unsavedOf } from './artifact-view.ts';
 import { ArtifactWindow } from './artifact-window.ts';
 import { daemonHostGone, daemonHostLive, writeDaemonHost } from './daemon-host.ts';
+import { DeviceGate } from './devices.ts';
 import { Downloads } from './downloads.ts';
 import {
   checkLaunch,
@@ -509,6 +510,12 @@ async function start({ manifest, profile, settings, startLocale, settingsDir, se
       window,
       harness: harness ?? null,
       allowlist,
+      devices: new DeviceGate({
+        decisions: (id) => library.deviceGrants(id),
+        // macOS asks the first time the app uses the camera or the microphone. A test window asks nothing.
+        ...(process.platform === 'darwin' && !profile.testMode ? { system: (media: 'camera' | 'microphone') => systemPreferences.askForMediaAccess(media) } : {}),
+        log,
+      }),
       artifactId: manifest.artifactId,
       harnessName: ARTIFACT_APP_HARNESS,
       external: openExternal,

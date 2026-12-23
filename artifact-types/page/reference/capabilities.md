@@ -365,6 +365,32 @@ Degrade, never break: `use('media')` is `null` for a guest, on a site that makes
 `timestamps` gives no word times, and a transcript source with `segments: false` gives the text as one segment, with no
 times. Line captions up with each clip's start instead.
 
+### `camera`, `microphone`, `speech`, `geolocation`, `motion`, `midi`, `screenshare`: the viewer's devices
+
+Declare what the page uses (`{"camera": true, "microphone": true}`); `{"midi": {"optional": true}}` is declared but never
+asked for. `speech` is speech recognition and goes with the microphone's permission; `motion` is the accelerometer,
+gyroscope and magnetometer. There is no `use()` namespace: write the page with the browser's own calls
+(`getUserMedia`, `getCurrentPosition` and `watchPosition`, `SpeechRecognition`, `devicemotion` and
+`deviceorientation`, `requestMIDIAccess`, `getDisplayMedia`).
+
+The page has a device only after the person allows it, in a dialog that says the page can save what it captures or send
+it to the agent and others.
+
+- The first call asks. **Allow** loads the page again with the device (keep what matters with `hot`), so the person
+  presses your button once more. **Decline** is remembered: calls fail at once, and only the person lifts it, under
+  **Permissions** in the title menu. A dialog closed unanswered is not remembered.
+- Call from a button, or after `await openArtifacts.use('permissions')`: a call made while the page is still loading is
+  refused by the browser without asking.
+- A refused call fails as the browser's own refusal does (`NotAllowedError`, a geolocation error `code: 1`, a speech
+  `error` event `not-allowed`): show what the page offers without the device.
+- `screenshare` has nothing to allow here: the browser asks which screen each time `getDisplayMedia` is called.
+- `unavailable`, with no dialog: in an embed, a card or a picture of the page, a view with nothing around the page to
+  ask the person, and a browser that does not give the device. Someone viewing
+  a shared page without an account is asked at each visit, and only for the camera, microphone, speech and motion.
+- Open Artifacts Desktop gives an artifact on the person's computer the camera, the microphone, the location and MIDI.
+  There a screen share is refused, speech recognition ends with a `network` error and no motion events arrive, even
+  where the state reads `granted`; a page of a site gets no device.
+
 ### `permissions`
 
 Always granted.
@@ -373,10 +399,14 @@ Always granted.
   connector (`mcp:<server>`, see `mcp` above), which the person allows: `state('sample')` is `granted`, `denied` ("Not this page") or `prompt` (a call would ask first), and never
   opens a dialog; `request('sample')` opens the same dialog as a call, without a model call, and resolves
   `{ sample: 'granted' | 'denied' | 'prompt' }` (`prompt` when the dialog was closed, or no window shows the page).
-  `request()` with no names asks nothing. For browser permissions (camera, microphone, …) the browser's own state.
+  A declared device (above) is `granted`, `prompt`, `denied` or `unavailable`; `request(['camera', 'microphone'])` asks
+  about them in one dialog. `request()` with no names asks about every declared device, and about no model. Any other
+  browser permission has the browser's own state.
   `media` is `granted` where it is served: the person is asked by kind, on its first call (see `media` above).
-- `manage()`: for a page that declares `sample`, opens the AI models panel, where the person changes the source or
-  stops allowing the page; otherwise it does nothing.
+- `manage()`: for a page that declares a device, opens the Permissions panel, where the person changes what they allowed
+  (with a button there to the AI models panel when the page also declares `sample`). For a page that declares only
+  `sample`, opens the AI models panel, where the person changes the source or stops allowing the page. Otherwise it does
+  nothing.
 
 ### `hot`: the page across a change of its files
 

@@ -23,7 +23,7 @@
 
 
 
-import type { ChromeAction, ChromeCommand, ChromeExportItem, ChromeFormat, ChromeReport, ChromeWhy, PageToShell, ShellToPage, TranslateStatus } from '@openartifactsai/protocol';
+import type { ChromeAction, ChromeCommand, ChromeExportItem, ChromeFormat, ChromeReport, ChromeWhy, DeviceCapability, DevicePermissionState, DeviceStates, PageToShell, ShellToPage, TranslateStatus } from '@openartifactsai/protocol';
 import type { CapErrorBody, FrameEmbedEvent, FrameEmbedOverlay, FrameEmbedRect, FrameEvent, FrameInit, FrameSession } from '../wire.ts';
 import type { FrameCommentsUi, PageThread } from './comments-ui/main.tsx';
 import type { McpShellHost, McpShellModule } from './mcp-shell.ts';
@@ -306,7 +306,9 @@ type Any = any;
     } catch {
       // keep the old one
     }
-    if (m.reason === 'type') reloadPage(session?.ver ?? ver);
+    if (m.reason !== 'type') return;
+    await syncDevices();
+    reloadPage(session?.ver ?? ver);
   }
 
   function touches(sub: { kind: string; path: string }, docPath: string): boolean {
@@ -367,6 +369,148 @@ type Any = any;
 
   const pageUrl = (v: string): string => `${contentOrigin}/_f/${encodeURIComponent(v)}/${location.hash}`;
 
+  // ---- devices: what the person lets the page use (camera, microphone, location, …) ---------------------------------
+  // The page's frame has a device only when its `allow` says so, and that holds from the next document on. The outer
+  // Shell keeps the person's decisions and asks the questions; this shell tells it what the page declares, gives the
+  // frame what was allowed, and makes a new frame when that changes. With no outer Shell to ask (the page opened on its
+  // own), in an embed, on a view-only card and in a snapshot, the devices are unavailable.
+
+  /** The declared devices this browser can pass on to the page's frame, each with its features. */
+  let devices: NonNullable<FrameSession['devices']> = {};
+  let deviceStates: DeviceStates = {};
+  /** The devices the frame made last has. */
+  let frameDevices: string[] = [];
+  let deviceSeq = 0;
+  const deviceAsks = new Map<string, (states: DeviceStates | null) => void>();
+  let deviceReload: ReturnType<typeof setTimeout> | null = null;
+  /** How long the outer Shell has to say where the devices stand: one that keeps no decisions says nothing. */
+  const DEVICES_ANSWER_MS = 4000;
+
+  /** The declared devices this browser has, and this document may pass on. */
+  function usableDevices(): NonNullable<FrameSession['devices']> {
+    const declared = session?.devices;
+    if (!declared || !outer || embedded || cardRead || session?.snapshot) return {};
+    const policy = (document as Document & { featurePolicy?: { allowsFeature(feature: string): boolean } }).featurePolicy;
+    const allowed = (feature: string): boolean => {
+      try {
+        return policy ? policy.allowsFeature(feature) : true;
+      } catch {
+        return true;
+      }
+    };
+    const nav = navigator as Any;
+    const view = window as Any;
+    const media = typeof nav.mediaDevices?.getUserMedia === 'function';
+    const here: Record<DeviceCapability, boolean> = {
+      camera: media,
+      microphone: media,
+      speech: !!(view.SpeechRecognition ?? view.webkitSpeechRecognition) && allowed('microphone'),
+      screenshare: typeof nav.mediaDevices?.getDisplayMedia === 'function',
+      geolocation: !!nav.geolocation,
+      motion: !!(view.DeviceMotionEvent ?? view.DeviceOrientationEvent),
+      midi: typeof nav.requestMIDIAccess === 'function',
+    };
+    // One feature is enough: not every browser knows each of the motion sensors'.
+    return Object.fromEntries(Object.entries(declared).filter(([name, features]) => here[name as DeviceCapability] && features.some(allowed)));
+  }
+
+  function deviceState(name: string): DevicePermissionState {
+    return Object.hasOwn(devices, name) ? (deviceStates[name as DeviceCapability] ?? 'unavailable') : 'unavailable';
+  }
+
+  /** The frame's `allow` entries for these devices. */
+  function deviceAllow(names: readonly string[]): string {
+    const features = new Set(names.flatMap((name) => devices[name as DeviceCapability] ?? []));
+    return [...features].map((feature) => `; ${feature} *`).join('');
+  }
+
+  /** Asks the outer Shell; null when it does not answer in `waitMs` (a question waits on the person). */
+  function askDevices(op: 'states' | 'request' | 'manage', names: DeviceCapability[], extra: { gesture?: boolean; models?: boolean } = {}, waitMs = 600_000): Promise<DeviceStates | null> {
+    const id = `d${++deviceSeq}`;
+    return new Promise((resolve) => {
+      const done = (states: DeviceStates | null): void => {
+        clearTimeout(timer);
+        deviceAsks.delete(id);
+        resolve(states);
+      };
+      const timer = setTimeout(done, waitMs, null);
+      deviceAsks.set(id, done);
+      toOuter({ openArtifacts: 'devices', id, op, names, ...extra });
+    });
+  }
+
+  /** Tells the outer Shell which devices this version of the page declares, and learns where each stands. */
+  async function syncDevices(): Promise<void> {
+    devices = usableDevices();
+    const names = Object.keys(devices) as DeviceCapability[];
+    if (!names.length) {
+      deviceStates = {};
+      // None now: the Shell forgets what it was told of an earlier version.
+      if (!embedded) toOuter({ openArtifacts: 'devices', id: `d${++deviceSeq}`, op: 'states', names });
+      return;
+    }
+    const states = await askDevices('states', names, {}, DEVICES_ANSWER_MS);
+    if (!states) devices = {};
+    deviceStates = states ?? {};
+  }
+
+  /** Where the devices stand now. The frame is made anew when what it may use changed. */
+  function takeDeviceStates(states: DeviceStates): void {
+    deviceStates = states;
+    if (deviceReload) return;
+    // After the answers now on their way to the page.
+    deviceReload = setTimeout(() => {
+      deviceReload = null;
+      const now = Object.keys(devices).filter((name) => deviceState(name) === 'granted');
+      if (!frame || deviceAllow(now) === deviceAllow(frameDevices)) return;
+      const lost = frameDevices.some((name) => !now.includes(name));
+      // A change of the files still held back goes in with it.
+      reloadPage(deferredVer ?? ver, lost);
+      // A device taken back stops now: the frame that has it does not wait for the next one.
+      if (lost && leaving) {
+        leaving.remove();
+        leaving = null;
+      }
+    }, 0);
+  }
+
+  /** The page's `permissions` calls about devices; false for any other, which goes the usual way. */
+  function answerDevices(m: Any, a: Any, gesture: boolean, reply: (body: { result?: unknown; error?: CapErrorBody }) => void): boolean {
+    const names = Object.keys(devices) as DeviceCapability[];
+    const statesOf = (list: readonly string[]) => Object.fromEntries(list.map((name) => [name, deviceState(name)]));
+    if (m.method === 'state') {
+      if (typeof a.device === 'string') reply({ result: deviceState(a.device) });
+      else if (a.devices === true) reply({ result: statesOf(names) });
+      else return false;
+      return true;
+    }
+    if (m.method === 'request') {
+      const list: unknown = a.devices === null ? names : a.devices;
+      if (!Array.isArray(list) || list.length > 32 || !list.every((name) => typeof name === 'string' && name.length <= 100)) return false;
+      void (async () => {
+        const undecided = (list as string[]).filter((name) => deviceState(name) === 'prompt') as DeviceCapability[];
+        let states: DeviceStates | null = null;
+        if (undecided.length) {
+          toPage({ __frame_cap_ack: true, id: m.id });
+          states = await askDevices('request', undecided, { gesture: gesture && document.visibilityState !== 'hidden' });
+        }
+        reply({ result: Object.fromEntries((list as string[]).map((name) => [name, states && Object.hasOwn(devices, name) ? (states[name as DeviceCapability] ?? 'unavailable') : deviceState(name)])) });
+        if (states) takeDeviceStates(states);
+      })();
+      return true;
+    }
+    // The panel lists what the person decides about: screen capture is not among it.
+    if (m.method === 'manage' && names.some((name) => name !== 'screenshare')) {
+      toPage({ __frame_cap_ack: true, id: m.id });
+      void askDevices('manage', names, { models: !!session?.grants.includes('sample') }).then((states) => {
+        reply(states ? { result: null } : { error: { code: 'unavailable', message: 'The Permissions panel did not open.' } });
+        if (states) takeDeviceStates(states);
+      });
+      return true;
+    }
+    return false;
+  }
+
   /** A frame that loads the page at `v`. */
   function pageFrame(v: string): HTMLIFrameElement {
     const f = document.createElement('iframe');
@@ -374,7 +518,9 @@ type Any = any;
     // `*`, not the default (the src's origin): an artifact id has a '_', and the browser does not delegate a feature to
     // an origin whose host has one, so the page got none of these. The outer page's frame-src keeps this frame on page
     // origins of this server.
-    f.allow = 'clipboard-read *; clipboard-write *; fullscreen *; autoplay *; translator *; language-detector *';
+    // Devices go to it only once the person allowed them (`devices` below), and with the same `*`.
+    frameDevices = Object.keys(devices).filter((name) => deviceState(name) === 'granted');
+    f.allow = 'clipboard-read *; clipboard-write *; fullscreen *; autoplay *; translator *; language-detector *' + deviceAllow(frameDevices);
     f.referrerPolicy = 'origin';
     // A restricted type's page (installed, or a project not trusted yet): no popups and no top navigation. Set before
     // src, so the first document has it.
@@ -569,6 +715,9 @@ type Any = any;
     const s = session!;
     const capabilities: FrameInit['capabilities'] = {};
     for (const c of s.grants) capabilities[c] = { config: s.configs[c] ?? {} };
+    // Which devices the page's frame has, so the page asks the person for the others instead of being refused.
+    const declared = Object.keys(devices).filter((name) => deviceState(name) !== 'unavailable');
+    if (declared.length) capabilities.permissions = { config: { ...s.configs.permissions, devices: { declared, delegated: frameDevices } } };
     return {
       __frame_init: {
         contract: s.contract,
@@ -618,14 +767,15 @@ type Any = any;
     if (frame && ev.source === frame.contentWindow && ev.origin === contentOrigin) {
       pageWin = ev.source as Window;
       takeOver();
-      void fromPage(m);
+      // A click behind the message, where the browser says so (the page sends it with `permissions.request`).
+      void fromPage(m, (ev as MessageEvent & { userActivation?: { isActive: boolean } | null }).userActivation?.isActive === true);
       return;
     }
     if (outer && ev.source === outer && ev.origin === outerOrigin) fromOuter(adoptLegacyEnvelope(m) as ShellToPage);
     else if (outerPending && !session && ev.source === window.parent && ev.origin === askedOuter && outerEarly.length < 50) outerEarly.push(adoptLegacyEnvelope(m));
   });
 
-  async function fromPage(m: Any): Promise<void> {
+  async function fromPage(m: Any, gesture: boolean): Promise<void> {
     if (m.__frame_connect === true) {
       // Each document's runtime connects before it can show an embed: one that connects is a new document (or the
       // same one before its init came), and the embeds of the one before it go.
@@ -641,7 +791,7 @@ type Any = any;
       void refreshThreads();
       return;
     }
-    if (m.__frame_cap === true && typeof m.id === 'string') return answerCap(m);
+    if (m.__frame_cap === true && typeof m.id === 'string') return answerCap(m, gesture);
     if (m.__frame_cap_want === true) return answerWant(m);
     if (m.__frame_hot_state === true) {
       if (typeof m.gen === 'number') captures.get(m.gen)?.('state');
@@ -1107,7 +1257,7 @@ type Any = any;
   }
 
   
-  async function answerCap(m: Any): Promise<void> {
+  async function answerCap(m: Any, gesture: boolean): Promise<void> {
     const reply = (body: { result?: unknown; error?: CapErrorBody }): void => toPage({ __frame_cap_r: true, id: m.id, ...body });
     const capName = m.cap === 'self' ? 'artifact' : String(m.cap);
     const a = Array.isArray(m.args) && m.args[0] && typeof m.args[0] === 'object' ? m.args[0] : {};
@@ -1122,6 +1272,7 @@ type Any = any;
     if (session && !modeClick && !session.grants.includes(capName) && !(capName in session.stubs)) {
       return reply({ error: { code: 'not_granted', message: `${capName}: ${UNDECLARED_MESSAGE}` } });
     }
+    if (capName === 'permissions' && answerDevices(m, a, gesture, reply)) return;
     // A stubbed `sample` goes the usual way below, to its one error.
     if (capName === 'sample' && session?.grants.includes('sample')) return answerSample(m, reply);
     // Connector calls: mcp-shell.ts (a stubbed `mcp` goes the usual way, to its one error).
@@ -2239,6 +2390,8 @@ type Any = any;
       const state = m.state === 'granted' || m.state === 'prompt' || m.state === 'denied' ? m.state : null;
       return permissionAsks.get(String(m.id))?.(state);
     }
+    if (m.openArtifacts === 'devices_r') return deviceAsks.get(String(m.id))?.(m.states);
+    if (m.openArtifacts === 'devices_changed') return takeDeviceStates(m.states);
     if (m.openArtifacts === 'sample_ev') return shellAnswers.get(String(m.id))?.(m.ev);
     if (m.openArtifacts === 'media_ev') return mediaShell?.event(String(m.id), m.ev);
     if (m.openArtifacts === 'translate') return toPage({ __ft_cmd: { action: m.action, target: m.target, engineHost: m.engineHost === true } });
@@ -2805,6 +2958,8 @@ type Any = any;
     gen = session.brokerGen;
     document.title = session.title || 'Artifact';
     comments.count = session.comments?.count || 0;
+    // The frame's `allow` is set as it is made: what the person allowed has to be known first.
+    await syncDevices();
     openStream();
     mountPage();
     // No outer Shell: the views (and their launcher) are there from the start.

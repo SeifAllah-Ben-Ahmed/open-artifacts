@@ -5,10 +5,11 @@
  */
 
 import { create } from 'zustand';
-import type { ArtifactDetail, ArtifactUsageSummary, ArtifactView, ChromeExportItem, ChromeReport, GrantAskEvent, GrantsListResponse, MediaListResponse, ModelsListResponse, SampleUsedEvent, ShareFacts, ShareView, SharesView, ShellBoot, SiteProbe, SiteSignInStart, SyncMode, WebShareAccountView, WebShareFacts, WebShareSignInStart, WebShareStatusView } from '@openartifactsai/protocol';
+import type { ArtifactDetail, ArtifactUsageSummary, ArtifactView, ChromeExportItem, ChromeReport, DeviceCapability, DeviceConsentUnit, GrantAskEvent, GrantsListResponse, MediaListResponse, ModelsListResponse, SampleUsedEvent, ShareFacts, ShareView, SharesView, ShellBoot, SiteProbe, SiteSignInStart, SyncMode, WebShareAccountView, WebShareFacts, WebShareSignInStart, WebShareStatusView } from '@openartifactsai/protocol';
 import type { DataPublishInfo } from '../lib/api.ts';
 import type { CloudInfo, ConnectStart, RemoteInfo } from '../lib/publish.ts';
 import type { FailureAction } from '../lib/share-targets.ts';
+import type { DeviceAnswer, DeviceRow } from './device-permission.ts';
 import { withAsk, withoutAsks } from './grant.ts';
 import { hasExportTab, normalizeReport, type HostInfo, type SentMessage } from './model.ts';
 import { mayExport, roleOf } from '../lib/cloud.ts';
@@ -228,8 +229,31 @@ export interface ShellState {
   usageMedia: MediaListResponse | null;
   /** The AI models panel is open. */
   usagePanelOpen: boolean;
+  /** The devices the page declares that it can be given here (`device-shell.ts`): what Permissions is about. */
+  pageDevices: readonly DeviceCapability[];
+  /** The question about devices waiting on the person, or null. */
+  deviceQuestion: DeviceQuestion | null;
+  /** The Permissions panel while it is open, or null. */
+  devicePanel: DevicePanelView | null;
   /** The notice that the page started using a model without a dialog, while it shows (`usage.ts`). */
   usageNotice: UsageNotice | null;
+}
+
+/** A question about devices, and how the dialog answers it. */
+export interface DeviceQuestion {
+  units: readonly DeviceConsentUnit[];
+  answer(answer: DeviceAnswer): void;
+}
+
+/** What the Permissions panel shows, and what its controls do. */
+export interface DevicePanelView {
+  rows: readonly DeviceRow[];
+  /** A visitor: asked at each visit. */
+  visit: boolean;
+  /** The page also uses AI models: the panel offers that panel. */
+  models: boolean;
+  toggle(unit: DeviceConsentUnit, on: boolean): void;
+  close(): void;
 }
 
 /** Changes to the Shell's state. */
@@ -332,6 +356,9 @@ export const useShell = create<ShellState & ShellActions>()((set, get) => ({
   usageModels: null,
   usageMedia: null,
   usagePanelOpen: false,
+  pageDevices: [],
+  deviceQuestion: null,
+  devicePanel: null,
   usageNotice: null,
 
   setBoot: (given, error = null, canRetry = false) => set((state) => {

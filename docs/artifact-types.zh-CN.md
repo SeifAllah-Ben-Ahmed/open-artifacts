@@ -76,6 +76,7 @@ Open Artifacts 内部有三种存储模式，外加自由页面，了解它们�
    - Agent 用文件工具（或 `Artifact {action: "publish", url, files}`）写 `index.html`，用 `publish` 的 `capabilities` 参数声明能力。
    - 声明 `comments` 后，用户可以点击页面或用 Tab 和 Enter 写评论。自行绘制内容的页面可以为[讨论和草稿](types/page.zh-CN.md#评论在哪里)定位图钉。
    - 给文本框设置稳定的 `id`，便于[实时更新](types/page.zh-CN.md#核心功能)时保留当前输入框里的草稿和选区。
+   - 声明了 `camera`、`microphone` 等设备后，用户允许了页面才能使用（见 [Page](types/page.zh-CN.md#核心功能)）。
 
 所有类型共用 `<root>/_blobs/`（通过 `upload` 写入的内容寻址附件）、`<root>/comments.json` 和 `<root>/history/`。
 

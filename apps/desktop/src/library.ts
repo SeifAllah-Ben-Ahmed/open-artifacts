@@ -4,6 +4,7 @@ import type {
   DesignSystemDefaultResponse,
   FolderResponse,
   FoldersResponse,
+  GrantsListResponse,
   HarnessesResponse,
   MoveToFolderResult,
   TypeServerRestartResult,
@@ -44,6 +45,8 @@ export interface RemotesResponse {
 }
 export interface LibraryResponses {
   artifacts: { artifacts: ArtifactView[] };
+  /** With `id`, the permissions recorded for the artifacts, its devices among them. */
+  'grants.list': GrantsListResponse;
   types: { types: TypeView[] };
   artifact: ArtifactView;
   'artifacts.update': ArtifactView;
@@ -540,6 +543,11 @@ export function libraryClient({ state, fetchImpl = fetch }: { state: () => { url
         }
       }
       return failed;
+    },
+    /** What the person decided about an artifact's devices (the camera, the microphone, …), for the permission guard. */
+    async deviceGrants(id: string) {
+      const { grants } = await call('grants.list', { query: { id } });
+      return grants.artifacts?.[id]?.devices ?? {};
     },
     /** The artifact's record as the daemon keeps it (its folder is `root`): for this process only, never the page. */
     async record(id: string) {

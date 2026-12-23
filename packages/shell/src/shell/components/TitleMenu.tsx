@@ -32,12 +32,14 @@ import {
   Save,
   Search,
   Share,
+  ShieldCheck,
   Sparkles,
   Trash2,
   Undo2,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ConfirmDialog, Menu, MenuItem, MenuLabel, MenuSeparator, MenuSubmenu, TextInput, cn, isComposingKey } from '@openartifactsai/ui';
+import { hasPermissions, openDevicePanel } from '../device-shell.ts';
 import { ago, bytesText } from '../../lib/format.ts';
 import { goToSite } from '../../lib/portal.ts';
 import { t } from '../../lib/i18n.ts';
@@ -179,6 +181,8 @@ export function TitleMenu() {
   const canExport = useShell(exportAllowed);
   const webShare = artifact?.webShare ?? null;
   const report = useShell((state) => state.report);
+  // The page's devices: what the Permissions panel is about.
+  const permissions = useShell((state) => hasPermissions(state.pageDevices));
   const library = useShell((state) => state.library);
   // A host with its own way between artifacts (`caps.switcher`): no Switch artifact, which would navigate its view.
   const switches = useShell((state) => offersSwitch(state.host) && (!boot.cloud || !!boot.cloud.user));
@@ -259,6 +263,7 @@ export function TitleMenu() {
       <MenuItem onSelect={() => store.openShare('share')}>{t('share')}</MenuItem>
       {boot.typeServer.role === 'owner' && <MenuItem onSelect={() => store.openShare('export')}>{t('export')}</MenuItem>}
       <MenuItem onSelect={() => command({ cmd: 'history' })}>{t('versionHistory')}</MenuItem>
+      {permissions && <MenuItem onSelect={() => void openDevicePanel()}>{t('permissions')}</MenuItem>}
       {lockAction && <MenuItem onSelect={() => runAction('lock_doc')}>{actionLabel(lockAction)}</MenuItem>}
     </Menu>
     {copying && <DocCopyDialog title={title} close={() => setCopying(false)} />}
@@ -330,6 +335,11 @@ export function TitleMenu() {
         {modelsHere ? (
           <MenuItem icon={<Sparkles className="size-3.5" />} onSelect={() => store.setUsagePanelOpen(true)}>
             {t(panelWords(hasConnectors).menu)}
+          </MenuItem>
+        ) : null}
+        {permissions ? (
+          <MenuItem icon={<ShieldCheck className="size-3.5" />} onSelect={() => void openDevicePanel()}>
+            {t('permissions')}
           </MenuItem>
         ) : null}
         {canOpen && owner ? (

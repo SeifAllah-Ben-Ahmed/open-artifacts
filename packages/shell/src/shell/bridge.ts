@@ -86,6 +86,7 @@ import {
 } from './model.ts';
 import { pageBehindDialog } from './page-inert.ts';
 import { acceptsAnchor, gotoCommand, placeOf } from './place.ts';
+import { onDevices } from './device-shell.ts';
 import { onSamplePermission } from './sample-permission.ts';
 import { onSampleCall } from './site-sample.ts';
 import { onMediaCall } from './site-media.ts';
@@ -621,6 +622,9 @@ function onPageMessage(message: PageToShell, event: MessageEvent): void {
       break;
     case 'translate_text':
       onTranslateText(message.id, message.texts);
+      break;
+    case 'devices':
+      void onDevices(message, toPage);
       break;
     case 'sample_permission': {
       const id = message.id;

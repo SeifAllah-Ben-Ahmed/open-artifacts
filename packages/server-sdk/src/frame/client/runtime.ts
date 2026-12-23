@@ -169,6 +169,7 @@ import type { McpPageHost, McpPageModule } from './mcp.ts';
         usable: Array.isArray(packet.usable) ? packet.usable.filter((name: unknown): name is string => typeof name === 'string') : [],
         capBudgets: isRecord(packet.capBudgets) ? packet.capBudgets : {}, capWants: packet.capWants === true,
       };
+      shimDevices();
       // Another page shows this one in an embed: its input, and the height reporting, start now.
       if (isRecord(packet.embed) && packet.embed.embedded === true) startEmbedded(packet.embed.input);
     }
@@ -749,6 +750,7 @@ import type { McpPageHost, McpPageModule } from './mcp.ts';
       () => 'unavailable' as const,
     );
   function permissionState(name: string): Promise<PagePermissionState> {
+    if (isDevice(name)) return noDevices() ? Promise.resolve('unavailable') : call<PagePermissionState>('permissions', 'state', { device: name }).catch(() => 'unavailable' as const);
     if (name === 'sample' && grants.indexOf('sample') >= 0) return samplePermission('state');
     // `mcp:<server>`: whether the person allowed the page that connector (read, never asked).
     if (name.startsWith('mcp:') && grants.indexOf('mcp') >= 0) return mcpPermission(name.slice(4));
@@ -771,15 +773,137 @@ import type { McpPageHost, McpPageModule } from './mcp.ts';
   function stateOfPermissions(name: string): Promise<PagePermissionState>;
   function stateOfPermissions(name?: string): Promise<PagePermissionState | Record<string, PagePermissionState>>;
   function stateOfPermissions(name?: string) {
-    return name === undefined ? permissionMap(grants) : permissionState(String(name));
+    if (name !== undefined) return permissionState(String(name));
+    const devices = noDevices() ? Promise.resolve({}) : call<Record<string, PagePermissionState>>('permissions', 'state', { devices: true }).catch(() => ({}));
+    return Promise.all([permissionMap(grants), devices]).then(([rest, device]) => ({ ...rest, ...device }));
   }
   const permissions: FrameServices['permissions'] = {
     state: stateOfPermissions,
-    // `sample` only when named: a bare request() asks the person nothing.
-    request: names => (names === undefined ? permissionMap(grants) : permissionMap(Array.isArray(names) ? names : [names], true)),
-    // The Shell's AI models panel, for a page that declares `sample`; nothing else to manage here.
-    manage: () => (grants.indexOf('sample') >= 0 ? call<unknown>('sample', 'manage', {}).then(() => undefined, () => undefined) : Promise.resolve()),
+    // Of what is not a device, `sample` only when named: a bare request() asks the person about no model.
+    request: names => {
+      const list = names === undefined ? null : (Array.isArray(names) ? names : [names]).map(String);
+      const devices = list && list.filter(isDevice);
+      // Posted before anything is awaited, so a click behind the call goes with it.
+      const asked = devices && !devices.length ? Promise.resolve({}) : requestDevices(devices);
+      const rest = list ? permissionMap(list.filter(name => !isDevice(name)), true) : permissionMap(grants);
+      return Promise.all([rest, asked]).then(([others, device]) => ({ ...others, ...device }));
+    },
+    // The Permissions panel, for a page that declares a device to decide about; else the AI models panel, for one that
+    // declares `sample`. Nothing else to manage here.
+    manage: async () => {
+      await whenInit();
+      if (declaredDevices()?.declared.some(name => name !== 'screenshare')) return call<unknown>('permissions', 'manage', {}).then(() => undefined);
+      return grants.indexOf('sample') >= 0 ? call<unknown>('sample', 'manage', {}).then(() => undefined, () => undefined) : undefined;
+    },
   };
+
+  // ---- devices: camera, microphone, location, … ---------------------------------------------------------------------
+  // The page's frame has a declared device only once the person allowed it, which takes a new frame. Until then the
+  // browser's own call would only be refused, so it asks the person first and then fails; the shell loads the page again.
+
+  function isDevice(name: string): boolean {
+    return /^(camera|microphone|speech|geolocation|motion|screenshare|midi)$/.test(name);
+  }
+  /** No device is declared, or none can be given here: answered without asking the shell. */
+  function noDevices(): boolean {
+    return !framed || (initDone && !declaredDevices());
+  }
+  /** Asks the shell about these devices (null: every declared one); answers a state per device. */
+  function requestDevices(devices: string[] | null): Promise<Record<string, PagePermissionState>> {
+    if (noDevices()) return Promise.resolve(Object.fromEntries((devices ?? []).map(name => [name, 'unavailable' as const])));
+    return call<Record<string, PagePermissionState>>('permissions', 'request', { devices });
+  }
+  /** The devices the page declares and this view can give it, and those its frame has; null when there are none. */
+  function declaredDevices(): { declared: string[]; delegated: string[] } | null {
+    const devices = configs.permissions?.devices;
+    if (!isRecord(devices) || !Array.isArray(devices.declared) || !Array.isArray(devices.delegated)) return null;
+    return { declared: devices.declared as string[], delegated: devices.delegated as string[] };
+  }
+
+  /*
+   * A device the frame lacks would only be refused by the browser. So each of the browser's own ways into it is replaced:
+   * it asks the person, then answers the way that call says no. What they allow comes with the next frame.
+   */
+  type BrowserCall = (this: unknown, ...args: never[]) => unknown;
+
+  function shimDevices(): void {
+    const devices = declaredDevices();
+    if (!devices) return;
+    const lacks = (name: string): boolean => devices.declared.includes(name) && !devices.delegated.includes(name);
+    if (lacks('camera') || lacks('microphone')) hookUserMedia(lacks);
+    if (lacks('geolocation')) hookLocation();
+    if (lacks('midi')) override(navigator, 'requestMIDIAccess', () => askFirst(['midi']));
+    if (lacks('speech')) hookSpeech();
+    if (lacks('motion')) hookMotion();
+  }
+
+  /** Replaces a method, where this browser has it. */
+  function override(owner: unknown, name: string, replacement: BrowserCall): void {
+    if (!owner || typeof (owner as Record<string, unknown>)[name] !== 'function') return;
+    Object.defineProperty(owner, name, { value: replacement, configurable: true, writable: true });
+  }
+
+  /** Asks, and never succeeds: after a yes it leaves the shell ten seconds to load the next frame before failing. */
+  function askFirst(names: string[]): Promise<never> {
+    return requestDevices(names)
+      .then(states => names.every(name => states[name] === 'granted'), () => false)
+      .then(allowed => new Promise<never>((_, reject) => {
+        const refusal = new DOMException('The viewer has not allowed this artifact to use this device.', 'NotAllowedError');
+        if (allowed) setTimeout(() => reject(refusal), 10_000);
+        else reject(refusal);
+      }));
+  }
+
+  function hookUserMedia(lacks: (name: string) => boolean): void {
+    const media = navigator.mediaDevices as MediaDevices | undefined;
+    const open = media?.getUserMedia?.bind(media);
+    override(media, 'getUserMedia', (wanted?: MediaStreamConstraints) => {
+      const asked = [wanted?.video ? 'camera' : '', wanted?.audio ? 'microphone' : ''].filter(lacks);
+      return asked.length ? askFirst(asked) : open!(wanted);
+    });
+  }
+
+  function hookLocation(): void {
+    let watches = 0;
+    const locate = (_found: unknown, failed?: PositionErrorCallback | null): void => {
+      // The browser's own shape for "the person said no".
+      const no = { code: 1, PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3, message: 'User denied Geolocation' };
+      askFirst(['geolocation']).catch(() => failed?.(no as GeolocationPositionError));
+    };
+    override(navigator.geolocation, 'getCurrentPosition', locate);
+    override(navigator.geolocation, 'watchPosition', (found: unknown, failed?: PositionErrorCallback | null) => {
+      locate(found, failed);
+      return ++watches;
+    });
+  }
+
+  function hookSpeech(): void {
+    const kinds = window as unknown as Record<string, { prototype?: object } | undefined>;
+    for (const kind of [kinds.SpeechRecognition, kinds.webkitSpeechRecognition]) {
+      override(kind?.prototype, 'start', function (this: unknown) {
+        const recognizer = this as EventTarget;
+        askFirst(['speech']).catch(() => {
+          // As a recognizer hears a refusal: the error, then the end.
+          for (const event of [Object.assign(new Event('error'), { error: 'not-allowed' }), new Event('end')]) recognizer.dispatchEvent(event);
+        });
+      });
+    }
+  }
+
+  function hookMotion(): void {
+    const listen = window.addEventListener as (this: unknown, type: string, listener: EventListener, options?: boolean | AddEventListenerOptions) => void;
+    let asked = false;
+    // The readings are events: the first listener for one is the page's way in.
+    override(window, 'addEventListener', (type: string, listener: EventListener, options?: boolean | AddEventListenerOptions) => {
+      if (!asked && /^device(motion|orientation|orientationabsolute)$/.test(type)) {
+        asked = true;
+        askFirst(['motion']).catch(() => undefined);
+      }
+      listen.call(window, type, listener, options);
+    });
+    const kinds = window as unknown as Record<string, unknown>;
+    for (const kind of [kinds.DeviceMotionEvent, kinds.DeviceOrientationEvent]) override(kind, 'requestPermission', () => askFirst(['motion']).catch(() => 'denied'));
+  }
 
   // ---- user ----------------------------------------------------------------------------------------------------------
   // The grant's config supplies id, isOwner, canEdit, can and the colour; profile, email, profiles,

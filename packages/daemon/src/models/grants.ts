@@ -8,6 +8,8 @@ import { join } from 'node:path';
 import {
   lookupSampleGrant,
   type ArtifactGrants,
+  type DeviceConsentUnit,
+  type DeviceGrants,
   type GrantScope,
   type GrantsFile,
   type GrantsRevokeRequest,
@@ -102,6 +104,28 @@ export class GrantStore {
     else delete artifacts[artifactId];
     file.artifacts = artifacts;
     this.#write(file);
+  }
+
+  /**
+   * Records the person's decision about some of a page's devices (`null`: forgotten). Answers the artifact's decisions.
+   * Devices have no `types` or `all` tier.
+   */
+  setDevices(artifactId: string, units: readonly DeviceConsentUnit[], state: 'granted' | 'denied' | null): DeviceGrants {
+    const file = this.read();
+    const artifacts = { ...file.artifacts };
+    const entry: ArtifactGrants = { ...artifacts[artifactId] };
+    const devices: DeviceGrants = { ...(isRecord(entry.devices) ? entry.devices : {}) };
+    for (const unit of units) {
+      if (state) devices[unit] = state;
+      else delete devices[unit];
+    }
+    if (Object.keys(devices).length) entry.devices = devices;
+    else delete entry.devices;
+    if (Object.keys(entry).length) artifacts[artifactId] = entry;
+    else delete artifacts[artifactId];
+    file.artifacts = artifacts;
+    this.#write(file);
+    return devices;
   }
 
   /** The source the person chose for an artifact's `kind` (`media.sources`), or undefined. */

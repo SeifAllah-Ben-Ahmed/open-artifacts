@@ -19,6 +19,7 @@ import { noteSiteArtifact, setSiteModels, siteModels } from '../lib/models-backe
 import { siteModelsOf } from '../lib/site-models.ts';
 import { embedded, startBridge } from './bridge.ts';
 import { AskPane } from './components/AskPane.tsx';
+import { DevicePermissions } from './components/DevicePermissions.tsx';
 import { GrantDialog } from './components/GrantDialog.tsx';
 import { ConnectorsDialog } from './components/ConnectorsDialog.tsx';
 import { Stage } from './components/Stage.tsx';
@@ -122,6 +123,7 @@ function Shell() {
       <GrantDialog />
       <ConnectorsDialog />
       <UsagePanel />
+      <DevicePermissions />
     </div>
   );
 }

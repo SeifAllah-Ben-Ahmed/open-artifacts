@@ -917,6 +917,21 @@ when its controller is released, another replaces it or the page reloads.
   `artifacts[id].media.denied`, and calls answer `not_granted`. An older Shell ignores an ask whose `cap` is not
   `sample`. The AI models panel reads `media.list` and writes the artifact's source per kind, or forgets the
   permission, with the person-only route `media.artifact` (`MediaArtifactRequest`, `GrantStore.setMedia`).
+- **A page's devices** (`camera`, `microphone`, `speech`, `geolocation`, `motion`, `midi`, `screenshare`;
+  `FRAME_DEVICE_CAPABILITIES` in `packages/protocol/src/page-capabilities.ts`): no grant and no `use()` namespace.
+  frame-host's session lists the declared ones (`devices`), and the Permissions Policy of the page's frame is the gate:
+  the inner shell's `allow` names a feature (`camera *`) only for a device the person allowed, and a change takes a new
+  frame, since a document's policy cannot change. `*` is needed because Chrome does not match an origin whose host has
+  `_` (an artifact id) in `allow` or in `frame-src`. The inner shell has no say: it asks the outer Shell (`devices` /
+  `devices_r`, `devices_changed`), and without one, or in an embed, a card or a picture, every device is `unavailable`.
+  Open Artifacts Desktop has no browser question behind that gate, and the Shell delegates the camera and the
+  microphone to every type's frame, so its session guard asks again: a request passes only from an artifact's own
+  origin, in a view of that artifact's Shell, for what `grants.list` says the person allowed (`apps/desktop/src/devices.ts`).
+  The outer Shell decides (`shell/device-permission.ts`: the question, the cooldown after a refusal, the Permissions
+  panel; `shell/components/DevicePermissions.tsx`) and keeps the answers (`lib/device-consent.ts`): on a computer in
+  `grants.json` `artifacts[id].devices` (route `grants.devices`, the person's Shell only); on a site in the viewer's
+  `localStorage` (`oa.devices.v1:`); a visitor's in memory. The outer iframe's `allow` must name every feature too. The
+  page runtime (`client/runtime.ts`) replaces the browser calls of the devices the frame lacks, so a call asks first.
 - **Media on a site** (`OA_MEDIA=viewer-key`, the default, `OA_MEDIA_ENDPOINTS`: `parseMedia` and `mediaSummary` in
   `packages/host/src/core/config.ts`, the Cloudflare config the same; a host plugin's `media`, `media.create` in
   `packages/host-plugin/src/contract.ts`): `siteMediaConfig` (`core/app/site-media.ts`) gives the boot's

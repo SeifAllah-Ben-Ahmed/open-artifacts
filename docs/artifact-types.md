@@ -107,6 +107,7 @@ Open Artifacts uses three storage styles, plus the free page—knowing which sty
    - Declare `comments` to let people place a comment by clicking or pressing Tab and Enter. A page that draws its
      own content can place pins for [threads and drafts](types/page.md#where-a-comment-is).
    - Give text fields stable `id`s so a [live update](types/page.md#key-features) can keep the draft and selection in the focused field.
+   - With `camera`, `microphone` or another device declared, the page uses it once the person allows it ([Page](types/page.md#key-features)).
 
 All types share `<root>/_blobs/` (content-addressed uploads via `upload`), `<root>/comments.json`, and `<root>/history/`.
 

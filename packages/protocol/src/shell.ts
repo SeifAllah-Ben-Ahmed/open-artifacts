@@ -37,6 +37,7 @@
 
 import type { SampleStreamEvent } from './sample.ts';
 import type { SiteMediaEvent } from './media-site.ts';
+import type { DeviceCapability, DeviceStates } from './page-capabilities.ts';
 import { adoptLegacyEnvelope } from './legacy-wire.ts';
 import { ARTIFACT_ID } from './refs.ts';
 
@@ -502,6 +503,13 @@ export type ShellToPage =
    */
   | { openArtifacts: 'sample_permission_r'; id: string; state: SamplePermissionState | null }
   /**
+   * The answer to `devices`: where each of the named devices stands, or `null` when this Shell could not (for `manage`,
+   * the Permissions panel did not open; for `manage` that did open, this comes once it closes).
+   */
+  | { openArtifacts: 'devices_r'; id: string; states: DeviceStates | null }
+  /** The person changed a decision without the page asking: in the Permissions panel, or in another tab. */
+  | { openArtifacts: 'devices_changed'; states: DeviceStates }
+  /**
    * On a site that answers `sample` with the viewer's own key ({@link SiteSampleConfig}): one event of a
    * `sample_call` the Shell runs. `sample` gets the call's events as the local stream carries them, ending with `done`
    * or `error`; every other method gets one `result` (or an `error` event).
@@ -656,6 +664,13 @@ export type PageToShell =
    * `sample_permission_r`.
    */
   | { openArtifacts: 'sample_permission'; id: string; op: 'request' | 'manage' }
+  /**
+   * The page's devices (page-capabilities.ts), from its inner shell to the Shell that keeps the person's decisions.
+   * `states` names the ones this browser can give the page and asks where each stands; `request` asks the person about
+   * those not decided (`gesture`: a click is behind the call); `manage` opens the Permissions panel (`models`: the page
+   * also uses AI models, so the panel offers those too). Answered by `devices_r`.
+   */
+  | { openArtifacts: 'devices'; id: string; op: 'states' | 'request' | 'manage'; names: DeviceCapability[]; gesture?: boolean; models?: boolean }
   /**
    * On a site that answers `sample` with the viewer's own key: the inner shell hands the page's `sample` methods to
    * the Shell, which calls the endpoint from the browser (the key never reaches the page, the inner shell or the site).

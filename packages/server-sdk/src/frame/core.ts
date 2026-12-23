@@ -28,6 +28,8 @@ import {
   SITE_MEDIA_EDITORS_ONLY,
   FRAME_SAMPLE_ROUTES,
   declaredMcpServers,
+  FRAME_DEVICE_CAPABILITIES,
+  declaredDeviceCapabilities,
   FRAME_STUBBED_CAPABILITIES,
   LEGACY_CAPABILITY_IMPORT_PREFIX,
   adoptLegacyManifest,
@@ -1025,6 +1027,12 @@ export class FrameCore {
     return out;
   }
 
+  /** The devices the page declares, each with the features that give a frame it; absent when it declares none. */
+  private devices(): Pick<FrameSession, 'devices'> {
+    const declared = declaredDeviceCapabilities(this.caps);
+    return declared.length ? { devices: Object.fromEntries(declared.map((name) => [name, FRAME_DEVICE_CAPABILITIES[name]])) } : {};
+  }
+
   /** What one viewer's inner shell needs to start, at the origins of the request that asks (`req`). */
   session(viewer: FrameViewer, req?: FrameRequest): FrameSession {
     const origins = this.originsOf(req);
@@ -1050,6 +1058,7 @@ export class FrameCore {
       stubs: this.stubs,
       configs: this.configs(viewer),
       capabilities: this.declaration.capabilities,
+      ...this.devices(),
       flags,
       readyTimeoutS: Number(this.declaration.monitoring?.readyTimeoutS) || 60,
       ...(this.restricted ? { sandbox: RESTRICTED_FRAME_SANDBOX } : {}),

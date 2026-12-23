@@ -249,6 +249,28 @@ route of the view's table (`SETTINGS_ROUTES` of `@openartifactsai/library-page/l
 (the app updates the runtime through the service panel), sends it with the table's method (a `GET` with `query` as
 search parameters, a `POST` with `body` as JSON) and answers the daemon's reply or its error message.
 
+## A page's devices
+
+A `page` artifact can declare a camera, a microphone and other devices; its Shell asks the person before the page gets
+one. A browser asks a second time by itself. The app does not, and the Shell delegates the camera and the microphone to
+the frame of every type of artifact, so the app's permission guard (`guardSession`, `src/devices.ts`) checks the
+decision itself. A request passes only when it comes from an artifact's own origin (`<id>.frame.localhost`), in a view
+that shows that artifact's Shell, and the daemon's record (`grants.list`, read for each request) says the person allowed
+that device for that artifact. A decision taken back stops the next request.
+
+| Device | In the app |
+| --- | --- |
+| Camera, microphone | Yes. macOS asks once for the app too (`NSCameraUsageDescription`, `NSMicrophoneUsageDescription`). |
+| Location | Yes, from the computer's location service. |
+| MIDI | Yes, system-exclusive messages included: Electron asks for one permission for both. |
+| Screen sharing | No. Electron names a screen picked in a picker and one captured with none the same (`display-capture`). |
+| Speech recognition | No: it needs a speech service Electron does not have. |
+| Motion sensors | No. |
+| Pages of a site | No device: the person's decisions are kept in the site's own view, where the app cannot check them. |
+
+A release is signed with the device entitlements (`build/entitlements.mac.plist`); an artifact installed as an app
+carries the same usage descriptions and is asked about under its own name.
+
 ## Look and language
 
 Settings in `<userData>/settings.json`, beside the sidebar's fold state: the look (`theme`: `system`, `light`,
@@ -616,8 +638,8 @@ npm test         # builds, then runs test/*.test.ts one file at a time
   from the page's Move to),
   the links the app takes (`open-artifacts://artifact/<id>`, and `open-artifact://` of before the rename;
   `open-artifacts://install?entry=<slug>@<marketplace>`, and the forms refused) and the
-  arguments that ask to open, what a package adds to its `Info.plist` (nothing, or the URL type with both schemes with
-  `OA_DESKTOP_URL_SCHEME=1`), that no source registers the
+  arguments that ask to open, what a package adds to its `Info.plist` (the devices' usage descriptions, and the URL
+  type with both schemes with `OA_DESKTOP_URL_SCHEME=1`), that no source registers the
   scheme, and the sites' navigation rules against a fake daemon; no Electron.
 - `site-switcher.test.ts` (in `npm test`): the site switcher's logic: the button (the default site, or only this
   computer; its dot and words), the rows (the sites that are on, in order; the default checked; what a click does; which
@@ -627,6 +649,9 @@ npm test         # builds, then runs test/*.test.ts one file at a time
 - `smoke.test.ts`: the app in test mode: a blank doc in a tab, typing reaches the artifact's folder, no Node or
   bridge in the view, the tab comes back after `open-artifacts daemon restart` and after the daemon is stopped (the bar
   says it is reconnecting meanwhile), the daemon outlives the app.
+- `devices.test.ts`: which request gets a device (`src/devices.ts`), then a `page` artifact in the running app with
+  Chromium's fake camera: none before the Shell's dialog is answered, a working one after Allow, refused once it is
+  taken back.
 - `navigation.test.ts`: the navigation guards and the permission handler in the running app (a frame from the web is
   refused, a slide's YouTube player is let in, a page's full screen covers the window and ends when another tab comes
   forward), `--open`, and the refusal of port 4800 and the default home.

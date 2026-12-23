@@ -1,6 +1,7 @@
 import type { Harness } from '@openartifactsai/harness-kit';
 import type { EmbedArtifactOptions, EmbedSavedState, EmbedTransport, HostTheme } from '@openartifactsai/harness-kit/embed';
 import type { Session, WebContents, WebFrameMain } from 'electron';
+import type { DeviceGate } from './devices.ts';
 import type { OriginAllowlist } from './navigation.ts';
 import type { Log } from './types.ts';
 export interface NavigationOptions {
@@ -32,8 +33,8 @@ export interface SiteNavigationOptions {
  * One artifact's view, as both windows make it: the desktop app's tabs (`tabs.ts`) and the single-artifact window of
  * an artifact installed as an app (`artifact-window.ts`). What is here is the same for both, so the two never drift:
  *
- * - the partitions and their permissions (`guardSession`): only clipboard writes and full screen, only from an allowed
- *   origin;
+ * - the partitions and their permissions (`guardSession`): clipboard writes and full screen from an allowed origin, and
+ *   the devices the person allowed an artifact (`devices.ts`);
  * - a page's HTML full screen (`followHtmlFullScreen`): the view covers the whole window while it lasts;
  * - the view itself (`makeView`): sandboxed, context-isolated, no Node, no preload, its own partition;
  * - asking the daemon for a view of the artifact (`requestView`: `harness.view(link)`, a one-time ticket, an address
@@ -54,9 +55,9 @@ export const PARTITION = 'persist:open-artifacts-pages';
 /** The sites' pages (published artifacts, a site's home page): a partition of their own, apart from the local pages'. */
 export const SERVER_PARTITION = 'persist:open-artifacts-servers';
 /**
- * The only permissions a page gets (and only on an allowed origin): writing to the clipboard, and full screen (a deck's
- * Present → Full screen, a motion piece's player): refused, `requestFullscreen()` never settles and the page stays in
- * the window.
+ * The permissions a page gets without being asked about (and only on an allowed origin): writing to the clipboard, and
+ * full screen (a deck's Present → Full screen, a motion piece's player): refused, `requestFullscreen()` never settles
+ * and the page stays in the window. Everything else is refused but a device the person allowed (`devices.ts`).
  */
 const PERMISSIONS = new Set(['clipboard-sanitized-write', 'fullscreen']);
 
@@ -70,15 +71,30 @@ export const unsavedOf = (tab: { saved?: EmbedSavedState | null } | null | undef
 /** `open-artifacts://artifact/<id>`. */
 export const artifactLink = (id: string) => `open-artifacts://artifact/${id}`;
 
-/** Permissions for every page in a partition: only clipboard writes and full screen, only from an origin `allows` lets in. */
-export function guardSession(ses: Session, allows: (origin: string) => boolean, log: Log) {
+/**
+ * Permissions for every page in a partition: clipboard writes and full screen from an origin `allows` lets in; with
+ * `devices` (the partition of this computer's artifacts), also a device the person allowed the artifact that asks.
+ */
+export function guardSession(ses: Session, allows: (origin: string) => boolean, log: Log, devices?: DeviceGate) {
   const allowed = (permission: string, origin: string | undefined) => PERMISSIONS.has(permission) && !!origin && allows(origin);
-  ses.setPermissionRequestHandler((_contents, permission, callback, details) => {
-    const ok = allowed(permission, details?.requestingUrl);
-    if (!ok) log(`permission denied: ${permission} for ${details?.requestingUrl ?? '?'}`);
-    callback(ok);
+  /** The address of a view, or '' for one that is gone. */
+  const viewOf = (contents: WebContents | null) => (contents && !contents.isDestroyed() ? contents.getURL() : '');
+  ses.setPermissionRequestHandler((contents, permission, callback, details) => {
+    const from = details?.requestingUrl;
+    const refuse = () => {
+      log(`permission denied: ${permission} for ${from ?? '?'}`);
+      callback(false);
+    };
+    if (allowed(permission, from)) return callback(true);
+    if (!devices || !from || !allows(from)) return refuse();
+    const mediaTypes = details && 'mediaTypes' in details ? details.mediaTypes : undefined;
+    void devices.request(permission, { requestingUrl: from, mediaTypes }, viewOf(contents)).then((ok) => (ok ? callback(true) : refuse()), refuse);
   });
-  ses.setPermissionCheckHandler((_contents, permission, origin) => allowed(permission, origin));
+  ses.setPermissionCheckHandler((contents, permission, origin, details) => {
+    if (allowed(permission, origin)) return true;
+    const from = details?.requestingUrl ?? origin;
+    return !!devices && allows(from) && devices.check(permission, { requestingUrl: from, mediaType: details?.mediaType }, viewOf(contents));
+  });
   ses.setDevicePermissionHandler(() => false);
 }
 

@@ -136,6 +136,8 @@ import {
   siteTypePageOf,
   siteTypePagePath,
   SAMPLE_LIBRARY_ROUTES,
+  DEVICE_CONSENT_UNITS,
+  type DeviceConsentUnit,
   MEDIA_LIBRARY_ROUTES,
   SEND_LIBRARY_ROUTES,
   type SendErrorCode,
@@ -4058,6 +4060,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
     const S = SAMPLE_LIBRARY_ROUTES;
     if (name === S.grantsAnswer) return "Allowing a page to use a model is for the person to decide: they answer in the dialog of the artifact's page.";
     if (name === S.grantsRevoke) return "Taking back or refusing a page's use of a model is for the person to decide: they change it in the AI models panel of the artifact's page, or in the home page's settings.";
+    if (name === S.grantsDevices) return "Allowing a page to use the camera, microphone or another device is for the person to decide: they answer in the dialog of the artifact's page.";
     if (name === S.modelsTest) return "Testing a model source sends a request with its key: the person tests it in the model settings of the home page.";
     if (name === S.modelsCatalog) return "Listing an app's models runs its command line: the person does it in the model settings of the home page.";
     return 'Adding, changing and removing model sources, and their limits, are for the person to decide: they do it in the model settings of the home page.';
@@ -4164,6 +4167,19 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
           : body.deny === true ? `refused model use for ${target}` : `took back the model permission of ${target}${changed ? '' : ' (there was none)'}`;
         this.log(`audit: ${what}, asked by ${by()}`);
         return sendJson(res, 200, { ok: true, changed });
+      }
+      case S.grantsDevices: {
+        const { artifactId, units, state } = body;
+        if (typeof artifactId !== 'string' || !artifactId) throw new OpenArtifactsError('invalid_argument', 'artifactId: the artifact whose devices these are.');
+        if (!Array.isArray(units) || !units.length || !units.every((unit): unit is DeviceConsentUnit => DEVICE_CONSENT_UNITS.includes(unit as DeviceConsentUnit))) {
+          throw new OpenArtifactsError('invalid_argument', `units: some of ${DEVICE_CONSENT_UNITS.join(', ')}.`);
+        }
+        if (state !== 'granted' && state !== 'denied' && state !== null) throw new OpenArtifactsError('invalid_argument', 'state: granted, denied or null.');
+        const record = this.store.require(artifactIdOf(artifactId) ?? artifactId);
+        const devices = this.models.grants.setDevices(record.id, units, state);
+        const what = state === 'granted' ? 'allowed' : state === 'denied' ? 'did not allow' : 'forgot the decision about';
+        this.log(`audit: ${what} the ${units.join(', ')} of ${record.id}, asked by ${by()}`);
+        return sendJson(res, 200, { ok: true, devices });
       }
       default:
         throw new OpenArtifactsError('not_found', `No call ${name}.`);
@@ -4869,6 +4885,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       case R.grantsList:
       case R.grantsAnswer:
       case R.grantsRevoke:
+      case R.grantsDevices:
       case R.usageSummary:
         return this.modelsCall(req, res, name, url, get);
       case R.mediaList:

@@ -71,6 +71,11 @@ export interface FrameSession {
   sandbox?: string;
   /** false: the shell opens no link to another site for this page ({@link FrameEnv.outsideLinks}); absent: it does. */
   outsideLinks?: false;
+  /**
+   * The devices the page declares, each with the Permissions Policy features that give its frame it. The inner shell
+   * gives the frame only those the person allowed; absent when the page declares none.
+   */
+  devices?: Record<string, readonly string[]>;
   me: LocalUser;
   comments: { available: boolean; count: number };
   /** Effective permission for this viewer, including the built-in print action. */

@@ -422,6 +422,7 @@ test('the person\'s routes: refused from another origin and inside an agent sess
     ['models.test', { name: 'oa' }],
     ['grants.answer', { ask: 'ask_x', allow: false }],
     ['grants.revoke', { scope: 'all' }],
+    ['grants.devices', { artifactId: id, units: ['camera'], state: 'granted' }],
   ];
   for (const [name, body] of writes) {
     const foreign = await library(name, body, { origin: 'http://evil.example' });
@@ -449,6 +450,24 @@ test('the person\'s routes: refused from another origin and inside an agent sess
   assert.equal(list.providers.find((p) => p.name === 'oa')!.keyHint, KEY.slice(-4));
   assert.equal(list.default, 'oa');
   assert.deepEqual(list.limits, { perArtifactPerHour: 60, maxOutputTokens: 16000 });
+});
+
+test("grants.devices: the person's decisions about one artifact's devices, kept beside its other permissions", async () => {
+  const id = artifact();
+  const devicesOf = async () => ((await library(`grants.list?id=${id}`)).json as GrantsListResponse).grants.artifacts?.[id]?.devices;
+  assert.equal(await devicesOf(), undefined);
+  const allowed = await library('grants.devices', { artifactId: id, units: ['camera', 'microphone'], state: 'granted' });
+  assert.deepEqual(allowed.json, { ok: true, devices: { camera: 'granted', microphone: 'granted' } });
+  await library('grants.devices', { artifactId: id, units: ['microphone'], state: 'denied' });
+  // Taking back the model permission leaves the devices.
+  await library('grants.revoke', { scope: 'artifact', artifactId: id, deny: true });
+  assert.deepEqual(await devicesOf(), { camera: 'granted', microphone: 'denied' });
+  await library('grants.devices', { artifactId: id, units: ['camera', 'microphone'], state: null });
+  assert.equal(await devicesOf(), undefined);
+  for (const body of [{ artifactId: id, units: [], state: null }, { artifactId: id, units: ['screenshare'], state: 'granted' }, { artifactId: id, units: ['camera'], state: 'yes' }, { artifactId: 'art_missing0000', units: ['camera'], state: 'granted' }]) {
+    assert.notEqual((await library('grants.devices', body)).status, 200, JSON.stringify(body));
+  }
+  assert.match(readFileSync(files.daemonLog(), 'utf8'), new RegExp(`audit: allowed the camera, microphone of ${id}`));
 });
 
 test('models.test: the model list and an answer; a refused key; "Fetch models" with no model yet', async () => {

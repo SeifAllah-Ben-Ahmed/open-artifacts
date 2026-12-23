@@ -26,6 +26,8 @@ import {
   type MediaArtifactRequest,
   type MediaListResponse,
   type GrantsRevokeRequest,
+  type DeviceGrants,
+  type GrantsDevicesRequest,
   type LibraryEvent,
   type ModelsCatalogResponse,
   type ModelsListResponse,
@@ -266,6 +268,8 @@ export interface LibraryApi {
   grantsAnswer(request: GrantsAnswerRequest): Promise<unknown>;
   /** `POST grants.revoke`: takes a permission back (or records "not this page"). */
   grantsRevoke(request: GrantsRevokeRequest): Promise<unknown>;
+  /** `POST grants.devices`: the person's decision about devices of one artifact. */
+  grantsDevices(request: GrantsDevicesRequest): Promise<{ devices: DeviceGrants }>;
   /** `GET usage.summary[?id=]`: model use of every artifact that used one, or of that one. */
   usageSummary(id?: string): Promise<UsageSummaryResponse>;
   /** `GET media.list`: the media sources (never a key), each kind's default. */
@@ -541,6 +545,7 @@ export function createLibraryApi(options: LibraryApiOptions = {}): LibraryApi {
     grantsList: (id) => call<GrantsListResponse>(SAMPLE_LIBRARY_ROUTES.grantsList, id ? { query: { id } } : {}),
     grantsAnswer: (request) => call<unknown>(SAMPLE_LIBRARY_ROUTES.grantsAnswer, { body: request }),
     grantsRevoke: (request) => call<unknown>(SAMPLE_LIBRARY_ROUTES.grantsRevoke, { body: request }),
+    grantsDevices: (request) => call<{ devices: DeviceGrants }>(SAMPLE_LIBRARY_ROUTES.grantsDevices, { body: request }),
     usageSummary: (id) => call<UsageSummaryResponse>(SAMPLE_LIBRARY_ROUTES.usageSummary, id ? { query: { id } } : {}),
     mediaList: () => call<MediaListResponse>(MEDIA_LIBRARY_ROUTES.mediaList),
     mediaArtifact: (request) => call<unknown>(MEDIA_LIBRARY_ROUTES.mediaArtifact, { body: request }),

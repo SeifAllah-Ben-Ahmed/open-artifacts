@@ -24,6 +24,7 @@
  */
 
 import type { McpAskEvent, McpRemember, McpUsageCount } from './page-mcp.ts';
+import type { DeviceConsentUnit } from './page-capabilities.ts';
 import type { MediaArtifactGrants, MediaConfig, MediaErrorCode, MediaGrantAsk, MediaKind, MediaUnits, MediaUsageTotals } from './media.ts';
 
 // ---- numbers ------------------------------------------------------------------------------------------------------
@@ -783,6 +784,19 @@ export interface ArtifactGrants {
   mcp?: Record<string, McpServerGrant>;
   /** Media (media.ts): what the page may make, and the sources the person chose for this artifact. Artifact tier only. */
   media?: MediaArtifactGrants;
+  /** The person's decisions about the page's devices (page-capabilities.ts); one not listed is not decided. */
+  devices?: DeviceGrants;
+}
+
+/** An artifact's device decisions, by unit: allowed, or refused (until the person allows it in the Permissions panel). */
+export type DeviceGrants = Partial<Record<DeviceConsentUnit, 'granted' | 'denied'>>;
+
+/** `POST /api/open-artifacts.grants.devices`: the person decided about devices of one artifact. */
+export interface GrantsDevicesRequest {
+  artifactId: string;
+  units: DeviceConsentUnit[];
+  /** `granted`, `denied`, or `null` to forget the decision. */
+  state: 'granted' | 'denied' | null;
 }
 
 /**
@@ -1092,6 +1106,8 @@ export const SAMPLE_LIBRARY_ROUTES = Object.freeze({
   grantsAnswer: 'grants.answer',
   /** `POST` {@link GrantsRevokeRequest}. */
   grantsRevoke: 'grants.revoke',
+  /** `POST` {@link GrantsDevicesRequest}. */
+  grantsDevices: 'grants.devices',
   /** `GET` → {@link UsageSummaryResponse}. */
   usageSummary: 'usage.summary',
 } as const);

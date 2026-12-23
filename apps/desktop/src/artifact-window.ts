@@ -2,11 +2,14 @@ import type { Harness } from '@openartifactsai/harness-kit';
 import type { EmbedSavedState } from '@openartifactsai/harness-kit/embed';
 import type { BrowserWindow } from 'electron';
 import { errorInfo } from './errors.ts';
+import type { DeviceGate } from './devices.ts';
 import type { OriginAllowlist } from './navigation.ts';
 import type { ArtifactTab } from './tabs.ts';
 import type { Log, MaybePromise } from './types.ts';
 export type ArtifactProblem = { kind: 'not-found' | 'folder-missing' | 'needs-repair' | 'failed'; detail: string };
 export interface ArtifactWindowOptions {
+  /** The devices the artifact's page may get (`devices.ts`); absent: none. */
+  devices?: DeviceGate;
   window: BrowserWindow;
   harness: Harness | null;
   allowlist: OriginAllowlist;
@@ -88,6 +91,7 @@ export class ArtifactWindow {
     onChange,
     log,
     testMode = false,
+    devices,
   }: ArtifactWindowOptions) {
     this.window = window;
     this.harness = harness;
@@ -129,6 +133,7 @@ export class ArtifactWindow {
       session.fromPartition(PARTITION),
       (origin) => this.allowlist.allows(origin),
       (line) => this.log(line),
+      devices,
     );
     guardSession(
       session.fromPartition(SERVER_PARTITION),

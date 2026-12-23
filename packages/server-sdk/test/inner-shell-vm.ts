@@ -66,6 +66,8 @@ export interface Shell {
   fetched: Fetched[];
   /** The addresses of the event streams the shell opened. */
   sockets: string[];
+  /** The page frames the shell made, oldest first. */
+  frames(): Any[];
   /** The page says something to the shell. */
   page(data: Record<string, unknown>): void;
   /** The outer Shell says something. */
@@ -103,6 +105,10 @@ export interface InnerShellOptions {
   query?: Record<string, string>;
   /** Fields of the session frame-host answers, over the default one (which grants `sample`). */
   session?: Record<string, unknown>;
+  /** What the shell's `navigator` has besides its language. */
+  navigator?: Record<string, unknown>;
+  /** Hears what the shell sends the outer Shell as it is sent, and may answer. */
+  onOuter?: (message: Any, answer: (data: Record<string, unknown>) => void) => void;
 }
 
 /** The inner shell in a vm, its page loaded. */
@@ -114,7 +120,14 @@ export async function innerShell(routes: Record<string, Route>, opts: InnerShell
   const listeners = new Map<string, ((event: unknown) => void)[]>();
   const outerOrigin = typeof opts.outer === 'string' ? opts.outer : OUTER;
   const pageWin = { postMessage: (m: unknown, origin: string) => void (origin === CONTENT && toPage.push(JSON.parse(JSON.stringify(m)))) };
-  const outerWin = { postMessage: (m: unknown, origin: string) => void (origin === outerOrigin && toOuter.push(JSON.parse(JSON.stringify(m)))) };
+  const outerWin = {
+    postMessage: (m: unknown, origin: string) => {
+      if (origin !== outerOrigin) return;
+      const sent = JSON.parse(JSON.stringify(m));
+      toOuter.push(sent);
+      opts.onOuter?.(sent, (data) => queueMicrotask(() => emit(data, outerWin, outerOrigin)));
+    },
+  };
   const made: Any[] = [];
   const byId = new Map<string, Any>();
   const frameBox = { left: 0, top: 0, width: 1280, height: 800 };
@@ -172,7 +185,7 @@ export async function innerShell(routes: Record<string, Route>, opts: InnerShell
     location,
     document,
     history: { replaceState: () => undefined, state: null },
-    navigator: { language: 'en' },
+    navigator: { language: 'en', ...opts.navigator },
     crypto: globalThis.crypto,
     fetch,
     WebSocket: FakeSocket,
@@ -216,6 +229,9 @@ export async function innerShell(routes: Record<string, Route>, opts: InnerShell
   win.self = win;
   win.top = win;
   win.parent = opts.outer ? outerWin : win;
+  function emit(data: unknown, source: unknown, origin: string): void {
+    listeners.get('message')?.forEach((fn) => fn({ data, source, origin }));
+  }
   const session = {
     id: 'art_x',
     title: 'Notes',
@@ -242,12 +258,12 @@ export async function innerShell(routes: Record<string, Route>, opts: InnerShell
   const frame = made.find((el) => el.tagName === 'IFRAME');
   assert.ok(frame, 'the shell mounted the page');
   frame.fire('load');
-  const emit = (data: unknown, source: unknown, origin: string): void => listeners.get('message')?.forEach((fn) => fn({ data, source, origin }));
   return {
     toPage,
     toOuter,
     fetched,
     sockets,
+    frames: () => made.filter((el) => el.tagName === 'IFRAME'),
     page: (data) => emit(data, pageWin, CONTENT),
     outer: (data) => emit(data, outerWin, outerOrigin),
     frameBox,

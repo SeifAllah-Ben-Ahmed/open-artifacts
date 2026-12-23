@@ -23,6 +23,8 @@ export interface ArtifactTab {
   failed?: boolean;
 }
 export interface TabsOptions {
+  /** The devices a local artifact's page may get (`devices.ts`); absent: none. */
+  devices?: DeviceGate;
   window: BrowserWindow;
   harness: Harness;
   allowlist: OriginAllowlist;
@@ -95,6 +97,7 @@ import {
   unsavedOf,
   viewTarget,
 } from './artifact-view.ts';
+import type { DeviceGate } from './devices.ts';
 import { artifactIdOf } from './navigation.ts';
 
 export { artifactIdOf, PARTITION, SERVER_PARTITION, unsavedOf };
@@ -156,6 +159,7 @@ export class Tabs {
     showSidebar,
     log,
     testMode = false,
+    devices,
   }: TabsOptions) {
     this.window = window;
     this.harness = harness;
@@ -177,7 +181,7 @@ export class Tabs {
     this.tabs = new Map();
     this.current = HOME_TAB;
     this.connected = harness.connected;
-    this.guardSession(electronSession.fromPartition(PARTITION));
+    this.guardSession(electronSession.fromPartition(PARTITION), undefined, devices);
     this.guardSession(electronSession.fromPartition(SERVER_PARTITION), (origin) => !!this.allowlist.serverOf(origin));
     nativeTheme.on('updated', () => {
       for (const tab of this.tabs.values()) tab.embed?.setTheme(themeOf());
@@ -223,9 +227,9 @@ export class Tabs {
     return true;
   }
 
-  /** Permissions for every page in the partition: only clipboard writes, only from an allowed origin (`allows`). */
-  guardSession(ses: Session, allows: (origin: string) => boolean = (origin) => this.allowlist.allows(origin)) {
-    guardSession(ses, allows, (line) => this.log(line));
+  /** The permissions of every page in the partition, only from an allowed origin (`allows`): `guardSession`'s. */
+  guardSession(ses: Session, allows: (origin: string) => boolean = (origin) => this.allowlist.allows(origin), devices?: DeviceGate) {
+    guardSession(ses, allows, (line) => this.log(line), devices);
   }
 
   /** What the window's bar shows. */
