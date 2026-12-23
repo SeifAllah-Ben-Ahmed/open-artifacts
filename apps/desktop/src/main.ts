@@ -794,8 +794,8 @@ async function start() {
     if (!window.isDestroyed()) window.webContents.send('desktop:library', event);
   };
   /**
-   * Where a folder's sends stand: the daemon sends `folders/progress` to its Library event stream only, so this process
-   * reads that stream while connected and passes each one to the page. A stream that ends is read again after a pause.
+   * Where a folder's sends stand, and changed send targets: the daemon sends `folders/progress` and `send/changed` to
+   * its Library event stream only, so this process reads that stream while connected and passes each one to the page. A stream that ends is read again after a pause.
    */
   let progress: AbortController | null = null;
   const watchFolderProgress = () => {

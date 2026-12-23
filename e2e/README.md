@@ -59,6 +59,10 @@ fails at once and no official template is shown. A suite that needs a marketplac
 tree, a file at the commit, answered from folders; `push(repo, dir)` publishes one, `slow(repo, ms)` makes its commit
 answer late) and points them at it.
 
+`lib/fake-send-services.mjs` has fakes of the three services a doc is sent to (WeChat Official Account, Feishu, Google
+Docs with Drive), on `127.0.0.1`: what each was asked and keeps, and `fail`, `drop` and `hold` for the next request at an
+address. The daemon's `send-*` unit tests, `docs-send.test.mjs` and `send-pages.test.mjs` use them. Nothing calls the real services.
+
 No suite sends the anonymous statistics (`docs/statistics.md`). `lib/target.mjs` sets `OPEN_ARTIFACTS_STATISTICS=off`,
 and a daemon that reads its marketplaces from an address other than GitHub's sends nothing either. Only
 `statistics.test.mjs` turns them on, against a server of its own.
@@ -69,7 +73,7 @@ under way, `takeDown` for a share the service removes, keeping its live revision
 brings back: `pending` without its files, or with `{ kept: true }` `live` again on the same revision). It serves the copy links too
 (`/a/<id>/copy`, `/a/<id>/copy.json`), each live revision's files from a content origin of its own on `127.0.0.1`, and
 lists the requests made there (`contentRequests`). The daemon's unit tests, `shell-web-share.test.mjs`,
-`share-copy.test.mjs`, `share-flatten.test.mjs`, `share-restore.test.mjs`, `saved-page.test.mjs` and `library-import-link.test.mjs` use it. Nothing calls the real service.
+`share-copy.test.mjs`, `share-flatten.test.mjs`, `share-restore.test.mjs`, `saved-page.test.mjs`, `docs-copy-html.test.mjs` and `library-import-link.test.mjs` use it. Nothing calls the real service.
 A test can give it a discovery document to serve (`discovery`, as a site that says what it offers) and the
 `capabilities` its `/api/v1/me` sends (`setCapabilities` changes them later: a plan that changed); by default it has
 neither, as the share service today. With `accountLiveFeature` it sends their `live` only to a `/api/v1/me` whose
@@ -763,6 +767,8 @@ line has them). `lib/fake-agent-bin.mjs` runs it as a program and appends its ar
 - Media settings work over HTTPS for the signed-in person (`media.list`, a change to `media.set` kept). The same calls
   with an agent session's header (`media.set`, `media.tools`, `media.artifact`, `grants.answer`) are refused with
   `not_granted` and change nothing.
+- Send targets are set up and removed over HTTPS too, and refused to an agent session. A sign-in is refused with the
+  words that say to do it on the computer itself, and the callback address (`send.callback`) is not there.
 
 **The daemon's home page and its settings** (`home-settings.test.mjs`, Chrome only)
 
@@ -1433,6 +1439,34 @@ line has them). `lib/fake-agent-bin.mjs` runs it as a program and appends its ar
 - MP4 is skipped, and said so, where this Chrome has no H.264 encoder.
 - With "Viewers can download and export" off, a viewer who joined by link has no Export tab and gets no file. Turn it back on and the same viewer can download. Motion's toolbar follows the switch without a reload.
 - A to-do case: a Docs file keeps the doc's name (it needs the type server to expose `content-disposition` to the Shell).
+
+**Copy HTML of a doc** (`docs-copy-html.test.mjs`, Chrome only)
+
+- One doc everywhere: a photo, a crop of it, an SVG upload, a chart and a link. The public addresses the command needs are made-up names (`*.test`) which Chrome finds on this computer: an https front in the test, with a self-signed certificate, stands before a real Node host and before the content origin of a snapshot. What was copied is read back from headless Chrome's own clipboard; the computer's is not touched.
+- On this computer nothing offers it: no "Copy HTML" row in the Export tab, no button over the page.
+- On the site, its owner picks "Copy HTML" in the Export tab: the HTML keeps the link and has no SVG, the plain text is there too, and each of its four pictures is an absolute https address on the artifact's content origin which answers a request without a cookie with a PNG, JPEG, GIF or WebP, and no `Cross-Origin-Resource-Policy` that keeps other sites from showing it. Copying again gives the same addresses and adds no upload. With the clipboard refused once, the page says "The HTML is ready" and its **Copy** writes the same HTML.
+- A viewer who joined by link gets the photo, and the page says 3 images or charts were left out and whom to ask. With "Viewers can download and export" off, nothing offers it.
+- The same doc shared to the fake share service from a real daemon (from source, temporary homes), shown by a test page (`fixtures/docs-snapshot/`, built here with Vite) that mounts the real Shell in its snapshot view over the built docs editor on the snapshot's content origin: the button over the page copies the same four pictures, the crop, the SVG and the chart from `/_pictures/<key>.png`, each answering a stranger. After `share <id> --no-copy` there is no button.
+
+**Sending a doc to WeChat** (`docs-send.test.mjs`, Chrome only)
+
+- The same doc (`lib/docs-rig.mjs`), its photo's description with a `>` in it, sent from the command line of a real daemon (from source, temporary homes) with the built docs type to the fake Official Account of `lib/fake-send-services.mjs`. The secret goes in through standard input. All of it twice: from an ordinary daemon, and from one confined to its workspace (`OPEN_ARTIFACTS_WORKSPACE_FOLDERS_ONLY=1`), whose type server may write nowhere else.
+- `send <id> --json` gives the doc's title and first words, a picture for the cover, no tabs to choose from (it has one) and the account, ready.
+- `send <id> --to official` makes one draft with the doc's title: the photo, the crop, the SVG and the chart in their order, each at an address the account gave for a PNG or JPEG, with their descriptions; no SVG, placeholder or `data:` address; the link's address in the notes at the end; the photo as cover. Only the token, picture, material and draft calls are asked for: nothing is published.
+- After an edit, sending again replaces the draft, and so does `--tab all` once the doc has a second tab, with the text of both.
+- A link to a WeChat article stays a link and one to another page of WeChat's goes to the list at the end. With a link to a deleted article, for which the fake refuses the whole text as the real one does (45166), the text goes again with the addresses written out, into the same draft, and the command says so.
+- Nothing the sends made is left in the artifact's folder, and neither the secret nor a token is in what the commands printed or in the daemon's log.
+
+**Sending a doc from the pages** (`send-pages.test.mjs`, Chrome only)
+
+- A real daemon (from source, temporary homes), the built docs type and the fake WeChat, Feishu and Google of `lib/fake-send-services.mjs`. The doc "Pictures" of `lib/docs-rig.mjs` and one with no picture.
+- Settings → Send targets: a WeChat account whose test says the address is not on the whitelist, with the address, and works once it is allowed. Saved, the row shows the AppSecret's last characters; `send.json` is `0600`. Google Docs and Feishu are signed in from their rows, and the rows hear of it by themselves.
+- Export tab → Send to: the three targets, WeChat's form with the doc's title and first words, a draft with all four pictures, nothing published. Sending again updates it; with the draft deleted there, "Make a new one" does.
+- The doc with no picture is stopped at the cover; a picture uploaded in the form becomes the draft's cover.
+- A Google doc changed since is replaced only after "Send anyway". Feishu gets a Word file named after the doc.
+- A reload finds the send that runs, and cancelling it makes no draft.
+- A slide deck's Export tab has no "Send to", and the page logs no error for having asked.
+- No secret and no token in the pages' markup, in the answers they got or in the daemon's log.
 
 **The page type** (`page.test.mjs`, Chrome only)
 

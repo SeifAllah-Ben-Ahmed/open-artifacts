@@ -1,0 +1,626 @@
+/**
+ * "Send to" in the Export tab: a row for each place this artifact can be sent to (Settings → Send targets), and the
+ * page a row opens in the panel, in the tabs' place: the form, then how far the send is, then what it made. What it
+ * shows is decided in `send.ts`; the form and the send are in the store, so closing the panel loses neither.
+ */
+
+import type { SendError, SendField, SendRun, SendTargetView } from '@openartifactsai/protocol';
+import { sendLength } from '@openartifactsai/protocol';
+import { sendCallbackOf, sendErrorDetail, sendErrorSetting, sendErrorWords, sendIpWhere, sendTargetKind, sendTargetState, sendTargetTitle, sendText } from '@openartifactsai/library-page/settings';
+import { Button, IconButton, SwitchInput, TextArea, TextInput, cn } from '@openartifactsai/ui';
+import { ArrowLeft, Check, ChevronRight, CircleCheck, Copy, ExternalLink, FileText, ImagePlus, LoaderCircle, Newspaper, Plus, Send, SquareTerminal, TriangleAlert, X } from 'lucide-react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { api } from '../../../lib/api.ts';
+import { ago, copyText } from '../../../lib/format.ts';
+import { t } from '../../../lib/i18n.ts';
+import { openExternal } from '../../bridge.ts';
+import { cancelSend, changeSend, leaveSendPage, openSendPage, openSendSettings, sendAsNew, signInSend, startSend, uploadSendPicture } from '../../send-actions.ts';
+import { canUpdate, docTabs, errorField, fieldWords, formPart, lookAt, noteGroups, partsOf, remediesOf, resultLink, resultWords, sendView, shownRun, stepShare, stepWords, type SendForm, type SendPart, type SendRemedy, type SendState, type Words } from '../../send.ts';
+import { useBoot, useShell } from '../../store.ts';
+
+const said = (words: Words): string => ('key' in words ? t(words.key) : words.text);
+const titleOf = (target: SendTargetView): string => sendText(sendTargetTitle(target), t);
+
+/** A place's mark: a doc for a service that makes one, a paper for one that takes articles, a terminal for a program. */
+function TargetIcon({ target }: { target: SendTargetView }) {
+  const Icon = target.provider === undefined ? SquareTerminal : target.format === 'article' ? Newspaper : FileText;
+  return <Icon className="size-[18px]" />;
+}
+
+// ---- the group in the Export tab ------------------------------------------------------------------------------------
+
+const ROW_CLASS = 'flex w-full items-center gap-3 rounded-[10px] px-2 py-1.5 text-left outline-none hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-accent';
+const TILE_CLASS = 'grid size-9 shrink-0 place-items-center rounded-[10px] border border-line';
+
+/** The line under a target's name: the send that runs, what is missing, the last send, or what it is. */
+function rowLine(send: SendState, target: SendTargetView): { text: string; tone?: 'warning' } {
+  const run = shownRun(send, target.name);
+  if (run?.state === 'running') return { text: said(stepWords(run)) };
+  const stands = sendTargetState(target, t);
+  if (stands.state !== 'ready') return { text: sendText(stands.words, t), tone: 'warning' };
+  if (run?.state === 'failed') return { text: t('sendOutFailed'), tone: 'warning' };
+  const last = send.parts[send.tab]?.last[target.name];
+  if (last) return { text: t('sendOutLast', { when: ago(last.at) }) };
+  const kind = sendText(sendTargetKind(target), t);
+  return { text: kind === titleOf(target) ? (target.leaves === 'draft' ? t('sendOutToDrafts') : '') : kind };
+}
+
+/** The group under the file formats; nothing for a type that cannot be sent. */
+export function SendGroup() {
+  const send = useShell((state) => state.send);
+  const heading = useId();
+  const list = useRef<HTMLDivElement>(null);
+  const { targets, left } = send;
+  // Back from a target's page: its row has the keyboard again.
+  useEffect(() => {
+    if (left === null) return;
+    [...(list.current?.querySelectorAll<HTMLElement>('[data-send-row]') ?? [])].find((row) => row.dataset.sendRow === left)?.focus();
+    useShell.getState().updateSend((state) => (state.left === null ? state : { ...state, left: null }));
+  }, [left]);
+  if (!targets) return null;
+  return (
+    <section aria-labelledby={heading} data-send-group="" className="mt-3 border-t border-line pt-3">
+      <h3 id={heading} className="m-0 text-[13px] font-normal text-fg-muted">
+        {t('sendOutGroup')}
+      </h3>
+      <div ref={list} className="-mx-2 mt-1">
+        {targets.map((target) => {
+          const line = rowLine(send, target);
+          const running = send.runs[target.name]?.state === 'running';
+          return (
+            <button key={target.name} type="button" data-send-row={target.name} className={ROW_CLASS} onClick={() => openSendPage(target.name)}>
+              <span className={TILE_CLASS}>{running ? <LoaderCircle className="size-[18px] animate-spin" /> : <TargetIcon target={target} />}</span>
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span dir="auto" className="truncate">
+                  {titleOf(target)}
+                </span>
+                {line.text ? <span className={cn('text-xs', line.tone === 'warning' ? 'text-warning' : 'text-fg-muted')}>{line.text}</span> : null}
+              </span>
+              <ChevronRight className="size-4 shrink-0 text-fg-muted" />
+            </button>
+          );
+        })}
+        <button type="button" data-send-add="" className={ROW_CLASS} onClick={openSendSettings}>
+          <span className={cn(TILE_CLASS, 'border-dashed')}>
+            <Plus className="size-[18px]" />
+          </span>
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="truncate">{t('sendOutAdd')}</span>
+            {targets.length ? null : <span className="text-xs text-fg-muted">{t('sendOutAddHint')}</span>}
+          </span>
+          <ExternalLink className="size-4 shrink-0 text-fg-muted" />
+        </button>
+      </div>
+    </section>
+  );
+}
+
+// ---- a target's page ------------------------------------------------------------------------------------------------
+
+/** The page of the target `target`, in the tabs' place. */
+export function SendPage({ target, onClose }: { target: SendTargetView; onClose: () => void }) {
+  const send = useShell((state) => state.send);
+  const page = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const title = titleOf(target);
+  const shown = sendView(send, target, t);
+  // The page is new to whoever opened it, and so is each thing it turns into: its heading has the keyboard, unless a
+  // field of the form is what is wrong. In a layout effect, before the popover gives the keyboard back to its box.
+  const { view } = shown;
+  const atField = shown.view === 'form' && !!errorField(shown.error, target);
+  useLayoutEffect(() => {
+    // The panel's box keeps the place it was scrolled to on the page before.
+    if (page.current?.parentElement) page.current.parentElement.scrollTop = 0;
+    if (!atField) heading.current?.focus({ preventScroll: true });
+    // Only when the page changes, not when a field turns out wrong while the person fills it in.
+  }, [target.name, view]);
+  const news = shown.view === 'running' ? said(stepWords(shown.run)) : shown.view === 'done' ? t(resultWords(shown.run, target), { target: title }) : '';
+  return (
+    <div ref={page} data-send-page={target.name} data-send-view={view}>
+      <div className="mb-1.5 flex items-center gap-3">
+        <IconButton label={t('detailsBack')} icon={<ArrowLeft className="size-[18px]" />} size="lg" className="-ml-2" data-send-back="" onClick={leaveSendPage} />
+        <h2 ref={heading} tabIndex={-1} className="m-0 min-w-0 flex-1 truncate text-[17px] font-semibold tracking-[-0.01em] outline-none">
+          {t('sendOutTitle', { target: title })}
+        </h2>
+        <IconButton label={t('close')} icon={<X className="size-[18px]" />} size="lg" noTooltip onClick={onClose} />
+      </div>
+      {/* Here from the start, so that each step and the end are read out. */}
+      <span role="status" aria-live="polite" className="sr-only">
+        {news}
+      </span>
+      {shown.view === 'running' ? (
+        <Progress run={shown.run} busy={send.busy[target.name] === 'cancel'} />
+      ) : shown.view === 'done' ? (
+        <Result run={shown.run} target={target} title={title} />
+      ) : shown.view === 'blocked' ? (
+        <Blocked target={target} title={title} words={sendText(shown.state.words, t)} signIn={shown.state.state !== 'incomplete'} error={shown.error} />
+      ) : (
+        <Form target={target} title={title} error={shown.error} />
+      )}
+    </div>
+  );
+}
+
+/** Signing in from the page: the button, then the way back to the address while the browser has it. */
+function SignIn({ target, primary }: { target: SendTargetView; primary?: boolean }) {
+  const url = useShell((state) => state.send.signIns[target.name]);
+  const busy = useShell((state) => state.send.busy[target.name] === 'signin');
+  return (
+    <Button size="lg" variant={primary ? 'primary' : 'secondary'} data-send-signin="" aria-busy={busy || undefined} disabled={busy} icon={busy ? <LoaderCircle className="size-3.5 animate-spin" /> : undefined} onClick={() => (url ? openExternal(url) : void signInSend(target.name))}>
+      {t(url || target.signIn?.state === 'expired' ? 'sendSignInAgain' : 'signIn')}
+    </Button>
+  );
+}
+
+/** What is said while a sign-in waits for the browser. */
+function SignInWaits({ target }: { target: SendTargetView }) {
+  const url = useShell((state) => state.send.signIns[target.name]);
+  return (
+    <p role="status" className="m-0 mt-2 text-xs text-fg-muted empty:hidden">
+      {url ? t('sendSignInWaiting') : ''}
+    </p>
+  );
+}
+
+function Blocked({ target, title, words, signIn, error }: { target: SendTargetView; title: string; words: string; signIn: boolean; error: SendError | null }) {
+  const waits = useShell((state) => state.send.signIns[target.name] !== undefined);
+  return (
+    <div className="mt-3">
+      <div className="rounded-[14px] bg-surface-2 p-4">
+        <p className="m-0 flex gap-2">
+          <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
+          <span className="min-w-0 break-words">{words}</span>
+        </p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {signIn ? <SignIn target={target} primary /> : null}
+          <Button size="lg" variant={signIn ? 'secondary' : 'primary'} data-send-settings="" onClick={openSendSettings}>
+            {t('sendOutSettings')}
+          </Button>
+        </div>
+        <SignInWaits target={target} />
+        {signIn && !waits && sendCallbackOf(target) ? <p className="m-0 mt-2 text-xs text-fg-muted">{t('sendOutCallback')}</p> : null}
+      </div>
+      {error ? <Failure error={error} target={target} title={title} remedies={false} /> : null}
+    </div>
+  );
+}
+
+// ---- a failure ------------------------------------------------------------------------------------------------------
+
+function CopyIp({ ip }: { ip: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  return (
+    <Button
+      size="lg"
+      variant="primary"
+      data-send-ip={ip}
+      icon={copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+      onClick={() => void copyText(ip).then(setCopied)}
+    >
+      {copied ? t('copied') : t('sendOutCopyIp', { ip })}
+    </Button>
+  );
+}
+
+/** What went wrong with a send as a whole, and what helps. */
+function Failure({ error, target, title, remedies = true }: { error: SendError; target: SendTargetView; title: string; remedies?: boolean }) {
+  const part = useShell((state) => formPart(state.send, target.name));
+  const { provider, name } = target;
+  const setting = sendErrorSetting(error, provider);
+  const about = { target: title, provider, ...(setting ? { setting: sendText(setting, t) } : {}) };
+  const there = lookAt(target, part, error);
+  const detail = sendErrorDetail(error, about);
+  const button = (remedy: SendRemedy, first: boolean): ReactNode => {
+    const variant = first ? 'primary' : 'secondary';
+    switch (remedy) {
+      case 'signin':
+        return <SignIn key={remedy} target={target} primary={first} />;
+      case 'settings':
+        return (
+          <Button key={remedy} size="lg" variant={variant} data-send-settings="" onClick={openSendSettings}>
+            {t('sendOutSettings')}
+          </Button>
+        );
+      case 'ip':
+        return <CopyIp key={remedy} ip={error.data?.ip ?? ''} />;
+      case 'force':
+        return (
+          <Button key={remedy} size="lg" variant={variant} data-send-force="" onClick={() => void startSend(name, { force: true })}>
+            {t('sendOutForce')}
+          </Button>
+        );
+      case 'new':
+        return (
+          <Button key={remedy} size="lg" variant={variant} data-send-new="" onClick={() => sendAsNew(name)}>
+            {t('sendOutNew')}
+          </Button>
+        );
+      case 'look':
+        return (
+          <Button key={remedy} size="lg" variant={variant} data-send-look={there} icon={<ExternalLink className="size-3.5" />} onClick={() => openExternal(there)}>
+            {t('sendOutLook')}
+          </Button>
+        );
+    }
+  };
+  const helps = remedies ? remediesOf(error, { there, setting: !!setting }) : [];
+  // It is under a long form: seen without looking for it.
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // In braces: a browser may answer a promise, which is no cleanup.
+    box.current?.scrollIntoView({ block: 'nearest' });
+  }, [error]);
+  return (
+    <div ref={box} role="alert" data-send-error={error.code} className="mt-3 rounded-[14px] border border-line bg-surface-2 p-3">
+      <p className="m-0 flex gap-2">
+        <TriangleAlert className="mt-0.5 size-4 shrink-0 text-danger" />
+        <span className="min-w-0 break-words">{sendText(sendErrorWords(error, about), t)}</span>
+      </p>
+      {error.code === 'ip_not_allowed' ? <p className="m-0 mt-1.5 text-xs text-fg-muted">{t(sendIpWhere(provider))}</p> : null}
+      {detail ? <p className="m-0 mt-1.5 break-words text-xs text-fg-muted">{detail}</p> : null}
+      {helps.length ? <div className="mt-2.5 flex flex-wrap gap-2">{helps.map((remedy, index) => button(remedy, index === 0))}</div> : null}
+      {helps.includes('signin') ? <SignInWaits target={target} /> : null}
+    </div>
+  );
+}
+
+// ---- the form -------------------------------------------------------------------------------------------------------
+
+/** A field's label with its counter, the control, and what is wrong with it or its hint. */
+function Row({ id, label, count, max, hint, error, children }: { id: string; label: string; count?: number | undefined; max?: number | undefined; hint?: string | undefined; error?: string | undefined; children: ReactNode }) {
+  const long = count !== undefined && max !== undefined && count > max;
+  // How far an address is from a limit of a thousand says nothing, until it is near.
+  const counts = count !== undefined && max !== undefined && (max <= 500 || count > max * 0.8);
+  return (
+    <div className="mt-3.5">
+      <div className="mb-1.5 flex items-baseline justify-between gap-3">
+        <label htmlFor={id} className="min-w-0 break-words text-[13px] font-medium">
+          {label}
+        </label>
+        {counts ? (
+          <span id={`${id}-count`} className={cn('shrink-0 text-xs tabular-nums', long ? 'text-danger' : 'text-fg-muted')}>
+            {t(long ? 'sendOutCountLong' : 'sendOutCount', { count, max })}
+          </span>
+        ) : null}
+      </div>
+      {children}
+      {error ? (
+        <div id={`${id}-error`} role="alert" className="mt-1.5 text-xs text-danger">
+          {error}
+        </div>
+      ) : null}
+      {hint ? (
+        <div id={`${id}-hint`} className="mt-1.5 text-xs text-fg-muted">
+          {hint}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** What a control is described by: its error, its hint and, once it is too long, its counter. */
+const describedBy = (id: string, { error, hint, long }: { error?: string | undefined; hint?: string | undefined; long?: boolean }): string | undefined =>
+  [error && `${id}-error`, hint && `${id}-hint`, long && `${id}-count`].filter(Boolean).join(' ') || undefined;
+
+const SELECT_CLASS = 'h-9 w-full min-w-0 rounded-control border border-line bg-surface-2 px-2 text-[13px] text-fg outline-none focus:border-accent';
+
+function Form({ target, title, error }: { target: SendTargetView; title: string; error: SendError | null }) {
+  const send = useShell((state) => state.send);
+  const form = send.forms[target.name];
+  const part = formPart(send, target.name);
+  const id = useId();
+  const box = useRef<HTMLFormElement>(null);
+  const at = errorField(error, target);
+  // What is wrong with a field takes the keyboard there.
+  useEffect(() => {
+    if (error && at) box.current?.querySelector<HTMLElement>(`[data-send-field="${CSS.escape(at)}"]`)?.focus();
+  }, [error, at]);
+  if (!form) return null;
+  const { name } = target;
+  const change = (field: string, value: string | boolean): void => void changeSend(name, field, value);
+  const parts = partsOf(docTabs(send), target);
+  const busy = send.busy[name] !== undefined;
+  const last = part?.last[name];
+  /** What is wrong with a field, by its label. */
+  const wrong = (field: string, label: string): string | undefined => {
+    if (!error || at !== field) return undefined;
+    const about = { target: title, provider: target.provider, field: label };
+    return [sendText(sendErrorWords(error, about), t), sendErrorDetail(error, about)].filter(Boolean).join(' ');
+  };
+  const titleError = wrong('title', t('sendOutFieldTitle'));
+  const titleLong = target.titleMax !== undefined && sendLength(form.title.trim()) > target.titleMax;
+  return (
+    <form
+      ref={box}
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        void startSend(name);
+      }}
+    >
+      {parts.length ? (
+        <Row id={`${id}-tab`} label={t('sendOutTab')}>
+          <select id={`${id}-tab`} data-send-field="tab" className={SELECT_CLASS} value={form.tab} onChange={(event) => change('tab', event.target.value)}>
+            {parts.map((entry) => (
+              <option key={entry.id} value={entry.id}>
+                {entry.name ?? t('sendOutWhole')}
+              </option>
+            ))}
+          </select>
+        </Row>
+      ) : null}
+      {part ? (
+        <>
+          <Row id={`${id}-title`} label={t('sendOutFieldTitle')} count={sendLength(form.title.trim())} max={target.titleMax} error={titleError}>
+            <TextInput
+              id={`${id}-title`}
+              data-send-field="title"
+              dir="auto"
+              autoComplete="off"
+              value={form.title}
+              aria-invalid={!!titleError || titleLong || undefined}
+              aria-describedby={describedBy(`${id}-title`, { error: titleError, long: titleLong })}
+              className={cn('h-9 text-[13px]', (titleError || titleLong) && 'border-danger')}
+              onChange={(event) => change('title', event.target.value)}
+            />
+          </Row>
+          {target.fields.map((field) => (
+            <Field key={field.name} id={`${id}-${field.name}`} target={target} field={field} form={form} part={part} busy={send.busy[name] === 'upload'} error={wrong(field.name, said(fieldWords(target, field).label))} onChange={(value) => change(field.name, value)} />
+          ))}
+          <Mode target={target} form={form} part={part} name={`${id}-mode`} onChange={(mode) => change('mode', mode)} />
+          {target.leaves === 'draft' ? <p className="m-0 mt-3.5 text-xs text-fg-muted">{t('sendOutToDrafts')}</p> : null}
+        </>
+      ) : error ? null : (
+        <p role="status" className="m-0 mt-3.5 flex items-center gap-2 text-fg-muted">
+          <LoaderCircle className="size-4 animate-spin" />
+          {t('sendOutReading')}
+        </p>
+      )}
+      {error && !at ? <Failure error={error} target={target} title={title} /> : null}
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+        {last?.url ? (
+          <Button size="lg" variant="ghost" className="-ml-3" icon={<ExternalLink className="size-3.5" />} onClick={() => openExternal(last.url ?? '')}>
+            {t('sendOutOpenLast')}
+          </Button>
+        ) : (
+          <span />
+        )}
+        {/* As it is, it would be refused again: the button in the failure is the one to press. */}
+        <Button type="submit" size="lg" variant={error?.code === 'remote_changed' || error?.code === 'previous_gone' ? 'secondary' : 'primary'} data-send-go="" aria-busy={send.busy[name] === 'start' || undefined} disabled={busy || !part} icon={send.busy[name] === 'start' ? <LoaderCircle className="size-3.5 animate-spin" /> : <Send className="size-3.5" />}>
+          {t('sendOutGo')}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function Field({ id, target, field, form, part, busy, error, onChange }: { id: string; target: SendTargetView; field: SendField; form: SendForm; part: SendPart; busy: boolean; error?: string | undefined; onChange: (value: string | boolean) => void }) {
+  const words = fieldWords(target, field);
+  const label = said(words.label);
+  const hint = words.hint ? said(words.hint) : undefined;
+  const value = form.fields[field.name];
+  if (field.type === 'switch') {
+    return (
+      <div className="mt-2.5">
+        <label className="flex min-h-9 cursor-default items-center gap-3 py-1">
+          <span className="min-w-0 flex-1 font-medium">{label}</span>
+          <SwitchInput checked={value === true} aria-label={label} onChange={onChange} />
+        </label>
+        {error ? (
+          <div role="alert" className="text-xs text-danger">
+            {error}
+          </div>
+        ) : null}
+        {hint ? <div className="text-xs text-fg-muted">{hint}</div> : null}
+      </div>
+    );
+  }
+  if (field.type === 'picture') return <PictureField id={id} name={target.name} field={field} label={label} hint={hint} none={t(words.none)} value={String(value ?? '')} part={part} busy={busy} error={error} onChange={onChange} />;
+  const text = String(value ?? '');
+  if (field.type === 'choice') {
+    return (
+      <Row id={id} label={label} hint={hint} error={error}>
+        <select id={id} data-send-field={field.name} className={SELECT_CLASS} value={text} aria-invalid={!!error || undefined} aria-describedby={describedBy(id, { error, hint })} onChange={(event) => onChange(event.target.value)}>
+          {field.required && text ? null : <option value="">—</option>}
+          {(field.choices ?? []).map((choice) => (
+            <option key={choice.id} value={choice.id}>
+              {choice.label}
+            </option>
+          ))}
+        </select>
+      </Row>
+    );
+  }
+  const long = field.maxLength !== undefined && sendLength(text.trim()) > field.maxLength;
+  const shared = {
+    id,
+    'data-send-field': field.name,
+    dir: 'auto' as const,
+    value: text,
+    'aria-required': field.required || undefined,
+    'aria-invalid': !!error || long || undefined,
+    'aria-describedby': describedBy(id, { error, hint, long }),
+  };
+  return (
+    <Row id={id} label={label} count={sendLength(text.trim())} max={field.maxLength} hint={hint} error={error}>
+      {field.type === 'textarea' ? (
+        <TextArea {...shared} rows={3} autosize className={cn('max-h-40', (error || long) && 'border-danger')} onChange={(event) => onChange(event.target.value)} />
+      ) : (
+        <TextInput {...shared} autoComplete="off" className={cn('h-9 text-[13px]', (error || long) && 'border-danger')} onChange={(event) => onChange(event.target.value)} />
+      )}
+    </Row>
+  );
+}
+
+/** A picture: one of the doc's, one uploaded, or none (which for a cover is the first in the text). */
+function PictureField({ id, name, field, label, hint, none, value, part, busy, error, onChange }: { id: string; name: string; field: SendField; label: string; hint?: string | undefined; none: string; value: string; part: SendPart; busy: boolean; error?: string | undefined; onChange: (value: string) => void }) {
+  const boot = useBoot();
+  const file = useRef<HTMLInputElement>(null);
+  const [problem, setProblem] = useState('');
+  const { pictures } = part.facts;
+  const first = field.name === 'cover' ? pictures[0] : undefined;
+  const wrong = error || problem;
+  const tiles = [
+    { ref: '', label: none, src: first ? api.sendPictureUrl(boot.id, first.ref) : '' },
+    ...pictures.map((picture, index) => ({ ref: picture.ref, label: picture.alt || t('sendOutCoverPicture', { n: index + 1 }), src: api.sendPictureUrl(boot.id, picture.ref) })),
+    // Uploaded here, or picked before from a doc that has changed since.
+    ...(value && !pictures.some((picture) => picture.ref === value) ? [{ ref: value, label: t('sendOutCoverChosen'), src: api.sendPictureUrl(boot.id, value) }] : []),
+  ];
+  return (
+    <div className="mt-3.5">
+      <div id={`${id}-label`} className="mb-1.5 text-[13px] font-medium">
+        {label}
+      </div>
+      <div role="radiogroup" aria-labelledby={`${id}-label`} aria-invalid={!!wrong || undefined} aria-describedby={describedBy(id, { error: wrong, hint })} className="-m-1 grid max-h-[212px] grid-cols-3 gap-2 overflow-y-auto p-1 sm:grid-cols-4">
+        {tiles.map((tile) => (
+          <label
+            key={tile.ref || 'none'}
+            title={tile.label}
+            className="relative flex h-[60px] cursor-pointer items-center justify-center overflow-hidden rounded-lg border border-line bg-surface-2 text-center text-xs text-fg-muted has-[:checked]:border-accent has-[:checked]:ring-1 has-[:checked]:ring-accent has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-1 has-[:focus-visible]:outline-accent"
+          >
+            <input type="radio" name={id} value={tile.ref} checked={value === tile.ref} aria-label={tile.label} data-send-field={value === tile.ref ? field.name : undefined} data-send-picture={tile.ref} className="absolute inset-0 m-0 cursor-pointer opacity-0" onChange={() => onChange(tile.ref)} />
+            {tile.src ? <img src={tile.src} alt="" loading="lazy" draggable={false} className={cn('pointer-events-none size-full object-cover', !tile.ref && 'opacity-35')} /> : null}
+            {tile.ref ? null : <span className={cn('pointer-events-none px-1.5 leading-4', tile.src && 'absolute inset-x-0 text-fg')}>{tile.label}</span>}
+            {value === tile.ref ? (
+              <span aria-hidden className="pointer-events-none absolute right-1 top-1 grid size-4 place-items-center rounded-full bg-accent text-accent-fg">
+                <Check className="size-3" />
+              </span>
+            ) : null}
+          </label>
+        ))}
+      </div>
+      <div className="mt-2">
+        <input
+          ref={file}
+          type="file"
+          accept="image/*"
+          hidden
+          data-send-upload=""
+          onChange={(event) => {
+            const picked = event.target.files?.[0];
+            event.target.value = '';
+            if (!picked) return;
+            setProblem('');
+            void uploadSendPicture(name, field.name, picked).then((message) => setProblem(message ?? ''));
+          }}
+        />
+        <Button size="lg" variant="soft" aria-busy={busy || undefined} disabled={busy} icon={busy ? <LoaderCircle className="size-3.5 animate-spin" /> : <ImagePlus className="size-3.5" />} onClick={() => file.current?.click()}>
+          {t(busy ? 'sendOutCoverUploading' : 'sendOutCoverUpload')}
+        </Button>
+      </div>
+      {wrong ? (
+        <div id={`${id}-error`} role="alert" className="mt-1.5 text-xs text-danger">
+          {wrong}
+        </div>
+      ) : null}
+      {hint || (field.name === 'cover' && !pictures.length) ? (
+        <div id={`${id}-hint`} className="mt-1.5 text-xs text-fg-muted">
+          {hint ?? t('sendOutCoverEmpty')}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Sent there before: the last one again, or a new one. A service that always makes a new one says so. */
+function Mode({ target, form, part, name, onChange }: { target: SendTargetView; form: SendForm; part: SendPart; name: string; onChange: (mode: SendForm['mode']) => void }) {
+  const last = part.last[target.name];
+  if (!canUpdate(target, part)) return target.provider !== undefined && target.update !== 'replace' ? <p className="m-0 mt-3.5 text-xs text-fg-muted">{t('sendOutAlwaysNew')}</p> : null;
+  const choices = [
+    { mode: 'update' as const, label: t('sendOutUpdate'), hint: t('sendOutUpdateHint', { when: ago(last?.at) }) },
+    { mode: 'new' as const, label: t('sendOutNew'), hint: t('sendOutNewHint') },
+  ];
+  return (
+    <div role="radiogroup" aria-labelledby={`${name}-label`} className="mt-3.5">
+      <div id={`${name}-label`} className="mb-1.5 text-[13px] font-medium">
+        {t('sendOutMode')}
+      </div>
+      <div className="-mx-2">
+        {choices.map(({ mode, label, hint }) => (
+          <label key={mode} className={cn('flex cursor-pointer items-start gap-2.5 rounded-lg px-2 py-1.5', form.mode === mode ? 'bg-accent-soft' : 'hover:bg-hover')}>
+            <input type="radio" name={name} value={mode} checked={form.mode === mode} aria-describedby={`${name}-${mode}`} className="mt-[3px] size-3.5 shrink-0 accent-accent" onChange={() => onChange(mode)} />
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span>{label}</span>
+              <span id={`${name}-${mode}`} className="text-xs text-fg-muted">
+                {hint}
+              </span>
+            </span>
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ---- a send ---------------------------------------------------------------------------------------------------------
+
+function Progress({ run, busy }: { run: SendRun; busy: boolean }) {
+  const share = stepShare(run);
+  const step = said(stepWords(run));
+  return (
+    <div className="mt-3 rounded-[14px] bg-surface-2 p-4">
+      <div className="flex items-center gap-2.5">
+        <LoaderCircle className="size-4 shrink-0 animate-spin text-fg-muted" />
+        <span className="min-w-0 flex-1 break-words">{step}</span>
+        {share === null ? null : <span className="shrink-0 text-xs tabular-nums text-fg-muted">{t('sendOutStepCount', { done: run.done ?? 0, total: run.total ?? 0 })}</span>}
+      </div>
+      <div
+        role="progressbar"
+        aria-label={step}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        {...(share === null ? {} : { 'aria-valuenow': Math.round(share * 100) })}
+        className="mt-3 h-1 overflow-hidden rounded-full bg-line"
+      >
+        <div className={cn('h-full rounded-full bg-accent transition-[width]', share === null && 'w-1/3 animate-pulse')} style={share === null ? undefined : { width: `${share * 100}%` }} />
+      </div>
+      <p className="m-0 mt-3 text-xs text-fg-muted">{t('sendOutGoesOn')}</p>
+      <div className="mt-3">
+        <Button size="lg" data-send-cancel="" disabled={busy} aria-busy={busy || undefined} onClick={() => void cancelSend(run.to)}>
+          {t(busy ? 'sendOutCancelling' : 'sendOutCancel')}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function Result({ run, target, title }: { run: SendRun; target: SendTargetView; title: string }) {
+  const link = resultLink(run, target);
+  const groups = noteGroups(run.result?.notes ?? []);
+  return (
+    <div className="mt-3">
+      <div className="rounded-[14px] bg-surface-2 p-4">
+        <p className="m-0 flex gap-2">
+          <CircleCheck className="mt-0.5 size-4 shrink-0 text-success" />
+          <span className="min-w-0 break-words">{t(resultWords(run, target), { target: title })}</span>
+        </p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {link ? (
+            <Button size="lg" variant="primary" data-send-open={link} icon={<ExternalLink className="size-3.5" />} onClick={() => openExternal(link)}>
+              {t(run.result?.state === 'draft' || target.leaves === 'draft' ? 'sendOutOpenDrafts' : 'sendOutOpen')}
+            </Button>
+          ) : null}
+          <Button size="lg" data-send-again="" onClick={() => useShell.getState().updateSend((state) => ({ ...state, putAway: { ...state.putAway, [target.name]: run.id } }))}>
+            {t('sendOutAgain')}
+          </Button>
+        </div>
+      </div>
+      {groups.map((group) => (
+        <div key={group.code} data-send-notes={group.code} className="mt-3.5">
+          <h3 className="m-0 mb-1 text-[13px] font-medium">{t(group.title)}</h3>
+          <ul className="m-0 list-disc pl-5 text-fg-muted">
+            {group.lines.map((line) => {
+              const what = said(line.what);
+              return <li key={what}>{line.count > 1 ? t('sendOutNoteLine', { what, count: line.count }) : what}</li>;
+            })}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}

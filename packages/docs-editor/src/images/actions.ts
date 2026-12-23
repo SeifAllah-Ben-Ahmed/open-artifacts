@@ -248,16 +248,19 @@ async function cropAgain(target: ImageTarget, whole: WholePicture, crop: CropRec
   announce(uiText('Image cropped'));
 }
 
-/** The picture's cropped part as bytes of `type`. */
-async function partOf(src: string, crop: CropRect | null, type: string): Promise<Blob> {
+/** The picture's cropped part as bytes of `type`, its longest side within `longest` pixels. */
+export async function partOf(src: string, crop: CropRect | null, type: string, longest = Infinity): Promise<Blob> {
   const image = await loadImage(src);
   const part = crop ?? FULL_CROP;
+  const width = image.naturalWidth * part.w;
+  const height = image.naturalHeight * part.h;
+  const scale = Math.min(1, longest / Math.max(width, height));
   const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(image.naturalWidth * part.w));
-  canvas.height = Math.max(1, Math.round(image.naturalHeight * part.h));
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
   const context = canvas.getContext('2d');
   if (!context) throw new Error('No canvas');
-  context.drawImage(image, image.naturalWidth * part.x, image.naturalHeight * part.y, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
+  context.drawImage(image, image.naturalWidth * part.x, image.naturalHeight * part.y, canvas.width / scale, canvas.height / scale, 0, 0, canvas.width, canvas.height);
   return new Promise((resolve, reject) => canvas.toBlob(blob => (blob ? resolve(blob) : reject(new Error('No picture'))), type, 0.92));
 }
 

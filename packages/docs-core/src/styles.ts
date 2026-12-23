@@ -143,14 +143,19 @@ export const CELL_FILLS = [
   { name: 'Pink', value: '#fbd6e5' },
 ] as const;
 
-/** Whether words on a `#rrggbb` fill read better light than dark: the fill is darker than the middle grey. */
-export function lightTextOn(fill: string): boolean {
-  const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(fill);
-  if (!match) return false;
+/** The relative luminance of a `#rrggbb` colour, 0 (black) to 1 (white); null for anything else. */
+export function luminanceOf(color: string): number | null {
+  const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color);
+  if (!match) return null;
   const [r, g, b] = match.slice(1).map(part => {
     const channel = parseInt(part, 16) / 255;
     return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
   }) as [number, number, number];
-  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  return (luminance + 0.05) / 0.05 < 1.05 / (luminance + 0.05);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** Whether words on a `#rrggbb` fill read better light than dark: the fill is darker than the middle grey. */
+export function lightTextOn(fill: string): boolean {
+  const luminance = luminanceOf(fill);
+  return luminance !== null && (luminance + 0.05) / 0.05 < 1.05 / (luminance + 0.05);
 }

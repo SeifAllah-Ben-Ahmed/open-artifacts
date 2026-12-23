@@ -44,6 +44,7 @@ import { HOME_SCREEN_ATTRIBUTE, homeScreenInvitation, homeScreenStart } from './
 import { previewPlace, sharedPlace } from './place.ts';
 import { onSampleUsed, refreshUsage } from './usage-actions.ts';
 import { refreshShares, showSnapshotProgress } from './share-actions.ts';
+import { onSendProgress, onSendTargets } from './send-actions.ts';
 import { models as modelRoutes, modelsServed, onSiteModelEvent, siteModels, siteModelsLoaded } from '../lib/models-backend.ts';
 import { onSiteMediaEnded, onSiteMediaEvent } from '../lib/media-backend.ts';
 
@@ -1343,6 +1344,14 @@ export function startEvents(): () => void {
         // Signed in or out (here, in another tab, or from the command line).
         void refreshWebShare();
         void refreshShares();
+        break;
+      case 'send/progress':
+        // A send of this artifact, begun here, in another tab or by an agent.
+        if (event.artifactId === boot.id) onSendProgress(event.run);
+        break;
+      case 'send/changed':
+        // A target set up, removed, signed in or out (in Settings, or from the command line).
+        onSendTargets();
         break;
       default:
         break;

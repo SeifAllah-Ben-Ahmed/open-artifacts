@@ -961,6 +961,8 @@ export function createPageStore({ api, host, t, eventDelayMs = 300 }: PageStoreO
               set({ shareProgress: { ...all, [sent.id]: { ...(all[sent.id] ?? {}), [sent.site]: sent.progress } }, ...(get().live ? {} : { live: true }) });
               return;
             }
+            // A send to another service moved on: nothing the page shows (a sign-in or a target tells `send/changed`).
+            if ((event as { type?: unknown } | null | undefined)?.type === 'send/progress') return;
             set({ changes: get().changes + 1, ...(get().live ? {} : { live: true }) });
             types ||= (event as { type?: unknown } | null | undefined)?.type === 'types/changed';
             clearTimeout(timer);

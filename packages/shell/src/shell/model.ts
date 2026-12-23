@@ -1188,6 +1188,8 @@ export interface ExportEntry {
   more: boolean;
   /** The row opens the browser's print dialog: no download arrow. */
   prints: boolean;
+  /** The row puts something on the clipboard: a copy icon, as nothing is downloaded. */
+  copies: boolean;
   disabled: boolean;
   why?: ChromeWhy;
   /** Why it is disabled, in the page's words (wins over `why`). */
@@ -1201,7 +1203,7 @@ export function exportEntries(report: ChromeReport): ExportEntry[] {
   for (const f of report.formats ?? []) {
     const name = f.label ?? FORMAT_NAMES[f.format] ?? f.format.toUpperCase();
     const more = !!(f.more || f.interactive);
-    const base = { kind: `${name} ${f.format}`, format: f.format, interactive: !!f.interactive, more, prints: f.format === 'print' && !more, ...(f.why ? { why: f.why } : {}) };
+    const base = { kind: `${name} ${f.format}`, format: f.format, interactive: !!f.interactive, more, prints: f.format === 'print' && !more, copies: f.format === 'copyhtml' && !more, ...(f.why ? { why: f.why } : {}) };
     if (f.variants?.length) {
       for (const v of f.variants) {
         const off = !!f.disabled || !!v.disabled;

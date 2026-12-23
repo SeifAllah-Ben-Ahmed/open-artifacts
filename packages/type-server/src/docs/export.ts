@@ -3,14 +3,13 @@
  * `export` both end up here.
  */
 import path from 'node:path';
-import { committed, type DocFont, type ExportNote, isDocFont, ExportNotes, ExportRefusal, type ExportSource, footnotesForPrint, languageOf, linkAnchors, type Paper, sanitizeDocTheme } from '@openartifactsai/docs-core';
+import { committed, type DocFont, type ExportNote, isDocFont, ExportNotes, ExportRefusal, type ExportSource, footnotesForPrint, languageOf, linkAnchors, openingHeading, type Paper, plainTextFile, sanitizeDocTheme } from '@openartifactsai/docs-core';
 import { readDocBlob } from './blobs.ts';
 import { publishedVisuals } from './export-visuals.ts';
 import { type DocPerson, exportMarkdown } from './calls.ts';
 import { DOCX_MIME, renderDocx } from './docx.ts';
 import { printHtml, renderPdf } from './print.ts';
 import { stillsOf } from './stills.ts';
-import { plainTextFile } from './text.ts';
 import { type DocStore, StoreError } from './store.ts';
 
 export { ExportRefusal } from '@openartifactsai/docs-core';
@@ -83,16 +82,35 @@ function sourceOf(store: DocStore, person: DocPerson, tabId: string | undefined,
   };
 }
 
-export async function exportFile(store: DocStore, person: DocPerson, request: ExportRequest, allowBrowser = true): Promise<ExportFile> {
-  let tabId: string | undefined;
+const docNameOf = (store: DocStore): string => store.manifest.name.trim() || 'Untitled';
+/** A file's title for one tab of several: the doc's name, then the tab's. */
+const tabTitleOf = (store: DocStore, tabId: string): string => `${docNameOf(store)} - ${store.tab(tabId).name}`;
+
+function tabIdOf(store: DocStore, tab: string | undefined): string | undefined {
   try {
-    if (request.tab) tabId = store.findTab(request.tab);
+    return tab ? store.findTab(tab) : undefined;
   } catch (error) {
     if (error instanceof StoreError) throw refusalOf(error);
     throw error;
   }
-  const docName = store.manifest.name.trim() || 'Untitled';
-  const title = tabId && store.tabIds().length > 1 ? `${docName} - ${store.tab(tabId).name}` : docName;
+}
+
+/**
+ * What an article reads, and what its first heading may say to be the title over again. Its title is the doc's name;
+ * for one tab of several, the heading that tab opens with, which is the tab's own title, else both names.
+ */
+export function articleSourceOf(store: DocStore, person: DocPerson, tab: string | undefined, given?: string): { source: ExportSource; names: string[] } {
+  const tabId = tabIdOf(store, tab);
+  const several = store.tabIds().length > 1;
+  const names = [docNameOf(store), ...(tabId ? [store.tab(tabId).name, tabTitleOf(store, tabId)] : [])];
+  const heading = tabId && several ? openingHeading(committed(store.doc(tabId)).blocks) : '';
+  const title = given?.trim() || (tabId && several ? heading || tabTitleOf(store, tabId) : docNameOf(store));
+  return { source: sourceOf(store, person, tabId, defaultPaper(), title, false), names: heading ? [...names, heading] : names };
+}
+
+export async function exportFile(store: DocStore, person: DocPerson, request: ExportRequest, allowBrowser = true): Promise<ExportFile> {
+  const tabId = tabIdOf(store, request.tab);
+  const title = tabId && store.tabIds().length > 1 ? tabTitleOf(store, tabId) : docNameOf(store);
   const { format } = request;
   const name = `${title.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').trim() || 'Untitled'}.${EXTENSION[format]}`;
   const done = (bytes: Buffer, notes: ExportNote[], pages?: number): ExportFile => ({ format, name, mime: MIME[format], bytes, notes, ...(pages ? { pages } : {}) });

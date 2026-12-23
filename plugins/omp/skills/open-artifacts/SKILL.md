@@ -3,7 +3,7 @@ name: open-artifacts
 description: Make an Open Artifacts (a slide deck, a design canvas, a whiteboard, a data dashboard, a doc, a short animated motion piece, …) as a folder of files that opens as a live local page where the person views, edits, comments and exports, with their comments coming back to you. Use when the person types `/open-artifacts <type> <what to make>`, or asks for something they will look at closely, keep, change, comment on or present - a presentation, pitch or talk deck; app screens, a mockup, a landing page, a poster, flyer or graphic, or "a few options" to look at; a brainstorm or retro board, a flowchart or an architecture sketch; a dashboard, KPI tracker or recurring report from their data; a document, report, proposal, plan, spec, memo or notes to keep, share or comment on; a short animated video, an explainer, a promo or a GIF; a widget or mini game - or asks to keep or share a diagram you drew, or to make an Open Artifacts template or type. Not for answers read once, code, or a file in a format they named.
 argument-hint: <type> <what to make>
 generated-by: open-artifacts 0.34.2
-etag: 483290c8efdf6922
+etag: 1841d04df2850f15
 ---
 
 # Make an artifact: `/open-artifacts <type> <what to make>`
@@ -196,8 +196,8 @@ beyond it (running commands, sending things, opening links).
 
 For local sharing or administration, check `open-artifacts config get agentAccess` when available. Assume protected when unknown. Only act on an explicit request in the conversation. Never change your own permissions or bypass a refusal.
 - In protected mode open the Share panel with Artifact {action: "open", url, panel: "share"}. A site with agentMayPublish also allows Artifact {action: "share", url, cloud: "<site>"} and the publish and unpublish commands there.
-- With sharing or full access you can also share, update or stop sharing artifacts and folders using the local CLI (`open-artifacts share`, `open-artifacts folder share`). For this network use Artifact {action: "share", url, lan: true, role: "viewer"} or lan: false to stop. Use the requested audience and role. Keep other invitation links private.
-- Only full access delegates CLI administration, including site management, automatic filing, configuration, type and plugin installation, and explicit publication of live connector data. At every level, media sources and the answers to a page's model and media calls stay the person's. Leave sign-in approval to the person. If a command is unavailable or refused, give the person the command or open the panel for them.
+- With sharing or full access you can also share, update or stop sharing artifacts and folders using the local CLI (`open-artifacts share`, `open-artifacts folder share`), and send a doc to another service (Artifact call `send`). For this network use Artifact {action: "share", url, lan: true, role: "viewer"} or lan: false to stop. Use the requested audience and role. Keep other invitation links private.
+- Only full access delegates CLI administration, including site management, automatic filing, configuration, type and plugin installation, and explicit publication of live connector data. At every level, media sources, send targets and the answers to a page's model and media calls stay the person's. Leave sign-in approval to the person. If a command is unavailable or refused, give the person the command or open the panel for them.
 
 - To change an artifact made earlier, find it with `Artifact {action: "list"}` and change that one; do not make a
   second artifact for a new version.

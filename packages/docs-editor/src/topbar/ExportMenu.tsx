@@ -1,10 +1,15 @@
-/** The top bar's Export menu: Word, PDF (Letter or A4), Markdown, HTML or plain text; a doc of several tabs then asks which. */
+/**
+ * The top bar's Export menu: Word, PDF (Letter or A4), Markdown, HTML or plain text; a doc of several tabs then asks
+ * which. On a page with a public address, Copy HTML too, alone where only that is allowed.
+ */
 import { useExportAllowed, ChromeButton, ChromeMenu, ChromeMenuItem, ChromeSubmenu } from '@openartifactsai/editor-kit/react';
 import type { DocExportFormat, DocPaper } from '@openartifactsai/runtime/doc-api';
 import { Download } from 'lucide-react';
 import { type ReactNode } from 'react';
 import { maybeSession } from '../app/session.ts';
 import { useDocs } from '../app/store.ts';
+import { useMayCopyHtml } from './copy-html.ts';
+import { CopyHtmlItem } from './CopyHtml.tsx';
 import { exportAsking, exportKey, mayExportDoc } from './export.ts';
 import { FORMAT_NAMES, defaultPaper } from './words.ts';
 import { useTopBar } from './store.ts';
@@ -32,7 +37,9 @@ function Item({ format, paper, label, description }: { format: DocExportFormat; 
 
 export function ExportMenu(): ReactNode {
   const ready = useDocs(state => state.phase.kind === 'ready');
-  if (!useExportAllowed(maybeSession()?.downloads) || !ready || !maybeSession() || !mayExportDoc()) return null;
+  const exports = useExportAllowed(maybeSession()?.downloads) && !!maybeSession() && mayExportDoc();
+  const copies = useMayCopyHtml();
+  if (!ready || !(exports || copies)) return null;
   const paper = defaultPaper();
   return (
     <ChromeMenu
@@ -44,14 +51,19 @@ export function ExportMenu(): ReactNode {
         </ChromeButton>
       }
     >
-      <Item format="docx" label={FILE_LABEL.docx} description={DESCRIBED.docx} />
-      <ChromeSubmenu label={FILE_LABEL.pdf}>
-        <Item format="pdf" paper="letter" label={paper === 'letter' ? uiText('Letter (default)') : 'Letter'} description={uiText('8.5 × 11 in')} />
-        <Item format="pdf" paper="a4" label={paper === 'a4' ? uiText('A4 (default)') : 'A4'} description={uiText('210 × 297 mm')} />
-      </ChromeSubmenu>
-      <Item format="markdown" label={FILE_LABEL.markdown} description={DESCRIBED.markdown} />
-      <Item format="html" label={FILE_LABEL.html} description={DESCRIBED.html} />
-      <Item format="text" label={FILE_LABEL.text} description={DESCRIBED.text} />
+      {exports ? (
+        <>
+          <Item format="docx" label={FILE_LABEL.docx} description={DESCRIBED.docx} />
+          <ChromeSubmenu label={FILE_LABEL.pdf}>
+            <Item format="pdf" paper="letter" label={paper === 'letter' ? uiText('Letter (default)') : 'Letter'} description={uiText('8.5 × 11 in')} />
+            <Item format="pdf" paper="a4" label={paper === 'a4' ? uiText('A4 (default)') : 'A4'} description={uiText('210 × 297 mm')} />
+          </ChromeSubmenu>
+          <Item format="markdown" label={FILE_LABEL.markdown} description={DESCRIBED.markdown} />
+          <Item format="html" label={FILE_LABEL.html} description={DESCRIBED.html} />
+          <Item format="text" label={FILE_LABEL.text} description={DESCRIBED.text} />
+        </>
+      ) : null}
+      {copies ? <CopyHtmlItem /> : null}
     </ChromeMenu>
   );
 }

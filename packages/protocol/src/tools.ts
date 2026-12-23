@@ -510,11 +510,11 @@ const ARTIFACT_SCHEMA: ToolInputSchema = {
     paths: { type: 'array', items: { type: 'string' }, description: 'read: several files under the root at once.' },
     at: { type: 'integer', description: 'read: the files (path, paths, or without either the file list) as this version left them: its n from history.' },
     all: { type: 'boolean', description: 'history: every kept version, not only the newest 30.' },
-    name: { type: 'string', description: "call: the action's name (check, upload, ...; read with url lists them; media is every local type's)." },
+    name: { type: 'string', description: "call: the action's name (check, upload, ...; read with url lists them; media is every local type's, send a doc's)." },
     args: {
       type: 'object',
       additionalProperties: true,
-      description: "call: the action's arguments. upload: {file: absolute path, name?, group?}. media: {} says who makes speech, transcripts, pictures, music, sound effects and video here; {kind, ..., upload?} makes them into the artifact's uploads (upload: more arguments for its upload, such as {group}).",
+      description: "call: the action's arguments. upload: {file: absolute path, name?, group?}. media: {} says who makes speech, transcripts, pictures, music, sound effects and video here; {kind, ..., upload?} makes them into the artifact's uploads (upload: more arguments for its upload, such as {group}). send: {} says where the person set up to send the doc (WeChat, Feishu, Google Docs, ...); {to, title?, fields?, ...} sends it.",
     },
     panel: {
       type: 'string',
@@ -657,14 +657,16 @@ export const TOOL_REMOTE_ACTIONS: Record<ToolName, readonly string[]> = {
  * Tool definitions in MCP shape, with each action's kind and the actions that leave this computer for a remote type.
  * `remote`: which installed, enabled types are remote: `any` (some type is), `actions` (one of them answers actions,
  * so its documents and comments are there too), `media` (a media source set up here sends what it is given to a
- * service: Artifact's `call media` does), `networkSharing` (the person delegated sharing and this network can share:
+ * service: Artifact's `call media` does), `send` (the person set up a place artifacts are sent to and lets agents send),
+ * `networkSharing` (the person delegated sharing and this network can share:
  * Artifact's `share` takes `lan` and `role`). Without it, as when every type is local.
  */
-export function toolDefinitions(remote: { any: boolean; actions: boolean; media?: boolean; networkSharing?: boolean } = { any: false, actions: false }): ToolDefinition[] {
+export function toolDefinitions(remote: { any: boolean; actions: boolean; media?: boolean; send?: boolean; networkSharing?: boolean } = { any: false, actions: false }): ToolDefinition[] {
   return (Object.keys(TOOL_SCHEMAS) as ToolName[]).map((name) => {
     const sharing = name === 'Artifact' && remote.networkSharing;
-    // A media source that sends its input off this computer makes Artifact's `call media` reach the open world too.
-    const open = name === 'Artifact' ? remote.any || remote.media === true || sharing : remote.actions;
+    // A media source that sends its input off this computer makes Artifact's `call media` reach the open world too, and
+    // a send target its `call send`.
+    const open = name === 'Artifact' ? remote.any || remote.media === true || remote.send === true || sharing : remote.actions;
     const schema = TOOL_SCHEMAS[name];
     return {
       name,

@@ -11,6 +11,8 @@ export * from './decisions.ts';
 export * from './decide-rules.ts';
 export * from './history.ts';
 export * from './export-source.ts';
+export * from './article.ts';
+export * from './plain-text.ts';
 export * from './chip-text.ts';
 export * from './contents.ts';
 export * from './styles.ts';

@@ -216,6 +216,8 @@ export interface SegmentImage {
   crop?: PictureCrop;
   /** A named width occupies a fraction of the available column. */
   share?: number;
+  /** The upload it is, `blob/<id>`; absent for a video's still picture. */
+  ref?: string;
   bytes: Uint8Array;
   mime: string;
   alt: string;
@@ -276,7 +278,8 @@ function atomText(item: Atom, source: ExportSource): string {
   }
 }
 
-function imageOf(item: Atom, source: ExportSource): SegmentImage | null {
+/** An uploaded picture as a file shows it; null when its bytes are not here, or are no picture. */
+export function imageOf(item: Atom, source: ExportSource): SegmentImage | null {
   const attrs = item.attrs ?? {};
   const bytes = typeof attrs.blob === 'string' ? source.blob?.(attrs.blob) : null;
   const info = bytes ? imageInfo(bytes) : null;
@@ -290,6 +293,7 @@ function imageOf(item: Atom, source: ExportSource): SegmentImage | null {
   const height = visible ? size.h * (crop?.h ?? 1) * width / visible : 0;
   const align = imageAlignOf(attrs.align);
   return {
+    ref: String(attrs.blob),
     bytes,
     mime: info.mime,
     alt: String(attrs.alt ?? attrs.name ?? ''),
@@ -301,7 +305,7 @@ function imageOf(item: Atom, source: ExportSource): SegmentImage | null {
 }
 
 /** The share of the column each size takes. */
-const SIZE_SHARE: Readonly<Record<string, number>> = { small: 1 / 3, medium: 0.5, large: 0.75, full: 1 };
+export const SIZE_SHARE: Readonly<Record<string, number>> = { small: 1 / 3, medium: 0.5, large: 0.75, full: 1 };
 /** How wide a video's picture is in a file when it has the whole column, in CSS pixels. */
 const STILL_WIDTH = 640;
 

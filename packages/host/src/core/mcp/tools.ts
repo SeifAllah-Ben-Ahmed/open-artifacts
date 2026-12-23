@@ -92,7 +92,7 @@ import { httpError, type BaseCtx } from '../http.ts';
 import { cardTokenClaims, contentOriginOf, signPageToken, snapshotTokenClaims, SNAPSHOT_TOKEN_TTL_SECONDS, type PageTokenClaims } from '../page-token.ts';
 import { LINK_REFUSED_ACTIONS } from '../link/routes.ts';
 import type { LinkWrite } from '@openartifactsai/protocol';
-import { MEDIA_ACTION } from '@openartifactsai/protocol';
+import { MEDIA_ACTION, SEND_ACTION } from '@openartifactsai/protocol';
 import type { AgentPrincipal, ArtifactRole, ArtifactRow, OutboxRecord } from '../types.ts';
 import type { McpConfig } from './config.ts';
 import type { McpScope } from './metadata.ts';
@@ -1372,6 +1372,12 @@ export class HostTools {
     if (name === MEDIA_ACTION) {
       throw httpError('unsupported', 'media is not made through a hosted server.', {
         fix: 'Make it on the computer: an artifact published from there with Link takes Artifact call media there, and the files sync here. Or make the file with a tool of your own and write it with Artifact publish (files: {"path": {content, encoding: "base64"}}).',
+      });
+    }
+    // So is a send: the places a person set up, with their keys and sign-ins, are on their computer.
+    if (name === SEND_ACTION) {
+      throw httpError('unsupported', 'Nothing is sent to other services from a hosted server.', {
+        fix: 'Send it from the computer it is linked with: Artifact call send there, or the Export tab of its Share panel. Or export it, for the person to take along.',
       });
     }
     if (!found) {

@@ -83,7 +83,7 @@ async function printInBrowser(choice: ExportChoice, tab: string | undefined, say
 }
 
 /** Give an in-flight edit time to land. A disconnected or stopped tab cannot be exported faithfully. */
-function readyToExport(tab: string | undefined): Promise<boolean> {
+export function readyToExport(tab: string | undefined): Promise<boolean> {
   const client = docClient();
   const check = () => {
     const { saving, project } = getDocs();

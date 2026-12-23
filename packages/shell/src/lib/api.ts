@@ -8,6 +8,7 @@ import {
   LIBRARY_ROUTES,
   MEDIA_LIBRARY_ROUTES,
   SAMPLE_LIBRARY_ROUTES,
+  SEND_LIBRARY_ROUTES,
   SHARES_ROUTES,
   SITES_ROUTES,
   type ArtifactDetail,
@@ -36,6 +37,12 @@ import {
   type RuntimeStatus,
   type RuntimeUpdatePolicy,
   type RuntimeUpdateResult,
+  type SendFactsResponse,
+  type SendNowhere,
+  type SendRequest,
+  type SendRun,
+  type SendSignInResponse,
+  type SendUploadResponse,
   type ShareFacts,
   type ShareRequest,
   type ShareSettingsRequest,
@@ -81,7 +88,7 @@ export class ApiError extends Error {
   readonly status: number;
   /** What the caller can do about it, when the daemon said. */
   readonly fix: string | undefined;
-  /** What the daemon sent beside the code (`current`): a share service refusal's limit, value, `retry_after`… */
+  /** What the daemon sent beside the code (`current`, or a send's `data`): a share service refusal's limit, value, `retry_after`… */
   readonly current: (WebShareErrorDetail & Record<string, unknown>) | undefined;
 
   constructor(code: OpenArtifactsErrorCode, message: string, status: number, fix?: string, current?: Record<string, unknown>) {
@@ -327,6 +334,23 @@ export interface LibraryApi {
   shareStop(id: string, site: string): Promise<SharesView>;
   /** `POST shares.refresh`: reads the share from its site again. */
   shareRefresh(id: string, site: string): Promise<SharesView>;
+  /**
+   * `GET send.facts?artifact=&tab=`: where the artifact (or one part of it) can be sent, and what the form shows of it.
+   * Rejects with `unsupported` when it cannot be sent (an answer of the daemon's, no failed request).
+   */
+  sendFacts(id: string, tab?: string): Promise<SendFactsResponse>;
+  /** The URL of a picture of the artifact, or of one uploaded for a send (`send.picture`). */
+  sendPictureUrl(id: string, ref: string): string;
+  /** `POST send.upload`: a picture for a send, its bytes; answers the ref the form names it by. */
+  sendUpload(file: Blob): Promise<SendUploadResponse>;
+  /** `POST send.start`: begins a send; answers it at once, `send/progress` tells the rest. */
+  sendStart(request: SendRequest): Promise<SendRun>;
+  /** `GET send.run?id=`: where a send stands. */
+  sendRun(id: string): Promise<SendRun>;
+  /** `POST send.cancel`: stops a send. */
+  sendCancel(id: string): Promise<SendRun>;
+  /** `POST send.signin`: starts the sign-in of a target; answers the address to open. */
+  sendSignIn(name: string): Promise<SendSignInResponse>;
   /** The URL of the event stream. */
   readonly eventsUrl: string;
   /** `GET artifact.archive?id=`: the artifact's folder as a .zip (`HEAD` checks it can be zipped). */
@@ -379,7 +403,8 @@ export async function answerOf<T>(response: Response): Promise<T> {
   if (!response.ok) {
     const code = typeof out.code === 'string' ? out.code : 'error';
     const message = typeof out.message === 'string' ? out.message : `HTTP ${response.status}`;
-    const current = out.current && typeof out.current === 'object' && !Array.isArray(out.current) ? (out.current as Record<string, unknown>) : undefined;
+    const beside = out.current ?? out.data;
+    const current = beside && typeof beside === 'object' && !Array.isArray(beside) ? (beside as Record<string, unknown>) : undefined;
     throw new ApiError(code, message, response.status, typeof out.fix === 'string' ? out.fix : undefined, current);
   }
   return out as T;
@@ -546,6 +571,21 @@ export function createLibraryApi(options: LibraryApiOptions = {}): LibraryApi {
     shareSettings: (request) => call<SharesView>(SHARES_ROUTES.settings, { body: request }),
     shareStop: (id, site) => call<SharesView>(SHARES_ROUTES.stop, { body: { id, site } }),
     shareRefresh: (id, site) => call<SharesView>(SHARES_ROUTES.refresh, { body: { id, site } }),
+    // The type reads the whole doc for them.
+    async sendFacts(id, tab) {
+      const answer = await call<SendFactsResponse | SendNowhere>(SEND_LIBRARY_ROUTES.sendFacts, { query: { artifact: id, ...(tab ? { tab } : {}), probe: '1' }, timeoutMs: 60_000 });
+      if ('unsupported' in answer) throw new ApiError('unsupported', answer.unsupported, 200);
+      return answer;
+    },
+    sendPictureUrl: (id, ref) => url(SEND_LIBRARY_ROUTES.sendPicture, { artifact: id, ref }),
+    async sendUpload(file) {
+      const response = await send(url(SEND_LIBRARY_ROUTES.sendUpload), { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file });
+      return answerOf<SendUploadResponse>(response);
+    },
+    sendStart: (request) => call<SendRun>(SEND_LIBRARY_ROUTES.sendStart, { body: request }),
+    sendRun: (id) => call<SendRun>(SEND_LIBRARY_ROUTES.sendRun, { query: { id } }),
+    sendCancel: (id) => call<SendRun>(SEND_LIBRARY_ROUTES.sendCancel, { body: { id } }),
+    sendSignIn: (name) => call<SendSignInResponse>(SEND_LIBRARY_ROUTES.sendSignIn, { body: { name } }),
     eventsUrl: url(LIBRARY_ROUTES.events),
     runtimeStatus: () => call<RuntimeStatus>(LIBRARY_ROUTES.runtimeStatus),
     runtimeCheck: () => call<RuntimeStatus>(LIBRARY_ROUTES.runtimeCheck, { body: {} }),
@@ -565,7 +605,7 @@ export function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-const EVENT_TYPES = new Set(['artifacts/changed', 'folders/changed', 'types/changed', 'harness/changed', 'wake/state', 'request/state', 'grant/ask', 'grant/answered', 'sample/used', 'media/used', 'mcp/ask', 'mcp/answered', 'mcp/used', 'webshare/progress', 'webshare/account']);
+const EVENT_TYPES = new Set(['artifacts/changed', 'folders/changed', 'types/changed', 'harness/changed', 'wake/state', 'request/state', 'grant/ask', 'grant/answered', 'sample/used', 'media/used', 'mcp/ask', 'mcp/answered', 'mcp/used', 'webshare/progress', 'webshare/account', 'send/progress', 'send/changed']);
 
 /** One `data:` line of `/api/open-artifacts.events` → the event, or `null` when it is not one. */
 export function parseLibraryEvent(data: string): LibraryEvent | null {

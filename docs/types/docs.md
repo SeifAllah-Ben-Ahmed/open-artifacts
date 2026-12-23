@@ -16,7 +16,8 @@
 - **Comments, reactions, find & replace, per-tab history**: Anchor comments to specific words or suggestions, react inline, search/replace across the tab, and inspect or restore per-tab version history.
 - **Imports & exports**:
   - **Import**: Markdown (`.md`), plain text, **Word (`.docx`)**, and **PDF** (as a new doc or a new tab in an existing doc).
-  - **Export**: **Markdown**, **plain text**, **Word (`.docx`)**, **PDF** (Letter or A4), and **HTML** from **Share → Export** or CLI, plus portable `.zip` archives.
+  - **Export**: **Markdown**, **plain text**, **Word (`.docx`)**, **PDF** (Letter or A4), and **HTML** from **Share → Export** or CLI, plus portable `.zip` archives. On a site or a shared copy, **Copy HTML** puts the open tab on the clipboard for another editor.
+  - **Send to**: the drafts of a **WeChat Official Account**, **Feishu / Lark**, **Google Docs**, or a program of your own ([Sending a doc](../send.md)).
 - **Pictures and recordings from your own sources**: a photo or an illustration the text truly needs and nobody gave is made with the image source you set up in **Settings → Models** ([Media](../settings.md#media-sound-pictures-and-video)). A recording or a video you give the agent (a meeting, an interview) can be transcribed and written up as a doc.
 - **Video clips from your own sources**: with a video source set up, the agent can put a few seconds of motion in the text where words and a picture can't show it (a process, a movement); it plays in the page, and an export shows its description. A clip takes minutes and costs more than a picture.
 
@@ -80,6 +81,11 @@ including from the library. Expand **Locked by …** above the document to see t
 - **Import files**. Drag a Markdown, text, Word or PDF file onto the document, choose **⋯ → Import file…** beside any tab, or ask your agent to import it as a new tab.
 - **Bring a Claude doc over**: A doc on claude.ai cannot be copied from its link (its text stays in Claude Docs). Export each tab from its Export menu as Word or Markdown, then import the files into one doc here: each becomes a tab.
 - **Export**: Open **Share → Export** to download Markdown, plain text, Word (`.docx`), PDF, or HTML. In a doc with several tabs, Word and PDF ask whether to export the open tab or all tabs.
+- **Send it to WeChat, Feishu or Google Docs**: On your own computer, **Share → Export** also lists the places you set up in **Settings → Send targets**. Its pictures go along. For WeChat, charts and SVG files become PNGs, and it is saved as a draft, never published. [Sending a doc](../send.md) has the steps for each.
+- **Copy HTML, to paste into another editor**: Where the doc has a public address, **Copy HTML** puts the open tab on the clipboard as formatted text with its links and pictures (and as plain text). On your own site it is in **Share → Export**, for anyone who may export; on a copy shared to the web it is a button at the top right of the page (not on a phone), if the owner allows copies. A doc on this computer doesn't show it, because no other site could load its pictures.
+  - The pictures stay where they are and the HTML links to them, so **anyone with a picture's link can open that picture**, and a picture you delete here goes missing there too, unless the other editor keeps a copy.
+  - Charts, diagrams, SVG files and cropped pictures are copied as PNG pictures. On a site, your browser makes them and adds them to the doc's uploads, so it takes someone who can edit the doc; for others they are left out, and the page says how many. A shared copy brings them along: they are made when you share or update it, if Chrome is on your computer.
+  - If making them takes too long for the browser, the page says **The HTML is ready**: press **Copy** once more.
 
 ## How to use (for agents)
 

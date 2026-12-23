@@ -91,6 +91,9 @@ export const SHARE_PREVIEW_DELAY_MS = 1500;
 /** Failures an automatic update does not try again by itself: the person has to do something first. */
 const AUTO_STOPS = new Set(['unauthorized', 'forbidden', 'suspended', 'not_found', 'conflict', 'unsupported_type', 'type_missing', 'too_large', 'quota_exceeded', 'invalid_manifest', WEB_SHARE_DISABLED]);
 
+/** Answers to a manifest that a smaller one may not get: a revision goes again without the pictures made for it. */
+const NO_ROOM = new Set(['too_large', 'quota_exceeded', 'invalid_manifest']);
+
 /** Failures an upload tries again. */
 const UPLOAD_RETRIES = new Set(['connect_failed', 'server_failed', 'rate_limited', 'checksum_mismatch', 'timeout']);
 
@@ -201,6 +204,11 @@ export interface WebShareHubOptions {
    * `null` (nothing is drawn for it). Sent when it is a PNG or a JPEG of at most 1 MiB, with the type its bytes have.
    */
   preview?: (record: ArtifactRecord) => Uint8Array | null;
+  /**
+   * The pictures that go up beside the artifact's own files (`web-share-pictures.ts`), made before a revision is
+   * listed. Never rejects; unset: none.
+   */
+  pictures?: (record: ArtifactRecord) => Promise<SharedFile[]>;
   /** Sends an event to the Shell (record changes come as `artifacts/changed` from the store). */
   emit?: (event: Extract<LibraryEvent, { type: 'webshare/progress' | 'webshare/account' }>) => void;
   /** Ms after the folder goes quiet before an automatic update. Default {@link SHARE_AUTO_DELAY_MS}. */
@@ -558,13 +566,20 @@ export class WebShareHub {
     return snapshotPlan(record, { type, flatten, template: template ?? record.share?.template !== false });
   }
 
-  private listing(record: ArtifactRecord, plan: SnapshotPlan): SnapshotListing {
+  private listing(record: ArtifactRecord, plan: SnapshotPlan, pictures: readonly SharedFile[] = []): SnapshotListing {
     let own = this.caches.get(record.id);
     if (!own) this.caches.set(record.id, (own = new Map()));
     const dir = plan.flatten?.dir ?? '';
     let type = this.typeCaches.get(dir);
     if (!type) this.typeCaches.set(dir, (type = new Map()));
-    return snapshotListing(this.o.store.authorizedRoot(record), plan, { own, type });
+    return snapshotListing(this.o.store.authorizedRoot(record), plan, { own, type }, pictures);
+  }
+
+  /** The pictures made for a revision; none when there is nobody to make them, or the upload was stopped meanwhile. */
+  private async picturesOf(record: ArtifactRecord, signal: AbortSignal): Promise<SharedFile[]> {
+    if (!this.o.pictures || signal.aborted) return [];
+    const stopped = new Promise<SharedFile[]>((resolve) => signal.addEventListener('abort', () => resolve([]), { once: true }));
+    return Promise.race([this.o.pictures(record).catch(() => []), stopped]);
   }
 
   /** Why the service would refuse this listing before anything is sent, or `null`. */
@@ -962,20 +977,28 @@ export class WebShareHub {
     const meta = await this.meta(endpoint);
     stopped();
     const plan = this.plan(record, meta, share ? undefined : options.template !== false);
-    const listing = this.listing(record, plan);
-    const refused = this.refusal(record, listing, meta, plan);
+    const refused = this.refusal(record, this.listing(record, plan), meta, plan);
     if (refused) throw refused;
-    const manifest: WebShareManifest = { type: plan.type, type_release: plan.release, runtime: this.o.version, files: manifestFiles(listing.files) };
+    const pictures = await this.picturesOf(record, signal);
+    let listing = this.listing(record, plan, pictures);
+    // The pictures are an extra: a share that has no room for them goes without.
+    if (pictures.length && this.refusal(record, listing, meta, plan)) listing = this.listing(record, plan);
     const title = options.title !== undefined ? options.title.slice(0, 200) || record.id : sharedTitle(record);
     // `title` is kept with the share below: the artifact's title differing from it later is a change to send.
     stopped();
     // A share the service took down and then restored `pending`: shared again, it goes live at its own link.
     const restored = share ? null : restoredId;
-    const started = share
-      ? await client.newContent(share.id, { title, manifest })
-      : restored
-        ? await client.newContent(restored, { title, manifest })
-        : await client.create({ title, ...(options.allow_copy !== undefined ? { allow_copy: options.allow_copy } : {}), ...(options.visibility === 'folder' ? { visibility: 'folder' as const } : {}), manifest });
+    const begin = () => {
+      const manifest: WebShareManifest = { type: plan.type, type_release: plan.release, runtime: this.o.version, files: manifestFiles(listing.files) };
+      const old = share?.id ?? restored;
+      if (old) return client.newContent(old, { title, manifest });
+      return client.create({ title, ...(options.allow_copy !== undefined ? { allow_copy: options.allow_copy } : {}), ...(options.visibility === 'folder' ? { visibility: 'folder' as const } : {}), manifest });
+    };
+    const started = await begin().catch((error: unknown) => {
+      if (!pictures.length || !NO_ROOM.has((error as OpenArtifactsError).code)) throw error;
+      listing = this.listing(record, plan);
+      return begin();
+    });
     if (!share && !restored) this.pending(id, { endpoint, share: started.share.id, startedAt: new Date().toISOString() });
     const forget = async (): Promise<void> => {
       // An update's revision runs out by itself; the live one stays. A restored share is the service's to remove.
@@ -1031,7 +1054,7 @@ export class WebShareHub {
             updated_at: live.updated_at,
             allow_copy: live.allow_copy,
             auto: this.o.store.get(id)?.share?.auto ?? false,
-            digest: listingDigest(manifest.files),
+            digest: listingDigest(listing.files),
             title,
             // Flattened into a page with its type's page: every update goes the same way.
             ...(plan.flatten ? { flattened: plan.flatten.id } : {}),

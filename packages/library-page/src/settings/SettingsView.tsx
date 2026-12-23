@@ -14,13 +14,14 @@ import { AccessSection } from './AccessSection.tsx';
 import { LanguageSection } from './LanguageSection.tsx';
 import { ModelsSection } from './ModelsSection.tsx';
 import { SettingsNote } from './primitives.tsx';
+import { SendTargetsSection } from './SendTargets.tsx';
 import { SharingSection } from './SharingSection.tsx';
 import { StatisticsSection } from './StatisticsSection.tsx';
 import { TypesSection } from './TypesSection.tsx';
 import { UsageSection } from './UsageSection.tsx';
 
 /** A section every host can show. */
-export type SharedSettingsSection = 'sharing' | 'models' | 'access' | 'usage' | 'types' | 'statistics' | 'language' | 'about';
+export type SharedSettingsSection = 'sharing' | 'send' | 'models' | 'access' | 'usage' | 'types' | 'statistics' | 'language' | 'about';
 
 /** A host's own section: its id (also what `openSettings` takes), its name and icon in the list, a line about it, and its content. */
 export interface HostSettingsSection {
@@ -35,10 +36,11 @@ export interface HostSettingsSection {
 export type SettingsSectionEntry = SharedSettingsSection | HostSettingsSection;
 
 /** The shared sections, in their order: what a host without its own shows. */
-export const DEFAULT_SETTINGS_SECTIONS: readonly SharedSettingsSection[] = Object.freeze(['sharing', 'models', 'access', 'usage', 'types', 'statistics', 'language', 'about']);
+export const DEFAULT_SETTINGS_SECTIONS: readonly SharedSettingsSection[] = Object.freeze(['sharing', 'send', 'models', 'access', 'usage', 'types', 'statistics', 'language', 'about']);
 
 const SHARED: Record<SharedSettingsSection, { label: Key; description: Key; icon: ReactNode }> = {
   sharing: { label: 'settingsSharing', description: 'settingsSharingSub', icon: ICON.globe },
+  send: { label: 'settingsSend', description: 'settingsSendSub', icon: ICON.send },
   models: { label: 'modelsHeading', description: 'settingsModelsSub', icon: ICON.model },
   access: { label: 'settingsAccess', description: 'settingsAccessSub', icon: ICON.shield },
   usage: { label: 'modelsUsage', description: 'settingsUsageSub', icon: ICON.usage },
@@ -63,12 +65,15 @@ interface Resolved {
 function resolve(entry: SettingsSectionEntry, t: Translate, canCreate: boolean, browserKeys: boolean, gallery: boolean, languages: boolean): Resolved | null {
   if (typeof entry !== 'string') return { id: entry.id, label: entry.label, icon: entry.icon ?? <Icon d={ICON.gear} size={16} />, description: entry.description ?? '', render: entry.render };
   const shared = SHARED[entry];
-  // Only a host that keeps a choice of language has that section.
-  if (!shared || (entry === 'language' && !languages)) return null;
+  // Only a host that keeps a choice of language has that section. Send targets are this computer's: a site's page
+  // (keys kept in this browser) has none.
+  if (!shared || (entry === 'language' && !languages) || (entry === 'send' && browserKeys)) return null;
   const render = (): ReactNode => {
     switch (entry) {
       case 'sharing':
         return <SharingSection />;
+      case 'send':
+        return <SendTargetsSection />;
       case 'models':
         return <ModelsSection />;
       case 'access':

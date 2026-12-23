@@ -14,8 +14,10 @@ import { mayLock, setLocked } from '../saving/lock.ts';
 import { LOCK_MENU_WORDS } from '../saving/words.ts';
 import { followDocLink } from '../selbar/navigate.ts';
 import { renameDoc } from '../topbar/DocTitle.tsx';
+import { copyHtml, mayCopyHtml, useSnapshot } from '../topbar/copy-html.ts';
 import { exportAsking, exportDoc, mayExportDoc } from '../topbar/export.ts';
 import { hasSeveralTabs, scopeBusy } from '../topbar/export-scope.ts';
+import { COPY_HTML, COPY_HTML_ABOUT } from '../topbar/html-copy.ts';
 import { setTabsUi, getTabsUi } from '../tabs/state.ts';
 import { getTopBar, setTopBar, useTopBar } from '../topbar/store.ts';
 import { defaultPaper } from '../topbar/words.ts';
@@ -37,14 +39,21 @@ const ASKS_SCOPE: ReadonlySet<string> = new Set<DocExportFormat>(['docx', 'pdf']
 
 const PAPERS = [{ id: 'a4', label: 'A4' }, { id: 'letter', label: 'US Letter' }];
 
+/** Copy HTML's row in the Shell's Export tab: no file, the open tab on the clipboard. */
+const COPY_FORMAT = 'copyhtml';
+
 function formats(): ChromeFormat[] {
-  if (!maybeSession() || !mayExportDoc()) return [];
   const several = hasSeveralTabs();
-  return Object.entries(labels).map(([format, label]) => ({
-    format, label, disabled: !!getTopBar().exporting,
-    ...(several && ASKS_SCOPE.has(format) ? { interactive: true } : {}),
-    ...(format === 'pdf' ? { variants: PAPERS } : {}),
-  }));
+  const disabled = !!getTopBar().exporting;
+  const files = maybeSession() && mayExportDoc() ? Object.entries(labels) : [];
+  return [
+    ...files.map(([format, label]) => ({
+      format, label, disabled,
+      ...(several && ASKS_SCOPE.has(format) ? { interactive: true } : {}),
+      ...(format === 'pdf' ? { variants: PAPERS } : {}),
+    })),
+    ...(mayCopyHtml() ? [{ format: COPY_FORMAT, label: COPY_HTML, description: COPY_HTML_ABOUT, disabled }] : []),
+  ];
 }
 
 export function startDocShell(): void {
@@ -60,7 +69,7 @@ export function startDocShell(): void {
       title: project?.name,
       // The button turns comment mode on and off (comment, or draw marks to comment with); the list is in its menu.
       comments: { available, on, open: comments === 'all', count: openCount(threads), pageButton: false, unread: comments !== 'all' && tabNews(activeTab), annotate: true, ...(useVersionHistory.getState().preview ? { blocked: 'older_version' as const } : {}) },
-      share: true, history: true, exports: !!maybeSession() && mayExportDoc(), formats: formats(), hasContent: !!project?.files.length,
+      share: true, history: true, exports: formats().length > 0, formats: formats(), hasContent: !!project?.files.length,
       saved: dirty ? 'unsaved' : states.includes('reconnecting') ? 'reconnecting' : states.includes('saving') || states.includes('syncing') ? 'saving' : !writable ? 'readonly' : 'saved',
       leaveLosesWork: dirty || states.includes('saving'),
       actions: [
@@ -99,8 +108,9 @@ export function startDocShell(): void {
         break;
       case 'exports': return formats().map(f => ({ label: f.label! }));
       case 'export': {
-        const format = formats().find(f => f.label === command.label)?.format as DocExportFormat | undefined;
-        if (format) void exportDoc({ format, scope: 'tab', paper: defaultPaper() });
+        const format = formats().find(f => f.label === command.label)?.format;
+        if (format === COPY_FORMAT) void copyHtml();
+        else if (format) void exportDoc({ format: format as DocExportFormat, scope: 'tab', paper: defaultPaper() });
         break;
       }
       case 'export_format': {
@@ -111,6 +121,10 @@ export function startDocShell(): void {
           break;
         }
         shell.exportState(command.request, 'started');
+        if (offered.format === COPY_FORMAT) {
+          void copyHtml().then(ok => shell.exportState(command.request, ok === null ? 'declined' : ok ? 'done' : 'failed'));
+          break;
+        }
         const format = command.format as DocExportFormat;
         const paper = command.variant === 'a4' || command.variant === 'letter' ? command.variant : defaultPaper();
         const run = offered.interactive ? exportAsking(format, paper) : exportDoc({ format, scope: hasSeveralTabs() ? 'tab' : 'doc', paper });
@@ -126,6 +140,7 @@ export function startDocShell(): void {
   useReads.subscribe(report);
   useEditor.subscribe(report);
   useTopBar.subscribe(report);
+  useSnapshot.subscribe(report);
   usePresence.subscribe(report);
   useVersionHistory.subscribe(report);
 }

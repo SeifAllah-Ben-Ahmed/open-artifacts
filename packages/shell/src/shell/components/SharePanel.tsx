@@ -7,7 +7,8 @@
  *   daemon from before sites gets its older sections (./share/legacy.tsx).
  * - **Export**: "send a link instead", the page's formats (`formats`, run
  *   with `export_format`) or a v1 page's downloads (`chrome_exports`), and
- *   last the whole folder as a zip (`artifact.archive`).
+ *   last the whole folder as a zip (`artifact.archive`). Under them, on this computer, "Send to" (./share/SendTo.tsx):
+ *   the places a doc can be sent to, each with a page of its own in the tabs' place.
  *
  * Above the tabs, for those who may change them, the details card: the artifact's thumbnail and title, and Edit details
  * (./ShareDetails.tsx), which takes the tabs' place while it is open.
@@ -19,13 +20,13 @@
  *
  * The Share button carries one mark: how many places the artifact is shared in, listed in its tooltip.
  *
- * Escape closes the confirm box (or a share's confirmation), then an open menu, then Edit details or the settings, then
- * the panel.
+ * Escape closes the confirm box (or a share's confirmation), then an open menu, then Edit details, the settings or a
+ * place's page, then the panel.
  */
 
 import { Popover as BasePopover } from '@base-ui/react/popover';
 import type { HostDestination } from '@openartifactsai/protocol';
-import { ArrowLeft, ChevronRight, Code, Download, File, FileText, Folder, Image, Presentation, Settings, Share2, TriangleAlert, Users, Video, X } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Code, Copy, Download, File, FileText, Folder, Image, Presentation, Settings, Share2, TriangleAlert, Users, Video, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, IconButton, Segmented, toast } from '@openartifactsai/ui';
 import { formatKind, type FormatKind } from '../../lib/format.ts';
@@ -52,12 +53,15 @@ import { closeCardSettings, closeShareConfirm, refreshShares, refreshSitesOnce, 
 import { DetailsCard, DetailsEditor, useDetailsRights } from './ShareDetails.tsx';
 import { whyText } from '../labels.ts';
 import { exportEntries, hasExportTab, isShared, offersArchive } from '../model.ts';
+import { leaveSendPage, loadSend } from '../send-actions.ts';
+import { maySend, targetOf } from '../send.ts';
 import { exportAllowed, useBoot, useShell } from '../store.ts';
 import { CardSettings } from './share/CardSettings.tsx';
 import { CloudSettings, CloudShareTab, hasCloudSettings } from './share/CloudShareTab.tsx';
 import { LanSharing, OlderShareTab } from './share/legacy.tsx';
 import { LinkCopy } from './share/blocks/Links.tsx';
 import { AskBox, CopyButton, LayersContext, ROLE_NAME, type AskSpec, type Layers } from './share/parts.tsx';
+import { SendGroup, SendPage } from './share/SendTo.tsx';
 import { ShareTargets } from './share/ShareTargets.tsx';
 
 /** A coloured file tile. */
@@ -136,6 +140,7 @@ function ExportRow({
   reason,
   more,
   prints,
+  copies,
   onPick,
 }: {
   kind: FormatKind;
@@ -146,6 +151,8 @@ function ExportRow({
   more?: boolean | undefined;
   /** It opens the browser's print dialog: nothing downloads. */
   prints?: boolean | undefined;
+  /** It goes to the clipboard: nothing downloads. */
+  copies?: boolean | undefined;
   onPick: () => void;
 }) {
   return (
@@ -165,7 +172,7 @@ function ExportRow({
         <span className="truncate">{label}</span>
         {description ? <span className="text-xs text-fg-muted">{description}</span> : null}
       </span>
-      {more ? <ChevronRight className="size-4 shrink-0 text-fg-muted" /> : prints ? null : <Download className="size-[18px] shrink-0 text-fg-muted" />}
+      {more ? <ChevronRight className="size-4 shrink-0 text-fg-muted" /> : prints ? null : copies ? <Copy className="size-[18px] shrink-0 text-fg-muted" /> : <Download className="size-[18px] shrink-0 text-fg-muted" />}
     </button>
   );
 }
@@ -207,6 +214,7 @@ function ExportRows() {
           reason={entry.disabledReason ?? whyText(entry.why, agent)}
           more={entry.more}
           prints={entry.prints}
+          copies={entry.copies}
           onPick={() => exportFormat(entry)}
         />
       ))}
@@ -278,6 +286,7 @@ function ShareNotice() {
 
 function ExportTab() {
   const view = useShell((state) => state.share.view);
+  const sends = useShell((state) => maySend(state.boot, state.report));
   const store = useShell.getState();
   if (view?.cloud) {
     const cloud = view.cloud;
@@ -321,6 +330,7 @@ function ExportTab() {
         </div>
       </div>
       <ExportRows />
+      {sends ? <SendGroup /> : null}
     </>
   );
 }
@@ -446,6 +456,14 @@ export function SharePanel() {
   const exportTab = standalone ? standalone.role === 'owner' && Boolean(report.formats?.length) : allowed && hasExportTab(report);
   const cloudSettings = hasCloudSettings(view?.cloud);
 
+  // Where it can be sent to, read each time the Export tab shows (the doc has another tab open, or was sent since).
+  const sends = maySend(boot, report);
+  const exporting = open && tab === 'export' && exportTab && sends;
+  useEffect(() => {
+    if (exporting) void loadSend();
+  }, [exporting, boot.id]);
+  const sendTarget = useShell((state) => targetOf(state.send, state.send.page));
+
   /** Back from Edit details to the tabs (opened from the title menu, it closes the panel). */
   const leaveDetails = (saved: boolean): void => {
     if (useShell.getState().shareDetails === 'thumbnail') return store.closeShare();
@@ -455,7 +473,8 @@ export function SharePanel() {
   };
 
   const onOpenChange = (next: boolean, details: BasePopover.Root.ChangeEventDetails): void => {
-    if (next) return store.openShare('share');
+    // Where the person left off: a send that runs, or a form they filled in.
+    if (next) return store.openShare(sends && sendTarget ? 'export' : 'share');
     switch (details.reason) {
       case 'escape-key':
         // The top layer first: the confirm box, then a share's confirmation, then a menu (which closes itself), then the panel.
@@ -466,6 +485,7 @@ export function SharePanel() {
         if (useShell.getState().shareDetails === 'all') return leaveDetails(false);
         if (settingsRef.current) return setSettings(false);
         if (useShell.getState().sharing.settings) return closeCardSettings();
+        if (exporting && sendTarget) return leaveSendPage();
         break;
       case 'outside-press': {
         const target = details.event.target;
@@ -537,6 +557,8 @@ export function SharePanel() {
                     </div>
                     <CardSettings card={settingsCard} enabled={sharesEnabled} />
                   </>
+                ) : exporting && sendTarget ? (
+                  <SendPage target={sendTarget} onClose={() => store.closeShare()} />
                 ) : settings && cloudSettings && view?.cloud ? (
                   <>
                     <div className="mb-1.5 flex items-center gap-3">

@@ -129,6 +129,12 @@ export const files = {
   sharePending: (): string => join(openArtifactsHome(), 'share-pending.json'),
   /** Shares that ended without this computer stopping them (taken down, stopped elsewhere), by artifact (`web-share.ts`). */
   shareEnded: (): string => join(openArtifactsHome(), 'share-ended.json'),
+  /** The services artifacts are sent to, with their keys (mode 0600; `send/config.ts`). */
+  send: (): string => join(openArtifactsHome(), 'send.json'),
+  /** The sign-ins of those that have one (mode 0600; `send/tokens.ts`). */
+  sendTokens: (): string => join(openArtifactsHome(), 'send-tokens.json'),
+  /** What was sent where, a file per artifact (`send/records.ts`): outside its folder, which is shared and packed. */
+  sendRecords: (): string => join(openArtifactsHome(), 'send'),
   /** What each site offers, as last read from it (`sites.ts`): kept a day, so a restart or an offline start still knows. */
   siteOffers: (): string => join(openArtifactsHome(), 'site-offers.json'),
   /** Install-time cloud presets for machines that cannot set environment variables (`preset.json`, read at start). */

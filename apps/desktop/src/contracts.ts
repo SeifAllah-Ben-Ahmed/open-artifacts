@@ -75,7 +75,13 @@ export type LibraryChange =
   | { type: 'connected' | 'disconnected' | 'types/changed' | 'folders/changed' }
   | { type: 'artifacts/changed'; id: string; removed: boolean }
   /** Where a folder's send to a site stands (the daemon's Library event stream). */
-  | FolderProgressEvent;
+  | FolderProgressEvent
+  /** The send targets changed, or a sign-in to one ended (the same stream). */
+  | SendTargetsEvent;
+/** The Library event Settings → Send targets reads its list again on. */
+export interface SendTargetsEvent {
+  type: 'send/changed';
+}
 type Result<T extends (...args: never[]) => unknown> = Awaited<ReturnType<T>>;
 export interface ServiceResults {
   restart: Result<Service['restart']>;

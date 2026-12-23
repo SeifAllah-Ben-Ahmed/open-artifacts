@@ -289,6 +289,36 @@ including transcription, because a call can spend the person's quota.
   here and let it sync.
 - In a workspace-confined app, a file path outside the workspace answers `not_granted`: use the artifact's upload.
 
+### Sending a doc to another service (`send`)
+
+A doc on this computer has a `send` action that the daemon answers: it puts the doc into the drafts of a WeChat Official
+Account, Feishu, Google Docs, or whatever a program of the person's does with it ([Sending a doc](send.md)). The places are
+**send targets**, which the person sets up. Send only when they ask.
+
+1. `Artifact {action: "call", url, name: "send", args: {}}` answers `{title, tabs?, targets, note}`. Each target has `to` (its
+   name), `label`, `titleMax?`, `fields` (what it asks for besides the title), `update` (`replace` or `none`), `leaves` (`draft`
+   or `document`), `ready`, `problem?` and `last?` (what was sent there last). With no target, tell the person where to add
+   one: **Settings → Send targets** on the home page.
+2. `args: {to, title?, fields?, tab?, mode?, force?}` sends it. It needs `agentAccess` `sharing` or `full`. In `protected` it answers
+   `not_granted`: open the Export tab with `Artifact {action: "open", url, panel: "export"}`, and the person sends it there.
+   - A title left out is the doc's own. A summary left out is its first words. When the send replaces an earlier one, the
+     other fields stay as they were then.
+   - `tab` is a tab's id or name; the first tab when left out, `"all"` for the whole doc.
+   - A picture field takes `blob/<id>`, an upload of the doc, or an absolute path.
+   - `mode: "new"` makes another one where a send would replace the last.
+3. The answer is `{to, label, state, url?, notes?}`. `notes` says what did not go along: tell the person, with the `url`. A
+   send that takes more than 20 seconds answers `{task, pending: true}`, and its result comes as an `[Artifact task
+   finished]` message.
+
+A failure is `{error: {code, message, fix?, data?}}`. Give the person the `message` and the `fix`: an address to allow at
+WeChat (`ip_not_allowed`), a sign-in (`needs_sign_in`), a title that is too long (`too_large`, with `data.limit`). On
+`remote_changed` someone edited it there since: ask before you send again with `force: true`. On `uncertain` it may have
+arrived all the same: have the person look first. Never send again by yourself.
+
+A WeChat send leaves a draft and never publishes: say so. Setting a target up, testing it and signing in are refused to you
+at every access level, and you never ask for a key. A site's remote MCP answers `unsupported`: send from the computer the
+doc was published from.
+
 ## 4. Revising existing artifacts & preventing overwrites
 
 While a local editor is open, the server periodically checks the project folder for edits the file watcher missed. Allow a few seconds for an external edit to appear.
@@ -501,7 +531,8 @@ come along ([Design](types/design.md#bring-a-design-over-from-claudeai),
     allows publishing and withdrawing live artifacts there, including `Artifact {action: "share", url, cloud: "<site>"}`.
   - With `sharing` or `full` use `open-artifacts share` or `folder share` for web links. For a LAN invitation use
     `Artifact {action: "share", url, lan: true, role: "viewer"}` (also `commenter` or `editor` if requested).
-    `lan: false` stops network sharing. Keep all other links private.
+    `lan: false` stops network sharing. Keep all other links private. Both levels also allow
+    [sending a doc](#sending-a-doc-to-another-service-send) to a service the person set up.
   - Only `full` delegates site management, sending live rows (`--data`) and publishing a type (`--with-type`).
     Leave sign-in approval, agent grants and HTTPS controls (`open-artifacts access`) to the person.
   - A share call that answers `scope_missing` needs this computer connected to the site again: the person runs `open-artifacts site login <site>`. One that answers `upgrade_required` means the person's plan there does not have it: tell them and give them the address it carries (`current.url`); do not try another way.

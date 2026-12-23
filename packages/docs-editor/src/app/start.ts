@@ -6,6 +6,7 @@ import { followDocLink } from '../selbar/navigate.ts';
 import { parseDocHref } from '../selbar/fragments.ts';
 import { commentInLink } from '../comments/threads.ts';
 import { startSession } from './session.ts';
+import { lookForSnapshot } from '../topbar/copy-html.ts';
 import { returnToKeptScroll } from './tab-scroll.ts';
 import { getDocs, orderedTabs, setDocs, useDocs } from './store.ts';
 
@@ -48,6 +49,7 @@ export async function bootDocsApp(): Promise<void> {
     }
     window.addEventListener('hashchange', () => followDocLink(location.hash));
     startDocShell();
+    void lookForSnapshot();
     setDocs({ phase: { kind: 'ready' } });
     useDocs.subscribe((state, before) => {
       if (state.activeTab && state.activeTab !== before.activeTab) {

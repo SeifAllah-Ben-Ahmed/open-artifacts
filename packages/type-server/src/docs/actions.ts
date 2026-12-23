@@ -10,6 +10,8 @@ import path from 'node:path';
 import type { WorkspaceDirectory } from '@openartifactsai/protocol/workspace-files';
 import { type CallOutcome, type DocPerson, birth, exportMarkdown, rebirth, runCall } from './calls.ts';
 import type { DocHost } from './host.ts';
+import { articleOptionsOf, docFacts, exportArticle, makeArticlePictures } from './article.ts';
+import { ExportRefusal } from './export.ts';
 import { DocStore, StoreError, docDirOf, isDocFolder } from './store.ts';
 import { DocTransferError, IMPORT_MAX_BYTES, exportDocFile, importIntoFolder, isExportFormat, isPaper, type ExportFormat } from './transfer.ts';
 
@@ -62,10 +64,14 @@ export const DOC_ACTIONS = [
     schema: {
       type: 'object',
       properties: {
-        format: { type: 'string', enum: ['markdown', 'docx', 'pdf', 'html', 'text'] },
+        format: { type: 'string', enum: ['markdown', 'docx', 'pdf', 'html', 'text', 'article'], description: 'article is for programs: HTML with inline styles, in a folder with its pictures.' },
         tab: { type: 'string', description: 'One tab (its id or name); default every tab.' },
         paper: { type: 'string', enum: ['a4', 'letter'] },
-        out: { type: 'string', description: 'Absolute path of the file; default <artifact>/exports/<name>. Markdown without out is answered inline.' },
+        out: { type: 'string', description: 'Absolute path of the file (for article, of a folder); default <artifact>/exports/<name>. Markdown without out is answered inline.' },
+        title: { type: 'string', description: "For article: its title, when not the doc's." },
+        links: { type: 'string', enum: ['notes', 'keep'], description: 'For article: links as a numbered list at the end, or kept.' },
+        pictures: { type: 'object', description: 'For article: what its pictures must be: {types, maxBytes?, maxWidth?}.' },
+        facts: { type: 'boolean', description: 'Answer {facts: {title, digest, tabs, only?, pictures}} and write nothing.' },
       },
     },
   },
@@ -174,7 +180,9 @@ export async function runDocAction(name: DocActionName, args: Json, context: Doc
   }
 }
 
-async function exportAction(args: Json, { root, owner, host, workspace, hosted }: DocActionContext): Promise<DocActionAnswer> {
+async function exportAction(args: Json, context: DocActionContext): Promise<DocActionAnswer> {
+  const { root, owner, host, workspace, hosted } = context;
+  if (args.facts === true || args.format === 'article') return articleAction(args, context);
   const given = typeof args.format === 'string' ? (args.format === 'md' ? 'markdown' : args.format) : 'markdown';
   if (!isExportFormat(given)) return refused(400, 'bad_format', `No export as ${given}: markdown, docx, pdf, html or text.`);
   const format: ExportFormat = given;
@@ -209,6 +217,33 @@ async function exportAction(args: Json, { root, owner, host, workspace, hosted }
       body: { ok: true, out: into, format, bytes: file.bytes.length, ...(file.pages ? { pages: file.pages } : {}), ...(file.notes.length ? { notes: file.notes } : {}) },
     };
   } catch (error) {
+    return refusalOf(error);
+  }
+}
+
+/** `format: "article"`: the article and its pictures in a folder. `facts: true`: what a send form shows, no file. */
+async function articleAction(args: Json, { root, owner, host, workspace, hosted }: DocActionContext): Promise<DocActionAnswer> {
+  const options = articleOptionsOf(args);
+  if (typeof options === 'string') return refused(400, 'bad_request', options);
+  const given = (key: string) => (typeof args[key] === 'string' && args[key] ? args[key] : undefined);
+  const tab = given('tab');
+  const store = host?.store ?? openStore(root);
+  if (!(store instanceof DocStore)) return store;
+  store.sync();
+  try {
+    if (args.facts === true) return { status: 200, body: { ok: true, facts: docFacts(store, owner, tab) } };
+    const { made } = (args.pictures ?? {}) as { made?: unknown };
+    if (made !== undefined) {
+      if (typeof made !== 'string' || !path.isAbsolute(made)) return refused(400, 'bad_request', 'pictures.made is the absolute path of a folder.');
+      const folder = workspace?.resolve(made) ?? made;
+      return { status: 200, body: { ok: true, out: folder, format: 'article', pictures: await makeArticlePictures(store, owner, tab, folder, { allowBrowser: !hosted, workspace }) } };
+    }
+    const wanted = path.resolve(given('out') ?? path.join(root, EXPORTS_DIR, 'article'));
+    const out = workspace?.resolve(wanted) ?? wanted;
+    const { title, digest, language, characters, pictures, notes } = await exportArticle(store, owner, { ...options, tab, title: given('title') }, out, { allowBrowser: !hosted, workspace });
+    return { status: 200, body: { ok: true, out, format: 'article', title, digest, language, characters, pictures, ...(notes.length ? { notes } : {}) } };
+  } catch (error) {
+    if (error instanceof ExportRefusal) return refused(error.status, error.code, error.message);
     return refusalOf(error);
   }
 }

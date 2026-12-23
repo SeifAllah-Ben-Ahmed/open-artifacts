@@ -1,0 +1,621 @@
+/**
+ * The send service (`send/service.ts`) with providers and an artifact of the test's own: what a send fills in, converts,
+ * checks and hands over; what it keeps for the next one; one at a time, a cancel, the time limit; its failures; signing
+ * in; and that no key or token is in anything it answers, says to pages or logs.
+ */
+
+import { tempDir, until } from './helpers.ts';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { afterEach, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { OpenArtifactsError, sendProviderOf, type SendArticle, type SendDocFacts, type SendFormat, type SendLibraryEvent, type SendProviderInfo, type SendRun } from '@openartifactsai/protocol';
+import { SendFailure, type SendContext, type SendJob, type SendOutcome, type SendProvider, type SendTokens } from '../src/send/provider.ts';
+import { SendService, type SendServiceOptions, type SendSource } from '../src/send/service.ts';
+
+const FIXTURE = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'send-program.mjs');
+const SECRET = 'app-secret-0123456789-TAIL';
+const ACCESS = 'access-token-abcdefghij';
+const REFRESH = 'refresh-token-abcdefghij';
+const ART = 'art_0123456789ab';
+const BLOB = 'a'.repeat(32);
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+
+const services: SendService[] = [];
+afterEach(() => {
+  for (const service of services.splice(0)) service.close();
+});
+
+type Deliver = (job: SendJob, ctx: SendContext) => Promise<SendOutcome>;
+
+interface World {
+  service: SendService;
+  events: SendLibraryEvent[];
+  logs: string[];
+  jobs: SendJob[];
+  exports: Record<string, unknown>[];
+  dir: string;
+  tasks: unknown[];
+  /** Everything it said to pages, logs and agents, for looking for a key in. */
+  said(): string;
+}
+
+function provider(id: string, deliver: Deliver, over: Partial<SendProvider> = {}): SendProvider {
+  return { info: sendProviderOf(id) as SendProviderInfo, test: async (ctx) => void (over.signIn ? await ctx.token() : null), deliver, ...over };
+}
+
+const article = (over: Partial<SendArticle> = {}): SendArticle => ({
+  v: 1,
+  title: 'A trip',
+  digest: 'We went.',
+  language: 'en',
+  html: '<p>We went.</p><img src="oa-picture:p1">',
+  characters: 8,
+  pictures: [{ name: 'p1', key: 'k1', file: 'pictures/p1.png', mime: 'image/svg+xml', bytes: 1, alt: 'Us', w: 1, h: 1 }],
+  notes: [{ code: 'dropped', what: 'video', count: 2 }],
+  ...over,
+});
+
+const FACTS: SendDocFacts = { title: 'A trip', digest: 'We went. '.repeat(20), tabs: [{ id: 't1', name: 'One' }, { id: 't2', name: 'Two' }], pictures: [{ ref: `blob/${BLOB}`, alt: '', w: 1, h: 1 }] };
+
+function world(providers: SendProvider[], over: { source?: Partial<SendSource>; options?: Partial<SendServiceOptions>; article?: (folder: string) => void } = {}): World {
+  const dir = tempDir('open-artifacts-send-service-');
+  const events: SendLibraryEvent[] = [];
+  const logs: string[] = [];
+  const jobs: SendJob[] = [];
+  const exports: Record<string, unknown>[] = [];
+  const tasks: unknown[] = [];
+  writeFileSync(join(dir, 'blob.png'), PNG);
+  const source: SendSource = {
+    title: 'An artifact',
+    formats: ['article', 'docx', 'markdown'] as SendFormat[],
+    facts: true,
+    async export(args) {
+      exports.push(args);
+      if (args.facts) return { answer: { ok: true, facts: { ...FACTS, ...(args.tab === 't2' ? { title: 'The way back' } : {}) } }, warnings: [] };
+      const out = args.out as string;
+      if (args.format === 'article') {
+        mkdirSync(join(out, 'pictures'));
+        writeFileSync(join(out, 'pictures', 'p1.png'), PNG);
+        writeFileSync(join(out, 'article.json'), JSON.stringify(article()));
+        over.article?.(out);
+      } else writeFileSync(out, 'the document');
+      return { answer: { ok: true, out, notes: args.format === 'article' ? [] : [{ code: 'kept_as_text', what: 'math', count: 1 }] }, warnings: [] };
+    },
+    async picture(ref) {
+      if (ref !== `blob/${BLOB}`) throw new OpenArtifactsError('invalid_argument', `${ref} is not an upload of this artifact.`);
+      return join(dir, 'blob.png');
+    },
+    ...over.source,
+  };
+  const service = new SendService({
+    providers: providers.map((p) => ({ ...p, deliver: (job, ctx) => { jobs.push(job); return p.deliver(job, ctx); } })),
+    source: async (id) => {
+      if (id !== ART) throw new OpenArtifactsError('not_found', `No artifact ${id}.`);
+      return source;
+    },
+    known: () => true,
+    port: () => 4800,
+    emit: (event) => events.push(event),
+    log: (line) => logs.push(line),
+    taskEnded: (type, body) => tasks.push({ type, body }),
+    env: { PATH: process.env.PATH, HOME: dir },
+    tmpRoot: dir,
+    files: { targets: join(dir, 'send.json'), tokens: join(dir, 'send-tokens.json'), records: join(dir, 'send') },
+    ...over.options,
+  });
+  services.push(service);
+  return { service, events, logs, jobs, exports, dir, tasks, said: () => JSON.stringify([events, logs, tasks]) };
+}
+
+const mp = { name: 'mp', target: { provider: 'wechat', settings: { appId: 'wx1' }, secrets: { appSecret: SECRET } } };
+const feishu = { name: 'fs', target: { provider: 'feishu', settings: { appId: 'cli_1' }, secrets: { appSecret: SECRET } } };
+const program = (settings: Record<string, string> = {}) => ({ name: 'blog', target: { command: ['node', FIXTURE], settings, secrets: { key: SECRET } } });
+
+const ended = (w: World, id: string): Promise<SendRun> => until(() => { const run = w.service.run(id); return run.state === 'running' ? null : run; }, 15_000);
+const send = async (w: World, request: Record<string, unknown>): Promise<SendRun> => ended(w, (await w.service.start({ artifact: ART, ...request })).id);
+const code = (expected: string) => (error: unknown): boolean => (error as { code?: string }).code === expected;
+const draft = (id = 'media-1'): Deliver => async () => ({ state: 'draft', remote: { id, keep: { k1: 'cover' } }, url: 'https://mp.weixin.qq.com/' });
+
+test('a send: what is left out comes from the document, the type converts, the provider gets checked files', async () => {
+  let picture = '';
+  const w = world([provider('wechat', async (job, ctx) => {
+    ctx.progress('pictures', 1, 1);
+    picture = readFileSync(job.article!.pictures[0]!.path).toString('hex');
+    assert.equal(JSON.parse(readFileSync(job.file.path, 'utf8')).v, 1);
+    assert.deepEqual([ctx.settings, ctx.secrets], [{ appId: 'wx1', apiBase: 'https://api.weixin.qq.com' }, { appSecret: SECRET }]);
+    return { state: 'draft', remote: { id: 'media-1' }, url: 'https://mp.weixin.qq.com/', notes: [{ code: 'warning', what: 'Checked by hand.', count: 1 }] };
+  })]);
+  await w.service.set(mp);
+  const run = await send(w, { to: 'mp', fields: { cover: `blob/${BLOB}`, comments: true } });
+  assert.equal(run.state, 'done', JSON.stringify(run.error));
+  assert.deepEqual(run.result, { state: 'draft', url: 'https://mp.weixin.qq.com/', notes: [{ code: 'dropped', what: 'video', count: 2 }, { code: 'warning', what: 'Checked by hand.', count: 1 }] });
+  const job = w.jobs[0]!;
+  assert.equal(picture, PNG.toString('hex'));
+  assert.deepEqual([job.title, job.language, job.format, job.force, job.previous], ['A trip', 'en', 'article', false, undefined]);
+  assert.equal(job.article!.pictures[0]!.mime, 'image/png', 'what the file is, not what the type says');
+  assert.equal([...(job.fields.digest as string)].length, 120, 'the summary fills the field and no more');
+  assert.deepEqual([job.fields.comments, 'cover' in job.fields, job.pictures.cover?.mime], [true, false, 'image/png']);
+  assert.match(job.pictures.cover!.key, /^[0-9a-f]{32}$/);
+  // Asked for the whole, then for the first part, then for that part converted.
+  assert.deepEqual(w.exports.slice(0, 2), [{ facts: true }, { facts: true, tab: 't1' }]);
+  const { out, ...convert } = w.exports[2]!;
+  assert.deepEqual(convert, { format: 'article', title: 'A trip', pictures: sendProviderOf('wechat')!.article!.pictures, links: 'notes', tab: 't1' });
+  await until(() => !existsSync(out as string));
+  assert.deepEqual(readdirSync(w.dir).filter((name) => name.startsWith('open-artifacts-send-')), [], 'nothing is left behind');
+  const progress = w.events.filter((e) => e.type === 'send/progress');
+  assert.equal(progress[0]!.run.state, 'running');
+  assert.equal(progress.at(-1)!.run.state, 'done');
+});
+
+test('the one part of a document keeps what was sent of it when there are more, and when there are none again', async () => {
+  const facts = { ...FACTS, tabs: [] as SendDocFacts['tabs'], only: 't1' as string | undefined };
+  const w = world([provider('wechat', async (job) => ({ state: job.previous ? 'updated' : 'draft', remote: { id: job.previous?.id ?? `media-${w.jobs.length}` } }))], {
+    source: { export: async (args) => {
+      if (args.facts) return { answer: { ok: true, facts }, warnings: [] };
+      mkdirSync(join(args.out as string, 'pictures'));
+      writeFileSync(join(args.out as string, 'pictures', 'p1.png'), PNG);
+      writeFileSync(join(args.out as string, 'article.json'), JSON.stringify(article()));
+      return { answer: { ok: true, out: args.out, notes: [] }, warnings: [] };
+    } },
+  });
+  await w.service.set(mp);
+  const fields = { cover: `blob/${BLOB}` };
+  await send(w, { to: 'mp', title: 'First', fields });
+  Object.assign(facts, { tabs: FACTS.tabs, only: undefined });
+  assert.equal((await w.service.facts(ART, 't2')).last.mp, undefined, 'the new part was never sent');
+  assert.equal((await w.service.facts(ART, 't1')).last.mp?.title, 'First');
+  await send(w, { to: 'mp', tab: 't1', title: 'Second', fields });
+  assert.equal(w.jobs[1]!.previous?.id, 'media-1');
+  assert.equal((await w.service.facts(ART, 'all')).last.mp, undefined, 'a draft is one part’s, not the whole’s too');
+  Object.assign(facts, { tabs: [], only: 't1' });
+  assert.equal((await w.service.facts(ART)).last.mp?.title, 'Second');
+  await send(w, { to: 'mp', fields });
+  assert.equal(w.jobs[2]!.previous?.id, 'media-1');
+});
+
+test('the next send replaces the last one; "new" makes another; another part is its own', async () => {
+  const w = world([provider('wechat', async (job) => ({ state: job.previous ? 'updated' : 'draft', remote: { id: job.previous?.id ?? `media-${w.jobs.length}`, version: String(w.jobs.length), keep: { k1: 'cover' } } }))]);
+  await w.service.set(mp);
+  const cover = w.service.upload(PNG).ref;
+  await send(w, { to: 'mp', title: 'First', fields: { author: 'Someone', cover } });
+  const facts = await w.service.facts(ART);
+  assert.deepEqual([facts.last.mp?.title, Object.keys(facts.last.mp?.fields ?? {}).sort()], ['First', ['author']], 'nor an uploaded cover, gone in an hour, nor a summary that was the document’s first words');
+  assert.equal(facts.runs.mp?.state, 'done');
+  assert.equal((await send(w, { to: 'mp' })).result?.state, 'updated');
+  assert.deepEqual(w.jobs[1]!.previous, { id: 'media-1', version: '1', keep: { k1: 'cover' } });
+  assert.equal(w.jobs[1]!.title, 'A trip', 'a title that is left out is the document’s');
+  assert.equal((await send(w, { to: 'mp', mode: 'new' })).result?.state, 'draft');
+  await send(w, { to: 'mp', force: true });
+  assert.deepEqual([w.jobs[3]!.previous?.id, w.jobs[3]!.force], ['media-3', true]);
+  await send(w, { to: 'mp', tab: 'Two' });
+  assert.deepEqual([w.jobs[4]!.previous, w.jobs[4]!.title], [undefined, 'The way back']);
+  assert.equal((await w.service.facts(ART, 't2')).facts.title, 'The way back');
+  const none = await send(w, { to: 'mp', tab: 'all', mode: 'update' });
+  assert.deepEqual([none.state, none.error?.code, none.error?.data?.field], ['failed', 'invalid_request', 'mode']);
+  assert.equal((await send(w, { to: 'mp', tab: 'Three' })).error?.code, 'not_found');
+  // Another account: what was sent to the one before is not there.
+  await w.service.set({ ...mp, target: { ...mp.target, settings: { appId: 'wx2' } } });
+  assert.deepEqual((await w.service.facts(ART)).last, {});
+});
+
+test('what is wrong with the request is said at once; what is wrong with the content, in the run', async () => {
+  const w = world([provider('wechat', draft()), provider('feishu', draft())]);
+  await assert.rejects(w.service.start({ artifact: ART, to: 'mp' }), code('not_found'));
+  await w.service.set(mp);
+  for (const [request, expected] of [
+    [null, 'invalid_request'],
+    [{ artifact: ART, to: 'mp', html: 'x' }, 'invalid_request'],
+    [{ artifact: ART, to: 'mp', mode: 'maybe' }, 'invalid_request'],
+    [{ artifact: ART, to: 'mp', fields: { digest: 5 } }, 'invalid_request'],
+    [{ artifact: 'art_ffffffffffff', to: 'mp' }, 'not_found'],
+    [{ artifact: ART, to: 'constructor' }, 'not_found'],
+  ] as const) await assert.rejects(w.service.start(request), code(expected), JSON.stringify(request));
+  const failed = async (request: Record<string, unknown>): Promise<unknown[]> => {
+    const { state, error } = await send(w, { to: 'mp', ...request });
+    return [state, error?.code, error?.data?.field];
+  };
+  assert.deepEqual(await failed({ title: 'x'.repeat(33) }), ['failed', 'too_large', 'title']);
+  assert.deepEqual(await failed({ title: ' ' }), ['failed', 'missing_field', 'title']);
+  assert.deepEqual(await failed({ fields: { colour: 'red' } }), ['failed', 'invalid_request', 'colour']);
+  assert.deepEqual(await failed({ fields: { cover: `blob/${'b'.repeat(32)}` } }), ['failed', 'invalid_request', 'cover']);
+  assert.deepEqual(await failed({ fields: { cover: join(w.dir, 'blob.png') } }), ['failed', 'invalid_request', 'cover'], 'a page names no files');
+  assert.deepEqual(await failed({ fields: { cover: `upload/${'b'.repeat(32)}` } }), ['failed', 'invalid_request', 'cover']);
+  assert.equal(w.jobs.length, 0);
+  // The command line and an agent may name a file; one that is no picture is refused.
+  const file = (path: string): string => path;
+  const given = await w.service.start({ artifact: ART, to: 'mp', fields: { cover: join(w.dir, 'blob.png') } }, { file });
+  assert.equal((await ended(w, given.id)).state, 'done');
+  const text = await w.service.start({ artifact: ART, to: 'mp', fields: { cover: join(w.dir, 'send.json') } }, { file });
+  assert.deepEqual((await ended(w, text.id)).error?.data, { field: 'cover' });
+  await w.service.set(feishu);
+  const out = await send(w, { to: 'fs' });
+  assert.equal(out.state, 'done', 'this provider of the test has no sign-in');
+  assert.deepEqual([w.jobs.at(-1)!.format, w.jobs.at(-1)!.file.name], ['docx', 'A trip.docx']);
+  assert.deepEqual(out.result?.notes, [{ code: 'kept_as_text', what: 'math', count: 1 }]);
+  assert.equal((await send(w, { to: 'fs', mode: 'update' })).error?.code, 'invalid_request', 'each send there makes a new one');
+});
+
+test('one send at a time per artifact and target; a cancel ends it, and what went through is not called cancelled', async () => {
+  let how: 'hang' | 'late' | 'uncertain' = 'hang';
+  const reasons: string[] = [];
+  const w = world([provider('wechat', (_, ctx) => new Promise((resolve, reject) => {
+    ctx.signal.addEventListener('abort', () => {
+      reasons.push((ctx.signal.reason as Error).name);
+      if (how === 'hang') reject(new Error('aborted'));
+      else if (how === 'late') resolve({ state: 'draft', remote: { id: 'made-all-the-same' } });
+      else reject(new SendFailure('uncertain', 'It may be there.'));
+    });
+  }))]);
+  await w.service.set(mp);
+  const first = await w.service.start({ artifact: ART, to: 'mp' });
+  assert.equal(w.service.busy(), true);
+  await assert.rejects(w.service.start({ artifact: ART, to: 'mp' }), code('busy'));
+  await until(() => w.jobs.length === 1);
+  w.service.cancel(first.id);
+  const run = await ended(w, first.id);
+  assert.deepEqual([run.state, run.error?.code, reasons], ['cancelled', 'cancelled', ['AbortError']]);
+  assert.equal(w.service.cancel(first.id).state, 'cancelled', 'a second cancel changes nothing');
+  assert.equal(w.service.busy(), false);
+  for (const [next, state, failure] of [['late', 'done', undefined], ['uncertain', 'failed', 'uncertain']] as const) {
+    how = next;
+    const jobs = w.jobs.length;
+    const { id } = await w.service.start({ artifact: ART, to: 'mp' });
+    await until(() => w.jobs.length > jobs);
+    w.service.cancel(id);
+    const end = await ended(w, id);
+    assert.deepEqual([end.state, end.error?.code], [state, failure]);
+  }
+  assert.throws(() => w.service.run('snd_nope'), code('not_found'));
+});
+
+test('two requests at once start one send', async () => {
+  const w = world([provider('wechat', draft())]);
+  await w.service.set(mp);
+  const both = await Promise.allSettled([w.service.start({ artifact: ART, to: 'mp' }), w.service.start({ artifact: ART, to: 'mp' })]);
+  assert.deepEqual(both.map((one) => one.status).sort(), ['fulfilled', 'rejected']);
+});
+
+test('the time limit ends a send, and a provider can tell it from a cancel', async () => {
+  let reason = '';
+  const w = world([provider('wechat', (_, ctx) => new Promise((_resolve, reject) => {
+    ctx.signal.addEventListener('abort', () => {
+      reason = (ctx.signal.reason as Error).name;
+      reject(ctx.signal.reason);
+    });
+  }))], { options: { limits: { sendMs: 300, graceMs: 50 } } });
+  await w.service.set(mp);
+  const run = await send(w, { to: 'mp' });
+  assert.deepEqual([run.state, run.error?.code, reason], ['failed', 'timeout', 'TimeoutError']);
+});
+
+test('the time limit ends a send while the type converts; its folder goes once the type is done with it', async () => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let out = '';
+  const w = world([provider('wechat', draft())], {
+    options: { limits: { sendMs: 150, graceMs: 50 } },
+    source: {
+      facts: false,
+      export: async (args) => {
+        out = args.out as string;
+        await held;
+        writeFileSync(join(out, 'late.txt'), 'late');
+        return { answer: {}, warnings: [] };
+      },
+    },
+  });
+  await w.service.set(mp);
+  const run = await send(w, { to: 'mp' });
+  assert.deepEqual([run.state, run.error?.code], ['failed', 'timeout']);
+  assert.ok(existsSync(out));
+  release();
+  await until(() => !existsSync(out));
+});
+
+test('an export is not believed: files outside its folder, links, other files than pictures', async () => {
+  const secret = join(tempDir('open-artifacts-send-outside-'), 'secret.png');
+  writeFileSync(secret, PNG);
+  const picture = (file: string): string => JSON.stringify(article({ pictures: [{ ...article().pictures[0]!, file }] }));
+  const cases: [string, (folder: string) => void][] = [
+    ['a path that leaves', (folder) => writeFileSync(join(folder, 'article.json'), picture('../../blob.png'))],
+    ['no such file', (folder) => writeFileSync(join(folder, 'article.json'), picture('pictures/p2.png'))],
+    ['not a picture', (folder) => writeFileSync(join(folder, 'pictures', 'p1.png'), '<svg/>')],
+    ['not JSON', (folder) => writeFileSync(join(folder, 'article.json'), '{')],
+    ['another version', (folder) => writeFileSync(join(folder, 'article.json'), JSON.stringify({ ...article(), v: 2 }))],
+  ];
+  if (process.platform !== 'win32') {
+    cases.push(['a link', (folder) => {
+      symlinkSync(secret, join(folder, 'pictures', 'p2.png'));
+      writeFileSync(join(folder, 'article.json'), picture('pictures/p2.png'));
+    }]);
+  }
+  for (const [what, spoil] of cases) {
+    const w = world([provider('wechat', draft())], { article: spoil });
+    await w.service.set(mp);
+    const run = await send(w, { to: 'mp' });
+    assert.deepEqual([run.state, run.error?.code, w.jobs.length], ['failed', 'upstream_error', 0], what);
+  }
+});
+
+test('a failure keeps its code, its fix and its data; one that is no failure of ours says little and logs the rest', async () => {
+  let error: unknown = new SendFailure('ip_not_allowed', `Refused for ${SECRET}.`, { fix: `Add 1.2.3.4, not ${encodeURIComponent(SECRET)}.`, data: { ip: '1.2.3.4', upstream: { code: 40164, message: `secret=${SECRET}` } }, log: `body with ${SECRET}` });
+  const w = world([provider('wechat', async () => { throw error; }, { check: (job) => { if (job.title === 'No') throw new SendFailure('missing_field', 'A cover is needed.', { data: { field: 'cover' } }); } })]);
+  await w.service.set(mp);
+  const run = await send(w, { to: 'mp' });
+  assert.deepEqual([run.error?.code, run.error?.data?.ip, run.error?.data?.upstream?.code], ['ip_not_allowed', '1.2.3.4', 40164]);
+  assert.match(w.logs.join('\n'), /body with \[key\]/);
+  error = new TypeError(`fetch failed for https://api.example/?secret=${SECRET}`);
+  const odd = await send(w, { to: 'mp' });
+  assert.deepEqual([odd.error?.code, odd.error?.message], ['upstream_error', 'It could not be sent.']);
+  assert.match(w.logs.join('\n'), /fetch failed/);
+  assert.equal((await send(w, { to: 'mp', title: 'No' })).error?.data?.field, 'cover');
+  assert.deepEqual((await w.service.facts(ART)).last, {}, 'a send that failed left nothing to replace');
+  assert.ok(!`${w.said()}${JSON.stringify([run, odd])}`.includes(SECRET), w.logs.join('\n'));
+});
+
+test('a target that is not set up says what is missing and is not sent to', async () => {
+  const w = world([provider('wechat', draft())]);
+  await w.service.set({ name: 'mp', target: { provider: 'wechat', settings: { appId: 'wx1' }, secrets: { appSecret: '${MP_SECRET}' } } });
+  const [view] = (await w.service.list()).targets;
+  assert.deepEqual([view!.ready, view!.secrets], [false, { appSecret: { env: { name: 'MP_SECRET', set: false } } }]);
+  assert.match(view!.problem!, /MP_SECRET/);
+  assert.equal((await send(w, { to: 'mp' })).error?.code, 'bad_credentials');
+  assert.equal((await w.service.test({ name: 'mp' })).error?.code, 'bad_credentials');
+  assert.deepEqual((await w.service.list()).providers.map((p) => p.id), ['wechat'], 'only the services this build can send to');
+  assert.equal(w.jobs.length, 0);
+});
+
+test('an unsaved target is tested as the form has it, with the kept secret when it goes to the same place', async () => {
+  const seen: Record<string, string>[] = [];
+  const w = world([provider('wechat', draft(), {
+    test: async (ctx) => void seen.push(ctx.secrets),
+    checkSettings: (settings) => { if (settings.apiBase?.startsWith('http:')) throw new SendFailure('invalid_request', 'An https address is needed.', { data: { field: 'apiBase' } }); },
+  })]);
+  await w.service.set(mp);
+  assert.equal((await w.service.test({ name: 'mp', target: { provider: 'wechat', settings: { appId: 'wx1' } } })).ok, true);
+  assert.deepEqual(seen, [{ appSecret: SECRET }]);
+  assert.equal((await w.service.test({ name: 'mp', target: { provider: 'wechat', settings: { appId: 'wx1', apiBase: 'https://elsewhere.example' } } })).error?.code, 'bad_credentials', 'the kept secret does not go to another address');
+  assert.equal((await w.service.test({ target: { provider: 'wechat', secrets: { appSecret: 'a-new-secret' } } })).error?.data?.field, 'appId');
+  await assert.rejects(w.service.set({ name: 'mp', target: { provider: 'wechat', settings: { appId: 'wx1', apiBase: 'http://elsewhere.example' } } }), code('invalid_request'));
+  assert.equal(seen.length, 1);
+});
+
+test('a program of the person’s: described, its fields, its own words for a step, its record', async () => {
+  const w = world([]);
+  const folder = join(w.dir, 'sent');
+  await w.service.set(program({ folder }));
+  const [view] = (await w.service.list()).targets;
+  assert.deepEqual([view!.ready, view!.label, view!.format, view!.update], [true, 'A folder', 'markdown', 'replace']);
+  const run = await send(w, { to: 'blog', fields: { section: 'News' } });
+  assert.equal(run.state, 'done', JSON.stringify(run.error));
+  assert.equal(readFileSync(join(folder, readdirSync(folder)[0]!), 'utf8'), 'the document');
+  assert.equal((await send(w, { to: 'blog' })).result?.state, 'updated');
+  assert.ok(w.events.some((e) => e.type === 'send/progress' && e.run.stepText === 'Copying the file'));
+  const result = await w.service.test({ name: 'blog' });
+  assert.deepEqual([result.ok, result.description?.fields?.length], [true, 4]);
+  await w.service.set(program({ folder, fixture: 'echo-key' }));
+  const leaked = await send(w, { to: 'blog' });
+  assert.equal(leaked.error?.code, 'bad_credentials');
+  await w.service.set(program({ folder, fixture: 'echo-result' }));
+  const echoed = await send(w, { to: 'blog' });
+  assert.equal(echoed.state, 'done');
+  assert.ok(!`${w.said()}${JSON.stringify([leaked, echoed, await w.service.list(), await w.service.facts(ART)])}`.includes(SECRET));
+  await w.service.set(program({ fixture: 'bad-describe' }));
+  assert.match((await w.service.list()).targets[0]!.problem!, /fields\[0\]\.type/);
+  assert.match((await send(w, { to: 'blog' })).error!.message, /fields\[0\]\.type/);
+});
+
+test('a program that is slow to describe itself does not hold the list; the pages hear when it has', async () => {
+  const w = world([], { options: { limits: { describeWaitMs: 50 } } });
+  const { list } = await w.service.set(program({ fixture: 'slow-describe', pauseMs: '800' }));
+  assert.deepEqual([list.targets[0]!.ready, list.targets[0]!.problem], [false, 'Its program has not said yet what it takes.']);
+  const heard = w.events.length;
+  await until(() => w.events.length > heard, 10_000);
+  assert.equal((await w.service.list()).targets[0]!.ready, true);
+});
+
+test('an agent’s send that takes long becomes a task, whose end comes later', async () => {
+  let finish!: (outcome: SendOutcome) => void;
+  const w = world([provider('wechat', () => new Promise((resolve) => { finish = resolve; }))], { options: { limits: { answerWaitMs: 200 } } });
+  await w.service.set(mp);
+  const answer = await w.service.call('docs', { artifact: ART, to: 'mp' }, {});
+  assert.ok('task' in answer && answer.pending, JSON.stringify(answer));
+  await until(() => w.jobs.length === 1);
+  finish({ state: 'draft', remote: { id: 'm' } });
+  const [end] = await until(() => (w.tasks.length ? w.tasks : null));
+  assert.deepEqual(end, { type: 'docs', body: { task: (answer as { task: string }).task, done: true, result: { to: 'mp', label: 'WeChat Official Account', state: 'draft', notes: ['Left out: video (2).'] } } });
+});
+
+test('removing a target ends its send and takes its key and records with it', async () => {
+  const w = world([provider('wechat', (_, ctx) => new Promise((resolve, reject) => {
+    if (w.jobs.length === 1) resolve({ state: 'draft', remote: { id: 'm' } });
+    else ctx.signal.addEventListener('abort', () => reject(new Error('stopped')));
+  }))]);
+  await w.service.set(mp);
+  await send(w, { to: 'mp' });
+  assert.equal(readdirSync(join(w.dir, 'send')).length, 1);
+  const { id } = await w.service.start({ artifact: ART, to: 'mp' });
+  await until(() => w.jobs.length === 2);
+  const { list } = await w.service.remove({ name: 'mp' });
+  assert.deepEqual(list.targets, []);
+  assert.equal((await ended(w, id)).state, 'cancelled');
+  assert.deepEqual(readdirSync(join(w.dir, 'send')), []);
+  assert.ok(!readFileSync(join(w.dir, 'send.json'), 'utf8').includes(SECRET));
+  await assert.rejects(w.service.remove({ name: 'mp' }), code('not_found'));
+});
+
+test('uploads: pictures only, of a size, for a while', async () => {
+  const w = world([provider('wechat', draft())], { options: { limits: { uploadMs: 300 } } });
+  assert.throws(() => w.service.upload(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>')), code('invalid_request'));
+  assert.throws(() => w.service.upload(Buffer.concat([PNG, Buffer.alloc(10 << 20)])), code('too_large'));
+  const { ref } = w.service.upload(PNG);
+  assert.deepEqual(await w.service.picture(ART, ref), { bytes: PNG, mime: 'image/png' });
+  assert.equal((await w.service.picture(ART, `blob/${BLOB}`)).mime, 'image/png');
+  await assert.rejects(w.service.picture(ART, join(w.dir, 'blob.png')), code('invalid_request'));
+  await assert.rejects(w.service.picture(ART, 'upload/../blob.png'), code('invalid_request'));
+  await new Promise((done) => setTimeout(done, 350));
+  await assert.rejects(w.service.picture(ART, ref), code('invalid_request'));
+});
+
+// ---- signing in -----------------------------------------------------------------------------------------------------
+
+function signInWorld(options: { exchange?: () => Promise<SendTokens>; deliver?: Deliver } = {}) {
+  const asked: { authorize?: { redirectUri: string; state: string; challenge: string }; exchange?: { code: string; verifier: string; redirectUri: string }; refreshed: number; revoked: string[] } = { refreshed: 0, revoked: [] };
+  const tokens = (): SendTokens => ({ accessToken: ACCESS, expiresAt: Date.now() + 3_600_000, refreshToken: REFRESH, account: 'someone' });
+  const w = world([
+    provider('feishu', options.deliver ?? (async (_, ctx) => ({ state: 'created', remote: { id: await ctx.token(), url: 'https://docs.example/1' } })), {
+      signIn: {
+        callbackHost: 'localhost',
+        authorizeUrl: ({ redirectUri, state, challenge }) => {
+          asked.authorize = { redirectUri, state, challenge };
+          return `https://accounts.example/authorize?state=${state}`;
+        },
+        exchange: async ({ code: given, verifier, redirectUri, secrets }) => {
+          assert.equal(secrets.appSecret, SECRET);
+          asked.exchange = { code: given, verifier, redirectUri };
+          return options.exchange ? options.exchange() : tokens();
+        },
+        refresh: async () => {
+          asked.refreshed++;
+          return { ...tokens(), accessToken: `${ACCESS}-${asked.refreshed}` };
+        },
+        revoke: async ({ tokens: old }) => void asked.revoked.push(old.accessToken),
+      },
+    }),
+  ]);
+  const back = (query: Record<string, string>) => w.service.callback(new URLSearchParams(query));
+  const signIn = async (): Promise<string> => {
+    w.service.signIn({ name: 'fs' });
+    const { state } = asked.authorize!;
+    assert.equal((await back({ state, code: 'the-code-0123' })).page, 'done');
+    return state;
+  };
+  return { w, asked, back, signIn };
+}
+
+test('signing in: PKCE, a state that works once, tokens in no answer', async () => {
+  const { w, asked, back, signIn } = signInWorld();
+  assert.throws(() => w.service.signIn({ name: 'fs' }), code('not_found'));
+  await w.service.set(feishu);
+  const view = async () => (await w.service.list()).targets[0]!;
+  assert.deepEqual([(await view()).ready, (await view()).signIn], [false, { state: 'out', callback: 'http://localhost:4800/api/open-artifacts.send.callback' }]);
+  assert.equal((await send(w, { to: 'fs' })).error?.code, 'needs_sign_in');
+  const state = await signIn();
+  assert.equal(asked.authorize!.challenge, createHash('sha256').update(asked.exchange!.verifier).digest('base64url'));
+  assert.ok(asked.exchange!.verifier.length >= 43);
+  assert.deepEqual([asked.exchange!.redirectUri, asked.authorize!.redirectUri], Array(2).fill('http://localhost:4800/api/open-artifacts.send.callback'));
+  assert.deepEqual([(await view()).ready, (await view()).signIn?.state, (await view()).signIn?.account], [true, 'in', 'someone']);
+  // Used up; made up; left out; of a sign-in that a later one replaced.
+  assert.equal((await back({ state, code: 'again' })).page, 'stale');
+  assert.equal((await back({ state: 'made-up', code: 'x' })).page, 'stale');
+  assert.equal((await back({ code: 'x' })).page, 'stale');
+  w.service.signIn({ name: 'fs' });
+  const replaced = asked.authorize!.state;
+  w.service.signIn({ name: 'fs' });
+  assert.equal((await back({ state: replaced, code: 'x' })).page, 'stale');
+  assert.equal((await back({ state: asked.authorize!.state, error: 'access_denied' })).page, 'refused');
+  assert.equal(asked.exchange!.code, 'the-code-0123', 'nothing else was exchanged');
+  const run = await send(w, { to: 'fs' });
+  assert.equal(run.state, 'done');
+  assert.equal((await w.service.test({ name: 'fs' })).ok, true);
+  assert.equal((await w.service.test({ name: 'fs', target: { ...feishu.target, settings: { appId: 'cli_2' } } })).error?.code, 'needs_sign_in', 'a sign-in is for the settings it was made with');
+  const { said, list } = await w.service.signOut({ name: 'fs' });
+  assert.deepEqual([said, list.targets[0]!.signIn?.state, asked.revoked], ['signed out of the send target fs', 'out', [ACCESS]]);
+  const everything = `${w.said()}${JSON.stringify([run, list])}`;
+  for (const hidden of [SECRET, ACCESS, REFRESH, 'the-code-0123', asked.exchange!.verifier]) assert.ok(!everything.includes(hidden));
+});
+
+test('a sign-in for settings that changed meanwhile is not taken; a change of them drops the one there is', async () => {
+  const { w, asked, back, signIn } = signInWorld();
+  await w.service.set(feishu);
+  w.service.signIn({ name: 'fs' });
+  const other = { ...feishu, target: { ...feishu.target, settings: { appId: 'cli_2' } } };
+  await w.service.set(other);
+  assert.equal((await back({ state: asked.authorize!.state, code: 'x' })).page, 'stale');
+  assert.equal(asked.exchange, undefined, 'the secret did not go out');
+  await signIn();
+  await w.service.set({ ...other, target: { ...other.target, label: 'Work' } });
+  assert.equal((await w.service.list()).targets[0]!.signIn?.state, 'in', 'a label changes nothing');
+  await w.service.set(feishu);
+  assert.equal((await w.service.list()).targets[0]!.signIn?.state, 'out');
+  assert.deepEqual(asked.revoked, [ACCESS]);
+});
+
+test('a refused token is renewed once; a failed exchange signs nobody in', async () => {
+  const handed: string[] = [];
+  const { w, asked, signIn } = signInWorld({
+    deliver: async (_, ctx) => {
+      handed.push(await ctx.token(), await ctx.token(), await ctx.token({ renew: true }), await ctx.token());
+      return { state: 'created', remote: { id: '1' } };
+    },
+  });
+  await w.service.set(feishu);
+  await signIn();
+  assert.equal((await send(w, { to: 'fs' })).state, 'done');
+  assert.deepEqual([handed, asked.refreshed], [[ACCESS, ACCESS, `${ACCESS}-1`, `${ACCESS}-1`], 1]);
+  const failing = signInWorld({ exchange: async () => { throw new SendFailure('bad_credentials', `Wrong ${SECRET}`); } });
+  await failing.w.service.set(feishu);
+  failing.w.service.signIn({ name: 'fs' });
+  assert.equal((await failing.back({ state: failing.asked.authorize!.state, code: 'c0de' })).page, 'failed');
+  assert.equal((await failing.w.service.list()).targets[0]!.signIn?.state, 'out');
+  assert.ok(!failing.w.said().includes(SECRET));
+});
+
+test('progress reaches the pages a few times a second at most, and its last state always', async () => {
+  const w = world([provider('wechat', async (_, ctx) => {
+    for (let n = 1; n <= 200; n++) ctx.progress('pictures', n, 200);
+    await new Promise((done) => setTimeout(done, 200));
+    return { state: 'draft', remote: { id: 'm' } };
+  })], { options: { limits: { progressMs: 60 } } });
+  await w.service.set(mp);
+  await send(w, { to: 'mp' });
+  const seen = w.events.flatMap((e) => (e.type === 'send/progress' ? [e.run] : []));
+  assert.ok(seen.length < 10, String(seen.length));
+  assert.ok(seen.some((run) => run.done === 200));
+  assert.equal(seen.at(-1)!.state, 'done');
+});
+
+test('a command line or an agent that updates keeps the fields it leaves out; a page says them all itself', async () => {
+  const w = world([provider('wechat', draft())]);
+  await w.service.set(mp);
+  await send(w, { to: 'mp', fields: { author: 'Someone', comments: true } });
+  const fields = async (request: Record<string, unknown>, caller?: { keepsFields: boolean }): Promise<unknown> => {
+    assert.equal((await ended(w, (await w.service.start({ artifact: ART, to: 'mp', ...request }, caller)).id)).state, 'done');
+    const { digest: _, ...rest } = w.jobs.at(-1)!.fields;
+    return rest;
+  };
+  const cli = { keepsFields: true };
+  assert.deepEqual(await fields({}, cli), { author: 'Someone', comments: true });
+  assert.deepEqual(await fields({ fields: { author: 'Another' } }, cli), { author: 'Another', comments: true });
+  assert.deepEqual(await fields({ mode: 'new' }, cli), {}, 'a new one starts from the document');
+  await send(w, { to: 'mp', fields: { author: 'Someone' } });
+  assert.deepEqual(await fields({}), {});
+});
+
+test('an address is left whole though a key starts as it does, and one with the key in it is no address', async () => {
+  let url = 'https://docs.google.example/document/d/1';
+  const w = world([provider('wechat', async () => ({ state: 'draft', remote: { id: '1', url }, url }))]);
+  const key = 'google-key-0123456789';
+  await w.service.set({ ...mp, target: { ...mp.target, secrets: { appSecret: key } } });
+  assert.equal((await send(w, { to: 'mp' })).result?.url, url);
+  assert.equal((await w.service.facts(ART)).last.mp?.url, url);
+  url = `https://docs.google.example/document/d/1?key=${key}`;
+  const run = await send(w, { to: 'mp' });
+  assert.deepEqual([run.state, run.result?.url, (await w.service.facts(ART)).last.mp?.url], ['done', undefined, undefined]);
+});
+
+test('an artifact confined to a workspace is converted inside its own folder, and nothing stays there', async () => {
+  const folder = join(tempDir('open-artifacts-send-confined-'), 'exports');
+  const w = world([provider('wechat', draft())], { source: { folder } });
+  await w.service.set(mp);
+  assert.equal((await send(w, { to: 'mp' })).state, 'done');
+  assert.ok((w.exports.at(-1)!.out as string).startsWith(join(realpathSync(dirname(folder)), 'exports', '.send-')));
+  await until(() => !existsSync(folder), 5_000);
+  mkdirSync(folder);
+  assert.equal((await send(w, { to: 'mp' })).state, 'done');
+  await until(() => readdirSync(folder).length === 0);
+  assert.ok(existsSync(folder), 'one that was there before stays');
+});

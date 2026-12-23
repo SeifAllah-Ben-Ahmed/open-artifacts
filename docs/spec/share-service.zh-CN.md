@@ -79,6 +79,10 @@
 
 清单列出每个文件的 `path`、`size` 和 `sha256`，上传文件还有 `source` 和 `content_type`；它从不包含本机上的路径。上传文件的认法和类型服务器一样：`_blobs/<id>.<ext>`，或旁边有记录文件 `_blobs/<id>.json` 的裸文件 `_blobs/<id>`（`<id>` 是 32 个小写十六进制字符）。它列在 `_blob/<id>`，`source` 是它在文件夹里的路径，`content_type` 是类型服务器提供它时用的媒体类型（小写、不带参数）：`<id>.<ext>` 按扩展名；裸文件用记录里的 `contentType`，但只限白板接受的类型（PNG、JPEG、WebP、GIF、MP4、WebM、QuickTime），其他情况、包括记录读不出来时，都是 `application/octet-stream`。`_blobs/` 里的其他文件（裸上传文件的记录、同一个 id 的第二个文件）列在各自原来的路径上，所以一个 id 在 `_blob/<id>` 上不会有两个文件。以下路径会被拒绝（客户端会把它排除）：为空或超过 512 字节（UTF-8）；以 `/` 开头或结尾；有空的、`.` 或 `..` 段，或以点开头的段；含反斜杠或控制字符；以 `_oa/` 或 `_share/` 开头（不分大小写）。小写并做 Unicode NFC 后相同的两个路径不能同时分享。
 
+### 给别的编辑器用的图片：`_pictures/`
+
+文档的版本还会列出 `_pictures/<key>.png`（`<key>` 是 32 个小写十六进制字符）：文档里的图表、示意图、SVG 上传文件和裁剪过的图片，各做成一张 PNG，供页面的 Copy HTML 交给其他服务的编辑器。对服务来说它们和其他文件一样，类型按扩展名定。客户端在发送版本之前用类型自己的 `export` 操作生成它们，按 key 保存；没有 Chrome、生成失败或超过一分钟时，版本就不带它们。它们完全由文档内容决定，所以不会让分享变成“落后”，从分享做的副本也不带它们。页面从内容源的 `/_share/manifest.json` 里查有哪些图片，而且只有清单写着 `allow_copy: true` 时才提供 Copy HTML。要让别的网站能显示这些图片和 `_blob/<id>` 上的上传文件，它们的响应不能带值为 `same-origin` 或 `same-site` 的 `Cross-Origin-Resource-Policy`。
+
 ### 版本的来历：`_artifact.json`
 
 清单里没有字段说作品的来历，服务也只保存它自己的字段，点开头的文件（`.artifact.json`）从不发送。所以版本用一个单独的文件 `_artifact.json`（`WEB_SHARE_ORIGIN_PATH`）来说明，只在有话要说时才有：作品的标记去掉 `id`（`WebShareOrigin`），写成 JSON。没话要说的版本没有这个文件；作品文件夹里同名的文件从不发送。

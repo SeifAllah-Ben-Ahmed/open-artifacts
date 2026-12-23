@@ -252,13 +252,14 @@ open-artifacts config set agentAccess protected
 | `agentAccess` | What you delegate on request |
 | --- | --- |
 | `protected` (default) | Agents check sharing status and open the Share panel for you. You can still allow live publishing and removal on [individual sites](sharing.md#agent-permissions). |
-| `sharing` | Agents can also share artifacts and folders, create network invitations, change links and automatic updates, publish to connected sites and stop sharing. A link may give its holder access. |
+| `sharing` | Agents can also share artifacts and folders, create network invitations, change links and automatic updates, publish to connected sites, stop sharing and [send docs](#send-targets) to the services you set up. A link may give its holder access. |
 | `full` | Also lets agents use administrative CLI commands, including changing settings, managing sites, trusting projects, installing executable code and explicitly publishing live connector rows. Choose this only if you trust every connected agent. |
 
 Only you can change these grants or manage HTTPS sign-ins. Project settings cannot grant access. This choice leaves
 your agent app's sandbox, site permissions and the prompts for model and connector access in place. At every level,
 `full` included, only you can set up, change or test [model sources](#models-permissions-and-connectors) and
-[media sources](#media-sound-pictures-and-video), and approve or deny a page's requests to use them.
+[media sources](#media-sound-pictures-and-video) and [send targets](#send-targets), and approve or deny a page's requests to
+use a model or make media.
 Open Artifacts relies on apps identifying their sessions. Use operating system permissions to restrict access to files and processes.
 
 `config unset agentAccess` restores `protected`. This stops new delegated actions. Existing links, per-site grants,
@@ -304,6 +305,7 @@ open **Configurações** and choose a section such as **Compartilhamento** (Shar
 | --- | --- |
 | **Sharing** | The sites artifacts are shared to (this network, the official site, the ones you added): adding a site, signing in, the default site, automatic sharing, turning a site off, removing one ([Sites](sharing.md#sites)). In Open Artifacts Desktop a site's **…** menu also has **Open site**: a site with live sharing opens in a Desktop tab, another opens its page in your browser ([Sites in Desktop](sharing.md#sites-in-desktop)). |
 | **Models** | Your model sources: add, edit, test, make one the default, remove. The model and effort of each agent app's command line ([below](#models-permissions-and-connectors)). Under **Media**, who makes speech, transcripts, pictures, music, sound effects and video for artifacts ([Media](#media-sound-pictures-and-video)). |
+| **Send targets** | The places a doc can be sent to, such as a WeChat Official Account, Feishu, Google Docs or a program of yours: add, edit, test, sign in, remove ([below](#send-targets)). |
 | **Access & limits** | [Agent permissions](#agent-permissions) and [Remote access](#open-your-library-over-https) for the local library, then, under **Model use by pages**, **Always allow** and the source it uses, the types you allowed as a whole (each can be taken back), the calls per artifact per hour and the output tokens per answer. |
 | **Usage** | Text model calls, tokens and media use for each artifact today, this month and in all. Sorting by **Calls** includes both text and media. **Export JSON** and **Export CSV** keep the counts separate. |
 | **Types** | Where types are found, **Install type**, **New type**, turning a type on or off, updating or uninstalling an installed type, trusting a project's types ([Your own types](custom-types.md)). The types on the sites you connected are in **Templates**, which this section links to. |
@@ -711,6 +713,41 @@ limits and the usage are as on this computer, kept per browser and account (**Se
 limit is 10 for music, 4 for video and 30 for the others unless you set one. The site's
 operator can turn your keys off or limit the addresses ([hosting](hosting.md#pages-and-editors-that-make-media)).
 
+### Send targets
+
+A **send target** is a place a doc goes to from its page: the drafts of a WeChat Official Account, Feishu or Lark, Google
+Docs, or a program of your own. [Sending a doc](send.md) has the steps for each service. You set them up in **Settings →
+Send targets**, or in a terminal:
+
+```bash
+open-artifacts send targets                              # what is set up; --json for a program
+open-artifacts send targets add mp --provider wechat --set appId=wx… --secret-env WECHAT_APP_SECRET
+open-artifacts send targets add fs --provider feishu --set region=lark --set appId=cli_… --secret-stdin
+open-artifacts send targets add blog --set folder=/Users/me/posts -- node ~/bin/to-blog.mjs
+open-artifacts send targets set mp --label "Our account" # changes one; what you leave out stays
+open-artifacts send targets test mp
+open-artifacts send targets signin fs                    # opens the service's page in your browser
+open-artifacts send targets remove mp
+```
+
+A secret is never an argument, where other programs could see it. `--secret-stdin` reads it from standard input and keeps
+it. `--secret-env NAME` keeps only the name: the value is read from the environment of the daemon each time. A changed
+address or app ID drops the kept secret, so that it never goes to a new place by itself: give it again.
+
+`--set` takes `appId` and `apiBase` for `wechat`, `region`, `appId` and `folder` for `feishu`, `clientId` for `google`, and any
+name for a program of your own ([Writing a program to send docs with](integrating/send-program.md)). A program can get a
+secret too, and `--format` chooses the file it is given.
+
+| File (in `~/.agents/open-artifacts/`, or `$OPEN_ARTIFACTS_HOME`) | Holds |
+| --- | --- |
+| `send.json` | The targets and their keys. Mode `0600`. No page, agent or list ever gets a key: they show its last four characters |
+| `send-tokens.json` | The sign-ins at Feishu and Google. Mode `0600`. **Sign out** and removing the target delete them |
+| `send/<artifact id>.json` | What was sent where: the title, what you filled in, and the document's id at the service, so that the next send can update it. Kept while the artifact is in the trash |
+
+The daemon does the sending, on this computer. An artifact on a site is sent from the computer it was published from. Over
+[HTTPS](#open-your-library-over-https) you can send and change targets, but sign in at the computer itself: the service
+sends the browser back to that computer's own address.
+
 ## Open your library over HTTPS
 
 To work on your own artifacts from another device on a private network, enable the built-in HTTPS listener. The same
@@ -832,6 +869,8 @@ doctor only reads: it changes neither your settings nor another app's.
 - Never edit `models.json`, `grants.json` or `connectors.json`, and never allow a page's model or connector use for
   the person. A page you write that uses a model or a connector must work when the answer is `not_granted`: tell the
   person where to allow it (the dialog, or the page's **AI models** panel).
+- Never set up, change, test or sign in to a send target, and never ask for its keys (`open-artifacts send targets`, but
+  `list`, refuses inside your session). Send a doc only when asked: [agent guide](agent-guide.md#sending-a-doc-to-another-service-send).
 - Never set up, change or test a media source, and never ask for or pass a key: `open-artifacts media` (but `list`)
   refuses inside your session. When a kind has no source, tell the person where to set one up (**Settings → Models**
   on the home page, or `open-artifacts media add`).

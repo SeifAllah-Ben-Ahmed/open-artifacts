@@ -220,11 +220,11 @@ open-artifacts config set agentAccess protected
 | `agentAccess` | 你明确要求时，Agent 可以做什么 |
 | --- | --- |
 | `protected`（保护模式，默认） | 查看分享状态，替你打开分享面板。你仍可[按站点授权](sharing.zh-CN.md#agent-权限)，允许在指定站点发布和撤回实时作品。 |
-| `sharing`（允许分享） | 还可以分享作品和文件夹，创建局域网邀请，修改链接和自动更新设置，向已连接的站点发布，或停止分享。拿到链接的人可能获得访问权限。 |
+| `sharing`（允许分享） | 还可以分享作品和文件夹，创建局域网邀请，修改链接和自动更新设置，向已连接的站点发布，停止分享，以及把[文档发送](#发送目标)到你设置好的服务。拿到链接的人可能获得访问权限。 |
 | `full`（完整访问） | 还可以用管理命令修改配置、管理站点、信任项目、安装可执行代码，并在明确指定时发布连接器的实时数据。仅在信任所有接入的 Agent 时开启。 |
 
 只有你能更改上述授权、管理远程登录。项目配置不能授予这些权限。原有的 Agent 应用沙箱、站点权限、模型和连接器授权仍然有效。
-无论哪一档（包括 `full`），只有你能设置、修改或测试[模型来源](#模型允许和连接器)和[媒体来源](#媒体声音图片和视频)，也只有你能批准或拒绝页面使用这些来源的请求。
+无论哪一档（包括 `full`），只有你能设置、修改或测试[模型来源](#模型允许和连接器)、[媒体来源](#媒体声音图片和视频)和[发送目标](#发送目标)，也只有你能批准或拒绝页面调用模型、生成媒体的请求。
 这些限制依赖应用标识自己的会话，无法隔离本来就能以你的系统身份读写文件的程序。
 
 `config unset agentAccess` 恢复保护模式，立即限制后续操作。已有链接、站点单独授权、自动更新和已发布的内容会保留，需要单独关闭。
@@ -265,6 +265,7 @@ open-artifacts config set agentAccess protected
 | --- | --- |
 | **分享** | 作品分享到的站点（本网络、官方站点、你添加的站点）：添加站点、登录、默认站点、自动分享、关闭站点、移除站点（见[站点](sharing.zh-CN.md#站点)）。在 Open Artifacts Desktop 里，站点的 **…** 菜单还有**打开站点**：提供实时分享的站点在 Desktop 标签页里打开，其他站点在浏览器里打开它的页面（见[在 Desktop 里管理站点](sharing.zh-CN.md#在-desktop-里管理站点)）。 |
 | **模型** | 你的模型来源：添加、编辑、测试、设为默认、删除；以及每个 Agent 应用的命令行用哪个模型、多大推理强度（见[下文](#模型允许和连接器)）。在**媒体**一组里设置由谁为作品生成语音、转写、图片、配乐、音效和视频（见[媒体](#媒体声音图片和视频)）。 |
+| **发送目标** | 文档可以发到哪里，比如公众号、飞书、Google Docs 或你自己的程序：添加、编辑、测试、登录、删除（见[下文](#发送目标)）。 |
 | **权限与限额** | 本机作品库的 [Agent 权限](#agent-权限)和[远程访问](#通过-https-打开自己的作品库)；**页面调用模型**里的**以后都允许**和它用的来源、你按类型允许过的类型（每一项都能撤销）、每个作品每小时的调用次数、每次回答最多输出的 token。 |
 | **用量** | 每个作品今天、本月和累计的文本模型调用次数、token 和媒体用量。按**次数**排序时计入文本和媒体调用。**导出 JSON** 和 **导出 CSV** 会分开记录这两类用量。 |
 | **类型** | 类型从哪些文件夹找、**安装类型**、**新建类型**、启用或停用类型、更新或卸载安装的类型、信任项目里的类型（见[自己做类型](custom-types.zh-CN.md)）。你连接的网站上的类型在**模板库**里，这一节有去那里的链接。 |
@@ -583,6 +584,37 @@ agent 怎么用来源、没有来源时怎么办，见 [Agent 使用指南](agen
 每种每小时的上限是配乐 10 次、视频 4 次、其他 30 次。站点的
 运营者可以关掉你自己的密钥，或限定可用的地址（[自托管](hosting.zh-CN.md#生成媒体的页面和编辑器)）。
 
+### 发送目标
+
+**发送目标**是文档可以从页面直接发过去的地方：微信公众号的草稿箱、飞书或 Lark、Google Docs，或者你自己的程序。每种服务怎么设置，见
+[发送文档](send.zh-CN.md)。在**设置 → 发送目标**里设置，也可以在终端里：
+
+```bash
+open-artifacts send targets                              # 看设置了哪些；给程序用加 --json
+open-artifacts send targets add mp --provider wechat --set appId=wx… --secret-env WECHAT_APP_SECRET
+open-artifacts send targets add fs --provider feishu --set region=lark --set appId=cli_… --secret-stdin
+open-artifacts send targets add blog --set folder=/Users/me/posts -- node ~/bin/to-blog.mjs
+open-artifacts send targets set mp --label "我们的公众号"   # 修改；没写的保持不变
+open-artifacts send targets test mp
+open-artifacts send targets signin fs                    # 在浏览器里打开对方的登录页
+open-artifacts send targets remove mp
+```
+
+密钥从不写成参数，那样别的程序看得到。`--secret-stdin` 从标准输入读取并保存；`--secret-env 名字` 只保存名字，每次用时从 daemon 的
+环境变量里读。改了地址或应用 ID，保存的密钥会一起清掉，免得它自己跑到新地方去：需要重新填。
+
+`--set` 的名字：`wechat` 有 `appId` 和 `apiBase`，`feishu` 有 `region`、`appId` 和 `folder`，`google` 有 `clientId`；你自己的程序用什么名字都行
+（见[编写发送文档的程序](integrating/send-program.zh-CN.md)）。程序也可以有密钥，`--format` 选交给它哪种文件。
+
+| 文件（在 `~/.agents/open-artifacts/`，或 `$OPEN_ARTIFACTS_HOME`） | 内容 |
+| --- | --- |
+| `send.json` | 目标和它们的密钥，权限 `0600`。页面、agent 和列表都拿不到密钥，只显示最后四位 |
+| `send-tokens.json` | 飞书和 Google 的登录，权限 `0600`。**退出登录**或删除目标会删掉它 |
+| `send/<作品 id>.json` | 发到过哪里：标题、填过的内容、那边文档的 id，下次发送靠它更新。作品在回收站里时仍然保留 |
+
+发送由这台电脑上的 daemon 完成。站点上的作品，从发布它的那台电脑上发送。[通过 HTTPS](#通过-https-打开自己的作品库) 可以发送、修改目标，
+但登录要在这台电脑上做：对方会让浏览器回到这台电脑自己的地址。
+
 ## 通过 HTTPS 打开自己的作品库
 
 想在私有网络里的另一台设备上继续工作，可以直接启用内置的 HTTPS 入口。原来的 daemon 仍然读写原文件，无需部署站点或上传作品。
@@ -686,5 +718,7 @@ doctor 只读取：它不改你的设置，也不改别的应用的设置。
 - 只有在具有完整访问权限且用户明确要求时才运行 `config set`。授权和登录码由用户管理。不要直接改文件绕过拒绝。
 - 不要编辑 `models.json`、`grants.json` 或 `connectors.json`，也不要替人允许页面使用模型或连接器。你写的页面用到模型
   或连接器时，要能处理 `not_granted` 这个结果：告诉人去哪里允许（对话框，或页面的 **AI 模型**面板）。
+- 不要设置、修改、测试或登录发送目标，也不要索要它的密钥（在你的会话里，`open-artifacts send targets` 除 `list` 外会被拒绝）。只有用户要求时才
+  发送文档，见 [Agent 使用指南](agent-guide.zh-CN.md#把文档发到别的服务send)。
 - 不要设置、修改或测试媒体来源，也不要索要或传递密钥：在你的会话里，`open-artifacts media`（`list` 除外）会被拒绝。某一种
   没有来源时，告诉人去哪里设置（首页的**设置 → 模型**，或 `open-artifacts media add`）。

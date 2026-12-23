@@ -82,6 +82,9 @@ import {
   type ArtifactTemplateRef,
   blobFileNames,
   MEDIA_ACTION,
+  SEND_ACTION,
+  isSendFormat,
+  type SendError,
   FRAME_MEDIA_STORE_ACTION,
   MEDIA_BLOB_REF,
   mediaContentType,
@@ -91,6 +94,8 @@ import {
   type MediaOwnApp,
 } from '@openartifactsai/protocol';
 import { MediaFailure } from './media/command.ts';
+import { SendFailure } from './send/provider.ts';
+import type { SendService, SendSource } from './send/service.ts';
 import { recordProvenance } from './media/provenance.ts';
 import type { MediaInputFile, MediaService } from './media/service.ts';
 import { mediaStatusText, type MediaStatusFor } from './media/status.ts';
@@ -177,10 +182,18 @@ function ownMediaApp(caller: SessionRef | undefined): MediaOwnApp | null {
   return kinds.length ? { name: caller.harness, title: profile.title, kinds } : null;
 }
 
+/** A send that failed, as the tool answers it: its `data` says which field, how much fits, which address. */
+const sendErrorResult = (error: SendError): ToolCallResult => ({ error });
+
 /** A media call that failed, as the tool answers it (`executed: false` when nothing ran). */
 function mediaError(failure: MediaFailure, notRun: boolean): ToolCallResult {
   return { error: { code: failure.code, message: failure.message, ...(failure.fix ? { fix: failure.fix } : {}) }, ...(notRun ? { executionStatus: 'not_executed' } : {}) };
 }
+
+/** How long the export of a send may take: with many pictures to draw it takes longer than one an agent waits for. */
+const SEND_EXPORT_MS = 5 * 60_000;
+const SEND_SETUP = 'The person adds a place in Settings → Send targets on the home page, or with open-artifacts send targets add; its keys are never yours to ask for.';
+const SEND_FROM_PANEL = 'Artifact {action: "open", url, panel: "export"} opens the Export tab, where the person sends it.';
 
 const AFTER_CREATE = `Ask first whatever the instructions say to ask before a first build, then write the files they describe into root, then show it: ${SHOW_IT}.`;
 const AFTER_CREATE_EARLY_CHECK = `Ask first whatever the instructions say to ask before a first build, write the first playable batch into root, then show it right away so the person watches progress live (${SHOW_IT}) before finishing the rest and running Artifact {action: "call", url, name: "check"}.`;
@@ -542,7 +555,7 @@ export interface ToolsOptions {
    */
   reach?: (type: TypeInfo) => Promise<void>;
   /** Calls `POST /__open-artifacts/actions/<name>` on the type's server. */
-  typeAction: (type: TypeInfo, record: ArtifactRecord, name: string, args: Record<string, unknown>) => Promise<unknown>;
+  typeAction: (type: TypeInfo, record: ArtifactRecord, name: string, args: Record<string, unknown>, timeoutMs?: number) => Promise<unknown>;
   /** The type's actions (`GET /__open-artifacts/actions`, kept); `start: false` does not start a stopped server. `null`: not known. */
   typeActions: (type: TypeInfo, options?: { start?: boolean }) => Promise<TypeAction[] | null>;
   shareOf: (record: ArtifactRecord) => Promise<ShareAccess>;
@@ -556,6 +569,8 @@ export interface ToolsOptions {
   taskStarted?: (started: { record: ArtifactRecord; type: TypeInfo; task: string; action: string; effect: 'read' | 'write'; caller: SessionRef }) => void;
   /** The media gateway (`Artifact call media`); without it the action answers `unsupported`. */
   media?: MediaService;
+  /** What sends an artifact to another service (`Artifact call send`); without it the action answers `unsupported`. */
+  send?: SendService;
   /**
    * The agent runs a write action on the artifact (`start`), and it answered
    * (`end`): page writes reported meanwhile are not the person's edits.
@@ -772,7 +787,8 @@ export class Tools {
     const settings = this.o.settings();
     const canPublish = !!this.o.link && Object.values(sharingOf(settings).sites).some((site) => site.agentMayPublish);
     const networkSharing = !!this.o.networkSharing && agentMay('share-start', null, settings);
-    return toolDefinitions({ any: any || canPublish, actions, media, networkSharing });
+    const send = !!this.o.send?.hasTargets() && agentMay('send', null, settings);
+    return toolDefinitions({ any: any || canPublish, actions, media, send, networkSharing });
   }
 
   /**
@@ -1352,8 +1368,9 @@ export class Tools {
       // running it sends its arguments to another computer: decided by where the type is, never by its `effect`.
       const remote = typeLocation(type).remote;
       // `media` is the daemon's own action (every local type has it, see mediaOp), never listed here: the instructions'
-      // own section says what it can make now (mediaStatus). A type's own action of that name is never run.
-      return (await this.o.typeActions(type, { start }))?.filter((a) => a.name !== MEDIA_ACTION).map((a) => ({ ...a, effect: a.effect ?? 'write', remote })) ?? null;
+      // own section says what it can make now (mediaStatus). Nor is `send` (sendOp). A type's own action of either
+      // name is never run.
+      return (await this.o.typeActions(type, { start }))?.filter((a) => a.name !== MEDIA_ACTION && a.name !== SEND_ACTION).map((a) => ({ ...a, effect: a.effect ?? 'write', remote })) ?? null;
     } catch {
       return null;
     }
@@ -2293,7 +2310,7 @@ export class Tools {
    * use the reserved `open-artifacts.db.*` and `open-artifacts.comments.*` actions; `missing` is the
    * error when the type does not have the one asked for.
    */
-  private async action(record: ArtifactRecord, name: string, args: Record<string, unknown>, missing?: OpenArtifactsError, caller?: SessionRef): Promise<ToolCallResult> {
+  private async action(record: ArtifactRecord, name: string, args: Record<string, unknown>, missing?: OpenArtifactsError, caller?: SessionRef, timeoutMs?: number): Promise<ToolCallResult> {
     const type = this.o.types.get(record.type, record.owner?.workspace ?? undefined);
     if (!type) throw new OpenArtifactsError('type_missing', `The type ${record.type} is not installed.`);
     if (!type.entry || type.entry.kind === 'static' || !type.entry.actions) throw missing ?? new OpenArtifactsError('unsupported', `${type.id} has no actions.`);
@@ -2349,7 +2366,7 @@ export class Tools {
     const acting = effect === 'write' && this.o.agentActing ? this.o.agentActing : null;
     acting?.(record.id, 'start');
     try {
-      const out = forward ? await this.o.link!.call(record, name, args, effect) : await this.o.typeAction(type, record, name, args);
+      const out = forward ? await this.o.link!.call(record, name, args, effect) : await this.o.typeAction(type, record, name, args, timeoutMs);
       const result: ToolCallResult = out && typeof out === 'object' && !Array.isArray(out) ? (out as ToolCallResult) : { result: out };
       // The dispatcher assigns this proof. An action response cannot vouch for its own execution.
       if (result.error && result.executionStatus === 'not_executed') delete result.executionStatus;
@@ -2384,6 +2401,7 @@ export class Tools {
     const given = args.args ?? {};
     if (!given || typeof given !== 'object' || Array.isArray(given)) throw new OpenArtifactsError('invalid_argument', "args: an object of the action's arguments.");
     if (args.name === MEDIA_ACTION) return this.mediaOp(record, given, caller);
+    if (args.name === SEND_ACTION) return this.sendOp(record, given, caller);
     if (args.name === 'upload' && 'provenance' in given) return this.uploadWithProvenance(record, given as Record<string, unknown>, caller);
     return this.action(record, args.name, given, undefined, caller);
   }
@@ -2584,6 +2602,107 @@ export class Tools {
       throw error;
     } finally {
       acting?.(record.id, 'end');
+    }
+  }
+
+  /**
+   * An artifact as the send service asks for it: what its type's `export` action writes, that action (run like any call
+   * of it, a published doc brought up to date first), and its uploads. Refused where the document is not on this
+   * computer.
+   */
+  async sendSource(id: string): Promise<SendSource> {
+    const record = this.o.store.require(id);
+    const type = this.o.types.get(record.type, record.owner?.workspace ?? undefined);
+    if (!type) throw new OpenArtifactsError('type_missing', `The type ${record.type} is not installed.`);
+    const location = typeLocation(type);
+    if (location.remote) throw new SendFailure('unsupported', `${type.title || type.id} runs on another computer (${location.origin}): its documents are not sent from here.`);
+    if (this.o.link?.forwards(record, type, 'export')) throw new SendFailure('unsupported', 'This artifact is kept on its site: it is not sent from here.');
+    const found = (await this.knownActions(type, true))?.find((action) => action.name === 'export');
+    const props = (found?.schema?.properties ?? {}) as Record<string, { enum?: unknown } | undefined>;
+    const listed = props.format?.enum;
+    const formats = Array.isArray(listed) ? listed.filter(isSendFormat) : [];
+    return {
+      title: record.title,
+      formats,
+      // Its type's server refuses to write outside the workspace the artifact was made in.
+      ...(record.workspaceDirectory ? { folder: join(this.o.store.authorizedRoot(record), 'exports') } : {}),
+      facts: 'facts' in props || formats.includes('article'),
+      export: async (args) => {
+        const answer = await this.action(record, 'export', args, undefined, undefined, SEND_EXPORT_MS);
+        // A type may answer a failure instead of throwing it; what the daemon adds to its notes is a text.
+        if (answer.error) throw new OpenArtifactsError(answer.error.code, answer.error.message, answer.error.fix ? { fix: answer.error.fix } : {});
+        const notes: unknown[] = Array.isArray(answer.notes) ? answer.notes : [];
+        return { answer: { ...answer, notes: notes.filter((note) => typeof note !== 'string') }, warnings: notes.filter((note) => typeof note === 'string') };
+      },
+      picture: async (ref) => {
+        try {
+          return (await (await this.mediaFiles(record, type, { paths: false })).input(`/_${ref}`)).path;
+        } catch (error) {
+          throw error instanceof MediaFailure ? new SendFailure('invalid_request', error.message) : error;
+        }
+      },
+    };
+  }
+
+  /**
+   * `Artifact call send`, the daemon's own action: without `to`, where this artifact can go, what each place asks for
+   * and what was sent there last; with it, a send, answered when it ends or as a task. Setting a target up, its keys
+   * and its sign-in are the person's: nothing here answers them. A failure is answered as `{error}` in the send codes.
+   */
+  private async sendOp(record: ArtifactRecord, args: Record<string, unknown>, caller: SessionRef): Promise<ToolCallResult> {
+    const send = this.o.send;
+    if (!send) throw new OpenArtifactsError('unsupported', 'This Open Artifacts sends nothing to other services.');
+    try {
+      if (args.to === undefined) {
+        const { facts, targets, last } = await send.facts(record.id, typeof args.tab === 'string' ? args.tab : undefined);
+        const allowed = agentMay('send', null, this.o.settings());
+        return {
+          title: facts.title,
+          ...(facts.tabs.length ? { tabs: facts.tabs } : {}),
+          targets: targets.map((target) => ({
+            to: target.name,
+            label: target.label,
+            ...(target.titleMax ? { titleMax: target.titleMax } : {}),
+            fields: target.fields.map(({ help: _, ...field }) => field),
+            update: target.update,
+            leaves: target.leaves,
+            ready: target.ready,
+            ...(target.problem ? { problem: target.problem } : {}),
+            ...(last[target.name] ? { last: last[target.name] } : {}),
+          })),
+          note: !targets.length
+            ? `Nothing is set up to send this to. ${SEND_SETUP}`
+            : `${allowed ? 'args {to, title?, fields?, tab?, mode?: "new" | "update", force?} sends it; what is left out comes from the last send there it replaces, or the document. Send only when the person asks.' : `Only the person sends it: ${SEND_FROM_PANEL}`} A target that is not ready is the person's to complete in Settings → Send targets.`,
+        };
+      }
+      const confined = this.workspaceDirectory(caller);
+      const outside = confined ? pathOutside(args, 'args', confined) : null;
+      if (outside) {
+        throw new OpenArtifactsError('not_granted', `send cannot take ${outside.at} (${outside.path}): it is outside this session's workspace.`, {
+          fix: 'Use a picture inside the workspace, or an upload of the artifact (blob/<id>).',
+        });
+      }
+      if (!agentMay('send', null, this.o.settings())) {
+        throw new OpenArtifactsError('not_granted', 'Sending to other services is not delegated to this session.', { fix: SEND_FROM_PANEL });
+      }
+      this.allow(caller, 'modify', 'Artifact call send');
+      const type = this.o.types.get(record.type, record.owner?.workspace ?? undefined);
+      if (!type) throw new OpenArtifactsError('type_missing', `The type ${record.type} is not installed.`);
+      const answer = await send.call(type.id, { ...args, artifact: record.id }, {
+        keepsFields: true,
+        file: (path) => {
+          if (!isAbsolute(path)) throw new SendFailure('invalid_request', 'A picture is an upload of the artifact (blob/<id>) or the absolute path of a file.');
+          return confined ? confined.resolve(path) : resolve(path);
+        },
+      });
+      this.o.log(`audit: sending ${record.id} to ${JSON.stringify(String(args.to).slice(0, 80))}, asked by Artifact call send (${JSON.stringify(sessionKeyOf(caller) ?? caller.harness)})`);
+      if ('task' in answer) {
+        this.o.taskStarted?.({ record, type, task: answer.task, action: SEND_ACTION, effect: 'read', caller });
+      }
+      return { ...answer };
+    } catch (error) {
+      if (error instanceof SendFailure) return sendErrorResult(send.errorOf(error));
+      throw error;
     }
   }
 

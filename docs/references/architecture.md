@@ -953,6 +953,35 @@ when its controller is released, another replaces it or the page reloads.
   `browserProblem`, `BrowserMedia` (a `notOnSite` kind state the Settings row shows) and the site route all refuse it
   `unsupported`, and the plugin contract warns when `kinds` lists it. Hourly limits default to the protocol's
   `MEDIA_KIND_DEFAULT_LIMITS` (music 10, video 4, others 30), for a viewer's sources and a plugin's `perHour` alike.
+- **Sending an artifact to another service** (the contract in `packages/protocol/src/send.ts`, the service in
+  `packages/daemon/src/send/`, for people [Sending a doc](../send.md)): two halves that know nothing of each other. The type
+  converts: a target takes an artifact when the `format` enum of the type's `export` action lists the target's format
+  (`article`, `docx`, `markdown`, …; `article` is HTML with inline styles and its pictures as files, `facts: true` what a
+  send form shows). The daemon delivers: `SendService` (`send/service.ts`) fills in what was left out, runs the export
+  (`Tools.sendSource`, up to 5 minutes, into a temporary folder it checks and removes; inside the artifact's `exports/`
+  when the artifact is confined to a workspace), hands the file to a `SendProvider` (`send/provider.ts`) and keeps a
+  record for the next update. One send runs per artifact and target, for 10 minutes at most; a cancel, a time limit and a
+  connection that broke after the request went out (`uncertain`) are told apart, and nothing is sent again by itself.
+  - Providers are `send/providers/` (WeChat, Feishu, Google Docs; `index.ts` lists them, `SEND_PROVIDERS` in the protocol
+    describes them) and `send/command.ts`, a program of the person's ([protocol](../integrating/send-program.md)), run by
+    `runProgram` (`media/command.ts`) as a media source's program is, with its key in `OPEN_ARTIFACTS_SEND_KEY`.
+  - `send.json` (`send/config.ts`: a secret left out of a change is kept unless a setting with `binds` or the command
+    changed), `send-tokens.json` (`send/tokens.ts`: one refresh at a time, new tokens on disk before they are used) and
+    `send/<artifact id>.json` (`send/records.ts`) are in the home folder, mode `0600`. Records outlive a move to the trash.
+    They go with their target, and at the daemon's start when the artifact is in neither place (`prune`).
+    `SendScrubber` (`send/scrub.ts`) takes the keys and tokens out of answers, events and the log.
+  - Sign-in (`send/signin.ts`) is OAuth with PKCE. `send.callback` is another site sending the browser back, so it is the
+    one route without the origin check: its `state` works once, for ten minutes, on this computer's own address only. It
+    is not in `browserRoutes`, and `send.signin` is refused over HTTPS owner access.
+  - `SEND_LIBRARY_ROUTES` (`sendCall` in `daemon.ts`): `send.set`, `.remove`, `.test`, `.signin` and `.signout` refuse an agent's
+    session at every access level (`PersonAct` `send-targets`); `.upload`, `.start` and `.cancel` are delegated as sharing is
+    (`send`). A page names pictures by reference only, a process with the token by path too. Each write has an `audit:`
+    line. The Shell asks `send.facts` of every artifact with `probe=1`: one that cannot be sent is then answered
+    `{unsupported}`, not refused, so its console stays clean. The streams get `send/progress` and `send/changed`. A running send keeps the daemon from idling out or switching
+    runtimes.
+  - `Artifact call send` (`Tools.sendOp`) is the daemon's own action, as `media` is, and `open-artifacts send`
+    (`cli-send.ts`) the command line. Both keep the fields of the send they replace when they leave them out. A site
+    answers `unsupported`. Artifact's `openWorldHint` is set when a target is set up and agents may send.
 - **Pages and connectors** (`packages/daemon/src/page-mcp.ts`, `PageMcpService`): one `ConnectorsHost`
   (`packages/server-sdk/src/connectors/`) for the computer, over `<home>/connectors.json`. Type servers reach it through
   the Type API (`mcp.tools`, `mcp.call`; `DaemonConnectors` in `connectors/daemon-connectors.ts` forwards `_api/mcp/*`,
@@ -2096,6 +2125,7 @@ them (`Artifact import` only reads a share, below). Cross-origin requests are re
 | `web-share-client.ts` | The service's HTTP API (`/api/v1`): meta, device approval, `/me`, shares, contents, uploads, commit. Never follows a redirect; turns `{error}` bodies into `OpenArtifactsError` with the extras in `current`. |
 | `web-share-files.ts` | What of a folder is shared (the export's files minus history, comments, `_agent/` and dot files; uploads at `_blob/<id>`), the names left out, sha256s cached by size and mtime (once that mtime is settled: `keptHashHolds`), the listing digest. |
 | `web-share-flatten.ts` | What a revision carries beyond the folder's own files. `snapshotPlan`: an artifact of a type whose page frame-host runs as it is (`isSiteKindType`, the type it was made with) sent to a service whose `meta.types` have `page` but not that type goes as a `page` (`flattensFor`); `snapshotListing` then adds the type's `index.html` and `artifact-type/` (no dot file, no link; sha256s cached apart, by type folder) over the artifact's own files at those paths. `_artifact.json` (`WEB_SHARE_ORIGIN_PATH`, an in-memory `SharedFile.data`) is the marker without its id, sent only when there is something to say: `flattenedFrom` with the declared capabilities, and the record's `template` unless the share leaves it out. A copy reads it (`copyPlan`, `copyTypeFinder`): that type's artifact again where a type of that uid is here, else a page with the safe capabilities and notes; `keptOrigin` puts `flattenedFrom` and `template` back after the folder is added. |
+| `web-share-pictures.ts` | The PNGs a revision carries beside the folder's files (`_pictures/<key>.png`): `sharePictures` asks the type's own `export` action for them (`format: "article"` with `pictures.made`; a type without it has none), in `<home>/cache/pictures`, or the artifact's `_agent/pictures` when its server may write nowhere else, kept by key and pruned after a month unused. At most a minute; a failure is logged and the revision goes without them. `listingDigest` and `copyPlan` pass them over. |
 | `web-share.ts` | `WebShareHub`: tokens (`share-accounts.json`, 0600, forgotten on a 401), sign-in polling, first share, update (only what changed is uploaded; restarted once if the folder changes meanwhile), stop, settings, refresh, list; `share-pending.json` (uncommitted first shares, deleted at start); `share-ended.json` (how a share ended without this computer stopping it, kept across restarts, with the share as the record kept it when it was removed; a removed share the service restored `pending` gets the next share's revision, so its link stays (a share kept on the record that the service answers `pending`, taken down and restored while nothing here asked, is ended as `removed` by `refresh` first); one restored `live` is taken back by the next refresh or share: kept on the record again from the service's answer, the ending forgotten, automatic updates armed again, and the snapshot folders that left it out when it was removed (the ending's `folders`, from `shareEnded`) told through `shareBack`; `recheckLeftOut(folder, site)` asks the service about those of one folder); auto-update (`fs.watch`, 30 s quiet, at most one start a minute per artifact, one at a time, backoff to 30 min, `rate_limited` waits for `retry-after` and shows only after three in a row, stops on failures waiting cannot fix); a live revision's missing preview (`ArtifactWebShare.preview`, the service's `content.preview`): `previewSoon(id)` (1.5 s later, coalesced, one at a time; called after the library's `artifacts.thumbnail` and `artifacts.thumbnail.pick`, a folder send for the shares it reuses, and a `refresh` that reads `content.preview: false`) runs `sendPreview`, which PUTs the current picture to the live content only while the share is not behind, once per revision per run, asking the service first for a share kept without `preview`; a refusal (an older service's `conflict`) is logged once. A share goes on the way it started (`ArtifactWebShare.flattened`: as a page, through `typeOf`, `type_missing` once the type is gone); `facts` says so (`flattened`) and names the `template`, which `settings` turns off and on from the next update (`ArtifactWebShare.template: false`). Events `webshare/progress` and `webshare/account` go to the Shell and the home page only. |
 
 The record keeps `share` (`ArtifactWebShare`, with the listing digest of the last revision sent, so a restart tells

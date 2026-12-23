@@ -49,6 +49,12 @@ describe('settings routes', () => {
       'runtime.restart',
       'runtime.status',
       'runtime.update',
+      'send.list',
+      'send.remove',
+      'send.set',
+      'send.signin',
+      'send.signout',
+      'send.test',
       'sites',
       'sites.add',
       'sites.add.cancel',
@@ -78,7 +84,7 @@ describe('settings routes', () => {
       'usage.summary',
     ]);
     const reads = Object.entries(SETTINGS_ROUTES).filter(([, method]) => method === 'GET').map(([name]) => name).sort();
-    assert.deepEqual(reads, ['access.status', 'grants.list', 'marketplaces', 'marketplaces.entries', 'marketplaces.image', 'marketplaces.search', 'media.list', 'models.catalog', 'models.list', 'runtime.status', 'sites', 'statistics', 'types', 'types.sites', 'usage.summary']);
+    assert.deepEqual(reads, ['access.status', 'grants.list', 'marketplaces', 'marketplaces.entries', 'marketplaces.image', 'marketplaces.search', 'media.list', 'models.catalog', 'models.list', 'runtime.status', 'send.list', 'sites', 'statistics', 'types', 'types.sites', 'usage.summary']);
     assert.ok(Object.values(SETTINGS_ROUTES).every((method) => method === 'GET' || method === 'POST'));
   });
 

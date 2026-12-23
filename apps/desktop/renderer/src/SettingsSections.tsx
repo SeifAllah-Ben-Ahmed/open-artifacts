@@ -41,7 +41,7 @@ export function useServers() {
 }
 
 /** The sections in the order the view lists them: this app's own, with the shared ones (by id) in between. */
-export const SETTINGS_SECTION_IDS = ['general', 'artifacts', 'sharing', 'models', 'access', 'usage', 'types', 'statistics', 'service', 'advanced'] as const;
+export const SETTINGS_SECTION_IDS = ['general', 'artifacts', 'sharing', 'send', 'models', 'access', 'usage', 'types', 'statistics', 'service', 'advanced'] as const;
 export type DesktopSettingsSection = (typeof SETTINGS_SECTION_IDS)[number];
 
 /** What this app's sections show and open. `settings`: the app's settings (`desktop.settings.get()`, kept current). */
@@ -368,5 +368,5 @@ export function settingsSections(data: DesktopSettingsData): SettingsSectionEntr
     service: { id: 'service', label: t('settings.serviceUpdates'), description: t('settings.serviceSub'), icon: <ServiceIcon />, render: () => <ServiceSection {...data} /> },
     advanced: { id: 'advanced', label: t('settings.advanced'), description: t('settings.advancedSub'), icon: <AdvancedIcon />, render: () => <AdvancedSection {...data} /> },
   };
-  return SETTINGS_SECTION_IDS.map((id) => (id === 'sharing' || id === 'models' || id === 'access' || id === 'usage' || id === 'types' || id === 'statistics' ? id : own[id]));
+  return SETTINGS_SECTION_IDS.map((id) => (id === 'sharing' || id === 'send' || id === 'models' || id === 'access' || id === 'usage' || id === 'types' || id === 'statistics' ? id : own[id]));
 }

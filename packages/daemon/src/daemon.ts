@@ -137,6 +137,11 @@ import {
   siteTypePagePath,
   SAMPLE_LIBRARY_ROUTES,
   MEDIA_LIBRARY_ROUTES,
+  SEND_LIBRARY_ROUTES,
+  type SendErrorCode,
+  type SendLibraryEvent,
+  type SendNowhere,
+  type SendRequest,
   parseProviderRef,
   type SampleLibraryEvent,
   type PageMcpLibraryEvent,
@@ -173,6 +178,7 @@ import { RequestLedger } from './requests.ts';
 import { LinkHub } from './link.ts';
 import { WebShareHub } from './web-share.ts';
 import { copyTypeFinder, keptOrigin } from './web-share-flatten.ts';
+import { sharePictures } from './web-share-pictures.ts';
 import { SiteRegistry } from './sites.ts';
 import { Shares } from './shares.ts';
 import { bridgeSession, callerFromRequest, handleMcp, uiFromRequest, type McpMessage, type McpReply } from './mcp.ts';
@@ -236,6 +242,11 @@ import { FolderStore } from './folders.ts';
 import { DesignDefaults } from './design-defaults.ts';
 import { ModelService, SAMPLE_BODY_LIMIT, type SampleArtifact } from './models/service.ts';
 import { MediaService } from './media/service.ts';
+import { SendFailure, type SendProvider } from './send/provider.ts';
+import { PICTURE_MAX_BYTES } from './send/files.ts';
+import { sendProviders } from './send/providers/index.ts';
+import { SendService } from './send/service.ts';
+import { SIGN_IN_PAGE_CSP, signInPage } from './send/signin.ts';
 import { MediaLinks } from './media/links.ts';
 import { MediaConsent } from './media/consent.ts';
 import { MediaFailure } from './media/command.ts';
@@ -506,6 +517,21 @@ function safeUserName(): string {
   }
 }
 
+/** The HTTP status of a send's failure; 400 for what is wrong with the request itself. */
+const SEND_STATUS: Partial<Record<SendErrorCode, number>> = {
+  not_found: 404,
+  not_granted: 403,
+  unsupported: 409,
+  busy: 409,
+  previous_gone: 409,
+  remote_changed: 409,
+  too_large: 413,
+  rate_limited: 429,
+  upstream_error: 502,
+  uncertain: 502,
+  timeout: 504,
+};
+
 /** HTTP status of a failure. */
 function statusOf(error: unknown): number {
   if (error instanceof OpenArtifactsError && error.status) return error.status;
@@ -680,6 +706,8 @@ export interface DaemonOptions {
   sampleConsentCooldownMs?: number;
   /** How a media source that binds a tool fetches its files at `https` addresses (tests point a name at this computer). */
   mediaToolFetch?: MediaFetchOptions;
+  /** The services artifacts can be sent to (tests). Default: `send/providers/`. */
+  sendProviders?: readonly SendProvider[];
   /** The bounds of an MCP event stream's heartbeat, ms (tests). Default `EVENT_HEARTBEAT` (`mcp-events.ts`). */
   mcpEventsHeartbeat?: { minMs: number; maxMs: number; defaultMs: number };
   /** The agent apps' command lines that can answer pages' model calls (tests). Default: the profiles' `generate`. */
@@ -792,6 +820,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
   readonly models: ModelService;
   /** An artifact's `media` action (speech, transcripts, pictures, music, sound effects, video) and the `media.*` routes (`media/`). */
   readonly media: MediaService;
+  readonly send: SendService;
   /** One-time file addresses of `media.create` calls (`/__media/…`). */
   readonly mediaLinks: MediaLinks;
   /** The person's consent to pages' and editors' media calls (`grant/ask` with `cap: 'media'`). */
@@ -939,6 +968,17 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
       },
       ...(options.mediaToolFetch ? { toolFetch: options.mediaToolFetch } : {}),
     });
+    this.send = new SendService({
+      providers: options.sendProviders ?? sendProviders,
+      source: (id) => this.tools.sendSource(id),
+      known: (id) => !!this.store.get(id) || !!this.store.trashed(id),
+      port: () => this.port,
+      emit: (event) => this.libraryEvent(event),
+      log,
+      taskEnded: (typeId, body) => this.taskEnded(typeId, body),
+    });
+    // What was sent of an artifact outlives its move to the trash, and goes once it is in neither place.
+    this.send.prune();
     this.mediaConsent = new MediaConsent({
       grants: this.models.grants,
       emit: (event) => this.libraryEvent(event),
@@ -1099,6 +1139,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
       log,
       emit: (event) => this.libraryEvent(event),
       preview: (record) => this.sharePreview(record),
+      pictures: (record) => sharePictures(record, { store: this.store, servers: this.servers, typeOf: (r) => this.typeOf(r), openPage: (r) => this.openPage(r), log }),
       defaultEndpoint: () => this.sites.defaultSnapshotEndpoint(),
       refusal: (endpoint) => this.sites.endpointRefusal(endpoint),
       shareEnded: (id, share) => this.folderShares?.shareEnded(id, share),
@@ -1220,8 +1261,8 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
       openPage: (record) => this.openPage(record),
       reopenPage: (record) => this.reopenPage(record),
       reach: (type) => this.servers.reach(type),
-      typeAction: (type, record, name, args) =>
-        this.servers.call(type, 'POST', `${TYPE_SERVER_ROUTES.actions}${encodeURIComponent(name)}`, { id: record.id, root: this.store.authorizedRoot(record), args }, undefined, ACTION_CALL_MS),
+      typeAction: (type, record, name, args, timeoutMs = ACTION_CALL_MS) =>
+        this.servers.call(type, 'POST', `${TYPE_SERVER_ROUTES.actions}${encodeURIComponent(name)}`, { id: record.id, root: this.store.authorizedRoot(record), args }, undefined, timeoutMs),
       typeActions: (type, options) => this.servers.actions(type, options),
       shareOf: (record) => this.shareOf(record),
       networkSharing: async (id, on, role) => {
@@ -1231,6 +1272,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
       log,
       taskStarted: ({ record, type, task, action, effect, caller }) => this.taskStarted(type.id, task, { artifactId: record.id, action, caller, write: effect === 'write', at: Date.now() }),
       media: this.media,
+      send: this.send,
       agentActing: (id, phase) => this.agentActing(id, phase),
       openAfterFirstWrite: (record, caller) => this.openAfterFirstWrite(record, caller),
       cancelOpenAfterFirstWrite: (id) => this.pendingOpens.get(id)?.(),
@@ -1678,9 +1720,9 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
     };
   }
 
-  /** Nothing a runtime switch would cut off: no open page, no tool call, long action or agent write running. */
+  /** Nothing a runtime switch would cut off: no open page, no tool call, long action, send or agent write running. */
   private idleForSwitch(): boolean {
-    if (this.closed || this.pages.size > 0 || this.toolCalls > 0 || this.tasks.size > 0) return false;
+    if (this.closed || this.pages.size > 0 || this.toolCalls > 0 || this.tasks.size > 0 || this.send.busy()) return false;
     for (const entry of this.acting.values()) if (entry.running > 0) return false;
     return !this.link.busy();
   }
@@ -1758,7 +1800,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
     this.runtime.tick(now);
     if (this.closed) return;
     if (!this.idleMs || this.ownerAccess.origin) return;
-    const busy = this.harnesses.connections.size > 0 || this.mcpSampling.busy() || this.pages.size > 0 || this.eventClients.size > 0 || this.typeEventClients.size > 0 || this.link.busy() || this.webShare.busy();
+    const busy = this.harnesses.connections.size > 0 || this.mcpSampling.busy() || this.pages.size > 0 || this.eventClients.size > 0 || this.typeEventClients.size > 0 || this.link.busy() || this.webShare.busy() || this.send.busy();
     if (busy) this.lastActivity = Date.now();
     else if (Date.now() - this.lastActivity > this.idleMs) {
       this.close('idle');
@@ -1799,6 +1841,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
     this.mcpEvents.closeAll();
     this.models.close();
     this.media.close();
+    this.send.close();
     void this.pageMcp.close();
     for (const res of this.eventClients) res.end();
     this.types.close();
@@ -1833,9 +1876,10 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
   /**
    * Sends an event to the Library event streams only: the Shells and the home page, not adapters or type servers. A
    * page's model use (`grant/ask`, `grant/answered`, `sample/used`) goes this way: the question is the person's to
-   * answer, so it is not handed to the agent apps. So is where an upload to the share service stands (`webshare/*`).
+   * answer, so it is not handed to the agent apps. So is where an upload to the share service stands (`webshare/*`), or
+   * a send to another service (`send/*`).
    */
-  libraryEvent(event: SampleLibraryEvent | PageMcpLibraryEvent | Extract<LibraryEvent, { type: 'media/used' | 'webshare/progress' | 'webshare/account' | 'folders/progress' }>): void {
+  libraryEvent(event: SampleLibraryEvent | PageMcpLibraryEvent | SendLibraryEvent | Extract<LibraryEvent, { type: 'media/used' | 'webshare/progress' | 'webshare/account' | 'folders/progress' }>): void {
     const line = `data: ${JSON.stringify(event)}\n\n`;
     for (const res of this.eventClients) res.write(line);
   }
@@ -1955,14 +1999,15 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
 
   /**
    * A write from the home page or Shell (same origin, JSON) or a process with the token. An image for the Ask pane
-   * (`artifacts.attach`) and a start form's file (`artifacts.source`) are their bytes (`application/octet-stream`):
-   * like JSON, a type no cross-site form can send.
+   * (`artifacts.attach`) and a start form's file (`artifacts.source`) are their bytes (`application/octet-stream`), a
+   * send form's picture (`send.upload`) its own image type: like JSON, types no cross-site form can send.
    */
   private writeAllowed(req: IncomingMessage, name?: string): boolean {
     if (this.hasToken(req)) return true;
     if (!isLoopback(req.socket.remoteAddress) && !this.ownerRequests.has(req)) return false;
     const type = String(req.headers['content-type'] ?? '');
-    const typeOk = type.startsWith('application/json') || ((name === LIBRARY_ROUTES.attach || name === LIBRARY_ROUTES.source) && type.startsWith('application/octet-stream'));
+    const typeOk = type.startsWith('application/json') || ((name === LIBRARY_ROUTES.attach || name === LIBRARY_ROUTES.source) && type.startsWith('application/octet-stream')) ||
+      (name === LIBRARY_ROUTES.sendUpload && /^(image\/(png|jpeg|webp|gif)|application\/octet-stream)\b/.test(type));
     return req.headers.origin !== undefined && this.originOk(req) && typeOk;
   }
 
@@ -4195,6 +4240,131 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
     }
   }
 
+  // ---- sending to another service ---------------------------------------------------------------------------------
+
+  /**
+   * `send.*` (`SEND_LIBRARY_ROUTES`): the places artifacts are sent to, and the sends. Only from the command line or
+   * this daemon's own pages. Setting a place up, testing it and signing in to it are refused to an agent's session at
+   * every access level; a send is delegated as sharing is. `send.callback` is another site sending the person's browser
+   * back: what lets it in is its one-time `state` ({@link SendService.callback}), on this computer's own address only.
+   */
+  private async sendCall(req: IncomingMessage, res: ServerResponse, name: string, url: URL, get: boolean): Promise<void> {
+    const S = SEND_LIBRARY_ROUTES;
+    if (name === S.sendCallback) return this.sendCallback(req, res, url);
+    const refuse = (message: string): void => {
+      req.resume();
+      sendJson(res, 403, { code: 'not_granted', message });
+    };
+    const from = this.originRefusal(req, name);
+    if (from) return refuse(from);
+    const reads: string[] = [S.sendList, S.sendFacts, S.sendPicture, S.sendRun];
+    if (reads.includes(name) !== get) throw new OpenArtifactsError('invalid_argument', `${name} is a ${get ? 'write (POST)' : 'read (GET)'}.`, { status: 405 });
+    const setup: string[] = [S.sendSet, S.sendRemove, S.sendTest, S.sendSignIn, S.sendSignOut];
+    if (setup.includes(name) && this.agentDenied(req, 'send-targets')) {
+      return refuse('Adding, changing, removing and testing send targets, and signing in to them, are for the person to do: in Settings → Send targets on the home page, or with open-artifacts send targets in their own terminal.');
+    }
+    if (!get && !setup.includes(name) && this.agentDenied(req, 'send')) {
+      return refuse('Sending an artifact to another service is for the person to do: from the Export tab of its Share panel, or with open-artifacts send in their own terminal.');
+    }
+    if (name === S.sendSignIn && this.ownerRequests.has(req)) {
+      return refuse('Sign in on the computer Open Artifacts runs on: the service sends the browser back to that computer’s own address.');
+    }
+    const by = (): string => this.askedBy(req, name);
+    const artifact = (given: unknown): string => this.store.require(given as string).id;
+    try {
+      if (name === S.sendUpload) {
+        // Said before it is read: a body that is cut off leaves the form with no answer at all.
+        if (Number(req.headers['content-length']) > PICTURE_MAX_BYTES) {
+          req.resume();
+          throw new SendFailure('too_large', 'The picture is larger than 10 MB.', { data: { field: 'pictures', limit: PICTURE_MAX_BYTES, actual: Number(req.headers['content-length']) } });
+        }
+        return sendJson(res, 200, this.send.upload(await readBody(req, PICTURE_MAX_BYTES)));
+      }
+      const body = get ? {} : await readJsonBody<Record<string, unknown>>(req);
+      switch (name) {
+        case S.sendList:
+          return sendJson(res, 200, await this.send.list());
+        case S.sendSet:
+        case S.sendRemove:
+        case S.sendSignOut: {
+          const { list, said } = await (name === S.sendSet ? this.send.set(body) : name === S.sendRemove ? this.send.remove(body) : this.send.signOut(body));
+          this.log(`audit: ${said}, asked by ${by()}`);
+          return sendJson(res, 200, list);
+        }
+        case S.sendTest: {
+          const result = await this.send.test(body);
+          this.log(`audit: tested ${typeof body.name === 'string' ? `the send target ${body.name}` : 'an unsaved send target'} (${result.ok ? 'it works' : result.error?.code}), asked by ${by()}`);
+          return sendJson(res, 200, result);
+        }
+        case S.sendSignIn: {
+          const answer = this.send.signIn(body);
+          this.log(`audit: signing in to the send target ${String(body.name)}, asked by ${by()}`);
+          return sendJson(res, 200, answer);
+        }
+        case S.sendFacts:
+          try {
+            return sendJson(res, 200, await this.send.facts(artifact(url.searchParams.get('artifact')), url.searchParams.get('tab') || undefined));
+          } catch (error) {
+            // The Shell asks this of every artifact: that one cannot be sent is an answer, not an error in its console.
+            if (url.searchParams.get('probe') !== '1' || !(error instanceof SendFailure) || error.code !== 'unsupported') throw error;
+            return sendJson(res, 200, { unsupported: error.message } satisfies SendNowhere);
+          }
+        case S.sendPicture: {
+          const { bytes, mime } = await this.send.picture(artifact(url.searchParams.get('artifact')), url.searchParams.get('ref') ?? '');
+          res.writeHead(200, {
+            'Content-Type': mime, 'Content-Length': bytes.length, 'Cache-Control': 'private, max-age=300',
+            'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin', 'Content-Security-Policy': "default-src 'none'; sandbox",
+          });
+          res.end(bytes);
+          return;
+        }
+        case S.sendStart: {
+          const request = { ...body, artifact: artifact(body.artifact) } as SendRequest;
+          // Only a process holding the token names files by path, and never in a daemon that keeps to workspaces.
+          const file = (path: string): string => {
+            if (!isAbsolute(path)) throw new SendFailure('invalid_request', 'A picture is an upload of the artifact (blob/<id>) or the absolute path of a file.');
+            return path;
+          };
+          const run = await this.send.start(request, this.hasToken(req) ? { keepsFields: true, ...(this.workspaceFoldersOnly ? {} : { file }) } : {});
+          this.log(`audit: sending ${run.artifact} to ${run.to}, asked by ${by()}`);
+          return sendJson(res, 200, run);
+        }
+        case S.sendRun:
+          return sendJson(res, 200, this.send.run(url.searchParams.get('id')));
+        case S.sendCancel: {
+          const run = this.send.cancel(body.id);
+          this.log(`audit: cancelled sending ${run.artifact} to ${run.to}, asked by ${by()}`);
+          return sendJson(res, 200, run);
+        }
+        default:
+          throw new OpenArtifactsError('not_found', `No call ${name}.`);
+      }
+    } catch (error) {
+      if (!(error instanceof SendFailure)) throw error;
+      const body = this.send.errorOf(error);
+      sendJson(res, SEND_STATUS[body.code] ?? 400, body);
+    }
+  }
+
+  /** The page a person's browser comes back to from a sign-in (`send.callback`). */
+  private async sendCallback(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+    if (req.method !== 'GET') throw new OpenArtifactsError('invalid_argument', `${SEND_LIBRARY_ROUTES.sendCallback} is a page (GET).`, { status: 405 });
+    // Owner access has no such page, and nobody else's computer has a sign-in here.
+    if (this.ownerRequests.has(req) || !isLoopback(req.socket.remoteAddress)) throw new OpenArtifactsError('not_found', `No call ${SEND_LIBRARY_ROUTES.sendCallback}.`);
+    const { page, said } = await this.send.callback(url.searchParams);
+    if (said) this.log(`audit: ${said}`);
+    res
+      .writeHead(page === 'done' ? 200 : 400, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+        // Its address holds the code: nothing it opens or loads is told of it.
+        'Referrer-Policy': 'no-referrer',
+        'Content-Security-Policy': SIGN_IN_PAGE_CSP,
+      })
+      .end(signInPage(page, langOf(req)));
+  }
+
   // ---- sharing to the web -----------------------------------------------------------------------------------------
 
   /**
@@ -4710,6 +4880,20 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       case R.mediaArtifact:
       case R.mediaTools:
         return this.mediaCall(req, res, name, get);
+      case R.sendList:
+      case R.sendSet:
+      case R.sendRemove:
+      case R.sendTest:
+      case R.sendSignIn:
+      case R.sendSignOut:
+      case R.sendCallback:
+      case R.sendFacts:
+      case R.sendPicture:
+      case R.sendUpload:
+      case R.sendStart:
+      case R.sendRun:
+      case R.sendCancel:
+        return this.sendCall(req, res, name, url, get);
       case R.harnesses: {
         // With the apps the daemon can start a session of itself (a profile's `start`), unless an adapter of the app
         // is connected that starts sessions: that one is asked instead.
@@ -4966,6 +5150,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
             this.closePage(record);
             this.store.remove(record.id);
             rmSync(join(files.trash(), `${record.id}.json`), { force: true });
+            this.send.forgetArtifact(record.id);
             try {
               if (readdirSync(record.root).every((name) => name === '.artifact.json')) rmSync(record.root, { recursive: true, force: true });
             } catch {

@@ -34,6 +34,9 @@ import { createServer } from 'node:http';
 /** Paths a browser would show as a page: the content origin serves them only to `sec-fetch-dest: empty`. */
 const PAGE_PATH = /\.(?:html?|xhtml|xml|svg)$/i;
 
+/** The types it gives pictures by their extension, as the service does; the manifest says an upload's. */
+const PICTURE_TYPES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };
+
 /** What the service accepts as a preview, by its first bytes: PNG or JPEG. */
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 function previewTypeOf(bytes) {
@@ -156,7 +159,7 @@ export async function startFakeShareServer(options = {}) {
       const bytes = entry && content.stored.get(entry.path);
       if (!entry || !bytes) return res.writeHead(404, { 'content-type': 'text/plain' }).end('Not here.');
       if (PAGE_PATH.test(filePath) && dest !== 'empty') return res.writeHead(403, { 'content-type': 'text/plain' }).end('Not as a page.');
-      res.writeHead(200, { 'content-type': entry.content_type ?? 'application/octet-stream', 'content-length': String(bytes.length) }).end(bytes);
+      res.writeHead(200, { 'content-type': entry.content_type ?? PICTURE_TYPES[/\.\w+$/.exec(filePath)?.[0]] ?? 'application/octet-stream', 'content-length': String(bytes.length) }).end(bytes);
     });
     await new Promise((done) => server.listen(0, '127.0.0.1', done));
     const at = `http://127.0.0.1:${server.address().port}`;

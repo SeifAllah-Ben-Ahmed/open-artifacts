@@ -301,8 +301,8 @@ everyone's edits since, not just yours.
 Some of what the page offers reaches nothing from the script: @-mentions of other people in the text (a chip names
 only `me` or a tab), what changed since a rev (`--since` gives the whole tab again),
 a column added to every row of a table by one op (insert a cell per row instead), sharing with accounts or
-by email (here: a link per role on the local network), and export to other services. Make a copy to send with
-`export`.
+by email (here: a link per role on the local network). A copy: `export`. To WeChat,
+Feishu, Google: `reference/files.md`.
 
 ## The references
 

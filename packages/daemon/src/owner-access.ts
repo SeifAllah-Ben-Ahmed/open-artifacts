@@ -12,7 +12,7 @@ import { isIP } from 'node:net';
 import { isAbsolute } from 'node:path';
 import type { Duplex } from 'node:stream';
 import { createSecureContext } from 'node:tls';
-import { LIBRARY_ROUTES as R, MEDIA_LIBRARY_ROUTES, OpenArtifactsError, OWNER_SIGN_OUT_PATH, SAMPLE_LIBRARY_ROUTES, SHARES_ROUTES, SITES_ROUTES, WEB_SHARE_ROUTES } from '@openartifactsai/protocol';
+import { LIBRARY_ROUTES as R, MEDIA_LIBRARY_ROUTES, OpenArtifactsError, OWNER_SIGN_OUT_PATH, SAMPLE_LIBRARY_ROUTES, SEND_LIBRARY_ROUTES, SHARES_ROUTES, SITES_ROUTES, WEB_SHARE_ROUTES } from '@openartifactsai/protocol';
 import { artifactHostOf, typeHostOf } from '@openartifactsai/protocol/local-names';
 import { files, readJson, writeJson } from './paths.ts';
 
@@ -100,7 +100,9 @@ const browserRoutes = new Set<string>([
   R.statistics, R.statisticsNotice, R.statisticsSet, R.statisticsClear,
   R.runtimeStatus, R.runtimeCheck, R.runtimeChangelog, R.runtimeUpdate, R.runtimePolicy, R.runtimeRestart,
   ...Object.values(SITES_ROUTES), ...Object.values(SHARES_ROUTES), ...Object.values(WEB_SHARE_ROUTES),
-  ...Object.values(SAMPLE_LIBRARY_ROUTES), ...Object.values(MEDIA_LIBRARY_ROUTES), 'type.icon', 'remotes', 'cloud.settings', 'remotes.add',
+  ...Object.values(SAMPLE_LIBRARY_ROUTES), ...Object.values(MEDIA_LIBRARY_ROUTES),
+  // A service sends a browser back to this computer's own address only, where its sign-in began.
+  ...Object.values(SEND_LIBRARY_ROUTES).filter((route) => route !== SEND_LIBRARY_ROUTES.sendCallback), 'type.icon', 'remotes', 'cloud.settings', 'remotes.add',
   'remotes.add.cancel', 'remotes.add.wait', 'artifacts.publish', 'artifacts.unpublish', 'artifacts.data',
 ]);
 

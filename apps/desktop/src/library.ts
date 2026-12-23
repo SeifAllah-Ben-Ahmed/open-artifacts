@@ -91,6 +91,7 @@ export type LibraryClient = ReturnType<typeof libraryClient>;
  */
 import { artifactList, deleteAnswer, FOLDER_ROUTES, folderList, folderRouteOf, importedView, pageView, SETTINGS_ROUTES, settingsRouteOf, startedCreateBody, startFileUploads, type FolderRoute, type PageFolder, type SettingsRoute } from '@openartifactsai/library-page/library';
 import { FOLDER_ERRORS, FOLDER_ID, LIBRARY_ROUTES, START_FILE_LIMITS, TEMPLATE_LIMITS, builtinStartOf, importLinkKind, type FolderFollow, type FolderProgressEvent, type FolderSource, type StartFileResult } from '@openartifactsai/protocol';
+import type { SendTargetsEvent } from './contracts.ts';
 import { artifactIdOf } from './navigation.ts';
 
 /** The harness this app is to the daemon: an artifact a session of it owns would be its own (it attaches none). */
@@ -452,10 +453,11 @@ export function libraryClient({ state, fetchImpl = fetch }: { state: () => { url
       return answer(route, { method, ...(query ? { query } : {}), ...(method === 'POST' ? { body: body ?? {} } : {}) });
     },
     /**
-     * The Library event stream's `folders/progress` (where a folder's send stands), which the daemon sends to its event
-     * stream only, not to an app's connection: read until `signal` aborts or the stream ends (the promise settles then).
+     * The Library event stream's `folders/progress` (where a folder's send stands) and `send/changed` (the send targets,
+     * a sign-in that ended), which the daemon sends to its event stream only, not to an app's connection: read until
+     * `signal` aborts or the stream ends (the promise settles then).
      */
-    async folderProgress(onProgress: (event: FolderProgressEvent) => void, signal: AbortSignal) {
+    async folderProgress(onProgress: (event: FolderProgressEvent | SendTargetsEvent) => void, signal: AbortSignal) {
       const response = await send(LIBRARY_ROUTES.events, { signal });
       if (!response.ok || !response.body) throw new LibraryError(`HTTP ${response.status}`, { status: response.status });
       const reader = response.body.getReader();
@@ -483,6 +485,7 @@ export function libraryClient({ state, fetchImpl = fetch }: { state: () => { url
           }
           const e = objectOf(event);
           if (e.type === 'folders/progress' && typeof e.id === 'string' && typeof e.site === 'string' && e.progress && typeof e.progress === 'object') onProgress(event as FolderProgressEvent);
+          else if (e.type === 'send/changed') onProgress({ type: e.type });
         }
       }
     },

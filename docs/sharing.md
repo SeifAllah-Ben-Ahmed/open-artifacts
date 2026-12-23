@@ -425,6 +425,9 @@ The first time, the command says what will be sent and what is left out, then as
   files) go at the web address the page asks for them by, `_blob/<id>`, with their media type; every other file goes at
   its own path. When there is something to say about where it came from (it [goes as a page](#a-type-the-share-service-does-not-show),
   or it [names its template](#the-template-an-artifact-was-made-with)), `_artifact.json` goes too.
+  A doc's charts, SVG files and cropped pictures also go as PNG pictures (`_pictures/`), made by Chrome on this computer,
+  so that a reader can [copy the doc into another editor](types/docs.md#edit-review-suggestions--export); without Chrome the doc is
+  shared as it is. A copy someone makes of the share leaves them out.
 - **Left out:** the version history, the comments, the agent's channel (`_agent/`), every dot file (`.artifact.json`,
   `.gitignore`, …), and names the web cannot serve (a reserved folder such as `_share/`, two files that would have one
   address). The command counts and names them.

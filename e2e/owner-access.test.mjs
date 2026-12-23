@@ -142,6 +142,22 @@ describe('HTTPS owner library', { skip }, () => {
     assert.equal(JSON.parse((await send(api('media.list'), { headers: { cookie } })).text).limits.image, 7, 'nothing the agent sent was kept');
   });
 
+  it('send targets reach the library over HTTPS, but for a sign-in, which is this computer\'s', T, async () => {
+    const cookie = (await login((await cli('code')).loginCode)).headers['set-cookie'][0].split(';')[0];
+    const api = route => origin + '/api/open-artifacts.' + route;
+    const post = (route, body, extra = {}) => send(api(route), { headers: { cookie, origin, 'content-type': 'application/json', ...extra }, body: JSON.stringify(body) });
+    const set = await post('send.set', { name: 'gdocs', target: { provider: 'google', settings: { clientId: 'x.apps.googleusercontent.com' }, secrets: { clientSecret: 'owner-secret-0123456789' } } });
+    assert.equal(set.status, 200, set.text);
+    assert.ok(!set.text.includes('owner-secret-0123456789'));
+    const signIn = await post('send.signin', { name: 'gdocs' });
+    assert.equal(signIn.status, 403, signIn.text);
+    assert.match(JSON.parse(signIn.text).message, /on the computer Open Artifacts runs on/);
+    assert.equal((await send(api('send.callback') + '?code=x&state=y', { headers: { cookie } })).status, 404);
+    assert.equal((await post('send.remove', { name: 'gdocs' }, { 'x-open-artifacts-agent': 'dsh session e2e-owner' })).status, 403);
+    assert.deepEqual(JSON.parse((await send(api('send.list'), { headers: { cookie } })).text).targets.map(t => t.name), ['gdocs']);
+    assert.equal((await post('send.remove', { name: 'gdocs' })).status, 200);
+  });
+
   it('cancels a code after five wrong tries', T, async () => {
     const { loginCode } = await cli('code');
     for (let i = 0; i < 5; i++) {

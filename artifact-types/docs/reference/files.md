@@ -136,3 +136,30 @@ that toolbar, **Zoom → Print** is available when the owner allows printing.
   A PDF Chrome is still printing after two minutes stops with `too_slow`: export one tab at a time (`--tab`).
 - An export is a copy: it does not change with the doc. For someone off the local network, send an export (or
   `open-artifacts archive <root>`, the whole folder to open again with `open`).
+- To paste a tab into another site's editor, the person uses the page's **Copy HTML**. It is there only where the doc has
+  a public address (a site, a copy shared to the web), never on this computer; anyone with a picture's link can open it.
+
+### To WeChat, Feishu or Google Docs
+
+The person sets these places up in **Settings → Send targets** and sends the doc from the Export tab (Artifact
+`{action: "open", url, panel: "export"}` opens it). Under a daemon, `Artifact {action: "call", url, name: "send"}` answers
+where this doc can go and what each place asks for; `args: {to, title?, fields?, tab?, mode?}` sends it, only when the
+person asks, and only where they let agents share. A send that is refused says how the person does it. WeChat gets a
+draft: nothing is published. Their keys are never yours to ask for.
+
+### An article, for a program
+
+`export` with `format: "article"` is for a program that puts the doc into an editor of another service, not for a
+person: HTML with inline styles only, in a folder with its pictures. `out` is the folder (default `exports/article/`).
+
+- `links`: `keep` (default), or `notes` for a service that takes links out: each becomes `words[1]` and its address is
+  in a list at the end.
+- `pictures`: what the service takes, `{types, maxBytes?, maxWidth?}` (default PNG and JPEG). Charts, diagrams, SVG
+  uploads and cropped pictures are always made into bitmaps, and one that is too large is made smaller, then a JPEG.
+  Chrome on this computer makes them; without it, those are left out and counted in `notes`. With `made`, a folder,
+  no article is written: only the pictures that have to be made, as `<key>.png`, those already there not again.
+- `title`: the article's title, when it is not the doc's. A first heading that says the title is left out of the text.
+
+The folder holds `article.json` (`{v, title, digest, language, html, characters, pictures, notes}`), the same HTML as
+`article.html`, and `pictures/`. In the HTML a picture is `<img src="oa-picture:p1">`: put its address in place of that.
+`{facts: true}` writes nothing and answers `{facts: {title, digest, tabs, only?, pictures}}` (`only`: the one tab of a doc without others).

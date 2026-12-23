@@ -460,6 +460,10 @@ describe('the page report (chrome protocol)', async () => {
     assert.equal(exportEntries({ formats: [{ format: 'pdf' }] })[0]?.prints, false);
   });
 
+  it('knows the row that copies from the ones that download', () => {
+    assert.deepEqual(exportEntries({ formats: [{ format: 'html' }, { format: 'copyhtml', label: 'Copy HTML' }] }).map((r) => r.copies), [false, true]);
+  });
+
   it('keeps up to 16 variants (Design has 9 PNG sizes) and drops the rest', () => {
     const variants = Array.from({ length: 20 }, (_, i) => ({ id: `png_${i}`, label: `@${i}x` }));
     const report = normalizeReport({ formats: [{ format: 'png', variants }] });

@@ -20,6 +20,7 @@ import type { WorkspaceDirectoryIdentity } from './workspace-files.ts';
 import type { SiteMediaConfig } from './media-site.ts';
 import { SAMPLE_LIBRARY_ROUTES, type SampleLibraryEvent } from './sample.ts';
 import { MEDIA_LIBRARY_ROUTES } from './media.ts';
+import { SEND_LIBRARY_ROUTES, type SendLibraryEvent } from './send.ts';
 import type { PageMcpLibraryEvent } from './page-mcp.ts';
 import type { FolderProgressEvent } from './folder-shares.ts';
 import type { ArtifactDesignDefault } from './design-systems.ts';
@@ -543,6 +544,8 @@ export type LibraryEvent =
   | SampleLibraryEvent
   /** A media call ended. The artifact's Shell reads its usage summary again. */
   | { type: 'media/used'; artifactId: string }
+  /** `send/progress`, `send/changed`: a send to another service, and the targets (send.ts). */
+  | SendLibraryEvent
   /** `mcp/ask`, `mcp/answered`, `mcp/used`: a page's use of a connector (page-mcp.ts). */
   | PageMcpLibraryEvent
   /**
@@ -1112,6 +1115,11 @@ export const LIBRARY_ROUTES = {
    * route but the list is refused from another origin and inside an agent's session, and none answers a key.
    */
   ...MEDIA_LIBRARY_ROUTES,
+  /**
+   * Sending an artifact to another service ({@link SEND_LIBRARY_ROUTES}, bodies in send.ts): the targets, their
+   * sign-ins, and a send. Setting up is the person's; a send can be delegated to agents. No answer carries a secret.
+   */
+  ...SEND_LIBRARY_ROUTES,
   /**
    * Anonymous statistics (bodies in statistics.ts). `statistics` (`GET`): whether anything is sent and why not, what goes
    * next, and what was sent ({@link StatisticsView}); the others answer the same. `statistics.notice` (`POST { where }`):

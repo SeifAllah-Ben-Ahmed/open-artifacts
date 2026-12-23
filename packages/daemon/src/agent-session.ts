@@ -143,7 +143,9 @@ export type PersonAct =
   | 'agent-plugin'
   | 'agent-skill'
   | 'artifact-unrestrict'
-  | 'media-sources';
+  | 'media-sources'
+  | 'send'
+  | 'send-targets';
 
 /** What each act is, in the refusal. */
 const ACT_TEXT: Record<PersonAct, { what: string; panel: string }> = {
@@ -200,6 +202,9 @@ const ACT_TEXT: Record<PersonAct, { what: string; panel: string }> = {
   'agent-skill': { what: 'Installing, updating or removing a copy of the Open Artifacts skill', panel: 'do it in Open Artifacts Desktop (Agent plugins in the sidebar)' },
   // A media source holds a key and runs a program: the person's to set up, change and test, at every access level.
   'media-sources': { what: 'Setting up, changing or testing a media source (sound, pictures or video), or who makes a kind first', panel: 'do it in the model settings of the home page' },
+  // The document leaves this computer for a place the person set up; setting one up takes its keys and a sign-in.
+  send: { what: 'Sending an artifact to another service', panel: 'send it from the Export tab of the artifact’s Share panel' },
+  'send-targets': { what: 'Setting up, changing, testing or signing in to a send target', panel: 'do it in Settings → Send targets on the home page' },
   // A page made with someone else's template contains their HTML. Lifting its limits requires full access.
   'artifact-unrestrict': { what: "Lifting the restriction of a page made with someone else's template", panel: 'read the page, then lift it from the page' },
 };
@@ -207,13 +212,14 @@ const ACT_TEXT: Record<PersonAct, { what: string; panel: string }> = {
 // Sharing delegates individual artifacts and folders. Connecting accounts, sending live connector rows, installing
 // code and changing standing defaults all require a separate decision.
 const SHARE_ACTIONS = new Set<PersonAct>([
-  'publish', 'unpublish', 'share-start', 'share-update', 'share-auto', 'share-settings', 'share-stop', 'folder-share', 'folder-stop',
+  'publish', 'unpublish', 'share-start', 'share-update', 'share-auto', 'share-settings', 'share-stop', 'folder-share', 'folder-stop', 'send',
 ]);
 
-// Never delegated, whatever the access level: an agent's own permissions, remote access to the library, and media
-// sources (their keys, like model sources and the person's answers to a page's model and media calls, which no
-// level hands to an agent either: the daemon's `media.*` and `grants.*` routes refuse an agent session at every level).
-const PERSON_ONLY = new Set<PersonAct>(['agent-access', 'owner-access', 'media-sources']);
+// Never delegated, whatever the access level: an agent's own permissions, remote access to the library, media sources
+// and send targets (their keys, like model sources and the person's answers to a page's model and media calls, which no
+// level hands to an agent either: the daemon's `media.*` and `grants.*` routes, and those of `send.*` that set targets
+// up, refuse an agent session at every level).
+const PERSON_ONLY = new Set<PersonAct>(['agent-access', 'owner-access', 'media-sources', 'send-targets']);
 
 /** An agent cannot grant its own permissions, even with full CLI access. */
 export function agentMay(act: PersonAct, remote: string | null | undefined, settings: SharingKeys): boolean {

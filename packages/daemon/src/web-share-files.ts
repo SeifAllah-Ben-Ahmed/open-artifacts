@@ -12,6 +12,8 @@
  * are listed at the address the page asks for them, `_blob/<id>`, with their folder path as `source` ({@link
  * sharedPathOf}); every other file of `_blobs/` at its own path. Each file's sha256 is cached by size and modification
  * time, as the Link sync caches its etags, and used again only once that time is settled (`keptHashHolds`).
+ *
+ * A revision may also carry pictures made for it, `_pictures/<key>.png` (`web-share-pictures.ts`).
  */
 
 import { createHash } from 'node:crypto';
@@ -185,15 +187,36 @@ export function listSharedFiles(root: string, cache: HashCache = new Map()): Sha
   return { files: found, bytes: found.reduce((sum, f) => sum + f.size, 0), leftOut };
 }
 
+const SHARED_PICTURE = /^_pictures\/[0-9a-f]{32}\.png$/;
+
+/** Whether a path of a revision is a picture made for it (`web-share-pictures.ts`), not a file of the artifact. */
+export const isSharedPicture = (path: string): boolean => SHARED_PICTURE.test(path);
+
+/** The picture `<key>.png` of `folder`, at the address its page finds it by; `null` without one, or for no such key. */
+export function sharedPicture(folder: string, key: string): SharedFile | null {
+  const path = `_pictures/${key}.png`;
+  if (!isSharedPicture(path)) return null;
+  const file = join(folder, `${key}.png`);
+  try {
+    const bytes = readFileSync(file);
+    return { path, size: bytes.byteLength, sha256: sha256Of(bytes), file };
+  } catch {
+    return null;
+  }
+}
+
 /** The manifest entries of a listing (without where the bytes are). */
 export function manifestFiles(files: readonly SharedFile[]): WebShareManifestFile[] {
   return files.map(({ file: _file, data: _data, ...entry }) => entry);
 }
 
-/** One digest of a listing's paths and sha256s: equal digests are the same revision. */
+/**
+ * One digest of a listing's paths and sha256s: equal digests are the same revision. The pictures made for a revision
+ * are not counted: they follow from its files, and a computer that no longer keeps them has changed nothing.
+ */
 export function listingDigest(files: readonly WebShareManifestFile[]): string {
   const hash = createHash('sha256');
-  for (const f of files) hash.update(`${f.path}\u0000${f.sha256}\u0000${f.content_type ?? ''}\n`);
+  for (const f of files) if (!isSharedPicture(f.path)) hash.update(`${f.path}\u0000${f.sha256}\u0000${f.content_type ?? ''}\n`);
   return hash.digest('hex');
 }
 

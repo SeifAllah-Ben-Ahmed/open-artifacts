@@ -16,7 +16,9 @@
     "./video-links": "./src/video-links.ts",
     "./media": "./src/media.ts",
     "./media-site": "./src/media-site.ts",
-    "./media-kinds": "./src/media-kinds.ts"
+    "./media-kinds": "./src/media-kinds.ts",
+    "./network": "./src/network.ts",
+    "./send": "./src/send.ts"
   },
   "license": "Apache-2.0"
 }

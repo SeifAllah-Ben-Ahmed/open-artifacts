@@ -315,6 +315,10 @@ describe('MCP tools', () => {
     const media = await host.tool(adaToken, 'Artifact', { action: 'call', url, name: 'media', args: { kind: 'image', prompt: 'A lighthouse' } });
     assert.equal((media.error as { code: string }).code, 'unsupported');
     assert.match(String((media.error as { fix?: string }).fix), /Link takes Artifact call media/);
+    // So is a send to another service: the places it goes to, with their keys, are on that computer.
+    const sent = await host.tool(adaToken, 'Artifact', { action: 'call', url, name: 'send', args: {} });
+    assert.equal((sent.error as { code: string }).code, 'unsupported');
+    assert.match(String((sent.error as { fix?: string }).fix), /from the computer it is linked with/);
     await host.catalog.upsertGrant({ artifactId: row.id, subjectKind: 'user', subject: bo.id, role: 'viewer', createdBy: ada.id });
     const viewerRead = await host.tool(boToken, 'Artifact', { action: 'call', url, name: 'check' });
     assert.equal(viewerRead.problems, 0);

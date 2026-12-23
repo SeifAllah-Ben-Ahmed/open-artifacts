@@ -3,7 +3,11 @@
  * separated by a blank line; a list item starts with its bullet, number or box; a table row is its cells with a tab
  * between; a footnote is `[n]` in the text and its note under the tab's words.
  */
-import { type Block, type ExportSource, embedText, ExportNotes, footnoteAtomKey, footnoteNumbers, isAtom, isContents, isVideoMedia, type Inline, noteKeyOf, opensWithName, segmentsOf } from '@openartifactsai/docs-core';
+import { isContents } from './contents.ts';
+import { embedText, ExportNotes, type ExportSource, opensWithName, segmentsOf } from './export-source.ts';
+import { footnoteAtomKey, footnoteNumbers, noteKeyOf } from './footnotes.ts';
+import { isVideoMedia } from './hosted-video.ts';
+import { type Block, type Inline, isAtom } from './model.ts';
 
 interface TextContext {
   source: ExportSource;

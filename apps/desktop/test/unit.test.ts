@@ -886,10 +886,10 @@ describe('what the home page may ask', () => {
     for (const bad of ['folders.delete', 'sites', 'runtime.update', '', 3]) assert.throws(() => folderRouteArg(bad), LibraryError, String(bad));
   });
 
-  it("a folder route goes with its method; a move's preview reaches the page; the event stream's folder progress is read", async () => {
+  it("a folder route goes with its method; a move's preview reaches the page; the event stream's folder progress and changed send targets are read", async () => {
     const sent: { url: string; method?: string; body: unknown }[] = [];
     const preview = { gains: { people: 0, link: false }, loses: { people: 0, link: false }, from: null, to: 'Trips', digest: 'd1', sites: [{ site: 'a', name: 'A', url: '' }] };
-    const stream = [`data: ${JSON.stringify({ type: 'folders/changed' })}\n\n`, `data: ${JSON.stringify({ type: 'folders/progress', id: 'fld_trips00000a', site: 'a', progress: { phase: 'done', artifacts_done: 1, artifacts_total: 1, current: null, error: null, code: null, failures: [], at: '2026-12-05T00:00:00Z' } })}\n`, `\n: ping\n\n`];
+    const stream = [`data: ${JSON.stringify({ type: 'folders/changed' })}\n\n`, `data: ${JSON.stringify({ type: 'folders/progress', id: 'fld_trips00000a', site: 'a', progress: { phase: 'done', artifacts_done: 1, artifacts_total: 1, current: null, error: null, code: null, failures: [], at: '2026-12-05T00:00:00Z' } })}\n`, `\n: ping\n\n`, `data: ${JSON.stringify({ type: 'send/progress', artifactId: 'art_abc', run: {} })}\n\ndata: ${JSON.stringify({ type: 'send/changed' })}\n\n`];
     const fetchImpl: typeof fetch = async (url, init) => {
       const route = String(url).split('open-artifacts.')[1]!.split('?')[0];
       sent.push({ url: String(url).replace('http://127.0.0.1:4891/api/open-artifacts.', ''), method: init?.method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
@@ -915,7 +915,7 @@ describe('what the home page may ask', () => {
     assert.deepEqual(sent[2]!.body, { kind: 'artifact', id: 'art_abc', to: 'fld_trips00000a', from: null, confirm: 'd0', publish: true });
     const heard: unknown[] = [];
     await client.folderProgress((event) => heard.push(event), new AbortController().signal);
-    assert.deepEqual(heard.map((e) => (e as { type: string; site: string }).site), ['a']);
+    assert.deepEqual(heard.map((e) => (e as { type: string; site?: string }).site ?? (e as { type: string }).type), ['a', 'send/changed']);
   });
 
   it("the folders' calls go to the daemon's folder routes with the token; a refusal keeps the daemon's code over the bridge", async () => {

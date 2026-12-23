@@ -12,6 +12,7 @@ import type { FailureAction } from '../lib/share-targets.ts';
 import { withAsk, withoutAsks } from './grant.ts';
 import { hasExportTab, normalizeReport, type HostInfo, type SentMessage } from './model.ts';
 import { mayExport, roleOf } from '../lib/cloud.ts';
+import { closePage, EMPTY_SEND, type SendState } from './send.ts';
 import { noticeOnEvent, type UsageNotice } from './usage.ts';
 import { bootAsKept } from './snapshot.ts';
 
@@ -199,6 +200,8 @@ export interface ShellState {
   publish: PublishState;
   webShare: WebShareState;
   sharing: SharingState;
+  /** The Export tab's "Send to": its targets, forms and sends, kept while the panel is closed (`send.ts`). */
+  send: SendState;
   /** The "Ask agent" pane is open. */
   askOpen: boolean;
   /** The person opened the pane themselves (not the Shell, by itself): its message box takes the focus. */
@@ -264,6 +267,8 @@ export interface ShellActions {
   patchPublish(patch: Partial<PublishState>): void;
   patchWebShare(patch: Partial<WebShareState>): void;
   patchSharing(patch: Partial<SharingState>): void;
+  /** Changes "Send to" by one of `send.ts`'s steps. */
+  updateSend(step: (send: SendState) => SendState): void;
   setAskOpen(open: boolean, options?: { byPerson?: boolean }): void;
   setSent(sent: SentMessage[]): void;
   setAskStatus(status: string): void;
@@ -313,6 +318,7 @@ export const useShell = create<ShellState & ShellActions>()((set, get) => ({
   publish: EMPTY_PUBLISH,
   webShare: EMPTY_WEB_SHARE,
   sharing: EMPTY_SHARING,
+  send: EMPTY_SEND,
   askOpen: false,
   askByPerson: false,
   sent: [],
@@ -333,6 +339,8 @@ export const useShell = create<ShellState & ShellActions>()((set, get) => ({
     return {
       boot, bootError: error, canRetry, bootGen: state.bootGen + 1,
       pageReady: !boot?.pending && (!boot?.page || !!boot.empty || !!boot.problem),
+      // Another artifact's targets, forms and sends are not this one's.
+      ...(state.boot && state.boot.id !== boot?.id && { send: EMPTY_SEND }),
       report: {}, rememberedChrome: boot && (boot.pending || (boot.page && !boot.empty && !boot.problem)) ? restoreSlots(boot.id) : {},
     };
   }),
@@ -364,7 +372,7 @@ export const useShell = create<ShellState & ShellActions>()((set, get) => ({
   setHost: (host) => set({ host }),
   setLibrary: (library) => set({ library }),
   setBarHidden: (barHidden) => set({ barHidden }),
-  setMenuOpen: (menuOpen) => set(menuOpen ? { menuOpen, shareOpen: false } : { menuOpen }),
+  setMenuOpen: (menuOpen) => set((state) => (menuOpen ? { menuOpen, shareOpen: false, send: closePage(state.send) } : { menuOpen })),
   openShare: (tab, options) =>
     set((state) => {
       const exportNow = tab === 'export' && exportAllowed(state) && hasExportTab(state.report);
@@ -377,7 +385,7 @@ export const useShell = create<ShellState & ShellActions>()((set, get) => ({
         share: state.shareOpen ? state.share : { ...EMPTY_SHARE, view: state.share.view, unsupported: state.share.unsupported },
       };
     }),
-  closeShare: () => set({ shareOpen: false, shareDetails: null, exportWanted: false }),
+  closeShare: () => set((state) => ({ shareOpen: false, shareDetails: null, exportWanted: false, send: closePage(state.send) })),
   openDetails: (details) =>
     set((state) => ({
       shareOpen: true,
@@ -393,12 +401,16 @@ export const useShell = create<ShellState & ShellActions>()((set, get) => ({
   patchPublish: (patch) => set((state) => ({ publish: { ...state.publish, ...patch } })),
   patchWebShare: (patch) => set((state) => ({ webShare: { ...state.webShare, ...patch } })),
   patchSharing: (patch) => set((state) => ({ sharing: { ...state.sharing, ...patch } })),
+  updateSend: (step) => set((state) => {
+    const send = step(state.send);
+    return send === state.send ? {} : { send };
+  }),
   setAskOpen: (askOpen, options) => set({ askOpen, askByPerson: askOpen && !!options?.byPerson }),
   setSent: (sent) => set({ sent }),
   setAskStatus: (askStatus) => set({ askStatus }),
   setRenaming: (renaming) => set({ renaming, menuOpen: false }),
   setConfirmingDelete: (confirmingDelete) => set({ confirmingDelete }),
-  closePopups: () => set({ menuOpen: false, shareOpen: false, shareDetails: null, exportWanted: false }),
+  closePopups: () => set((state) => ({ menuOpen: false, shareOpen: false, shareDetails: null, exportWanted: false, send: closePage(state.send) })),
   addGrantAsk: (event) => set((state) => {
     const grantAsks = state.boot ? withAsk(state.grantAsks, event, state.boot.id) : state.grantAsks;
     return grantAsks === state.grantAsks ? {} : { grantAsks };
@@ -415,7 +427,7 @@ export const useShell = create<ShellState & ShellActions>()((set, get) => ({
   setUsageGrants: (usageGrants) => set({ usageGrants }),
   setUsageModels: (usageModels) => set({ usageModels }),
   setUsageMedia: (usageMedia) => set({ usageMedia }),
-  setUsagePanelOpen: (usagePanelOpen) => set(usagePanelOpen ? { usagePanelOpen, menuOpen: false, shareOpen: false } : { usagePanelOpen }),
+  setUsagePanelOpen: (usagePanelOpen) => set((state) => (usagePanelOpen ? { usagePanelOpen, menuOpen: false, shareOpen: false, send: closePage(state.send) } : { usagePanelOpen })),
   setUsageNotice: (usageNotice) => set({ usageNotice }),
 }));
 

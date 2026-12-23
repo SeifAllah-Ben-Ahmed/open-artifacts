@@ -1,0 +1,144 @@
+// End-to-end test of sending a real doc to a WeChat Official Account: a real daemon from source, the built docs type
+// (its own type server makes the article, Chrome the pictures) and the fake account of `lib/fake-send-services.mjs`.
+// Everything is on this computer; no real service, account or key.
+//
+// One doc: a photo whose description has a `>` in it, a crop of it, an SVG upload, a chart and a link
+// (`lib/docs-rig.mjs`). It goes the way a person sends it, from the command line, twice over: from an ordinary daemon,
+// and from one confined to its workspace, whose type server may write nowhere else.
+//
+//  (a) `send <id>` lists what the doc has and the account, ready.
+//  (b) `send <id> --to official` makes a draft titled as the doc: all four pictures are there, each at an address the
+//      account gave and a PNG or JPEG, no SVG and no placeholder left; the link's address is in the notes at the end;
+//      the cover is the first picture; nothing is published.
+//  (c) After a change, sending again replaces that draft; so does the whole doc (`--tab all`) once it has a second tab.
+//  (d) A link to another WeChat article stays and one to WeChat's other pages goes to the list at the end; one to an
+//      article that is gone, for which WeChat refuses the whole text, is sent as its words and address, and it says so.
+//  (e) Nothing the send made stays in the artifact's folder, and the secret is in nothing the daemon or the command said.
+//
+// Skipped (with the reason) without Chrome or before `npm run build`.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { findChrome } from './lib/browser.mjs';
+import { DOC_LINK, makePictureDoc, startDocsDaemon } from './lib/docs-rig.mjs';
+import { startFakeSendServices } from './lib/fake-send-services.mjs';
+import { png } from './lib/http.mjs';
+import { browserOff, removeTmp, skipFor, tmpDir } from './lib/target.mjs';
+
+const T = { timeout: 120000 };
+const skip = () => (browserOff || !findChrome() ? 'no browser (E2E_BROWSER=0 or no Chrome)' : skipFor('docs'));
+
+/** Every file under `folder`, by its path there. */
+const filesOf = folder => fs.readdirSync(folder, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => path.relative(folder, path.join(entry.parentPath, entry.name)).split(path.sep).join('/'));
+
+for (const [where, env] of [
+  ['an ordinary daemon', {}],
+  ['a daemon confined to its workspace', { OPEN_ARTIFACTS_WORKSPACE_FOLDERS_ONLY: '1' }],
+]) {
+  describe(`sending a doc to WeChat from ${where}`, { skip: skip() }, () => {
+    const ctx = {};
+
+    before(async () => {
+      const root = tmpDir('docs-send');
+      ctx.doc = path.join(root, 'work', 'pictures');
+      await makePictureDoc(ctx.doc);
+      ctx.services = await startFakeSendServices();
+      ctx.wechat = ctx.services.wechat;
+      ctx.daemon = await startDocsDaemon({ root: path.join(root, 'daemon'), work: path.dirname(ctx.doc), env: { ...ctx.services.env, ...env } });
+      ctx.id = await ctx.daemon.adopt(ctx.doc);
+      const record = fs.readFileSync(path.join(ctx.daemon.home, 'artifacts', `${ctx.id}.json`), 'utf8');
+      assert.equal('workspaceDirectory' in JSON.parse(record), !!env.OPEN_ARTIFACTS_WORKSPACE_FOLDERS_ONLY, record);
+      ctx.said = [await ctx.daemon.command(['send', 'targets', 'add', 'official', '--provider', 'wechat', '--set', `appId=${ctx.wechat.appId}`, '--set', `apiBase=${ctx.wechat.origin}`, '--secret-stdin'], ctx.wechat.appSecret)];
+    }, { timeout: 60000 });
+
+    after(async () => {
+      await ctx.daemon?.stop();
+      await ctx.services?.close();
+      removeTmp();
+    });
+
+    const send = async (...args) => {
+      const said = await ctx.daemon.command(['send', ctx.id, ...args]);
+      ctx.said.push(said);
+      return said;
+    };
+    const pictures = html => [...html.matchAll(/<img\b[^>]*>/g)].map(([tag]) => ({ src: /\bsrc="([^"]*)"/.exec(tag)[1].replaceAll('&amp;', '&'), alt: /\balt="([^"]*)"/.exec(tag)?.[1] }));
+
+    it('lists the doc’s facts and the account', T, async () => {
+      const facts = JSON.parse(await send('--json'));
+      assert.equal(facts.facts.title, 'Pictures');
+      assert.deepEqual(facts.facts.tabs, [], 'a doc of one tab offers none to choose');
+      assert.match(facts.facts.digest, /^Read the guide first\./);
+      assert.ok(facts.facts.pictures.length >= 1, 'no picture to choose a cover from');
+      const target = facts.targets.find(one => one.name === 'official');
+      assert.equal(target?.ready, true, JSON.stringify(target));
+    });
+
+    it('makes a draft with every picture', T, async () => {
+      const said = await send('--to', 'official');
+      assert.match(said, /in the drafts of/);
+      assert.equal(ctx.wechat.drafts.size, 1);
+      const [[id, draft]] = ctx.wechat.drafts;
+      ctx.draft = id;
+      assert.equal(draft.title, 'Pictures');
+      const shown = pictures(draft.content);
+      assert.deepEqual(shown.map(({ alt }) => alt), ['Photo &gt; &quot;drawing&quot;', 'Part', 'Drawn', 'Sales'], draft.content);
+      for (const { src } of shown) {
+        const bytes = ctx.wechat.pictures.get(src);
+        assert.ok(bytes, `${src} is not an address the account gave`);
+        assert.match(bytes.toString('hex', 0, 4), /^(?:89504e47|ffd8ff)/);
+      }
+      assert.equal(new Set(shown.map(({ src }) => src)).size, 4);
+      assert.doesNotMatch(draft.content, /<svg|oa-picture:|data:/);
+      assert.ok(draft.content.includes(DOC_LINK.replaceAll('&', '&amp;')), 'the link’s address is not in the notes');
+      const cover = ctx.wechat.materials.get(draft.thumb_media_id);
+      assert.deepEqual(cover.bytes, png([194, 86, 43], { width: 200, height: 200 }), 'the cover is not the first picture');
+      assert.deepEqual([...new Set(ctx.wechat.requests.map(request => request.path.replace('/cgi-bin/', '')))].sort(), ['draft/add', 'material/add_material', 'media/uploadimg', 'stable_token']);
+    });
+
+    it('replaces the draft after a change, then with the whole doc of two tabs', T, async () => {
+      const call = (name, args) => ctx.daemon.command(['artifact', JSON.stringify({ action: 'call', url: `open-artifacts://artifact/${ctx.id}`, name, args })]);
+      await call('update', { call: { ref: { object: 'node', id: '' }, payload: { ops: [{ op: 'insert', target: { kind: 'root' }, side: 'end', with: { as: 'blocks', from: { kind: 'inline', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'A last word.' }] }] } } }] } } });
+      await send('--to', 'official', '--title', 'Pictures again');
+      assert.deepEqual([...ctx.wechat.drafts.keys()], [ctx.draft]);
+      assert.equal(ctx.wechat.drafts.get(ctx.draft).title, 'Pictures again');
+      assert.match(ctx.wechat.drafts.get(ctx.draft).content, /A last word\./);
+
+      const file = path.join(path.dirname(ctx.doc), 'Second.md');
+      fs.writeFileSync(file, '# Second\n\nMore to read.\n');
+      await call('import', { file });
+      assert.equal(JSON.parse(await send('--json')).facts.tabs.length, 2);
+      const [first] = JSON.parse(await send('--json')).facts.tabs;
+      assert.equal(JSON.parse(await send('--tab', first.id, '--json')).last.official?.title, 'Pictures again', 'the first tab lost its draft to the second one');
+      await send('--to', 'official', '--tab', 'all');
+      assert.deepEqual([...ctx.wechat.drafts.keys()], [ctx.draft]);
+      const { content } = ctx.wechat.drafts.get(ctx.draft);
+      assert.match(content, /Read the guide[\s\S]*A last word\.[\s\S]*More to read/);
+      assert.equal(pictures(content).length, 4);
+    });
+
+    it('sends a text that WeChat refuses for one of its links, with the addresses written out', T, async () => {
+      const [first] = JSON.parse(await send('--json')).facts.tabs;
+      const add = markdown => ctx.daemon.command(['artifact', JSON.stringify({ action: 'call', url: `open-artifacts://artifact/${ctx.id}`, name: 'update', args: { call: { ref: { object: 'node', id: first.id }, payload: { ops: [{ op: 'insert', target: { kind: 'root' }, side: 'end', source: { markdown } }] } } } })]);
+      const content = () => ctx.wechat.drafts.get(ctx.draft).content;
+      await add('[An article](https://mp.weixin.qq.com/s/there) and [the platform](https://mp.weixin.qq.com/).');
+      assert.doesNotMatch(await send('--to', 'official', '--tab', 'all'), /link/);
+      assert.match(content(), /<a href="https:\/\/mp\.weixin\.qq\.com\/s\/there"[^>]*>An article<\/a>/);
+      assert.match(content(), /\[2\] the platform: https:\/\/mp\.weixin\.qq\.com\//, 'WeChat refuses a link to its other pages');
+      await add('[A deleted article](https://mp.weixin.qq.com/s/gone).');
+      assert.match(await send('--to', 'official', '--tab', 'all'), /link \(its address\) \(2\)/);
+      assert.match(content(), /A deleted article <span[^>]*>\(https:\/\/mp\.weixin\.qq\.com\/s\/gone\)<\/span>/);
+      assert.deepEqual([...ctx.wechat.drafts.keys()], [ctx.draft]);
+    });
+
+    it('leaves nothing behind in the doc’s folder and says no secret', T, async () => {
+      const left = filesOf(ctx.doc).filter(name => /^exports\/|article|open-artifacts-send/.test(name));
+      assert.deepEqual(left, []);
+      for (const secret of [ctx.wechat.appSecret, ...ctx.wechat.tokens()]) {
+        assert.ok(!ctx.said.join('\n').includes(secret), 'the command said a secret');
+        assert.ok(!ctx.daemon.log().includes(secret), 'the daemon’s log has a secret');
+      }
+    });
+  });
+}

@@ -34,7 +34,7 @@ import {
 } from '@openartifactsai/protocol';
 import { markerSourceOf, typeMismatch } from './type-packages.ts';
 import { isSiteKindType, type TypeInfo, type TypeRegistry } from './types.ts';
-import { listSharedFiles, type HashCache, type SharedFile, type SharedListing } from './web-share-files.ts';
+import { isSharedPicture, listSharedFiles, type HashCache, type SharedFile, type SharedListing } from './web-share-files.ts';
 
 /** The type a flattened share's page is made from. */
 export type FlattenType = Pick<TypeInfo, 'id' | 'uid' | 'scope' | 'dir' | 'version' | 'network' | 'title' | 'runtime' | 'openArtifacts'>;
@@ -195,18 +195,21 @@ const byPath = (a: SharedFile, b: SharedFile): number => (a.path < b.path ? -1 :
 
 const ORIGIN_KEY = webSharePathKey(WEB_SHARE_ORIGIN_PATH);
 
+/** Paths of a revision that are the client's, never a file of the folder. */
+const clientsOwn = (path: string): boolean => webSharePathKey(path) === ORIGIN_KEY || isSharedPicture(webSharePathKey(path));
+
 /**
  * The files of one revision of the folder at `root` as `plan` sends them: the folder's own (`listSharedFiles`, but a
- * file of its own named `_artifact.json`, which is the client's: counted as hidden), and when it says so the type's
- * page (replacing the folder's own `index.html` and `artifact-type/`) and `_artifact.json`, sorted by path. With
- * nothing to add, the folder's own listing as it is.
+ * file of its own named `_artifact.json` or `_pictures/<key>.png`, which are the client's: counted as hidden), and when
+ * it says so the type's page (replacing the folder's own `index.html` and `artifact-type/`) and `_artifact.json`, and
+ * the `pictures` made for it (`web-share-pictures.ts`), sorted by path. With nothing to add, the folder's own listing
+ * as it is.
  */
-export function snapshotListing(root: string, plan: SnapshotPlan, caches: SnapshotCaches): SnapshotListing {
+export function snapshotListing(root: string, plan: SnapshotPlan, caches: SnapshotCaches, pictures: readonly SharedFile[] = []): SnapshotListing {
   const listed = listSharedFiles(root, caches.own);
-  const own = listed.files.some((f) => webSharePathKey(f.path) === ORIGIN_KEY)
-    ? { ...listed, files: listed.files.filter((f) => webSharePathKey(f.path) !== ORIGIN_KEY), leftOut: { ...listed.leftOut, hidden: listed.leftOut.hidden + 1 } }
-    : listed;
-  if (!plan.flatten && !plan.origin) return { ...own, bytes: own.files.reduce((sum, f) => sum + f.size, 0), typeFiles: 0, typeBytes: 0, shadowed: 0 };
+  const kept = listed.files.filter((f) => !clientsOwn(f.path));
+  const own = kept.length < listed.files.length ? { ...listed, files: kept, leftOut: { ...listed.leftOut, hidden: listed.leftOut.hidden + listed.files.length - kept.length } } : listed;
+  if (!plan.flatten && !plan.origin && !pictures.length) return { ...own, bytes: own.files.reduce((sum, f) => sum + f.size, 0), typeFiles: 0, typeBytes: 0, shadowed: 0 };
   let shadowed = 0;
   const added: SharedFile[] = [];
   if (plan.flatten) added.push(...typePageFiles(plan.flatten.dir, caches.type));
@@ -217,7 +220,7 @@ export function snapshotListing(root: string, plan: SnapshotPlan, caches: Snapsh
     if (replaced) shadowed++;
     return !replaced;
   });
-  const all = [...files, ...added].sort(byPath);
+  const all = [...files, ...added, ...pictures].sort(byPath);
   const typeFiles = plan.flatten ? added.filter((f) => f.path !== WEB_SHARE_ORIGIN_PATH) : [];
   return {
     files: all,
@@ -296,29 +299,30 @@ function installHint(from: ArtifactFlattenedFrom): string {
 
 /**
  * How a copy of a share is made from its manifest's type and release and its `_artifact.json` (`origin`, `null` when
- * it has none). `_artifact.json` itself is never kept. With none, the marker names the manifest's type and release, as
- * always. Flattened from a type (a `page` whose origin names `flattenedFrom`): with that type here and on (`find`), the
- * copy is its artifact again, without the type's `index.html` and `artifact-type/`; else a page that keeps them, the
- * capabilities it may keep ({@link COPIED_PAGE_CAPABILITIES}), and notes on which type it was and where to get it (or,
- * when it is here but turned off, how to turn it on).
+ * it has none). `_artifact.json` itself is never kept, nor the pictures made for the revision. With no origin, the
+ * marker names the manifest's type and release, as always. Flattened from a type (a `page` whose origin names
+ * `flattenedFrom`): with that type here and on (`find`), the copy is its artifact again, without the type's
+ * `index.html` and `artifact-type/`; else a page that keeps them, the capabilities it may keep
+ * ({@link COPIED_PAGE_CAPABILITIES}), and notes on which type it was and where to get it (or, when it is here but
+ * turned off, how to turn it on).
  */
 export function copyPlan(manifest: { type: string; type_release?: string | null }, origin: WebShareOrigin | null, find?: CopyTypeFinder): CopyPlan {
   const release = typeof manifest.type_release === 'string' && manifest.type_release ? manifest.type_release : null;
   const base = { type: manifest.type, ...(release ? { release } : {}) };
-  const notOrigin = (folder: string): boolean => folder !== WEB_SHARE_ORIGIN_PATH;
-  if (!origin) return { marker: base, keep: notOrigin, notes: [], restored: null };
+  const artifacts = (folder: string): boolean => folder !== WEB_SHARE_ORIGIN_PATH && !isSharedPicture(folder);
+  if (!origin) return { marker: base, keep: artifacts, notes: [], restored: null };
   const template = origin.template ? { template: origin.template } : {};
   const from = manifest.type === 'page' ? origin.flattenedFrom : undefined;
   if (!from) {
     // The share's own type: its uid and where it came from, when the share names them for that type.
     const uid = origin.type === manifest.type && origin.typeUid ? { typeUid: origin.typeUid, ...(origin.typeSource ? { typeSource: origin.typeSource } : {}) } : {};
-    return { marker: { ...base, ...uid, ...template }, keep: notOrigin, notes: [], restored: null };
+    return { marker: { ...base, ...uid, ...template }, keep: artifacts, notes: [], restored: null };
   }
   const found = find?.(from) ?? null;
   if (found && !found.off) {
     return {
       marker: { type: found.id, ...(from.release ? { release: from.release } : {}), ...(from.uid ? { typeUid: from.uid, ...(from.source ? { typeSource: from.source } : {}) } : {}), ...template },
-      keep: (folder) => notOrigin(folder) && !typePagePath(folder),
+      keep: (folder) => artifacts(folder) && !typePagePath(folder),
       notes: [],
       restored: found.id,
     };
@@ -337,7 +341,7 @@ export function copyPlan(manifest: { type: string; type_release?: string | null 
   ];
   return {
     marker: { type: 'page', ...(Object.keys(capabilities).length ? { capabilities } : {}), flattenedFrom: from, ...template },
-    keep: notOrigin,
+    keep: artifacts,
     notes,
     restored: null,
   };

@@ -139,7 +139,8 @@ another computer.
 With [sharing or full access](../settings.md#agent-permissions), `Artifact` advertises `lan` and `role` on `share`.
 `lan: true` opens an invitation (`viewer` by default, also `commenter` or `editor`). `lan: false` stops LAN sharing.
 `cloud` can publish to a connected site, including in protected mode with a site grant. These writes require `modify`.
-The `openWorldHint` annotation reflects enabled remote types and, for `Artifact`, delegated sharing. `Artifact` `import` reads from the web but sends nothing of this computer's: it asks the share
+The `openWorldHint` annotation reflects enabled remote types and, for `Artifact`, delegated sharing and a place the person
+set up to [send docs](../send.md) to, once agents may send. `Artifact` `import` reads from the web but sends nothing of this computer's: it asks the share
 service its copy link names for that share's files (no token, no cookie, no redirect followed), or, for a claude.ai
 link, claude.ai and that artifact's content origin for a design canvas's, slide deck's, design system's or page's files (no token, no cookie, no redirect
 followed but the one to the artifact's current version on that same origin), and the person can see the link in the
@@ -210,7 +211,7 @@ await oa.attach({ session: 'sub-7', workspace, role: 'subagent', may: { create: 
 | Field | Refuses |
 | --- | --- |
 | `create` | `Artifact` `publish` with `type_url`; `adopt` of a folder; `import` |
-| `modify` | `Artifact` `publish` with `url`; `call` of an action whose effect is `write` or a `media` call with `kind` (including transcription); `adopt` of an artifact without an owner or of its own; every `ArtifactData` action of kind `write` (`set`, `update`, `delete`, `str_replace`, `batch`) |
+| `modify` | `Artifact` `publish` with `url`; `call` of an action whose effect is `write` or a `media` call with `kind` (including transcription) or a `send` call with `to`; `adopt` of an artifact without an owner or of its own; every `ArtifactData` action of kind `write` (`set`, `update`, `delete`, `str_replace`, `batch`) |
 | `remove` | `Artifact` `delete`; `adopt` of another session's artifact |
 | `reply` | `ArtifactComments` `reply`, `resolve`, `reopen` |
 

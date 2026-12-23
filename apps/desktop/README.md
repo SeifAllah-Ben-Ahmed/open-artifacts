@@ -189,7 +189,7 @@ The window's page (`renderer/`, a React app bundled into `out/renderer/app.js`) 
     an agent app that shows no pages itself opens an artifact, the page opens in a tab here instead of the browser
     (the app started with the `open-artifacts://artifact/<id>` link when it is not running; that start has unit tests
     only, no run on a real machine).
-  - **Models**, **Access & limits**, **Usage**, **Types**: the view's own sections, through `library.settings` (below).
+  - **Send targets**, **Models**, **Access & limits**, **Usage**, **Types**: the view's own sections, through `library.settings` (below).
   - **Service & updates**: the service's state and its panel; the updates. Where the app updates itself they are one
     group: the version and Check, the automatic check and download, and "Offer updates in other apps" (the runtime
     policy, which other apps' pages follow). Elsewhere the runtime has its group (Check and the "check for updates"
