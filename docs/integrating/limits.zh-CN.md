@@ -63,7 +63,7 @@ DSH 插件是 L3 接入。由于缺少 DSH 的 API，有三件事没有接上：
 
 ## OpenCode
 
-OpenCode 插件是 L3 接入，只支持 OpenCode 2。OpenCode 1 的插件使用另一套 API，也没有 `opencode plugin` 命令。`open-artifacts agents` 只在 macOS 上查找 OpenCode Desktop 自带的命令行，其他系统上使用 `PATH` 上的 `opencode`。
+OpenCode 插件是 L3 接入，只支持 OpenCode 2。OpenCode 1 的插件使用另一套 API，也没有 `opencode plugin add` 命令；开发版（`0.0.0-dev-…`）属于哪一版，也按有没有这个命令判断。`open-artifacts agents` 只在 macOS 上查找 OpenCode Desktop 自带的命令行，其他系统上使用 `PATH` 上的 `opencode`。
 
 [侧边浏览器](../../plugins/opencode/README.zh-CN.md#opencode-desktop)需要 macOS、Windows 或 Linux 上 Desktop 2.6.4 及以上版本的本地会话，还需要为插件授权 `server-rpc` 和 `embeds`。若要在 Desktop 2.5.1 上保留窗口功能，请固定使用 `opencode-open-artifacts@0.33.1`。使用 2.6.0–2.6.3 时请升级 Desktop。
 

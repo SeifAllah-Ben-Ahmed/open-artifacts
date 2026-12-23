@@ -598,6 +598,37 @@ test('opencode: only OpenCode 2 is offered an install; the note says so, the gui
   assert.deepEqual((await statusOf(w, 'opencode', unreadable)).actions, ['install', 'guide']);
 });
 
+test('opencode: a development build of OpenCode 2 is offered an install; one of OpenCode 1 with the same kind of number is not (#213)', async () => {
+  const w = world({ programs: ['opencode'] });
+  const asked = (): string[][] => w.calls.splice(0).map((call) => [...call.args]);
+  const as = (version: string, cli?: string, color = false): AgentsContext => {
+    const env = { ...w.ctx.env, FAKE_OPENCODE_VERSION: version, ...(cli ? { FAKE_OPENCODE_CLI: cli } : {}) };
+    if (!color) return { ...w.ctx, env };
+    // With FORCE_COLOR set, the real one colors the names of its subcommands in a pipe too.
+    const exec: AgentsContext['exec'] = async (...call) => {
+      const run = await w.ctx.exec(...call);
+      return { ...run, stdout: run.stdout.replace(/^  (\w+)(?=  )/gm, '  \x1b[36m$1\x1b[0m') };
+    };
+    return { ...w.ctx, env, exec };
+  };
+  for (const version of ['0.0.0-dev-202612182122', '0.0.0-beta-19271', '0.1.0-preview.8']) {
+    const status = await statusOf(w, 'opencode', as(version, '2'));
+    assert.deepEqual([status.actions, status.notes], [['install', 'guide'], []], version);
+    assert.deepEqual(asked(), [['--version'], ['plugin', '--help']], version);
+  }
+  assert.deepEqual((await statusOf(w, 'opencode', as('0.0.0-dev-202612182122', '2', true))).actions, ['install', 'guide'], 'in color');
+
+  // OpenCode 1 has a `plugin <module>` command, without `add` and `remove`.
+  const one = await statusOf(w, 'opencode', as('0.0.0-dev-202611170722'));
+  assert.deepEqual([one.actions, one.notes], [['guide'], [{ code: 'opencode-needs-v2', args: { version: '0.0.0-dev-202611170722' } }]]);
+  asked();
+  // A released version says enough by itself.
+  for (const version of ['1.14.2', '2.5.1']) {
+    await statusOf(w, 'opencode', as(version));
+    assert.deepEqual(asked(), [['--version']], version);
+  }
+});
+
 test('opencode: the guide adds this version, takes an older entry out first', async () => {
   const absent = world({ programs: ['opencode'] });
   absent.plant('opencode/no-plugins');

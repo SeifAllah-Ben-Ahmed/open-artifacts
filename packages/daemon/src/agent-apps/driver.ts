@@ -189,7 +189,7 @@ export interface AgentDriver {
    */
   programInPlacesOnly?: boolean;
   /**
-   * Says why the command line found cannot be used (OpenCode 1 also installs `opencode`: only OpenCode 2 has `plugin`),
+   * Says why the command line found cannot be used (OpenCode 1 also installs `opencode`: only OpenCode 2 has `plugin add`),
    * as a note, or `null`. Asked once the app and its command line are found (it may run the command line, `--version`);
    * with a note, no action is offered, as when the command line is not found.
    */

@@ -25,7 +25,10 @@
  *   - A running OpenCode picks up a changed config file by itself within a second (`plugin list` against a `serve` of
  *     its own showed the new entry at once); `opencode reload --server <url>` forces it.
  *   - `opencode --version` prints `opencode v2.5.1` in 0.1 s. OpenCode 1 is also installed as `opencode`, with no `plugin`
- *     command like this one: only a major version of 2 or more is offered an install (`opencode-needs-v2`).
+ *     command like this one (none, or in its later releases `plugin <module>`): it is not offered an install (`opencode-needs-v2`).
+ *   - A build from a branch is numbered 0.0.0-<channel>-<number>, of OpenCode 1 (npm's `opencode-ai@dev`) and of
+ *     OpenCode 2 alike, so below 1 the version does not say which it is. `opencode plugin --help` does: OpenCode 2's
+ *     lists the subcommands (`  add       Install a plugin …`) in 0.1 s, with no server, colored under FORCE_COLOR.
  *
  * Where it looks (from OpenCode's documentation and bundle): the config folder is `$OPENCODE_CONFIG_DIR`, else
  * `$XDG_CONFIG_HOME/opencode`, else `~/.config/opencode` (also assumed on Windows); the command line is, on macOS, the
@@ -39,6 +42,7 @@
 
 import { readdirSync, statSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import { compareVersions } from '@openartifactsai/harness-kit';
 import type { AgentCode, AgentMessage } from '../contract.ts';
 import type { AgentsContext } from '../context.ts';
@@ -180,6 +184,14 @@ async function versionOf(ctx: AgentsContext, cli: string): Promise<{ major: numb
   return match ? { major: Number(match[1]), version: match[0] } : null;
 }
 
+/** Whether `opencode plugin --help` lists the subcommands this driver runs, or `null` when it cannot be read. */
+async function hasPluginCommands(ctx: AgentsContext, cli: string): Promise<boolean | null> {
+  const run = await ctx.exec(cli, ['plugin', '--help'], { env: childEnv(ctx), timeoutMs: 15_000 });
+  if (run.code !== 0) return null;
+  const help = stripVTControlCharacters(`${run.stdout}\n${run.stderr}`);
+  return ['add', 'remove'].every((name) => new RegExp(`^\\s+${name}\\s`, 'm').test(help));
+}
+
 /** Takes every entry of the package out of the config (an exact spec each: a removal of what is not there exits 0). */
 async function removeOurs(io: StepIo, label: AgentCode): Promise<void> {
   for (const spec of ours(io.ctx)) await io.run(label, ['plugin', 'remove', spec], { tolerate: true });
@@ -198,7 +210,10 @@ export const opencode: AgentDriver = {
   detect,
   async programIssue(ctx, cli): Promise<AgentMessage | null> {
     const seen = await versionOf(ctx, cli);
-    return seen && seen.major < MAJOR_MIN ? { code: 'opencode-needs-v2', args: { version: seen.version } } : null;
+    if (!seen || seen.major >= MAJOR_MIN) return null;
+    // 0.0.0-dev-… is a development build of either: what it can do says which.
+    if (seen.major === 0 && (await hasPluginCommands(ctx, cli)) !== false) return null;
+    return { code: 'opencode-needs-v2', args: { version: seen.version } };
   },
   cli: {
     install: async (io) => void (await io.run('step-plugin-install', ['plugin', 'add', pinned(io.ctx)])),

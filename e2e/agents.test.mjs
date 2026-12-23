@@ -606,6 +606,11 @@ describe('open-artifacts agents', { skip }, () => {
     assert.equal(refused.json.error.code, 'not_available');
     const opencodeConfig = path.join(home, '.config', 'opencode', 'opencode.json');
     assert.equal(fs.existsSync(opencodeConfig), false);
+    // A development build's number does not say which of the two it is; its `plugin` commands do (#213).
+    const devBuild = { ...withApps, FAKE_OPENCODE_VERSION: '0.0.0-dev-202612182122' };
+    assert.deepEqual(appOf((await agents(['list', '--json'], devBuild)).json, 'opencode').actions, ['guide']);
+    const devTwo = appOf((await agents(['list', '--json'], { ...devBuild, FAKE_OPENCODE_CLI: '2' })).json, 'opencode');
+    assert.deepEqual([devTwo.actions, devTwo.notes], [['install', 'guide'], []]);
     clearCalls();
     const two = await act('install', 'opencode');
     assert.equal(two.code, 0, two.stdout + two.stderr);

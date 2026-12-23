@@ -260,7 +260,7 @@ test('pi: a local path is dev and never changed', async () => {
 });
 
 /** The calls of `opencode` that changed something (not `--version`, which every look at the app runs). */
-const opencodeArgv = (calls: Call[]): string[] => argv(calls).filter((line) => line.startsWith('opencode ') && !line.endsWith(' --version'));
+const opencodeArgv = (calls: Call[]): string[] => argv(calls).filter((line) => line.startsWith('opencode ') && !/ --(?:version|help)$/.test(line));
 const opencodeConfig = (w: World): { plugins: unknown[] } => JSON.parse(readFileSync(join(w.userHome, '.config', 'opencode', 'opencode.json'), 'utf8'));
 
 test('opencode: install adds the package pinned to this version; an update takes the old entry out first; uninstall takes every entry out', async () => {
@@ -335,6 +335,18 @@ test('opencode: a local folder is dev and never changed; OpenCode 1 is refused b
   assert.equal((await runAgentAction(one, 'opencode', 'install')).error?.code, 'not_available');
   assert.deepEqual(opencodeArgv(old.calls), []);
   assert.equal(existsSync(join(old.userHome, '.config', 'opencode')), false);
+});
+
+test('opencode: a development build of OpenCode 2 is installed to and updated as a release is (#213)', async () => {
+  const w = world({ programs: ['opencode'] });
+  const dev = (ctx: AgentsContext): AgentsContext => ({ ...ctx, env: { ...ctx.env, FAKE_OPENCODE_VERSION: '0.0.0-dev-202612182122', FAKE_OPENCODE_CLI: '2' } });
+  const installed = await runAgentAction(dev(w.ctx), 'opencode', 'install');
+  assert.equal(installed.ok, true, JSON.stringify(installed.error));
+  assert.deepEqual([installed.app?.plugin.state, installed.app?.notes], ['current', []]);
+  const updated = await runAgentAction(dev(w.withVersion('0.25.1')), 'opencode', 'update');
+  assert.equal(updated.ok, true, JSON.stringify(updated.error));
+  assert.deepEqual(opencodeArgv(w.calls), ['opencode plugin add opencode-open-artifacts@0.25.0', 'opencode plugin remove opencode-open-artifacts@0.25.0', 'opencode plugin add opencode-open-artifacts@0.25.1']);
+  assert.equal(updated.app?.plugin.version, '0.25.1');
 });
 
 test('opencode: on macOS the newest OpenCode Desktop command line is the one, before one on PATH; OPEN_ARTIFACTS_OPENCODE_BIN names one', async () => {

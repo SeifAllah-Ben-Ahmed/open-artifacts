@@ -105,7 +105,7 @@ WorkBuddy (the command line inside the app: it runs only with `CODEBUDDY_FORCE_L
 market of the share folder it is given; `clickKimiInstall` stands in for the person's click on + or Update), and for
 `node` rendering a skill and `ps`, for the unit tests: each writes its registry under the home folder it is given, in
 the shapes and with the exit codes the real ones have (`packages/daemon/test/fixtures/agent-apps/`; OMP's from its
-source, OpenCode's as measured with 2.5.1 (its `FAKE_OPENCODE_VERSION` says another; below 2 it has no `plugin`), Devin's and WorkBuddy's sign-in refusals as measured, Orca's `--json` answers and its approval as its command
+source, OpenCode's as measured with 2.5.1 (its `FAKE_OPENCODE_VERSION` says another; below 2 it has no `plugin add`, unless `FAKE_OPENCODE_CLI` is 2, as in a development build), Devin's and WorkBuddy's sign-in refusals as measured, Orca's `--json` answers and its approval as its command
 line has them). `lib/fake-agent-bin.mjs` runs it as a program and appends its argv to `$FAKE_AGENT_LOG`.
 `agents.test.mjs` puts a `claude`, `codex`, `copilot` and `grok` script running it on PATH (and `hermes`, `pi`, `omp`,
 `devin`, an `opencode` (version 1 first, then 2), and on macOS fake `Orca.app` and `DeepSeek Harness.app`, in (i); a `workbuddy` script named by

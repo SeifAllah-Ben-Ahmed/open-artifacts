@@ -32,8 +32,9 @@
  *            launcher's ../../vendor/runtime.json); a launcher that is not there exits 1; --version prints v22.18.0
  *   pi       install <source> replaces the settings.json entry of the same package; remove of one not listed exits 1
  *   omp      plugin install <name>@<version>; plugin uninstall of one not installed exits 1 (from its source, not run)
- *   opencode OpenCode 2.5.1 (`FAKE_OPENCODE_VERSION` says another; below 2 it has no `plugin` command): --version prints
- *            `opencode v2.5.1`; plugin add <spec> appends the string to `plugins` of the config folder's opencode.json (or
+ *   opencode OpenCode 2.5.1 (`FAKE_OPENCODE_VERSION` says another; below 2 it is OpenCode 1, unless `FAKE_OPENCODE_CLI` is
+ *            2, as a development build is: both have some numbered 0.0.0-dev-…): --version prints `opencode v2.5.1`;
+ *            plugin --help lists its subcommands (OpenCode 1's has none: `plugin <module>`); plugin add <spec> appends the string to `plugins` of the config folder's opencode.json (or
  *            the .jsonc that is there; the whole spec is compared: another version is a second entry, the same one exits 0
  *            with "already configured") and puts the package in the cache (`npm/<name>@<spec>/<n>/node_modules/<name>`);
  *            plugin remove <spec> takes the exact string (or an object's `package`) out, and of one not listed exits 0
@@ -506,12 +507,40 @@ const plainJson = (source) =>
     .replace(/"(?:[^"\\]|\\.)*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (match) => (match.startsWith('"') ? match : ''))
     .replace(/"(?:[^"\\]|\\.)*"|,(\s*[\]}])/g, (match, closing) => (closing === undefined ? match : closing));
 
+/** What `opencode plugin --help` prints: OpenCode 2's (measured with 2.5.1, its global flags left out) on stdout. */
+const OPENCODE_2_PLUGIN_HELP = `DESCRIPTION
+  Manage plugins
+
+USAGE
+  opencode plugin <subcommand> [flags]
+
+SUBCOMMANDS
+  list      List plugins
+  add       Install a plugin and add it to the global configuration
+  check     Check package plugins for updates
+  update    Update package plugins
+  remove    Remove a plugin from global configuration`;
+/** OpenCode 1's (from the source of 1.19.6, not run), on stderr: one command that takes a module. */
+const OPENCODE_1_PLUGIN_HELP = `opencode plugin <module>
+
+install plugin and update config
+
+Positionals:
+  module  npm module name                                                                   [string]
+
+Options:
+  -h, --help     show help                                                                 [boolean]
+  -g, --global   install in global config                                 [boolean] [default: false]
+  -f, --force    replace existing plugin version                          [boolean] [default: false]`;
+
 /** OpenCode 2 (measured with 2.5.1): `plugin add|remove <spec>` edit `plugins` in the config folder's file, no server. */
 function opencode(args, home, env) {
   const version = env.FAKE_OPENCODE_VERSION || '2.5.1';
-  if (args[0] === '--version') return ok(Number(version.split('.')[0]) >= 2 ? `opencode v${version}` : version);
-  if (Number(version.split('.')[0]) < 2) return fail('Error: unknown command plugin');
+  const two = Number(env.FAKE_OPENCODE_CLI || version.split('.')[0]) >= 2;
+  if (args[0] === '--version') return ok(two ? `opencode v${version}` : version);
   const [group, sub, spec] = args;
+  if (group === 'plugin' && sub === '--help') return two ? ok(OPENCODE_2_PLUGIN_HELP) : { code: 0, stdout: '', stderr: `${OPENCODE_1_PLUGIN_HELP}\n` };
+  if (!two) return fail('Error: unknown command plugin');
   if (group !== 'plugin') return fail('unknown command');
   const dir = env.OPENCODE_CONFIG_DIR || join(env.XDG_CONFIG_HOME || join(home, '.config'), 'opencode');
   const cache = join(env.XDG_CACHE_HOME || join(home, '.cache'), 'opencode', 'npm');

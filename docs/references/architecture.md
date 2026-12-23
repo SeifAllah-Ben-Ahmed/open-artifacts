@@ -105,7 +105,7 @@ plugins** page (its sidebar's row, the app menu's Agent Plugins…) is a UI over
   folder); each `AgentSkillTarget` names its agent (`title`) and the copy in it (`skill`, an index in `skills`);
   `skillUpdates` counts the copies older than the carried version. A field is only ever added.
 - **Engine** (`engine.ts`): `list` only reads files (the only programs it starts are the login shell that prints its PATH,
-  `node --version`, and a driver's `programIssue`, OpenCode's `opencode --version`); an action checks what is offered, whether the plugin came from elsewhere (`needs_replace`, `--replace`)
+  `node --version`, and a driver's `programIssue`, OpenCode's `opencode --version` and, for a development build, `opencode plugin --help`); an action checks what is offered, whether the plugin came from elsewhere (`needs_replace`, `--replace`)
   and whether the daemon runs from a folder it changes (`daemon_in_use`, `--restart-daemon`: stop, change, start), runs the
   driver's steps (`StepIo`: the app's command line, another program, and the engine's own folder swaps, each a labelled
   step), finds the app again (that, not exit codes, decides `ok`; a `recorded` app, whose files do not say, is found
