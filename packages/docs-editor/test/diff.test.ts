@@ -110,6 +110,16 @@ const EDITS: Array<[string, (page: PageNode) => boolean]> = [
     },
   ],
   [
+    'space the words apart',
+    page => {
+      const { node } = pick(textBlocks(page));
+      const every = 2 + int(4);
+      let at = 0;
+      node.content = (node.content ?? []).map(child => (child.type === 'text' ? { ...child, text: Array.from(child.text ?? '', ch => (at++ % every ? ch : ` ${ch}`)).join('') } : child));
+      return at > 0;
+    },
+  ],
+  [
     'enter',
     page => {
       const { node, parent, index } = pick(textBlocks(page));
@@ -399,6 +409,43 @@ describe('the page diff', () => {
     }
     console.log(`replaced ${replaced}/400: ${JSON.stringify([...tally])}`);
     assert.ok(replaced < 40, `few edits fall back to replacing blocks (${replaced}: ${JSON.stringify([...tally])})`);
+  });
+
+  it('keeps every other character when only spaces come and go, so the comments on them stay', () => {
+    const texts = ['用AI智能体写3段', '先 看GPT的  结果'];
+    const spaced = ['用 AI 智能体写 3 段', '先看 GPT 的结果'];
+    const empty: DocState = { rev: 0, blocks: [{ id: 's0.0', type: 'paragraph', inline: [] }] };
+    const shadow = applyOps(empty, [{ op: 'replace', target: { kind: 'blocks', ids: ['s0.0'] }, with: { as: 'markdown', from: { kind: 'inline', content: texts.join('\n\n') } } }], { sess: 's0', next: 1 }).doc;
+    const letters = (doc: DocState) => doc.blocks.map(block => (block.inline ?? []).flatMap(item => ('ch' in item && item.ch === ' ' ? [] : [item.id])));
+    const page = docToPage(shadow);
+    page.content!.forEach((node, index) => (node.content = [{ type: 'text', text: spaced[index]! }]));
+    const there = diffPage(shadow, page, { sess: 'p1', next: 0 });
+    assert.equal(there.replaced, false);
+    assert.deepEqual(docToPage(there.shadow).content!.map(textOf), spaced);
+    assert.deepEqual(letters(there.shadow), letters(shadow));
+    assert.deepEqual(applyOps(shadow, there.ops, { sess: 'p1', next: 0 }).doc.blocks, there.shadow.blocks);
+    // And back, as an undo does.
+    const back = docToPage(there.shadow);
+    back.content!.forEach((node, index) => (node.content = [{ type: 'text', text: texts[index]! }]));
+    assert.deepEqual(letters(diffPage(there.shadow, back, { sess: 'p1', next: there.ops.length }).shadow), letters(shadow));
+    // Other words changed too: the line is written as before.
+    page.content![0]!.content = [{ type: 'text', text: '用 B 智能体写 3 段' }];
+    assert.deepEqual(diffPage(shadow, page, { sess: 'p1', next: 0 }).ops.slice(0, 2).map(op => op.op), ['delete', 'insert']);
+  });
+
+  it('answers an edit in every paragraph of a long doc in good time', () => {
+    const blocks = Array.from({ length: 400 }, (_, index) => `第${index}段：用AI智能体写一段不长不短的话，再看看结果好不好，最后请GPT挑一遍错。`).join('\n\n');
+    const empty: DocState = { rev: 0, blocks: [{ id: 's0.0', type: 'paragraph', inline: [] }] };
+    const shadow = applyOps(empty, [{ op: 'replace', target: { kind: 'blocks', ids: ['s0.0'] }, with: { as: 'markdown', from: { kind: 'inline', content: blocks } } }], { sess: 's0', next: 1 }).doc;
+    const page = docToPage(shadow);
+    for (const node of page.content!) node.content = [{ type: 'text', text: textOf(node).replace(/(?<=[A-Z0-9])(?=[^A-Z0-9])|(?<=[^A-Z0-9])(?=[A-Z0-9])/g, ' ') }];
+    const started = performance.now();
+    const result = diffPage(shadow, page, { sess: 'p1', next: 0 });
+    const took = performance.now() - started;
+    assert.equal(result.replaced, false);
+    assert.equal(result.ops.length, 400 * 6);
+    assert.ok(took < 5000, `took ${took.toFixed(0)} ms`);
+    console.log(`spaces in 400 paragraphs: ${took.toFixed(1)} ms`);
   });
 
   it('keeps the words of a split and a join', () => {

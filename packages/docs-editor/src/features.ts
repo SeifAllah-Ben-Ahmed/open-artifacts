@@ -22,3 +22,4 @@ import './ask/index.ts';
 import './writing/index.ts';
 import './theme/index.ts';
 import './spelling/index.ts';
+import './spacing/index.ts';

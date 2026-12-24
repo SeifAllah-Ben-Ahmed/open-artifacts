@@ -144,6 +144,25 @@ function alignItems(have: readonly PageItem[], want: readonly PageItem[]): Array
   return pairs;
 }
 
+const isSpace = (item: PageItem | undefined): boolean => item?.kind === 'char' && item.ch === ' ' && !item.suggest;
+
+/**
+ * The items that stay when only spaces came or went between `have` and `want`, as {@link alignItems} pairs them: every
+ * other character keeps its id, and with it the comments on it. Null when anything else changed, or nothing stays.
+ */
+function alignSpaces(have: readonly PageItem[], want: readonly PageItem[]): Array<[number, number]> | null {
+  const pairs: Array<[number, number]> = [];
+  let row = 0;
+  let col = 0;
+  while (row < have.length || col < want.length) {
+    if (row < have.length && col < want.length && sameItem(have[row]!, want[col]!)) pairs.push([row++, col++]);
+    else if (isSpace(want[col])) col++;
+    else if (isSpace(have[row])) row++;
+    else return null;
+  }
+  return pairs.length ? pairs : null;
+}
+
 function diffWhole(shadow: DocState, page: PageNode, session: Session): PageDiff {
   const start = session.next;
   try {
@@ -220,12 +239,18 @@ class Stepper {
 
   // -- steps --
 
-  private apply(op: Json): string[] {
-    const { doc, results } = applyOps(this.doc, [op], this.session, erasedNow ? { erased: erasedNow } : {});
+  private apply(op: Json): void {
+    this.applyAll([op]);
+  }
+
+  private applyAll(ops: Json[]): void {
+    if (!ops.length) return;
+    const { doc, results } = applyOps(this.doc, ops, this.session, erasedNow ? { erased: erasedNow } : {});
     this.doc = doc;
-    const minted = results[0]?.minted ?? [];
-    this.ops.push(minted.length ? { ...op, ids: minted } : op);
-    return minted;
+    ops.forEach((op, index) => {
+      const minted = results[index]?.minted ?? [];
+      this.ops.push(minted.length ? { ...op, ids: minted } : op);
+    });
   }
 
   private take(count: number): string[] {
@@ -420,8 +445,12 @@ class Stepper {
     this.pair(node, siblings[index]!, false);
   }
 
-  /** The words of every text block: what went, what came, and marks and chips changed on what stayed. */
+  /**
+   * The words of every text block: what went, what came, and marks and chips changed on what stayed. The ops of all of
+   * them are applied together: each op applied alone copies the doc, which an edit in every paragraph would do each time.
+   */
   private words(): void {
+    const ops: Json[] = [];
     for (const node of this.pageTexts()) {
       const block = this.blockOf(node);
       if (!block?.inline) throw new DiffError('a page text block has no text block in the tab');
@@ -436,26 +465,27 @@ class Stepper {
       const kept: Array<[string, PageItem, PageItem]> = [];
       for (let index = 0; index < head; index++) kept.push([have[index]!.id, haveItems[index]!, want[index]!]);
       const middle = haveItems.slice(head, have.length - tail);
-      const paired = middle.some(item => item.suggest) ? alignItems(middle, want.slice(head, want.length - tail)) : null;
+      const wanted = want.slice(head, want.length - tail);
+      const paired = alignSpaces(middle, wanted) ?? (middle.some(item => item.suggest) ? alignItems(middle, wanted) : null);
       if (paired) {
-        // A suggestion sits in what changed: only the words around it are taken out and put in, run by run, so the
-        // suggestion's own words stay as they are.
-        for (const [at, wanted] of paired) kept.push([have[head + at]!.id, haveItems[head + at]!, want[head + wanted]!]);
+        // Only spaces changed, or a suggestion sits in what changed: only what is around the words that stay is taken
+        // out and put in, run by run, so those (and the suggestion's own) stay as they are.
+        for (const [at, to] of paired) kept.push([have[head + at]!.id, haveItems[head + at]!, want[head + to]!]);
         for (let offset = tail; offset > 0; offset--) kept.push([have[have.length - offset]!.id, haveItems[have.length - offset]!, want[want.length - offset]!]);
-        this.rewordAround(block, head, tail, paired, want);
-        this.restyle(kept);
+        this.rewordAround(ops, block, head, tail, paired, want);
+        this.restyle(ops, kept);
         continue;
       }
       for (let offset = tail; offset > 0; offset--) kept.push([have[have.length - offset]!.id, haveItems[have.length - offset]!, want[want.length - offset]!]);
-      if (have.length - tail > head) this.apply({ op: 'delete', target: charsTarget(have[head]!.id, have[have.length - tail - 1]!.id) });
-      const added = want.slice(head, want.length - tail);
-      if (added.length) this.insertWords(block, added, head > 0 ? have[head - 1]!.id : null, tail > 0 ? have[have.length - tail]!.id : null);
-      this.restyle(kept);
+      if (have.length - tail > head) ops.push({ op: 'delete', target: charsTarget(have[head]!.id, have[have.length - tail - 1]!.id) });
+      if (wanted.length) this.insertWords(ops, block, wanted, head > 0 ? have[head - 1]!.id : null, tail > 0 ? have[have.length - tail]!.id : null);
+      this.restyle(ops, kept);
     }
+    this.applyAll(ops);
   }
 
   /** The words between `head` and `tail` changed around kept ones (`paired`): each run left out goes, each new run goes in. */
-  private rewordAround(block: Block, head: number, tail: number, paired: Array<[number, number]>, want: PageItem[]): void {
+  private rewordAround(ops: Json[], block: Block, head: number, tail: number, paired: Array<[number, number]>, want: PageItem[]): void {
     const have = block.inline!;
     const size = have.length - tail - head;
     const keptAt = new Set(paired.map(([at]) => at));
@@ -478,11 +508,11 @@ class Stepper {
       previous = have[head + at]!.id;
     }
     fill(want.length - tail, previous, tail > 0 ? have[have.length - tail]!.id : null);
-    for (const [from, to] of [...gone].reverse()) this.apply({ op: 'delete', target: charsTarget(have[head + from]!.id, have[head + to]!.id) });
-    for (const run of added) this.insertWords(block, run.items, run.after, run.before);
+    for (const [from, to] of [...gone].reverse()) ops.push({ op: 'delete', target: charsTarget(have[head + from]!.id, have[head + to]!.id) });
+    for (const run of added) this.insertWords(ops, block, run.items, run.after, run.before);
   }
 
-  private insertWords(block: Block, items: PageItem[], after: string | null, before: string | null): void {
+  private insertWords(ops: Json[], block: Block, items: PageItem[], after: string | null, before: string | null): void {
     // Words added inside an open suggestion's addition join it; words of a suggestion the person's own edit took out
     // keep its marks (the write brings it back); any other run goes in plain. Each run is its own insert.
     const runs: PageItem[][] = [];
@@ -505,17 +535,17 @@ class Stepper {
           : { target: blocksTarget(block.id), side: 'start' };
       const id = run[0]!.suggest?.id;
       const back = id && erasedNow?.(id) ? { bringsBack: id } : {};
-      this.apply({ op: 'insert', ...where, ...back, ids: { from: ids[0], count: ids.length }, with: { as: 'inline', from: { kind: 'inline', content: itemsToJson(run) } } });
+      ops.push({ op: 'insert', ...where, ...back, ids: { from: ids[0], count: ids.length }, with: { as: 'inline', from: { kind: 'inline', content: itemsToJson(run) } } });
       anchor = ids[ids.length - 1]!;
     }
   }
 
   /** Marks and chip attrs changed on the words that stayed, as format and set ops over runs of the same change. */
-  private restyle(kept: Array<[string, PageItem, PageItem]>): void {
+  private restyle(ops: Json[], kept: Array<[string, PageItem, PageItem]>): void {
     let run: { from: string; to: string; key: string; add: Json[]; remove: Json[] } | null = null;
     const flush = () => {
       if (!run) return;
-      this.apply({ op: 'format', target: charsTarget(run.from, run.to), ...(run.add.length ? { add: run.add } : {}), ...(run.remove.length ? { remove: run.remove } : {}) });
+      ops.push({ op: 'format', target: charsTarget(run.from, run.to), ...(run.add.length ? { add: run.add } : {}), ...(run.remove.length ? { remove: run.remove } : {}) });
       run = null;
     };
     for (const [id, have, want] of kept) {
@@ -524,7 +554,7 @@ class Stepper {
         for (const key of new Set([...Object.keys(have.attrs), ...Object.keys(want.attrs)])) {
           if (JSON.stringify(have.attrs[key]) !== JSON.stringify(want.attrs[key])) attrs[key] = want.attrs[key] ?? null;
         }
-        this.apply({ op: 'set', target: charsTarget(id, id), attrs });
+        ops.push({ op: 'set', target: charsTarget(id, id), attrs });
       }
       const change = markChange(have, want);
       if (!change) {

@@ -16,7 +16,7 @@ import { maybeSession } from '../app/session.ts';
 import { suggestingNow, useSuggestMode } from '../suggest/mode.ts';
 
 fillSlot('more', 'overview', OverviewMenuItem, 92);
-fillSlot('more', 'review', ReviewSubmenu, 94);
+fillSlot('more', 'review', ReviewSubmenu, 95);
 fillSlot('rail', 'writing', WritingPanel, 5);
 fillSlot('layer', 'blanks-card', BlanksCard, 36);
 

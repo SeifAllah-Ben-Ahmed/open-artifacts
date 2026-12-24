@@ -500,6 +500,10 @@ line has them). `lib/fake-agent-bin.mjs` runs it as a program and appends its ar
 
 - Every icon in the More menu starts at the same left edge. Before, Show all comments and Version history drew an empty check column before their icons, so those two stood a column to the right of the others.
 
+**Docs: Chinese–English spacing** (`docs.test.mjs`, the "More adds the spaces missing between Chinese and English" case, Chrome only)
+
+- More → Add Chinese–English spacing, right below Check spelling and grammar, spaces a title, bold words, a list item and the text beside inline code, and leaves an address, the code's own words and a code block alone; the notice says how many and the doc on disk has them. A second press adds none. ⌘/Ctrl+Z right after it, and Undo on the notice, each give back the very text there was. An edit after it takes the notice away, and in Suggesting the item is off. `OA_E2E_SHOTS=<folder>` saves the menu and the result.
+
 **Docs: a dropdown template in Insert dropdown** (`docs.test.mjs`, the last case of the first group, Chrome only)
 
 - `/drop` + Enter on a new line opens Insert dropdown; pressing its Status template puts a dropdown chip in, and the doc then holds one list, Status (`read`). Then the server is stopped under the open page: a second Insert dropdown's Priority template becomes "Create failed — retry", can be pressed again, and the menu stays open. Before, a template whose list could not be made (the page's server gone, as after a daemon restart left a tab with unsaved edits on the old port) left its row as it was, so the press looked like it did nothing.
