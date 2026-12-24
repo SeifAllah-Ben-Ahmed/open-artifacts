@@ -207,11 +207,13 @@ GitHub.
 | Owner key | `{"kind":"owner-key"}` | none |
 | Google (OIDC) | `{"kind":"oidc","id":"google","name":"Google","issuer":"https://accounts.google.com","clientId":"…","clientSecret":"…"}` | `https://artifacts.example.com/auth/oidc:google/callback` |
 | GitHub (an **OAuth app**, not a GitHub App) | `{"kind":"github","clientId":"…","clientSecret":"…"}` | `https://artifacts.example.com/auth/github/callback` |
-| Any OIDC (Okta, Keycloak, Authentik, Microsoft Entra) | `{"kind":"oidc","id":"sso","name":"Company SSO","issuer":"https://login.example.com/realms/staff","clientId":"…","clientSecret":"…","scopes":["openid","email","profile","groups"]}` | `https://artifacts.example.com/auth/oidc:sso/callback` |
+| Any OIDC (Okta, Keycloak, Authentik) | `{"kind":"oidc","id":"sso","name":"Company SSO","issuer":"https://login.example.com/realms/staff","clientId":"…","clientSecret":"…","scopes":["openid","email","profile","groups"]}` | `https://artifacts.example.com/auth/oidc:sso/callback` |
 
 - `id` is lower-case letters, digits, `-` and `_`; for OIDC it sits after `/auth/oidc:` in the callback address.
 - An OIDC `issuer` must be https. An email counts only when the provider says it is verified; groups come from the
   `groups` claim. GitHub asks for `read:user user:email`.
+- **Microsoft Entra ID** does not say whether an address is verified, and has no `groups` scope. What that changes and
+  how to set it up is in [the guide for Azure](hosting-azure.md#signing-in-with-microsoft-entra-id); it holds on any server.
 - Keep `{"kind":"owner-key"}` in the list until another admin can sign in.
 
 Example line:

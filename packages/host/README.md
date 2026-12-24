@@ -430,13 +430,17 @@ OA_AUTH='[{"kind":"owner-key"},
    "clientId":"1234-abc.apps.googleusercontent.com","clientSecret":"GOCSPX-…"}]'
 ```
 
-Any other OIDC provider, such as Okta, Keycloak, Authentik or Microsoft Entra, works the same way with its issuer
+Any other OIDC provider, such as Okta, Keycloak or Authentik, works the same way with its issuer
 URL. This example uses the callback `https://artifacts.example.com/auth/oidc:sso/callback`:
 
 ```sh
 OA_AUTH='[{"kind":"oidc","id":"sso","name":"Company SSO","issuer":"https://login.example.com/realms/staff",
   "clientId":"open-artifacts","clientSecret":"…","scopes":["openid","email","profile","groups"]}]'
 ```
+
+Microsoft Entra ID sends no `email_verified`, so its addresses never count, and it has no `groups` scope:
+[docs/hosting-azure.md](../../docs/hosting-azure.md#signing-in-with-microsoft-entra-id) has the entry and the settings
+that go with it.
 
 GitHub and the owner key together:
 

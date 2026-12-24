@@ -35,7 +35,7 @@ The template is two files, `open-artifacts-host.bicep` and `catalog-user.bicep`,
 | `appHost` | required | The app's host name. |
 | `contentHost` | required | The artifacts' host names: `{id}.example.net`, on another registrable domain. |
 | `signingKeys`, `ownerKey` | required, secret | `OA_SIGNING_KEYS` and `OA_OWNER_KEY`. |
-| `auth` | none, secret | `OA_AUTH`: more sign-in methods, as JSON. |
+| `auth` | none, secret | `OA_AUTH`: the sign-in methods, as JSON. It replaces the owner key alone, so keep `{"kind":"owner-key"}` in it. For [Microsoft Entra ID](../../docs/hosting-azure.md#signing-in-with-microsoft-entra-id). |
 | `settings` | `[]` | Any other setting of the host that is no secret: `[{ name: 'OA_SIGNUP', value: 'open' }]`. |
 | `tunnelToken` | none, secret | The Cloudflare Tunnel's token. |
 | `tunnelImage` | `docker.io/cloudflare/cloudflared:latest` | Pin a version for a site you depend on. |
@@ -66,17 +66,21 @@ The template is two files, `open-artifacts-host.bicep` and `catalog-user.bicep`,
   `az acr config authentication-as-arm show -r <registry>`: it has to be enabled for a managed identity to pull.
 - **`RoleAssignmentUpdateNotPermitted`.** The identity was deleted and made again under the same name. Delete its old role
   assignments on the registry and the container, and its old administrator on the database server.
-- **The host says it cannot write to `/data`.** It runs as the image's user `node`. Azure does not say who owns an
-  `EmptyDir`; this was not tried.
+- **The host says it cannot write to `/data`.** It runs as the image's user `node`. An `EmptyDir` that is root's and that
+  anybody may write to works (tried in a container here); Azure does not say who owns its own.
 
 ## What was checked
 
 - **Run here, without Azure:** the host on Postgres 17 and with its artifacts in Azurite and in a stand-in for Blob
   Storage; a new host taking over from a running one; a host killed, its disk deleted, and another going on
   (`packages/host/test`, `e2e/host-azure.test.mjs`).
+- **Run here in containers:** the image from the `Dockerfile` (arm64) with 1 CPU and 2 GiB, Postgres over TLS and Azurite
+  over https, both with tokens from a stand-in for the managed identity. It served about 2 seconds after its start and
+  used 223 MB at most. With about 20 writes a second, two changes of revision lost and refused nothing.
 - **Read, not run:** the template's resource types, versions, properties, values and syntax, compared with Microsoft's
   Bicep reference on 2026-12-24.
-- **Not checked:** `bicep build`, `az deployment group validate` and a deployment; the image on Container Apps; the
-  managed identity's tokens from Azure itself; turning on versioning and point-in-time restore in one step; Cloudflare Tunnel and Application Gateway in front; a restore.
+- **Not checked:** `bicep build`, `az deployment group validate` and a deployment; the image on Container Apps, and built
+  for amd64; the managed identity's tokens from Azure itself; turning on versioning and point-in-time restore in one
+  step; Cloudflare Tunnel and Application Gateway in front; signing in with Microsoft Entra ID; a restore.
 
 If you run it, please say how it went in [issue 214](https://github.com/openartifactsai/open-artifacts/issues/214).

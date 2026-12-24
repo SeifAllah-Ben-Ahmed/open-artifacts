@@ -6,9 +6,10 @@
 站点，除了设置没有别的要照看：没有虚拟机，也没有不能丢的磁盘。账号、分享和标题放在 Azure Database for PostgreSQL，作品放在
 Azure Blob Storage，两边都能恢复到之前的某个时刻。站点用托管标识登录这两个服务，所以根本不存在它们的密码或密钥。
 
-**写指南时运行了什么。** 运行过的有：目录库放在 Postgres 17、作品放在 Azurite（微软的 Blob Storage 模拟器）里的站点；用新站点
-进程接替正在运行的旧进程；杀掉一个进程并删掉它的磁盘后由另一个接着跑。**没有在 Azure 上运行过，也没有经过 Cloudflare：**
-模板只对照微软的参考文档核对过，从没编译或部署过。需要这两者的步骤都标了**未运行**。
+**写指南时运行了什么。** 用 `Dockerfile` 构建的镜像，在按模板默认配置（1 vCPU、2 GiB）限制的容器里运行，连的是 Postgres 17 和
+Azurite（微软的 Blob Storage 模拟器），两边都走 TLS，用托管标识替身发的令牌登录；用新容器接替正在运行的旧容器；在有人编辑白板时
+杀掉一个容器并删掉它的磁盘，再由另一个接着跑。**没有在 Azure 上运行过，也没有经过 Cloudflare：** 模板只对照微软的参考文档
+核对过，从没编译或部署过。需要这两者的步骤都标了**未运行**。
 
 **开始之前**你需要：
 
@@ -114,8 +115,8 @@ az deployment group create --resource-group open-artifacts --parameters site.bic
 **未运行。** 数据库花的时间最长。第一次如果拉不到镜像，再部署一次：新角色可能要几分钟才生效
 （[其他失败情况](../deploy/azure/README.md#when-a-deployment-fails)，英文）。`settings` 可以放站点的任何非密钥设置
 （[完整列表](../packages/host/README.md#settings)）；登录服务写在 `auth` 里，它按密钥保存
-（[写法](hosting-server.zh-CN.md#登录方式)）。[`deploy/azure/README.md`](../deploy/azure/README.md)（英文）列出了会创建什么，
-以及所有参数。
+（[写法](hosting-server.zh-CN.md#登录方式)，[Microsoft Entra ID 的写法](#用-microsoft-entra-id-登录)）。
+[`deploy/azure/README.md`](../deploy/azure/README.md)（英文）列出了会创建什么，以及所有参数。
 
 ### 4. 登录
 
@@ -136,6 +137,52 @@ az containerapp logs show --resource-group open-artifacts --name open-artifacts 
 这期间容器会一直被重新启动。
 
 发布一个作品并打开它，就能看出通配名字通不通。然后[连接你的电脑](connecting-agents.zh-CN.md)。
+
+## 用 Microsoft Entra ID 登录
+
+团队可以用微软的工作账号登录。先要知道一点：**Entra ID 不会告诉站点某个邮箱已经验证过**，而站点只认已验证的邮箱。所以用
+Entra ID 登录时：
+
+| | |
+| --- | --- |
+| 谁能有账号 | `OA_SIGNUP` 必须是 `open`。能进来的只有**你的目录**里的账号（包括目录里的来宾），因为下面的应用只为这一个目录注册。`domain:…` 和 `owners-only` 会拒绝所有人，`invite` 只放行已被分享过内容的群组的成员。 |
+| 管理员 | `OA_OWNERS` 对他们不起作用。管理员是持有 owner key 的人。 |
+| 分享 | 用链接和群组。在分享面板里，大家从自己所属的群组里选。分享给邮箱或域名的内容，谁也收不到。 |
+
+如果团队需要按邮箱分享，请用 Google 或 GitHub 登录，它们会说明邮箱已验证。
+
+1. 注册应用。命令会打印它的 id，即 `<appId>`：
+
+   ```bash
+   az ad app create --display-name "Open Artifacts" --sign-in-audience AzureADMyOrg --web-redirect-uris https://artifacts.example.com/auth/oidc:entra/callback --query appId --output tsv
+   ```
+
+2. 想按群组分享，就让登录带上群组：
+
+   ```bash
+   az ad app update --id <appId> --set groupMembershipClaims=SecurityGroup
+   ```
+
+   带来的是对象 id，不是名字，分享面板里显示的也是 id；在分享 API 里写作 `group:oidc:entra:<object id>`。一个人所在的群组超过
+   200 个时，一个也不会带来。
+3. 生成密钥。它的有效期是一年，生成新的会让之前的失效。这样写不会把它显示在屏幕上：
+
+   ```bash
+   SITE_ENTRA_SECRET=$(az ad app credential reset --id <appId> --query password --output tsv)
+   ```
+
+4. 在同一个 shell 里把登录方式放进变量。租户 id 用 `az account show --query tenantId --output tsv` 查看：
+
+   ```bash
+   export SITE_AUTH='[{"kind":"owner-key"},{"kind":"oidc","id":"entra","name":"Microsoft","issuer":"https://login.microsoftonline.com/<tenant id>/v2.0","clientId":"<appId>","clientSecret":"'"$SITE_ENTRA_SECRET"'"}]'
+   ```
+
+5. 在 `site.bicepparam` 里加上 `param auth = readEnvironmentVariable('SITE_AUTH')`；在 `settings` 里把 `OA_SIGNUP` 改成
+   `open`，再加上 `{ name: 'OA_SHARE_PEOPLE', value: 'group' }`，这样就不会有人去按邮箱分享。然后重新部署，
+   [第 3 步](#3-创建站点)的变量也要设好。
+
+issuer 里要写租户 id。`common` 和 `organizations` 代表任何目录的账号，和 `open` 放在一起不是你想要的。**没有用真正的 Entra ID
+运行过**：站点怎么处理这样的登录，是用替身试的。
 
 ## 用你自己的反向代理
 
@@ -208,6 +255,22 @@ Azure 会先启动新容器，再停旧容器，而同一时间只能有一个�
 作品会自己搬：用原来的数据目录加上 `OA_ARTIFACTS_URL` 启动一次站点（在 Azure 之外还要 `OA_ARTIFACTS_KEY`），等日志出现
 `The artifact folders on this disk are in the store.`。没有把 SQLite 目录库搬到 Postgres 的工具，所以账号、分享和链接搬不过来：
 换了新数据库的站点是空的，大家要从自己的电脑重新发布。
+
+## 删掉整个站点
+
+下面的命令会删除资源组里的一切：站点、数据库、作品、它们的备份，以及存放镜像的仓库。**无法撤销**，所以想留的内容先留一份；
+大家可以在页面上导出自己的作品。先看看组里有什么：
+
+```bash
+az resource list --resource-group open-artifacts --output table
+```
+
+```bash
+az group delete --name open-artifacts
+```
+
+再删掉不在这个资源组里的东西：Cloudflare 上的隧道和两条 DNS 记录；如果注册过应用，还有应用注册
+（`az ad app delete --id <appId>`）。**未运行。**
 
 ## 要知道的
 

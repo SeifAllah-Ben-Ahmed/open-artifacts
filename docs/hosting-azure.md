@@ -7,10 +7,11 @@ with nothing to look after but its settings: no virtual machine, and no disk tha
 in Azure Database for PostgreSQL, the artifacts in Azure Blob Storage, and both can be taken back to an earlier moment.
 It signs in to both with a managed identity, so no password or key for them exists.
 
-**What was run for this guide.** The host with its catalog in Postgres 17 and its artifacts in Azurite, Microsoft's
-emulator of Blob Storage; replacing a running host by a new one; and killing one and deleting its disk. **Nothing here was
-run on Azure or through Cloudflare:** the template was checked against Microsoft's reference and never compiled or
-deployed. Steps that need either are marked **Not run here**.
+**What was run for this guide.** The image from the `Dockerfile`, in containers with the template's 1 vCPU and 2 GiB, on
+Postgres 17 and on Azurite, Microsoft's emulator of Blob Storage, both over TLS and with tokens from a stand-in for the
+managed identity; replacing a running container by a new one; and killing one and deleting its disk while boards were
+edited. **Nothing here was run on Azure or through Cloudflare:** the template was checked against Microsoft's reference
+and never compiled or deployed. Steps that need either are marked **Not run here**.
 
 **Before you start** you need:
 
@@ -119,10 +120,11 @@ az deployment group create --resource-group open-artifacts --parameters site.bic
 ```
 
 **Not run here.** The database takes the longest. If the image cannot be pulled the first time, deploy once more: a new
-role can take minutes to work ([more on failures](../deploy/azure/README.md#when-a-deployment-fails)). `settings` takes any setting of the host that is no secret
-([all of them](../packages/host/README.md#settings)); sign-in providers go in `auth`, which is stored as a secret
-([how to write it](hosting-server.md#sign-in-providers)). [`deploy/azure/README.md`](../deploy/azure/README.md) lists
-what is created and every parameter.
+role can take minutes to work ([more on failures](../deploy/azure/README.md#when-a-deployment-fails)). `settings` takes
+any setting of the host that is no secret ([all of them](../packages/host/README.md#settings)); sign-in providers go in
+`auth`, which is stored as a secret ([how to write it](hosting-server.md#sign-in-providers), and
+[for Microsoft Entra ID](#signing-in-with-microsoft-entra-id)).
+[`deploy/azure/README.md`](../deploy/azure/README.md) lists what is created and every parameter.
 
 ### 4. Sign in
 
@@ -144,6 +146,54 @@ ends; Azure can take a few minutes to apply a new role, and the container is sta
 
 Publish an artifact and open it: that shows that the wildcard name works. Then
 [connect your computers](connecting-agents.md).
+
+## Signing in with Microsoft Entra ID
+
+Your team can sign in with their Microsoft work accounts. Know this first: **Entra ID does not tell the site that an email
+address is verified**, and the site goes by verified addresses only. So with Entra ID as the sign-in:
+
+| | |
+| --- | --- |
+| Who gets an account | `OA_SIGNUP` has to be `open`. That lets in the accounts of **your directory** and nobody else, guests in it included, because the app below is registered for that one directory. `domain:…` and `owners-only` refuse everybody, and `invite` lets in only members of a group that something was shared with. |
+| Admins | `OA_OWNERS` has no effect on them. The person with the owner key is the admin. |
+| Sharing | With links and with groups. In the Share panel people choose from the groups they are in themselves. Something shared with an address or a domain does not reach anybody. |
+
+If your team needs sharing by address, use Google or GitHub, which say that an address is verified.
+
+1. Register the app. The command prints its id, `<appId>`:
+
+   ```bash
+   az ad app create --display-name "Open Artifacts" --sign-in-audience AzureADMyOrg --web-redirect-uris https://artifacts.example.com/auth/oidc:entra/callback --query appId --output tsv
+   ```
+
+2. To share with groups, let the sign-in name them:
+
+   ```bash
+   az ad app update --id <appId> --set groupMembershipClaims=SecurityGroup
+   ```
+
+   They arrive as object ids, not as names, and the Share panel shows them that way; in the sharing API a group is
+   `group:oidc:entra:<object id>`. Somebody in more than 200 groups arrives with none.
+3. Make a secret. It is valid for a year, and making one removes the ones before it. This keeps it off the screen:
+
+   ```bash
+   SITE_ENTRA_SECRET=$(az ad app credential reset --id <appId> --query password --output tsv)
+   ```
+
+4. Put the sign-in methods into a variable of the same shell. The tenant id is what
+   `az account show --query tenantId --output tsv` prints:
+
+   ```bash
+   export SITE_AUTH='[{"kind":"owner-key"},{"kind":"oidc","id":"entra","name":"Microsoft","issuer":"https://login.microsoftonline.com/<tenant id>/v2.0","clientId":"<appId>","clientSecret":"'"$SITE_ENTRA_SECRET"'"}]'
+   ```
+
+5. In `site.bicepparam`, add `param auth = readEnvironmentVariable('SITE_AUTH')`, and in `settings` make `OA_SIGNUP`
+   `open` and add `{ name: 'OA_SHARE_PEOPLE', value: 'group' }`, so that nobody is offered sharing by address. Deploy
+   again, with the variables of [step 3](#3-create-the-site) set too.
+
+Keep the tenant id in the issuer. `common` and `organizations` stand for accounts of any directory, which together with
+`open` is not what you want. **Not run here** with Entra ID itself: what the site does with such a sign-in was tried with
+a stand-in for it.
 
 ## With your own reverse proxy
 
@@ -220,6 +270,23 @@ The artifacts move by themselves: start the host once with its old data folder a
 `OA_ARTIFACTS_KEY`), and wait for the line `The artifact folders on this disk are in the store.` There is no tool that
 moves a SQLite catalog to Postgres, so accounts, sharing and links do not move: a site with a new database starts empty,
 and its people publish again from their computers.
+
+## Taking the site down
+
+This deletes everything in the resource group: the site, the database, the artifacts, their backups, and the registry
+with the image. **It cannot be undone**, so have a copy of what you want to keep; people can export their artifacts from
+the page. Look first at what is in the group:
+
+```bash
+az resource list --resource-group open-artifacts --output table
+```
+
+```bash
+az group delete --name open-artifacts
+```
+
+Then delete what is not in Azure's group: the tunnel and the two DNS records at Cloudflare, and the app registration, if
+you made one (`az ad app delete --id <appId>`). **Not run here.**
 
 ## Good to know
 
