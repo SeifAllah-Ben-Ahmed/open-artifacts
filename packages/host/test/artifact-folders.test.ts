@@ -1,10 +1,11 @@
 /** Artifacts kept in an object store, with copies on this disk of the ones in use (`artifact-folders.ts`). */
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import fs, { existsSync } from 'node:fs';
 import { appendFile, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
+import { after, afterEach, before, beforeEach, describe, it, mock } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { keptFolders, localFolders, makeFolder, type KeptFolders, type KeptFoldersOptions } from '../src/node/artifact-folders.ts';
 import { openBlobStore } from '../src/node/azure-blob.ts';
@@ -627,5 +628,34 @@ describe('artifacts kept in an object store', () => {
     assert.deepEqual((await readdir(two.rootOf(ID))).sort(), names);
     for (const name of names) assert.equal(await read(two, name), await readFile(join(root, name), 'utf8'), name);
     assert.equal(blobsOf().length, new Set(Object.values(index().files).map((file) => file.sha256)).size, 'and nothing else is kept');
+  });
+});
+
+// On Windows a folder someone else has in hand can refuse even to be looked at, for a moment.
+describe('an artifact folder that refuses to be looked at', () => {
+  it('is not taken for one that is gone', async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'open-artifacts-folders-refused-'));
+    const real = fs.promises.stat as (...args: unknown[]) => Promise<unknown>;
+    const refuse = (times: number): void => {
+      let left = times;
+      mock.method(fs.promises, 'stat', async (...args: unknown[]) => {
+        if (left-- > 0) throw Object.assign(new Error('EPERM: operation not permitted, stat'), { code: 'EPERM' });
+        return real(...args);
+      });
+      syncBuiltinESMExports();
+    };
+    try {
+      const folders = localFolders(dataDir);
+      assert.equal(await folders.ready(ID), false);
+      await mkdir(folders.rootOf(ID), { recursive: true });
+      refuse(1);
+      assert.equal(await folders.ready(ID), true);
+      refuse(Infinity);
+      await assert.rejects(folders.ready(ID), { code: 'EPERM' });
+    } finally {
+      mock.restoreAll();
+      syncBuiltinESMExports();
+      await rm(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    }
   });
 });

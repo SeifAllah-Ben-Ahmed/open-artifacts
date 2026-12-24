@@ -18,6 +18,7 @@
  * - `claude-link.ts`: the links an artifact is copied from: a share's copy link, or an artifact's on claude.ai.
  * - `archive-paths.ts`: which paths of an artifact folder an export zip and a Link sync carry.
  * - `file-hashes.ts`: when a file's hash kept by its size and modification time may be used again.
+ * - `steadily.ts`: reading files that another program may hold for a moment.
  * - `shell.ts`: the Shell's chrome and host `postMessage` protocols.
  * - `tools.ts`: the agent tools' schemas.
  * - `prompt.ts`: the agent's system prompt.
@@ -74,6 +75,7 @@ export * from './claude-link.ts';
 export * from './media-types.ts';
 export * from './archive-paths.ts';
 export * from './file-hashes.ts';
+export * from './steadily.ts';
 export * from './shell.ts';
 export * from './tools.ts';
 export * from './prompt.ts';

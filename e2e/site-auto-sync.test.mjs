@@ -7,6 +7,8 @@
 //      and its history names the automatic sync; the deck follows when it is next opened; the other canvas says Behind
 //      source.
 //  (c) A copy changed in its canvas pauses it: the page says why, and Sync and replace takes the system's files.
+//  (d) A copy whose file refuses to be looked at now and then (Windows, while another program has it in hand) is synced
+//      all the same, not taken for changed or behind.
 //
 // `OA_E2E_SHOTS=<folder>` saves screenshots (names start `site-auto-sync-`).
 import assert from 'node:assert/strict';
@@ -14,6 +16,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import { request } from 'node:http';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { after, before, describe, it } from 'node:test';
 import { findChrome, launch, screenshots } from './lib/browser.mjs';
 import { freePort, zipFolder } from './lib/cloudflare.mjs';
@@ -23,6 +26,7 @@ import { browserOff, removeTmp, repoRoot, tmpDir } from './lib/target.mjs';
 
 const T = { timeout: 120000 };
 const MAIN = path.join(repoRoot, 'packages', 'host', 'src', 'node', 'main.ts');
+const REFUSED = pathToFileURL(path.join(repoRoot, 'e2e', 'lib', 'refused-looks.mjs')).href;
 const SYSTEM = path.join(repoRoot, 'e2e', 'fixtures', 'design-system');
 const CANVAS = path.join(repoRoot, 'e2e', 'fixtures', 'design');
 const DECK = path.join(repoRoot, 'test-artifacts', 'slides', 'browser-smoke');
@@ -114,8 +118,9 @@ describe('automatic sync of design systems on a site', { skip: skip() }, () => {
     ctx.app = `http://localhost:${ctx.port}`;
     const env = { ...process.env, OA_DATA_DIR: path.join(ctx.dir, 'data'), OA_PORT: String(ctx.port), OA_BIND: '127.0.0.1', OA_APP_ORIGIN: ctx.app, OA_CONTENT_ORIGIN: `http://{id}.content.localhost:${ctx.port}` };
     for (const key of ['OA_OWNER_KEY', 'OA_SIGNING_KEYS', 'OA_PLUGINS', 'OA_PLUGINS_FILE']) delete env[key];
+    env.OA_E2E_REFUSE = ctx.refuse = path.join(ctx.dir, 'refuse');
     ctx.log = '';
-    ctx.host = spawn(process.execPath, [MAIN, 'serve'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    ctx.host = spawn(process.execPath, ['--import', REFUSED, MAIN, 'serve'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
     ctx.host.stdout.on('data', chunk => (ctx.log += chunk));
     ctx.host.stderr.on('data', chunk => (ctx.log += chunk));
     ctx.stopHost = () => ctx.host.exitCode === null && ctx.host.kill('SIGKILL');
@@ -203,5 +208,20 @@ describe('automatic sync of design systems on a site', { skip: skip() }, () => {
     assert.ok(await ctx.active.waitFor(`${ON} && ${says('Up to date')} && !${says('Paused')}`, 15000), 'still paused after Sync and replace');
     assert.equal(await accentOf('active'), '#0b7a4b');
     await ctx.active.close();
+  });
+
+  it('syncs a copy whose file refuses to be looked at now and then', T, async () => {
+    const shown = await open('approved');
+    assert.ok(await shown.waitFor(`${OFF} && ${says('Behind source')}`, 10000));
+    fs.writeFileSync(ctx.refuse, 'ds/harbor/tokens.json');
+    try {
+      await shown.evaluateAll(`${TOGGLE}?.click()`);
+      assert.ok(await shown.waitFor(`${ON} && ${says('Up to date')} && !${says('Paused')}`, 15000), `turning it on did not sync:\n${ctx.log.slice(-2000)}`);
+      assert.equal(await accentOf('approved'), '#0b7a4b');
+      assert.ok(fs.readFileSync(`${ctx.refuse}.log`, 'utf8').includes(ids.approved), 'no look at the copy was refused');
+    } finally {
+      fs.rmSync(ctx.refuse, { force: true });
+    }
+    await shown.close();
   });
 });

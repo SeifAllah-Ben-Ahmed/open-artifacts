@@ -34,7 +34,7 @@
  * loopback listener `listen()` opens, behind the Bearer secret.
  */
 
-import { ARTIFACT_ID, ARTIFACT_INFO_MAX_LINKS, DATA_REFRESH_ACTION, mediaMetadata, OpenArtifactsError, PREVIEW_ACTION, SHELL_PARAMS, shellComputer, shellPath, withCardPageReady, type ShellBoot, type TypeApiArtifactInfo } from '@openartifactsai/protocol';
+import { ARTIFACT_ID, ARTIFACT_INFO_MAX_LINKS, DATA_REFRESH_ACTION, mediaMetadata, OpenArtifactsError, PREVIEW_ACTION, SHELL_PARAMS, shellComputer, shellPath, steadily, withCardPageReady, type ShellBoot, type TypeApiArtifactInfo } from '@openartifactsai/protocol';
 import { loopbackHostPort } from '@openartifactsai/protocol/local-names';
 import { MAX_TITLE_CHARS as MAX_FILM_TITLE } from '@openartifactsai/motion-core';
 import { dataPeerState, refreshDataSnapshot } from './data.ts';
@@ -1994,13 +1994,13 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
         const opens = new Map<string, string>();
         const resolveSource = systemSources(artifact.id, root, who, opens);
         if (!resolveSource) throw unsupported('Comparing an installed design system');
-        const recordOf = (): SystemRecord | undefined => readRecords(join(root, PROJECT_DIR), index).find((r) => r.namespace === namespace);
-        const settingOf = (): { record: SystemRecord; setting: AutoSyncSetting } | undefined => (mayAutoSync ? autoSynced(root, artifact.type).find(({ record }) => record.namespace === namespace) : undefined);
+        const recordOf = async (): Promise<SystemRecord | undefined> => (await steadily(() => readRecords(join(root, PROJECT_DIR), index, true))).find((r) => r.namespace === namespace);
+        const settingOf = async (): Promise<{ record: SystemRecord; setting: AutoSyncSetting } | undefined> => (mayAutoSync ? (await steadily(() => autoSynced(root, artifact.type, true))).find(({ record }) => record.namespace === namespace) : undefined);
         const by = personOf(who);
         const author = who.role === 'owner' ? 'owner' : who.name;
         if (action === 'sync') {
           await artifact.run(async () => {
-            const automatic = settingOf();
+            const automatic = await settingOf();
             let found: FoundSource | undefined;
             const results = await tellSync(artifact, by, author, () =>
               syncSystems(root, artifact.type, {
@@ -2017,7 +2017,7 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
         } else if (action === 'auto-on') {
           if (!mayAutoSync) throw unsupported('Syncing an installed design system automatically');
           await artifact.run(async () => {
-            const record = recordOf();
+            const record = await recordOf();
             const found = record ? await resolveSource(record) : null;
             const person: AutoSyncPerson | null = hosting ? (hosting.personOf?.(who) ?? null) : { kind: 'owner', id: 'owner' };
             // Only who can open the system may have it synced as themselves (on this computer, its owner).
@@ -2036,13 +2036,13 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
         const removed = diff?.removed.length ?? 0;
         const state = !diff || diff.skipped ? 'unavailable' : diff.missing ? 'missing' : changed || removed ? 'behind' : 'current';
         const open = state === 'unavailable' ? undefined : opens.get(namespace);
-        const automatic = settingOf();
+        const automatic = await settingOf();
         const body: SystemCopyStatus = { state, changed, removed, ...(open ? { open } : {}) };
         if (automatic) {
           // Why it is paused is for who can do something about it.
           const pause = edits && open ? await autoSyncSource(artifact, automatic.record, automatic.setting.by).then((source) => autoSyncPause(root, automatic.record, automatic.setting, source)).catch(() => undefined) : undefined;
           body.auto = { on: true, may: edits, ...(edits && open ? { by: automatic.setting.name } : {}), ...(pause ? { pause } : {}) };
-        } else if (mayAutoSync && edits && open && state !== 'missing' && !(await publishedElsewhere(artifact, recordOf()))) body.auto = { on: false, may: true };
+        } else if (mayAutoSync && edits && open && state !== 'missing' && !(await publishedElsewhere(artifact, await recordOf()))) body.auto = { on: false, may: true };
         return sendJson(res, 200, body);
       }
       case API.artifactInfo: {

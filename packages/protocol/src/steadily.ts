@@ -1,0 +1,25 @@
+/**
+ * Reading files another program may have in its hands for a moment. On Windows a file that is being replaced, deleted
+ * or looked through (a virus scanner, a sync app) can refuse even a question about it, and answers a little later.
+ * Such a refusal says nothing about whether the file is there, so it is never to be read as "no such file".
+ */
+
+const PASSING = new Set(['EBUSY', 'EPERM', 'EACCES']);
+/** How long to wait before each further try, ms. */
+const WAITS_MS = [20, 60, 200];
+
+/** Whether the file system refused (for now, or for good) rather than said that there is no such file. */
+export const isRefusal = (error: unknown): boolean => PASSING.has((error as { code?: string } | null)?.code ?? '');
+
+/** Runs `look`, which only reads and starts afresh each time, again when a file refused; the last refusal is thrown. */
+export async function steadily<T>(look: () => T | Promise<T>): Promise<T> {
+  for (const wait of WAITS_MS) {
+    try {
+      return await look();
+    } catch (error) {
+      if (!isRefusal(error)) throw error;
+    }
+    await new Promise((done) => setTimeout(done, wait));
+  }
+  return look();
+}

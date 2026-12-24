@@ -28,7 +28,7 @@ import { createReadStream } from 'node:fs';
 import { lstat, mkdir, readdir, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { ARTIFACT_ID, keptHashHolds, type KeptFileHash } from '@openartifactsai/protocol';
+import { ARTIFACT_ID, isRefusal, keptHashHolds, steadily, type KeptFileHash } from '@openartifactsai/protocol';
 import { httpError } from '../core/http.ts';
 import type { SiteLease } from './lease.ts';
 import { eachOf, type ObjectStore } from './object-store.ts';
@@ -62,10 +62,12 @@ function rootIn(dataDir: string, id: string): string {
   return join(dataDir, 'artifacts', id);
 }
 
-async function isDirectory(path: string): Promise<boolean> {
+/** Whether a folder is there. Throws when the disk refuses to say: an artifact would pass for gone. */
+export async function isDirectory(path: string): Promise<boolean> {
   try {
-    return (await stat(path)).isDirectory();
-  } catch {
+    return (await steadily(() => stat(path))).isDirectory();
+  } catch (error) {
+    if (isRefusal(error)) throw error;
     return false;
   }
 }

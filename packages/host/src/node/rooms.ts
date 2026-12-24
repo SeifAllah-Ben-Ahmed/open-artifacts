@@ -27,7 +27,6 @@
  */
 
 import { randomBytes } from 'node:crypto';
-import { stat } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -48,7 +47,7 @@ import { siteMakesMedia } from '../core/app/site-media.ts';
 import { artifactRef } from '../core/plugins/registry.ts';
 import type { SiteTitles } from '../core/titles.ts';
 import { createFrameEngine, PAGE_TYPE, pageTitleOf, type FrameEngine, type PageNetwork, type SiteFrameTypes } from './frames.ts';
-import { localFolders, type ArtifactFolders } from './artifact-folders.ts';
+import { isDirectory, localFolders, type ArtifactFolders } from './artifact-folders.ts';
 import type { NodeSiteTypes } from './site-types.ts';
 
 /** Whether a user's agent is connected over Link right now. The Link layer implements it; the default says never. */
@@ -210,13 +209,6 @@ export async function createRooms(options: RoomsOptions): Promise<HostRooms> {
    */
   const actionSaved = (id: string): Promise<void> => Promise.race([folders.saved(id), sleep(ACTION_SAVED_MS, undefined, { ref: false })]).catch(() => undefined);
   const { rootOf } = folders;
-  const isDirectory = async (path: string): Promise<boolean> => {
-    try {
-      return (await stat(path)).isDirectory();
-    } catch {
-      return false;
-    }
-  };
 
   /** Owner display names per artifact: `hosting.ownerName` is synchronous, so they are read ahead of each use. */
   const ownerNames = new Map<string, { user: string; name: string; at: number }>();

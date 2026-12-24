@@ -95,6 +95,8 @@ describe('rooms', () => {
   const events = new HostEvents();
   const heard: { [N in keyof HostEventMap]?: HostEventMap[N][] } = {};
   const online = new Set<string>();
+  /** What the rooms logged, for a failure to show. */
+  const logged: string[] = [];
   let ada: UserRecord, bob: UserRecord, eve: UserRecord, cam: UserRecord, adm: UserRecord;
   /** Ada's whiteboard (link access), Bob's design, Ada's public whiteboard. */
   let board: ArtifactRow, design: ArtifactRow, open: ArtifactRow;
@@ -182,7 +184,7 @@ describe('rooms', () => {
 
     events.on('outbox', (payload) => (heard.outbox ??= []).push(payload));
     events.on('artifact-touched', (payload) => (heard['artifact-touched'] ??= []).push(payload));
-    rooms = await createRooms({ config, catalog, dataDir: join(dir, 'data'), assetsDir: assets, events, linkPresence: { online: (id) => online.has(id) }, systemSettleMs: 50 });
+    rooms = await createRooms({ config, catalog, dataDir: join(dir, 'data'), assetsDir: assets, events, linkPresence: { online: (id) => online.has(id) }, systemSettleMs: 50, log: (line) => void logged.push(line) });
     route = dispatchByHost({ rooms, app: (_req, res) => res.writeHead(404).end('app') });
 
     board = await catalog.createArtifact({ type: 'whiteboard', title: 'Retro', ownerUser: ada.id, generalAccess: 'link' });
@@ -743,6 +745,20 @@ describe('rooms', () => {
       assert.fail(`never: ${what}`);
     };
     const quiet = (): Promise<void> => new Promise((done) => setTimeout(done, 300));
+    /** What a failure here needs to be explained: the answer, a second one, both sides' files, the setting and the log. */
+    const logsBefore = logged.length;
+    const told = async (path: string, answer: Answer): Promise<string> => {
+      const read = (file: string): Promise<string> => readFile(file, 'utf8').catch((error: Error) => error.message);
+      return JSON.stringify({
+        status: answer.status,
+        body: answer.body,
+        copy: await read(join(content, 'ds', 'brand', 'tokens.json')),
+        system: await read(tokens),
+        setting: await read(join(rooms.rootOf(canvas.id), '_agent', 'design-systems.json')),
+        askedAgain: (await ask(path, 'status')).body,
+        log: logged.slice(logsBefore),
+      }, null, 2);
+    };
 
     // An editor who cannot open the system is not offered it; one who can turns it on.
     const eves = await pathFor(canvas, userOf(eve), 'editor');
@@ -784,7 +800,8 @@ describe('rooms', () => {
     assert.equal(await copy(), '{"color":"newer"}');
     // Turned off and on by Bob, it goes on with his.
     assert.equal((await ask(bobs, 'auto-off')).status, 200);
-    assert.equal(json(await ask(bobs, 'auto-on')).state, 'current');
+    const again = await ask(bobs, 'auto-on');
+    if (json(again).state !== 'current') assert.fail(`turned on by Bob, and not current: ${await told(bobs, again)}`);
     assert.equal(await copy(), '{"color":"secret"}');
     ws.socket?.destroy();
   });

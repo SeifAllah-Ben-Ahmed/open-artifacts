@@ -5,14 +5,17 @@
  */
 
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import fs, { existsSync } from 'node:fs';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join } from 'node:path';
-import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
+import { after, afterEach, before, beforeEach, describe, it, mock } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import type { SystemCopyStatus } from '@openartifactsai/runtime/capabilities';
 import { API } from '@openartifactsai/runtime/http-api';
+import { readAutoSync, turnOnAutoSync, writeAutoSync, type AutoSyncSetting } from '../src/auto-sync.ts';
+import { compareSystem, folderFiles, readRecords, type FoundSource } from '../src/ds-sync.ts';
 import { createTypeServer, TYPES, type TypeApiLike, type TypeServer } from '../src/index.ts';
 
 const SYSTEM_URL = 'open-artifacts://artifact/art_system000001';
@@ -325,5 +328,99 @@ describe('automatic sync of an installed design system', () => {
       }
     }
     assert.equal(existsSync(join(canvas.root, SETTINGS)), false);
+  });
+});
+
+/**
+ * On Windows a file someone else has in hand can refuse even to be looked at, for a moment. Read as "not there", it made
+ * a copy pass for changed by hand (paused), missing, or behind right after it was synced.
+ */
+describe('automatic sync when a file refuses to be read', () => {
+  const by = { kind: 'owner', id: 'owner' };
+  let dir: string;
+  let project: string;
+  let found: FoundSource;
+
+  /** The `nth` call that looks at or reads a file of the copy or the system is refused, and `times - 1` after it. */
+  function refuse(nth: number, times = 1, of: (path: string) => boolean = (path) => path.includes(join('ds', 'acme')) || path.startsWith(join(dir, 'system'))): { calls: number } {
+    const seen = { calls: 0 };
+    for (const name of ['lstatSync', 'statSync', 'readFileSync', 'readdirSync'] as const) {
+      const real = fs[name] as (...args: unknown[]) => unknown;
+      mock.method(fs, name, (...args: unknown[]) => {
+        if (of(String(args[0])) && ++seen.calls >= nth && seen.calls < nth + times) throw Object.assign(new Error(`EPERM: operation not permitted, ${name}`), { code: 'EPERM' });
+        return real(...args);
+      });
+    }
+    syncBuiltinESMExports();
+    return seen;
+  }
+  const restore = (): void => {
+    mock.restoreAll();
+    syncBuiltinESMExports();
+  };
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'open-artifacts-auto-sync-refused-'));
+    project = join(dir, 'canvas', 'project');
+    await writeFiles(join(dir, 'system', 'project'), { 'tokens.json': '{"color":"new"}', 'styles.css': '.a{}' });
+    found = { label: SYSTEM_URL, url: SYSTEM_URL, files: folderFiles(join(dir, 'system', 'project')) };
+  });
+  afterEach(async () => {
+    restore();
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  });
+
+  const installed = async (): Promise<void> => {
+    await rm(join(dir, 'canvas'), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await writeFiles(project, {
+      'canvas.json': JSON.stringify({ designSystems: [{ title: 'Acme', namespace: 'acme', artifact: SYSTEM_URL, copiedAt: '2026-01-01T00:00:00Z' }] }),
+      'ds/acme/tokens.json': '{"color":"old"}',
+      'ds/acme/styles.css': '.a{}',
+    });
+  };
+  const turnOn = () => turnOnAutoSync(join(dir, 'canvas'), 'design', readRecords(project, 'canvas.json')[0]!, by, 'Ada', found, async () => true);
+
+  it('syncs all the same, whichever look is refused once', async () => {
+    await installed();
+    const all = refuse(Infinity);
+    await turnOn();
+    restore();
+    assert.ok(all.calls > 20, `${all.calls} looks`);
+    const setting = readAutoSync(join(dir, 'canvas'));
+    for (let nth = 1; nth <= all.calls; nth++) {
+      await installed();
+      const seen = refuse(nth);
+      const results = await turnOn();
+      restore();
+      assert.ok(seen.calls >= nth);
+      assert.deepEqual(results?.map((r) => [r.copied, r.missing, r.removed]), [[['tokens.json'], undefined, []]], `look ${nth}`);
+      assert.equal(await readFile(join(project, 'ds', 'acme', 'tokens.json'), 'utf8'), '{"color":"new"}', `look ${nth}`);
+      assert.deepEqual(readAutoSync(join(dir, 'canvas')), setting, `look ${nth}`);
+    }
+  });
+
+  it('says that the files could not be read when they go on refusing, not that the copy differs', async () => {
+    await installed();
+    const record = readRecords(project, 'canvas.json')[0]!;
+    refuse(1, Infinity);
+    await assert.rejects(compareSystem(project, record, async () => found), { code: 'EPERM' });
+    restore();
+    assert.deepEqual((await compareSystem(project, record, async () => found)).changed, ['tokens.json']);
+  });
+
+  it('keeps the other systems\u2019 settings when the file they are in is refused', async () => {
+    await installed();
+    const root = join(dir, 'canvas');
+    const setting = (source: string): AutoSyncSetting => ({ source, by, name: 'Ada', files: {} });
+    await writeAutoSync(root, 'other', setting('art_system000002'));
+    const isSettings = (path: string): boolean => path.endsWith(SETTINGS);
+    refuse(1, 1, isSettings);
+    await writeAutoSync(root, 'acme', setting('art_system000001'));
+    restore();
+    assert.deepEqual([...readAutoSync(root).keys()].sort(), ['acme', 'other']);
+    refuse(1, Infinity, isSettings);
+    await assert.rejects(writeAutoSync(root, 'acme', null), { code: 'EPERM' });
+    restore();
+    assert.deepEqual([...readAutoSync(root).keys()].sort(), ['acme', 'other']);
   });
 });

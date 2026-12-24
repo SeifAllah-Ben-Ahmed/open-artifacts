@@ -21,7 +21,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { lstatSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
-import { artifactIdOf, artifactUrl } from '@openartifactsai/protocol';
+import { artifactIdOf, artifactUrl, isRefusal, steadily } from '@openartifactsai/protocol';
 import type { CheckFinding, TypeName } from './types.ts';
 
 const FOLDER = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
@@ -88,12 +88,13 @@ export interface SyncResult extends SystemDiff {
   copied: string[];
 }
 
-/** The index's `designSystems` entries that name a usable folder. */
-export function readRecords(project: string, indexFile: string): SystemRecord[] {
+/** The index's `designSystems` entries that name a usable folder. `strict` throws when the index refuses to be read (see `steadily`). */
+export function readRecords(project: string, indexFile: string, strict = false): SystemRecord[] {
   let index: unknown;
   try {
     index = JSON.parse(readFileSync(join(project, indexFile), 'utf8'));
-  } catch {
+  } catch (error) {
+    if (strict && isRefusal(error)) throw error;
     return [];
   }
   const list = (index as { designSystems?: unknown } | null)?.designSystems;
@@ -117,11 +118,24 @@ export function recordArtifactId(artifact: string): string | null {
   return /^[a-z][a-z0-9+.-]*:\/\//i.test(artifact.trim()) ? artifactIdOf(artifact) : null;
 }
 
-/** A real file or folder, not a link: nothing outside the two folders is read or written. */
+/**
+ * A real file or folder, not a link: nothing outside the two folders is read or written. Throws when the file system
+ * refuses to say (see `steadily`): taken for "not there", a copy would pass for changed, missing or out of date.
+ */
 function plain(path: string, want: 'file' | 'dir'): boolean {
   try {
     const info = lstatSync(path);
     return !info.isSymbolicLink() && (want === 'file' ? info.isFile() : info.isDirectory());
+  } catch (error) {
+    if (isRefusal(error)) throw error;
+    return false;
+  }
+}
+
+/** {@link plain} for a folder that is only a guess: one that cannot be looked at is not the one. */
+function guessed(path: string, want: 'file' | 'dir'): boolean {
+  try {
+    return plain(path, want);
   } catch {
     return false;
   }
@@ -218,14 +232,14 @@ function sourceProject(artifact: string, root: string, from: string | undefined)
   const candidates = isAbsolute(given) ? [given] : [resolve(given), resolve(root, given), resolve(root, '..', given)];
   for (const candidate of candidates) {
     const project = projectOf(candidate);
-    if (plain(join(project, SYSTEM_INDEX), 'file') || (from !== undefined && plain(project, 'dir'))) return { project };
+    if (guessed(join(project, SYSTEM_INDEX), 'file') || (from !== undefined && guessed(project, 'dir'))) return { project };
   }
   if (!from && !isAbsolute(given)) {
     let dir = resolve(root, '..');
     for (let up = dirname(dir); up !== dir; up = dirname(dir)) {
       dir = up;
       const project = projectOf(resolve(dir, given));
-      if (plain(join(project, SYSTEM_INDEX), 'file')) return { project };
+      if (guessed(join(project, SYSTEM_INDEX), 'file')) return { project };
     }
   }
   return { reason: `its source folder ${given} was not found${from ? '' : ` (tried from ${process.cwd()} and the folders above the artifact); pass --from <system folder>`}` };
@@ -241,11 +255,15 @@ export function folderSource(root: string, from?: string): ResolveSource {
 
 /** One system: which of the copy's files differ from the source's. */
 export async function compareSystem(project: string, record: SystemRecord, resolveSource: ResolveSource): Promise<SystemDiff & { found?: FoundSource }> {
-  const diff: SystemDiff = { namespace: record.namespace, title: record.title, changed: [], removed: [], ...(record.copiedAt ? { copiedAt: record.copiedAt } : {}) };
   const found = await resolveSource(record);
-  if (!found || 'reason' in found) return { ...diff, skipped: found?.reason ?? 'its source was not found' };
-  diff.source = found.label;
-  if (found.url) diff.url = found.url;
+  if (!found || 'reason' in found) return { ...diffOf(record), skipped: found?.reason ?? 'its source was not found' };
+  return steadily(() => compareWith(project, record, found));
+}
+
+const diffOf = (record: SystemRecord): SystemDiff => ({ namespace: record.namespace, title: record.title, changed: [], removed: [], ...(record.copiedAt ? { copiedAt: record.copiedAt } : {}) });
+
+async function compareWith(project: string, record: SystemRecord, found: FoundSource): Promise<SystemDiff & { found: FoundSource }> {
+  const diff: SystemDiff = { ...diffOf(record), source: found.label, ...(found.url ? { url: found.url } : {}) };
   const copy = join(project, 'ds', record.namespace);
   if (!plain(project, 'dir') || !plain(join(project, 'ds'), 'dir') || !plain(copy, 'dir')) return { ...diff, missing: true, found };
   const mine = walk(copy).filter((rel) => plain(join(copy, rel), 'file'));
@@ -265,7 +283,7 @@ export async function compareSystem(project: string, record: SystemRecord, resol
 
 /** Every record, or the one of `namespace`. */
 export async function compareSystems(project: string, indexFile: string, resolveSource: ResolveSource, namespace?: string): Promise<Array<SystemDiff & { found?: FoundSource }>> {
-  const records = readRecords(project, indexFile);
+  const records = await steadily(() => readRecords(project, indexFile, true));
   if (namespace !== undefined) {
     const one = records.filter((r) => r.namespace === namespace);
     if (one.length === 0) {
@@ -347,15 +365,15 @@ export async function syncSystems(root: string, type: TypeName, opts: SyncOption
   const stamped = new Set<string>();
   const rename = new Map<string, string>();
   const now = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
-  const records = new Map(readRecords(project, indexFile).map((r) => [r.namespace, r]));
+  const records = new Map((await steadily(() => readRecords(project, indexFile, true))).map((r) => [r.namespace, r]));
   for (const { found, ...diff } of diffs) {
     const result: SyncResult = { ...diff, copied: [] };
     if (!opts.check && found && !diff.missing) {
       for (const rel of diff.changed) {
-        const bytes = await found.files.read(rel);
+        const bytes = await steadily(() => found.files.read(rel));
         if (!bytes) continue;
         const target = join(project, 'ds', diff.namespace, ...rel.split('/'));
-        if (opts.onlyOver && (!Object.hasOwn(opts.onlyOver, rel) || sha256(readFileSync(target)) !== opts.onlyOver[rel])) continue;
+        if (opts.onlyOver && (!Object.hasOwn(opts.onlyOver, rel) || (await steadily(() => sha256(readFileSync(target)))) !== opts.onlyOver[rel])) continue;
         const temp = `${target}.${randomUUID()}.tmp`;
         writeFileSync(temp, bytes, { flag: 'wx' });
         renameSync(temp, target);

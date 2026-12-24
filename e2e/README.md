@@ -1764,6 +1764,7 @@ suite becomes a source and the first dialog has none.
 - One design system with a copy in two design canvases and a deck, on the Node host. The Theme tab's "Automatically sync updates" is off; turned on in one canvas and in the deck it syncs that copy, and the other canvas keeps its own.
 - The system changes: the canvas with a page open follows without a reload (its history names the automatic sync), the deck follows when it is next opened, and the other canvas says "Behind source".
 - A copy changed in its canvas pauses it, the page says why, and "Sync and replace" takes the system's files.
+- A copy whose file refuses to be looked at every other time (`lib/refused-looks.mjs`, as Windows does while another program has the file in hand) is synced when it is turned on: not "Paused", not "Behind source".
 
 **A page that embeds other artifacts on a site** (`host-page-embed.test.mjs`, Chrome only)
 

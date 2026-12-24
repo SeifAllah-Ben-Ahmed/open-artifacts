@@ -20,6 +20,7 @@
 
 import { readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
+import { isRefusal, steadily } from '@openartifactsai/protocol';
 import { WorkspaceDirectory } from '@openartifactsai/protocol/workspace-files';
 import { SYSTEM_RECORD_INDEX, copyHashes, readRecords, recordArtifactId, syncSystems, type FoundSource, type SourceFiles, type SyncResult, type SystemRecord } from './ds-sync.ts';
 import { writeAtomic } from './store.ts';
@@ -61,13 +62,14 @@ export type AutoSyncSource = { found: FoundSource } | { pause: AutoSyncPause };
 /** What tells one system from another in a record. */
 export const sourceKey = (record: SystemRecord): string => recordArtifactId(record.artifact) ?? record.artifact;
 
-/** The settings that are on, by namespace. */
-export function readAutoSync(root: string): Map<string, AutoSyncSetting> {
+/** The settings that are on, by namespace. `strict` throws when the file refuses to be read, for who writes it again. */
+export function readAutoSync(root: string, strict = false): Map<string, AutoSyncSetting> {
   const out = new Map<string, AutoSyncSetting>();
   let kept: unknown;
   try {
     kept = JSON.parse(readFileSync(new WorkspaceDirectory(root).resolve(SETTINGS_FILE), 'utf8'));
-  } catch {
+  } catch (error) {
+    if (strict && isRefusal(error)) throw error;
     return out;
   }
   const systems = (kept as { autoSync?: unknown } | null)?.autoSync;
@@ -82,20 +84,20 @@ export function readAutoSync(root: string): Map<string, AutoSyncSetting> {
 
 /** Turns one system's setting on (or writes what changed in it), or off with `null`. */
 export async function writeAutoSync(root: string, namespace: string, setting: AutoSyncSetting | null): Promise<void> {
-  const all = readAutoSync(root);
+  const all = await steadily(() => readAutoSync(root, true));
   if (setting) all.set(namespace, setting);
   else if (!all.delete(namespace)) return;
   await writeAtomic(new WorkspaceDirectory(root).resolve(SETTINGS_FILE, false), `${JSON.stringify({ v: 1, autoSync: Object.fromEntries(all) }, null, 2)}\n`);
 }
 
-/** The installed systems with automatic sync on: a setting made for another system under the same folder does not count. */
-export function autoSynced(root: string, type: TypeName): Array<{ record: SystemRecord; setting: AutoSyncSetting }> {
+/** The installed systems with automatic sync on: a setting made for another system under the same folder does not count. `strict`: as in {@link readAutoSync}. */
+export function autoSynced(root: string, type: TypeName, strict = false): Array<{ record: SystemRecord; setting: AutoSyncSetting }> {
   const indexFile = SYSTEM_RECORD_INDEX[type];
   if (!indexFile) return [];
-  const settings = readAutoSync(root);
+  const settings = readAutoSync(root, strict);
   if (settings.size === 0) return [];
   const out = new Map<string, { record: SystemRecord; setting: AutoSyncSetting }>();
-  for (const record of readRecords(join(root, 'project'), indexFile)) {
+  for (const record of readRecords(join(root, 'project'), indexFile, strict)) {
     const setting = settings.get(record.namespace);
     if (setting && setting.source === sourceKey(record)) out.set(record.namespace, { record, setting });
   }
@@ -126,7 +128,11 @@ interface AutoPlan {
 }
 
 /** What an automatic sync would do to the copy, given how the last one left it. */
-async function plan(root: string, namespace: string, found: FoundSource, left: Readonly<Record<string, string>>): Promise<AutoPlan> {
+function plan(root: string, namespace: string, found: FoundSource, left: Readonly<Record<string, string>>): Promise<AutoPlan> {
+  return steadily(() => planNow(root, namespace, found, left));
+}
+
+async function planNow(root: string, namespace: string, found: FoundSource, left: Readonly<Record<string, string>>): Promise<AutoPlan> {
   const project = join(root, 'project');
   const mine = copyHashes(project, namespace);
   const theirs = await found.files.hashes([...mine.keys()]);
@@ -165,7 +171,7 @@ export async function autoSyncPause(root: string, record: SystemRecord, setting:
 async function readNow(files: SourceFiles, paths: Iterable<string>): Promise<SourceFiles> {
   const read = new Map<string, Uint8Array>();
   for (const path of paths) {
-    const bytes = await files.read(path);
+    const bytes = await steadily(() => files.read(path));
     if (bytes) read.set(path, bytes);
   }
   return { hashes: (wanted) => files.hashes(wanted), read: async (path) => read.get(path) ?? null };
@@ -199,9 +205,9 @@ export async function runAutoSync(root: string, type: TypeName, record: SystemRe
 export async function keepAutoSync(root: string, type: TypeName, namespace: string, setting: AutoSyncSetting, found: FoundSource, results: readonly SyncResult[]): Promise<void> {
   const project = join(root, 'project');
   const copied = new Set(results.flatMap((r) => (r.namespace === namespace ? r.copied : [])));
-  const record = readRecords(project, SYSTEM_RECORD_INDEX[type]!).find((r) => r.namespace === namespace);
-  const mine = copyHashes(project, namespace);
-  const theirs = await found.files.hashes([...mine.keys()]);
+  const record = (await steadily(() => readRecords(project, SYSTEM_RECORD_INDEX[type]!, true))).find((r) => r.namespace === namespace);
+  const mine = await steadily(() => copyHashes(project, namespace));
+  const theirs = await steadily(() => found.files.hashes([...mine.keys()]));
   // A file copied just now may differ from the system's again already. One not copied although it differs was changed
   // by someone while this ran: what is kept of it is what was there before.
   const files: Record<string, string> = {};
