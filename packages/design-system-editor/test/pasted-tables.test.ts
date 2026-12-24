@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { readsInOrder, rowLine, tableGrid, type CopiedCell } from '../src/lib/pasted-tables.ts';
+import { readsInOrder, rowLine, tableGrid, type CopiedCell } from '../src/markdown/pasted-tables.ts';
 
 const cells = (...words: string[]): CopiedCell[] => words.map((each) => ({ words: each }));
 

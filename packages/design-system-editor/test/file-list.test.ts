@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { firstFileBeside } from '../src/lib/file-list.ts';
+import { firstFileBeside } from '../src/files/file-list.ts';
 
 describe('the file shown for a path that is no file', () => {
   const paths = ['README.md', 'assets/Marks/tide.svg', 'assets/Marks/README.md', 'assets/Marks/old/a.svg', 'assets/Badges/daylight.svg'];

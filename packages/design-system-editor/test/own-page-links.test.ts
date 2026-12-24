@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { chooseLink, linkName, linkedPage, pageLinkScript, pageMayOpen, watchLinks, type LinkWindow, type PageLinkMessage } from '../src/lib/own-page-links.ts';
+import { chooseLink, linkName, linkedPage, pageLinkScript, pageMayOpen, watchLinks, type LinkWindow, type PageLinkMessage } from '../src/own-pages/own-page-links.ts';
 
 const root = 'http://127.0.0.1:4000/a/project/';
 const page = `${root}guides/voice.html`;

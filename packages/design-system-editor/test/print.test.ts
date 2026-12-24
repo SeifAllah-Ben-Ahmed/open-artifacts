@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { usePrint, watchPrinting, withPicture } from '../src/services/print.ts';
+import { usePrint, watchPrinting, withPicture } from '../src/preview/print.ts';
 
 const MIB = 1024 * 1024;
 

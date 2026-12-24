@@ -1,5 +1,5 @@
 import { uiFormat, uiText } from './locale.ts';
-import type { SystemAnchor } from '../lib/comment-anchors.ts';
+import type { SystemAnchor } from '../comments/comment-anchors.ts';
 
 /** Only system-owned words are translated. Keep custom families and item names intact. */
 export function itemLabel(anchor: SystemAnchor): string {

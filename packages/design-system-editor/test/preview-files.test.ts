@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { missingPreviewFiles } from '../src/lib/preview-files.ts';
+import { missingPreviewFiles } from '../src/preview/preview-files.ts';
 
 describe('what a component preview needs', () => {
   const card = 'components/Panel/preview.html';

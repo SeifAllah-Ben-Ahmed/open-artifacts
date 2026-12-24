@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { droppedBrandFiles, type BrandDrop, type DropEntry, type DropHandle } from '../src/lib/drop-files.ts';
+import { droppedBrandFiles, type BrandDrop, type DropEntry, type DropHandle } from '../src/files/drop-files.ts';
 
 /** A dropped folder: names to file text, or to a folder of the same shape. */
 interface Tree { [name: string]: string | Tree }

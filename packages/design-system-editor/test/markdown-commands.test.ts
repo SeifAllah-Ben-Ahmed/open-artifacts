@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { LaterStep, blockShortcut, deleteCommand, formatsAfterInput, styleMenuOffset } from '../src/lib/paragraph-style.ts';
-import { CommandHistory } from '../src/lib/command-history.ts';
-import { plainPaste } from '../src/lib/markdown-clipboard.ts';
+import { LaterStep, blockShortcut, deleteCommand, formatsAfterInput, styleMenuOffset } from '../src/markdown/paragraph-style.ts';
+import { CommandHistory } from '../src/history/command-history.ts';
+import { plainPaste } from '../src/markdown/markdown-clipboard.ts';
 
 describe('Markdown commands', () => {
   it('keeps a bounded series of link changes, ends redo on a fresh edit and drops stale selections', () => {

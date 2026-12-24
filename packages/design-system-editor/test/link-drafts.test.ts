@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { LINK_KEPT, LINK_NOT_SAVED, LinkDrafts, linkDraftKey } from '../src/lib/link-drafts.ts';
+import { LINK_KEPT, LINK_NOT_SAVED, LinkDrafts, linkDraftKey } from '../src/markdown/link-drafts.ts';
 
 describe('unsaved link addresses', () => {
   it('finds the same words whatever the spacing and marks around them', () => {

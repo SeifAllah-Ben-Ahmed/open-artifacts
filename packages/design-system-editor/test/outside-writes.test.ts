@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { caretPoint, caretSpot, type TextTree } from '../src/lib/markdown-dom.ts';
-import { OutsideWrites, keptBlock, sourceBlocks } from '../src/lib/outside-writes.ts';
+import { caretPoint, caretSpot, type TextTree } from '../src/markdown/markdown-dom.ts';
+import { OutsideWrites, keptBlock, sourceBlocks } from '../src/markdown/outside-writes.ts';
 
 const START = '# Title\n\nFirst paragraph.\n\nSecond paragraph.\n';
 

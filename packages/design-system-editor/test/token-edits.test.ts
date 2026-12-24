@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { normalizeTokens, setThemedValue } from '@openartifactsai/design-system-core';
-import { checkTokenChanges, planTokenChanges, referenceFile } from '../src/lib/token-edits.ts';
+import { checkTokenChanges, planTokenChanges, referenceFile } from '../src/tokens/token-edits.ts';
 
 const book = {
   color: {

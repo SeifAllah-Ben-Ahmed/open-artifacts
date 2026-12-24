@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { saveFailureNotice } from '../src/lib/save-failure.ts';
+import { saveFailureNotice } from '../src/files/save-failure.ts';
 
 const failure = (code: string, message = 'nope'): Error => Object.assign(new Error(message), { code });
 

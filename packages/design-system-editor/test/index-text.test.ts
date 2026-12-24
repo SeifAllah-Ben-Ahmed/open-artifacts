@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { indexText } from '../src/lib/index-text.ts';
+import { indexText } from '../src/sync/index-text.ts';
 
 describe('index text', () => {
   it('writes replacement characters escaped and reads back the same', () => {

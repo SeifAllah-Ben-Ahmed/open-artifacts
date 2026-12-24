@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { findDestinations, passages, type Destination } from '../src/lib/search.ts';
+import { findDestinations, passages, type Destination } from '../src/navigation/search.ts';
 
 function item(label: string, section: Destination['section'] = 'overview'): Destination {
   return { section, label, detail: section, anchor: label, focus: { kind: 'section', name: label } };

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { holderOf, itemTarget, overlapShare, pageOfSpace, sameSystemSpace, spaceOfPage } from '../src/lib/annotate-space.ts';
-import { anchorLabel, parseAnchor, serializeAnchor } from '../src/lib/comment-anchors.ts';
+import { holderOf, itemTarget, overlapShare, pageOfSpace, sameSystemSpace, spaceOfPage } from '../src/comments/annotate-space.ts';
+import { anchorLabel, parseAnchor, serializeAnchor } from '../src/comments/comment-anchors.ts';
 
 describe('the spaces of comment marks', () => {
   it('names the page and, in Files, the file open there', () => {

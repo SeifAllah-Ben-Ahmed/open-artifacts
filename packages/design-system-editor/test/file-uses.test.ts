@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import type { ListedFile } from '../src/state/files.ts';
-import { deletionUses, fileSection, heldDuringSetup, setupRemoval, type ListedSection } from '../src/lib/file-uses.ts';
+import type { ListedFile } from '../src/sync/files.ts';
+import { deletionUses, fileSection, heldDuringSetup, setupRemoval, type ListedSection } from '../src/files/file-uses.ts';
 
 const listed: ListedSection[] = [
   { id: 'overview', label: 'Overview' },

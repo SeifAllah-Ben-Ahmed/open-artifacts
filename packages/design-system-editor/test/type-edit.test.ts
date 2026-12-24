@@ -15,7 +15,7 @@ import {
   removeTypeStyle,
   setFamilyStack,
   updateTypeGroup,
-} from '../src/lib/type-edit.ts';
+} from '../src/typography/type-edit.ts';
 
 const raw = () => ({
   type: {
@@ -117,7 +117,7 @@ describe('hosted families', () => {
 
 describe('ensureFamily', () => {
   it('reuses a key whose stack starts with the family, else adds one', async () => {
-    const { ensureFamily } = await import('../src/lib/type-edit.ts');
+    const { ensureFamily } = await import('../src/typography/type-edit.ts');
     assert.equal(ensureFamily(raw(), 'brand', 'Brand, sans-serif').key, 'sans');
     const added = ensureFamily(raw(), 'Playfair Display', '"Playfair Display", serif');
     assert.equal(added.key, 'playfair-display');

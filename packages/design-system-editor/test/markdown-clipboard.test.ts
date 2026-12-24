@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { breaksLine, raised, raisedNumber } from '../src/lib/markdown-clipboard.ts';
-import { itemNumbers, wholeNumber } from '../src/lib/markdown-dom.ts';
+import { breaksLine, raised, raisedNumber } from '../src/markdown/markdown-clipboard.ts';
+import { itemNumbers, wholeNumber } from '../src/markdown/markdown-dom.ts';
 
 describe('pasted raised numbers', () => {
   it('writes digits and signs raised', () => {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { activityTargets, groupTargets } from '../src/lib/activity.ts';
-import { serializeAnchor } from '../src/lib/comment-anchors.ts';
+import { activityTargets, groupTargets } from '../src/agent/activity-targets.ts';
+import { serializeAnchor } from '../src/comments/comment-anchors.ts';
 
 it('locates changes by family and row, ignoring generated copies', () => {
   const scale = (value: string) => JSON.stringify({ spacing: { tokens: [{ name: 'gap', value }] } });

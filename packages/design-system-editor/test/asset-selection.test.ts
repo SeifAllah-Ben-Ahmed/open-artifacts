@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { NO_SELECTION, adjacentTile, extendSelection, nextSurvivor, clickSelection, draggedTiles, edgePull, moveTiles, pruneSelection } from '../src/lib/asset-selection.ts';
+import { NO_SELECTION, adjacentTile, extendSelection, nextSurvivor, clickSelection, draggedTiles, edgePull, moveTiles, pruneSelection } from '../src/assets/asset-selection.ts';
 
 const ORDER = ['a', 'b', 'c', 'd', 'e'];
 const plain = { shiftKey: false, metaKey: false, ctrlKey: false, altKey: false };

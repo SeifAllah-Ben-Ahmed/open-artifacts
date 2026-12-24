@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import { assetKey, type AssetGroup, type AssetItem } from '@openartifactsai/design-system-core';
-import { planSelectionMove } from '../src/lib/asset-move.ts';
+import { planSelectionMove } from '../src/assets/asset-move.ts';
 
 const record = { name: 'one.png', blob: '17'.repeat(16), size: 210, type: 'image/png' };
 const a = { name: record.name, group: 'A', blob: record.blob };

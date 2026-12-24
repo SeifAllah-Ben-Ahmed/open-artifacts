@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { extensionOf, renamedFileName } from '../src/lib/file-name.ts';
+import { extensionOf, renamedFileName } from '../src/files/file-name.ts';
 
 describe('renamedFileName', () => {
   it('keeps the file’s extension when the typed name has none', () => {

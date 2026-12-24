@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { followReducedMotion, PREVIEW_REDUCED_MOTION_CSS, PREVIEW_STILL_DRAWINGS } from '../src/lib/preview-motion.ts';
+import { followReducedMotion, PREVIEW_REDUCED_MOTION_CSS, PREVIEW_STILL_DRAWINGS } from '../src/preview/preview-motion.ts';
 
 describe('the preview script for reduced motion', () => {
   it('can observe a preview in the interval before a replacement document element exists', () => {

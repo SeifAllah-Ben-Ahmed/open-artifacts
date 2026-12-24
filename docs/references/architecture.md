@@ -48,7 +48,7 @@ across modules must be accessible to the declaration emitter, even inside a libr
 | --- | --- |
 | Slides | `packages/slides-core`, `packages/slides-editor` |
 | Design | `packages/design-core`, `packages/design-editor`, `packages/dc` (`.dc.html` format & `support.js` runtime) |
-| Design System | `packages/design-system-core`, `packages/design-system-editor` |
+| Design System | `packages/design-system-core`, `packages/design-system-editor` (a folder of `src/` holds one feature, its view, state and rules together; `test/layers.test.ts` keeps the rules free of React, the stores and the host) |
 | Whiteboard | `packages/whiteboard-core`, `packages/whiteboard-editor` |
 | Sheets | `packages/sheets-core`, `packages/sheets-editor` |
 | Data | `packages/data-core`, `packages/data-editor` |

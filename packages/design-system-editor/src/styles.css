@@ -106,14 +106,14 @@ body {
 
 /*
  * Comment mode: the comment cursor over the system's pages, and the item
- * under the pointer (the innermost `data-comment-item`, views/common.tsx)
+ * under the pointer (the innermost `data-comment-item`, sections/common.tsx)
  * outlined, as on every other editor's surface.
  */
 main[data-commenting],
 main[data-commenting] * {
   cursor: var(--annotate-cursor, var(--comment-cursor)) !important;
 }
-/* With a drawing tool in hand (services/annotate.ts), presses draw: no item is outlined. */
+/* With a drawing tool in hand (comments/annotate.ts), presses draw: no item is outlined. */
 main[data-commenting][data-annotate-drawing] * {
   cursor: var(--annotate-cursor, crosshair) !important;
 }

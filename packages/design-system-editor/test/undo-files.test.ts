@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { dirtyPaths, fileMap, useFiles } from '../src/state/files.ts';
+import { dirtyPaths, fileMap, useFiles } from '../src/sync/files.ts';
 
 const file = 'notes.md';
 function project(server: Record<string, string>) {

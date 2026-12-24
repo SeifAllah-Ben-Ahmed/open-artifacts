@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { isSavedMessage, mediaTypeOf } from '@openartifactsai/runtime';
-import { storeAsset } from '../src/lib/asset-upload.ts';
+import { storeAsset } from '../src/assets/asset-upload.ts';
 
 const file = new File(['hello'], 'card.png', { type: 'image/png' });
 const id = '23'.repeat(16);

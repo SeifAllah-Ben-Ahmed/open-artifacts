@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { Revisions } from '../src/lib/revisions.ts';
+import { Revisions } from '../src/sync/revisions.ts';
 
 it('ignores a slow read after another revision and after leaving the live view', async () => {
   const finishes: (() => void)[] = [];

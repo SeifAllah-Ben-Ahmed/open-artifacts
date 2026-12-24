@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { historyLanding } from '../src/lib/history-focus.ts';
+import { historyLanding } from '../src/history/history-focus.ts';
 
 const asset = (name: string): string => `ds-asset-${encodeURIComponent(name)}`;
 const token = (name: string): string => `ds-token-${encodeURIComponent(name)}`;

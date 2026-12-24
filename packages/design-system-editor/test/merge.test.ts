@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { autoMerge, mergeIndexText, mergeJsonValues, mergeTokensText } from '../src/lib/merge.ts';
+import { autoMerge, mergeIndexText, mergeJsonValues, mergeTokensText } from '../src/sync/merge.ts';
 
 const tokens = (colors: { name: string; value: unknown; usage?: string }[], extra: Record<string, unknown> = {}): string =>
   `${JSON.stringify({ color: { themes: [{ id: 'light', name: 'Light' }], tokens: colors }, ...extra }, null, 2)}\n`;

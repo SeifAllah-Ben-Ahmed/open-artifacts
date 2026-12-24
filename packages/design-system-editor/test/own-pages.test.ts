@@ -14,8 +14,8 @@ import {
   sortOwnPages,
   titleFromPath,
   unpagedComponents,
-} from '../src/lib/own-pages.ts';
-import { anchorId, focusTarget } from '../src/state/view.ts';
+} from '../src/own-pages/own-page-rules.ts';
+import { anchorId, focusTarget } from '../src/app/view.ts';
 
 const component = (name: string, extra: Partial<ComponentInfo> = {}): ComponentInfo => ({ name, hasPreview: true, hasReadme: false, marker: null, ...extra });
 
