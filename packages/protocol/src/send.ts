@@ -132,6 +132,8 @@ export interface SendField {
   maxLength?: number;
   help?: string;
   choices?: SendChoice[];
+  /** A `switch` that is on until someone turns it off. */
+  default?: true;
 }
 
 /**
@@ -180,7 +182,7 @@ export const SEND_PROVIDERS: readonly SendProviderInfo[] = Object.freeze([
       { name: 'digest', label: 'Summary', type: 'textarea', maxLength: 120 },
       { name: 'cover', label: 'Cover', type: 'picture', help: 'The first picture of the text when none is chosen.' },
       { name: 'sourceUrl', label: 'Original link', type: 'text', maxLength: 1000 },
-      { name: 'comments', label: 'Open comments', type: 'switch' },
+      { name: 'comments', label: 'Open comments', type: 'switch', default: true },
     ],
     update: 'replace',
     leaves: 'draft',

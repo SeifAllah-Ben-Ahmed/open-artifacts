@@ -110,10 +110,10 @@ export function partsOf(tabs: SendDocFacts['tabs'], target: Pick<SendTargetView,
 /** Whether this part's last send can be replaced. */
 export const canUpdate = (target: Pick<SendTargetView, 'name' | 'update'>, part: Pick<SendPart, 'last'>): boolean => target.update === 'replace' && !!part.last[target.name];
 
-/** A field as it starts: what was sent last time, else the doc's own (its summary, when it fits), else nothing. */
+/** A field as it starts: what was sent last time, else the doc's own (its summary, when it fits), else the field's default. */
 function fieldDefault(field: SendField, target: Pick<SendTargetView, 'name'>, { facts, last }: SendPart): string | boolean {
   const before = last[target.name]?.fields[field.name];
-  if (field.type === 'switch') return before === true;
+  if (field.type === 'switch') return typeof before === 'boolean' ? before : field.default === true;
   if (typeof before === 'string') return field.type === 'choice' && !field.choices?.some((choice) => choice.id === before) ? '' : before;
   if (field.type === 'choice' && field.required) return field.choices?.[0]?.id ?? '';
   if (field.name === 'digest' && (field.type === 'text' || field.type === 'textarea')) return [...facts.digest].slice(0, field.maxLength ?? facts.digest.length).join('');
@@ -401,6 +401,7 @@ const NOTE_WORDS: Readonly<Record<string, MessageKey>> = {
   'video (its link)': 'sendOutNoteVideoLink',
   'video (description only)': 'sendOutNoteVideo',
   'link (its address)': 'sendOutNoteLink',
+  'Comments are off: this account cannot open them.': 'sendOutNoteComments',
   'pending section': 'sendOutNotePending',
   'The doc has more blocks than fit in one; the rest was left out.': 'sendOutNoteBlocks',
   'A table has more cells than fit; the rest was left out.': 'sendOutNoteCells',

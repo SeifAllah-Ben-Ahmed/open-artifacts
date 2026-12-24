@@ -226,7 +226,6 @@ test('WeChat’s refusals in our codes', async () => {
     ['draft/add', 45166, 'invalid_request', 'text'],
     ['draft/add', 41039, 'invalid_request', 'sourceUrl'],
     ['draft/add', 48001, 'bad_credentials'],
-    ['draft/add', 88000, 'invalid_request', 'comments'],
     ['draft/add', 53404, 'upstream_error'],
     ['draft/add', -1, 'upstream_error'],
   ];
@@ -267,6 +266,26 @@ test('a link WeChat refuses the text for is written out, the text goes once more
   fake.fail('draft/add', { errcode: 45166, errmsg: 'invalid content' }, { times: 3 });
   const failure = await failureOf(wechat.deliver(articleJob([picture()], { html: html(good) }), rig().ctx));
   assert.deepEqual([failure.code, failure.data?.field, fake.asked('draft/add').length], ['invalid_request', 'text', 2]);
+});
+
+test('an account that cannot have comments gets the draft without them, new or replaced, and the person is told', async () => {
+  const { fake, rig } = await account({ comments: false });
+  const off = [{ code: 'warning', what: 'Comments are off: this account cannot open them.', count: 1 }];
+  const job = { fields: { comments: true } };
+  const made = await wechat.deliver(articleJob([picture()], job), rig().ctx);
+  assert.deepEqual(made.notes, off);
+  assert.deepEqual([fake.drafts.size, fake.drafts.get(made.remote.id)!.need_open_comment], [1, 0]);
+  assert.deepEqual([fake.asked('draft/add').length, fake.asked('media/uploadimg').length, fake.asked('material/add_material').length], [2, 1, 1], 'only the text goes again');
+
+  const again = await wechat.deliver(articleJob([picture()], { ...job, previous: made.remote }), rig().ctx);
+  assert.deepEqual([again.remote.id, again.notes, fake.drafts.size], [made.remote.id, off, 1]);
+
+  // Not asked for: nothing to tell. Refused for it all the same: said, not tried for ever.
+  assert.equal((await wechat.deliver(articleJob([picture()]), rig().ctx)).notes, undefined);
+  fake.requests.length = 0;
+  fake.fail('draft/add', { errcode: 88000, errmsg: 'without comment privilege' }, { times: 3 });
+  const failure = await failureOf(wechat.deliver(articleJob([picture()], job), rig().ctx));
+  assert.deepEqual([failure.code, failure.data?.field, fake.asked('draft/add').length], ['invalid_request', 'comments', 2]);
 });
 
 test('a broken connection makes no second draft; a read, a token and a picture are tried again', async () => {

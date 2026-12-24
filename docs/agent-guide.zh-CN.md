@@ -241,7 +241,8 @@ it, not from your own tool)`。还没有作品、只读类型时，标题是
    `last?`（上次发过去的）。一个目标都没有时，告诉用户去首页的**设置 → 发送目标**添加。
 2. `args: {to, title?, fields?, tab?, mode?, force?}` 发送，需要 `agentAccess` 为 `sharing` 或 `full`。`protected` 时返回 `not_granted`：用
    `Artifact {action: "open", url, panel: "export"}` 打开导出面板，由用户来发。
-   - 不写标题就用文档的标题，不写摘要就用正文开头。替换上次那篇时，其他没写的字段保持上次的内容。
+   - 不写标题就用文档的标题，不写摘要就用正文开头。替换上次那篇时，其他没写的字段保持上次的内容。带 `default: true`
+     的字段不写就是打开，要关就写 `false`：公众号的 `comments`（留言）就是这样。
    - `tab` 是标签页的 id 或名字；不写是第一个，`"all"` 是整篇文档。
    - 图片字段填 `blob/<id>`（文档的上传）或绝对路径。
    - `mode: "new"`：本来会替换上次那篇时，改为新建一篇。

@@ -1192,6 +1192,7 @@
   "sendOutNoteVideoPicture": "Vídeo (a imagem e o link)",
   "sendOutNoteVideoLink": "Vídeo (o link)",
   "sendOutNoteLink": "Link (o endereço)",
+  "sendOutNoteComments": "Os comentários estão desativados: esta conta não pode abri-los.",
   "sendOutNotePending": "Seção ainda não escrita",
   "sendOutNoteBlocks": "O documento tem mais blocos do que cabem; o resto ficou de fora.",
   "sendOutNoteCells": "Uma tabela tem mais células do que cabem; o resto ficou de fora.",

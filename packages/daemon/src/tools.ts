@@ -194,7 +194,7 @@ function mediaError(failure: MediaFailure, notRun: boolean): ToolCallResult {
 /** How long the export of a send may take: with many pictures to draw it takes longer than one an agent waits for. */
 const SEND_EXPORT_MS = 5 * 60_000;
 const SEND_SETUP = 'The person adds a place in Settings → Send targets on the home page, or with open-artifacts send targets add; its keys are never yours to ask for.';
-const SEND_FROM_PANEL = 'Artifact {action: "open", url, panel: "export"} opens the Export page, where the person sends it.';
+const SEND_FROM_PANEL = 'Artifact {action: "open", url, panel: "export"} opens the Export page, where the person sends it. An agent sends it itself once the person has chosen Allow sharing or Full access in Settings → Access & limits → Agent permissions.';
 
 const AFTER_CREATE = `Ask first whatever the instructions say to ask before a first build, then write the files they describe into root, then show it: ${SHOW_IT}.`;
 const AFTER_CREATE_EARLY_CHECK = `Ask first whatever the instructions say to ask before a first build, write the first playable batch into root, then show it right away so the person watches progress live (${SHOW_IT}) before finishing the rest and running Artifact {action: "call", url, name: "check"}.`;

@@ -348,6 +348,7 @@ async function deliver(job: SendJob, ctx: SendContext): Promise<SendOutcome> {
   if (!kept) ctx.progress('upload');
   let coverId = kept ?? (await uploadCover(cover, 'image', account));
 
+  let comments = job.fields.comments === true;
   const digest = typeof job.fields.digest === 'string' ? text(job.fields.digest) : [...article.digest].slice(0, DIGEST_LENGTH).join('');
   const articleWith = (thumb: string): Record<string, unknown> => ({
     article_type: 'news',
@@ -357,7 +358,7 @@ async function deliver(job: SendJob, ctx: SendContext): Promise<SendOutcome> {
     content,
     content_source_url: text(job.fields.sourceUrl),
     thumb_media_id: thumb,
-    need_open_comment: job.fields.comments === true ? 1 : 0,
+    need_open_comment: comments ? 1 : 0,
     only_fans_can_comment: 0,
   });
   const write = async (thumb: string): Promise<string> => {
@@ -379,6 +380,8 @@ async function deliver(job: SendJob, ctx: SendContext): Promise<SendOutcome> {
   // is a link: the text goes once more with the addresses written out. What it says of that first text is kept.
   let unlinked = 0;
   let refusal: unknown;
+  // Comments are on by default, and many accounts cannot have them (88000): the text then goes without.
+  let uncommented = false;
   if (kept) others.push(() => uploadCover(cover, 'image', account));
   if (cover.mime === 'image/jpeg' && cover.bytes <= THUMB_BYTES) others.push(() => uploadCover(cover, 'thumb', account));
   for (;;) {
@@ -387,9 +390,15 @@ async function deliver(job: SendJob, ctx: SendContext): Promise<SendOutcome> {
       const notes: SendNote[] = [
         ...(dropped ? [{ code: 'dropped', what: 'image', count: dropped } as const] : []),
         ...(unlinked ? [{ code: 'kept_as_text', what: 'link (its address)', count: unlinked } as const] : []),
+        ...(uncommented ? [{ code: 'warning', what: 'Comments are off: this account cannot open them.', count: 1 } as const] : []),
       ];
       return { state: 'draft', remote: { id, url: ACCOUNT_SITE, keep: { [cover.key]: coverId } }, url: ACCOUNT_SITE, ...(notes.length ? { notes } : {}) };
     } catch (error) {
+      if (comments && refusedWith(error, 88000)) {
+        comments = false;
+        uncommented = true;
+        continue;
+      }
       if (refusedWith(error, 45166)) {
         const plain = withoutLinks(content);
         if (refusal || !plain.links) throw refusal ?? error;

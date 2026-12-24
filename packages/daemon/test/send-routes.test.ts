@@ -316,6 +316,7 @@ test('the agent’s action: where it can go; refused until the person allows it;
   const blog = (where.targets as Array<Record<string, any>>).find((target) => target.to === 'blog')!;
   assert.deepEqual([where.title, blog.ready, blog.fields.map((field: { name: string }) => field.name)], ['A letter', true, ['section', 'digest', 'cover', 'draft']]);
   assert.match(String(where.note), /Only the person sends it/);
+  assert.match(String(where.note), /Allow sharing or Full access in Settings → Access & limits → Agent permissions/);
 
   const before = exported.length;
   const refused = await askSend({ to: 'blog' });

@@ -964,7 +964,7 @@ function requestOf(value: unknown): SendRequest {
   return value as unknown as SendRequest;
 }
 
-/** A send's title and fields with what the document gives for those left out, checked against the target. */
+/** A send's title and fields with what the document and the target's defaults give for those left out, checked against the target. */
 function filled(view: SendTargetView, facts: SendDocFacts, asked: string | undefined, given: Record<string, string | boolean>): { title: string; fields: Record<string, string | boolean> } {
   const title = (asked ?? facts.title).replace(/\s+/g, ' ').trim();
   const fields = { ...given };
@@ -972,6 +972,7 @@ function filled(view: SendTargetView, facts: SendDocFacts, asked: string | undef
   if (digest && fields[DIGEST_FIELD] === undefined && facts.digest) {
     fields[DIGEST_FIELD] = digest.maxLength && sendLength(facts.digest) > digest.maxLength ? [...facts.digest].slice(0, digest.maxLength).join('') : facts.digest;
   }
+  for (const field of view.fields) if (field.default !== undefined) fields[field.name] ??= field.default;
   const problem = sendFieldsProblem(view, title, fields);
   if (problem) throw new SendFailure(problem.code, problem.message, problem.data ? { data: problem.data } : {});
   return { title, fields };

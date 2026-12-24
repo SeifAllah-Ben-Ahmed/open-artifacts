@@ -74,6 +74,7 @@ for (const [where, env] of [
       assert.ok(facts.facts.pictures.length >= 1, 'no picture to choose a cover from');
       const target = facts.targets.find(one => one.name === 'official');
       assert.equal(target?.ready, true, JSON.stringify(target));
+      assert.equal(target.fields.find(field => field.name === 'comments')?.default, true);
     });
 
     it('makes a draft with every picture', T, async () => {
@@ -83,6 +84,7 @@ for (const [where, env] of [
       const [[id, draft]] = ctx.wechat.drafts;
       ctx.draft = id;
       assert.equal(draft.title, 'Pictures');
+      assert.equal(draft.need_open_comment, 1, 'comments are not on by default');
       const shown = pictures(draft.content);
       assert.deepEqual(shown.map(({ alt }) => alt), ['Photo &gt; &quot;drawing&quot;', 'Part', 'Drawn', 'Sales'], draft.content);
       for (const { src } of shown) {
@@ -101,7 +103,11 @@ for (const [where, env] of [
     it('replaces the draft after a change, then with the whole doc of two tabs', T, async () => {
       const call = (name, args) => ctx.daemon.command(['artifact', JSON.stringify({ action: 'call', url: `open-artifacts://artifact/${ctx.id}`, name, args })]);
       await call('update', { call: { ref: { object: 'node', id: '' }, payload: { ops: [{ op: 'insert', target: { kind: 'root' }, side: 'end', with: { as: 'blocks', from: { kind: 'inline', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'A last word.' }] }] } } }] } } });
-      await send('--to', 'official', '--title', 'Pictures again');
+      // An account that lost its comments still gets the draft, and the command says so.
+      ctx.wechat.state.comments = false;
+      assert.match(await send('--to', 'official', '--title', 'Pictures again'), /Comments are off: this account cannot open them\./);
+      ctx.wechat.state.comments = true;
+      assert.equal(ctx.wechat.drafts.get(ctx.draft).need_open_comment, 0);
       assert.deepEqual([...ctx.wechat.drafts.keys()], [ctx.draft]);
       assert.equal(ctx.wechat.drafts.get(ctx.draft).title, 'Pictures again');
       assert.match(ctx.wechat.drafts.get(ctx.draft).content, /A last word\./);

@@ -590,9 +590,12 @@ test('a command line or an agent that updates keeps the fields it leaves out; a 
   const cli = { keepsFields: true };
   assert.deepEqual(await fields({}, cli), { author: 'Someone', comments: true });
   assert.deepEqual(await fields({ fields: { author: 'Another' } }, cli), { author: 'Another', comments: true });
-  assert.deepEqual(await fields({ mode: 'new' }, cli), {}, 'a new one starts from the document');
+  assert.deepEqual(await fields({ mode: 'new' }, cli), { comments: true }, 'a new one starts from the document and the defaults');
   await send(w, { to: 'mp', fields: { author: 'Someone' } });
-  assert.deepEqual(await fields({}), {});
+  assert.deepEqual(await fields({}), { comments: true });
+  // Comments are on until someone turns them off, and then stay off.
+  assert.deepEqual(await fields({ fields: { comments: false } }, cli), { comments: false });
+  assert.deepEqual(await fields({}, cli), { comments: false });
 });
 
 test('an address is left whole though a key starts as it does, and one with the key in it is no address', async () => {

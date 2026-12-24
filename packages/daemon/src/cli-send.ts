@@ -149,7 +149,7 @@ export function sendFactsText({ facts, targets, last }: SendFactsResponse): stri
   for (const target of targets) {
     lines.push(`${target.name}: ${target.label}${target.ready ? '' : ` (not ready: ${target.problem ?? 'something is missing'})`}`);
     for (const field of target.fields) {
-      const how = [field.type === 'switch' ? 'true or false' : field.type === 'choice' ? (field.choices ?? []).map((c) => c.id).join(' | ') : field.type === 'picture' ? 'a picture file' : 'text', ...(field.required ? ['needed'] : []), ...(field.maxLength ? [`up to ${field.maxLength} characters`] : [])];
+      const how = [field.type === 'switch' ? 'true or false' : field.type === 'choice' ? (field.choices ?? []).map((c) => c.id).join(' | ') : field.type === 'picture' ? 'a picture file' : 'text', ...(field.default ? ['true unless you say false'] : []), ...(field.required ? ['needed'] : []), ...(field.maxLength ? [`up to ${field.maxLength} characters`] : [])];
       lines.push(`  --field ${field.name}=…  ${field.label} (${how.join(', ')})`);
     }
     const sent = Object.hasOwn(last, target.name) ? last[target.name] : undefined;

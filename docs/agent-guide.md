@@ -302,7 +302,7 @@ Account, Feishu, Google Docs, or whatever a program of the person's does with it
 2. `args: {to, title?, fields?, tab?, mode?, force?}` sends it. It needs `agentAccess` `sharing` or `full`. In `protected` it answers
    `not_granted`: open the Export page with `Artifact {action: "open", url, panel: "export"}`, and the person sends it there.
    - A title left out is the doc's own. A summary left out is its first words. When the send replaces an earlier one, the
-     other fields stay as they were then.
+     other fields stay as they were then. A field with `default: true` is on unless you say `false`: WeChat's `comments`.
    - `tab` is a tab's id or name; the first tab when left out, `"all"` for the whole doc.
    - A picture field takes `blob/<id>`, an upload of the doc, or an absolute path.
    - `mode: "new"` makes another one where a send would replace the last.
