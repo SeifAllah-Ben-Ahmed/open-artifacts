@@ -52,10 +52,17 @@ function press(type: 'keydown' | 'keyup', key: string, held: Keys, repeat = fals
   window.dispatchEvent(Object.assign(new Event(type), { key, repeat, ...NO_KEYS, ...held }));
 }
 
+/** Removes a listener as a browser does: up to Node 24, `EventTarget` does not take `true` for `{ capture: true }` here. */
+class WindowEvents extends EventTarget {
+  override removeEventListener(type: string, listener: EventListenerOrEventListenerObject | null, options?: EventListenerOptions | boolean): void {
+    super.removeEventListener(type, listener, typeof options === 'boolean' ? { capture: options } : options);
+  }
+}
+
 const hadWindow = 'window' in globalThis;
 
 beforeEach(() => {
-  if (!hadWindow) Object.assign(globalThis, { window: new EventTarget() });
+  if (!hadWindow) Object.assign(globalThis, { window: new WindowEvents() });
   useCamera.setState({ camera: { x: 0, y: 0, zoom: 1 }, width: 2000, height: 1500 });
 });
 
