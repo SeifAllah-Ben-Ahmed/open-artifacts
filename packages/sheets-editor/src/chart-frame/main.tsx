@@ -10,6 +10,7 @@ import { TooltipGroup } from '../kit/tooltip.tsx';
 import { CHART_FRAME_PORT_MESSAGE, type ChartFrameFault } from '../charts/frame-messages.ts';
 import { VIEWER_FONT_ATTRIBUTE } from '../shell/root-theme.ts';
 import { startWorkerHost } from './worker-host.ts';
+import { pictureOfChart } from './picture.ts';
 import { WORKER_SCRIPT_ID, type ChartInputs, type ChartLook, type FrameToPage, type PageToFrame, type PointAt } from './messages.ts';
 import './frame.css';
 
@@ -167,7 +168,7 @@ function listenToPage(port: MessagePort): void {
   document.documentElement.dataset.density = 'compact';
   const container = document.getElementById('chart');
   const scriptOfWorker = document.getElementById(WORKER_SCRIPT_ID)?.textContent ?? undefined;
-  port.addEventListener('message', ({ data }: MessageEvent<PageToFrame>) => {
+  port.addEventListener('message', ({ data, ports: [replyTo] }: MessageEvent<PageToFrame>) => {
     switch (data.kind) {
       case 'draw': {
         if (hasBegun || hasFailed || container === null) return;
@@ -192,8 +193,16 @@ function listenToPage(port: MessagePort): void {
       case 'pressedAt':
         pointer.hasPressedAt(data.at);
         return;
+      case 'pictureAsked': {
+        const taken = hasFailed || container === null ? Promise.resolve(null) : pictureOfChart(container, data.zoomOnScreen);
+        void taken.catch(() => null).then((picture) => replyTo?.postMessage(picture, picture === null ? [] : [picture.pixels]));
+        return;
+      }
       case 'leave':
         leave();
+        return;
+      default:
+        data satisfies never;
     }
   });
   port.start();

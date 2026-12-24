@@ -225,6 +225,103 @@ describe(TYPE, { skip: skip() }, () => {
     }
   });
 
+  it('copying a chart puts its picture on the clipboard, twice the size on screen, and what was copied pastes as a chart', { ...T, skip: browserOff }, async () => {
+    const root = path.join(tmpDir('sheets-copy-chart'), 'book');
+    const opened = await ctx.cli.json(['open', root, '--type', 'sheets', '--json']);
+    await ctx.cli.json(['update', root, edits(1, [{ kind: 'writeCells', sheet: 'Sheet1', topLeft: 'A1', rows: [['Item', 'Cost'], ['Rent', 1200], ['Food', 300]] }])]);
+    const code = "export default () => <sheet.Visualize data-component='costs' sources={{rows:{kind:'ref', ref:'input/rows', adapter:{kind:'cells'}}, chartSize:{kind:'data', data:[{width:320, height:200}]}}}>{({rows}) => <svg width='320' height='200' viewBox='0 0 320 200' role='img' aria-label='Costs'>{rows.slice(1).map((r, i) => <rect key={i} x={i * 100 + 40} y={200 - r.at(1).value / 8} width='80' height={r.at(1).value / 8} fill='var(--chart-categorical-1)'/>)}<text x='8' y='20' fill='var(--text-primary)'>Costs</text></svg>}</sheet.Visualize>;";
+    const file = path.join(tmpDir('sheets-copy-chart-call'), 'chart.json');
+    fs.writeFileSync(file, JSON.stringify([
+      { $lid: 'w', verb: 'create', payload: { code } },
+      { verb: 'update', payload: { kind: 'applyEdits', base: 2, edits: [{ kind: 'addChart', chart: { name: 'Costs', caption: '', widget: '$lid:w', inputs: [{ name: 'rows', cells: { sheet: 'Sheet1', range: 'A1:B3' } }], sheet: 'Sheet1', topLeft: 'D1', widthInPixels: 320, heightInPixels: 200 } }] } },
+    ]));
+    await ctx.cli.json(['batch', root, file]);
+    const charts = async () => (await ctx.cli.json(['read', root, JSON.stringify({ kind: 'readCharts', sheet: 'Sheet1' })])).charts;
+
+    const drawn = `document.querySelector('iframe.sheet-chart-frame[data-is-on-show="true"]')`;
+    const page = await openSheet(opened.url, `!!${drawn}`);
+    const inSheet = async expression => (await page.evaluateAll(`document.querySelector('[role=grid]') ? (${expression}) : null`)).find(value => value !== null) ?? null;
+    try {
+      // What the page writes is kept here, so the computer's clipboard is left alone.
+      await inSheet(`(navigator.clipboard.write = async ([item]) => {
+        try {
+          const png = await item.getType('image/png');
+          const bitmap = await createImageBitmap(png);
+          const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
+          context.drawImage(bitmap, 0, 0);
+          const pixels = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+          let coloured = 0, dark = 0;
+          for (let at = 0; at < pixels.length; at += 4) {
+            const [most, least] = [Math.max(...pixels.subarray(at, at + 3)), Math.min(...pixels.subarray(at, at + 3))];
+            if (most - least > 60) coloured++;
+            else if (most < 100) dark++;
+          }
+          window.__copiedChart = { types: [...item.types], size: [bitmap.width, bitmap.height], corner: [...pixels.subarray(0, 4)], coloured: coloured / (pixels.length / 4), dark: dark / (pixels.length / 4),
+            html: await (await item.getType('text/html')).text(), text: await (await item.getType('text/plain')).text() };
+        } catch (error) { window.__copiedChart = { error: String(error) }; }
+      }, true)`);
+      /** The size the chart's frame shows at, the grid's zoom included. */
+      const shown = () => inSheet(`(box => box ? [box.width, box.height] : null)(${drawn}?.getBoundingClientRect())`);
+      const copied = async copy => {
+        await inSheet(`(window.__copiedChart = undefined, true)`);
+        await copy();
+        let given = null;
+        assert.ok(await until(async () => (given = await inSheet('window.__copiedChart ?? null')) !== null, 15000), 'nothing was written to the clipboard');
+        assert.equal(given.error, undefined);
+        return given;
+      };
+      const pressCopy = () => page.press('c', { ...commandKey, commands: ['copy'] });
+      const assertTwiceWhatShows = async given => {
+        const [width, height] = await shown();
+        assert.ok(Math.abs(given.size[0] - width * 2) <= 2 && Math.abs(given.size[1] - height * 2) <= 2, `the copy of a chart shown at ${width}x${height} is ${given.size}`);
+      };
+
+      await clickOnSheet(page, `document.querySelector('.sheet-placed-view')`);
+      const byKey = await copied(pressCopy);
+      assert.deepEqual(byKey.types.toSorted(), ['image/png', 'text/html', 'text/plain']);
+      await assertTwiceWhatShows(byKey);
+      assert.deepEqual(byKey.corner, [255, 255, 255, 255], 'the picture is not on white');
+      assert.ok(byKey.coloured > 0.1 && byKey.dark > 0.0005 && byKey.dark < 0.1, `the bars and the word are not in the picture: ${byKey.coloured} coloured, ${byKey.dark} dark`);
+      assert.match(byKey.html, /^<img data-sheets-chart="[^"]+" alt="Costs" src="data:image\/png;base64,/);
+      assert.equal(byKey.text, 'Costs');
+
+      // The chart's menu copies it too.
+      await clickOnSheet(page, `document.querySelector('.sheet-placed-view')`, { right: true });
+      await assertTwiceWhatShows(await copied(() => clickOnSheet(page, `[...document.querySelectorAll('[role^=menuitem]')].find(item => item.textContent.startsWith('Copy'))`)));
+
+      // Shown larger, at the grid's zoom, it is copied larger.
+      await clickOnSheet(page, `document.querySelector('button[aria-label$=", Zoom"]')`);
+      for (let n = 0; n < 2; n++) await clickOnSheet(page, `document.querySelector('[role=menuitem][aria-label="Zoom in"]')`);
+      await page.press('Escape');
+      assert.ok(await until(async () => (await shown())?.[0] > 440, 8000), `the grid did not zoom to 150%: ${await shown()}`);
+      await clickOnSheet(page, `document.querySelector('.sheet-placed-view')`);
+      const zoomed = await copied(pressCopy);
+      await assertTwiceWhatShows(zoomed);
+
+      // In the dark theme too the picture is the light one: the word in it is dark on white.
+      await page.colorScheme('dark');
+      assert.ok(await page.waitFor(`document.getElementById('chart') !== null && document.documentElement.dataset.mode === 'dark'`, 8000), 'the chart did not turn dark');
+      await clickOnSheet(page, `document.querySelector('.sheet-placed-view')`);
+      const fromDark = await copied(pressCopy);
+      assert.deepEqual(fromDark.corner, [255, 255, 255, 255]);
+      assert.ok(Math.abs(fromDark.dark - zoomed.dark) < 0.001, `the word is not dark in the copy made from the dark theme: ${fromDark.dark}, ${zoomed.dark} from the light one`);
+
+      // What a clipboard holds after that write, its HTML and words, pastes back as the chart.
+      await clickOnSheet(page, cellWith('Food'));
+      await inSheet(`(() => {
+        const data = new DataTransfer();
+        data.setData('text/html', ${JSON.stringify(zoomed.html)});
+        data.setData('text/plain', ${JSON.stringify(zoomed.text)});
+        return document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })) || true;
+      })()`);
+      assert.ok(await until(async () => (await charts()).length === 2, 10000), 'the pasted chart is not in the workbook');
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await inSheet(`(localStorage.removeItem('sheets-zoom'), true)`).catch(() => {});
+      await page.close();
+    }
+  });
+
   it('hands an Excel upload to a listening agent and removes a declined upload', T, async () => {
     const root = tmpDir('sheets-import');
     const opened = await ctx.cli.json(['open', root, '--type', 'sheets', '--json']);

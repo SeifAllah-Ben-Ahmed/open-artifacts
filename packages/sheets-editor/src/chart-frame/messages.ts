@@ -38,6 +38,8 @@ export type PageToFrame =
   | { kind: 'lookChanged'; look: ChartLook }
   | { kind: 'pointerAt'; at: PointAt | null }
   | { kind: 'pressedAt'; at: PointAt }
+  /** A picture of what is drawn, answered on the port sent along: its pixels, or null. `zoomOnScreen` is how much larger than laid out the frame shows. */
+  | { kind: 'pictureAsked'; zoomOnScreen: number }
   | { kind: 'leave' };
 
 /** What a chart frame answers the page. */

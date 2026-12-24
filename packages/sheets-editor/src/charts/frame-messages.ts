@@ -38,10 +38,13 @@ export function pixelsFromFrame(data: unknown): PixelsFromFrame | null {
     : null;
 }
 
-export const MAX_FRAME_PIXELS_SIDE = 2560;
+export const MAX_FRAME_PIXELS_SIDE = 4096;
 
 export const isFramePixelsSide = (side: unknown): side is number =>
   typeof side === 'number' && Number.isInteger(side) && side >= 1 && side <= MAX_FRAME_PIXELS_SIDE;
+/** How much larger than laid out a frame shows: the grid's zoom is a CSS transform, which the frame can't see. */
+export const zoomOnScreen = (frame: Pick<Element, 'clientWidth' | 'getBoundingClientRect'>): number =>
+  frame.clientWidth > 0 ? frame.getBoundingClientRect().width / frame.clientWidth : 1;
 export const pressedAtMessage = ({ x, y }: PointAt, { width, height }: { width: number; height: number }): PageToFrame | null =>
   x >= 0 && y >= 0 && x <= width && y <= height
     ? {

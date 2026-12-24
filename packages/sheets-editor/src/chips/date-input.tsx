@@ -1,6 +1,7 @@
 import { DateInput, type DateInputProps } from '../kit/date-input.tsx';
 import { UiRoot } from '../kit/theme.tsx';
-import { pixelsFromFrame } from '../charts/frame-messages.ts';
+import { pixelsFromFrame, zoomOnScreen } from '../charts/frame-messages.ts';
+import type { PageToFrame } from '../chart-frame/messages.ts';
 import * as React from 'react';
 import { useFunctionWords } from '../shell/bottom-insets.ts';
 import { Skeleton } from '../kit/skeleton.tsx';
@@ -63,7 +64,8 @@ export async function readDateInputShown(drawing: Element | null): Promise<Blob 
     port.postMessage(
       {
         kind: 'pictureAsked',
-      },
+        zoomOnScreen: zoomOnScreen(frame),
+      } satisfies PageToFrame,
       [portGiven],
     ));
   let picture = pixelsFromFrame(await answer);
