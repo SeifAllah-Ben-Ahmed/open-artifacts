@@ -241,10 +241,15 @@ const TEMPORARY = /^\.tmp-[0-9a-f]+$|\.(?:[0-9a-f]{8}|[0-9a-f]{16}|[0-9a-f-]{36}
 const TEMPORARY_MS = 100;
 const plainPath = (path: string): boolean => path.length > 0 && !/[\\\0]/.test(path) && path.split('/').every((step) => step !== '' && step !== '.' && step !== '..');
 
-async function hashFile(file: string): Promise<string> {
+/** A file's hash and size, both of the bytes that were read: it may be written meanwhile. */
+async function hashFile(file: string): Promise<{ sha256: string; size: number }> {
   const hash = createHash('sha256');
-  for await (const chunk of createReadStream(file)) hash.update(chunk as Buffer);
-  return hash.digest('hex');
+  let size = 0;
+  for await (const chunk of createReadStream(file)) {
+    hash.update(chunk as Buffer);
+    size += (chunk as Buffer).byteLength;
+  }
+  return { sha256: hash.digest('hex'), size };
 }
 
 /**
@@ -278,7 +283,7 @@ async function look(root: string, known: Map<string, CopyFile>): Promise<Look | 
         const before = known.get(path);
         if (keptHashHolds(before, size, mtimeMs)) return void files.set(path, before!);
         const readAt = Date.now();
-        files.set(path, { sha256: await hashFile(file), size, mtimeMs, readAt });
+        files.set(path, { ...(await hashFile(file)), mtimeMs, readAt });
       } catch (error) {
         // Gone between the listing and here.
         if (!isMissing(error)) throw error;

@@ -593,6 +593,22 @@ describe('artifacts kept in an object store', () => {
     assert.ok(lines.some((line) => /is missing in/.test(line)));
   });
 
+  it('a file that grows while it is read is kept with the size of what was read', async () => {
+    const folders = host({ times: { settleMs: 60_000, lookMs: 60_000 } });
+    await make(folders, { 'log.txt': 'x' });
+    const file = join(folders.rootOf(ID), 'log.txt');
+    for (let i = 1; i <= 12; i++) {
+      await writeFile(file, Buffer.alloc(4 * 1024 * 1024, i));
+      const saved = folders.saved(ID);
+      // Somewhere between the look at its size and the end of the reading.
+      await sleep(i / 4);
+      await appendFile(file, 'more');
+      await saved;
+      const { size, sha256 } = index().files['log.txt']!;
+      assert.equal(size, server.blobs.get(`artifacts/${ID}/files/${sha256}`)!.bytes.byteLength, `round ${i}`);
+    }
+  });
+
   it('files that change and move while they are saved end up as they are', async () => {
     const folders = host({ times: { settleMs: 5, lookMs: 10 } });
     await make(folders, { 'n.txt': '0' });
