@@ -5,7 +5,7 @@
  * step (see `elements/mark-across.ts` for which way it goes). Notes and
  * shapes grow to fit the marked text where there is room, as after typing.
  * A table selected on its own gets bold or italic on every cell with
- * words, as one cell step.
+ * words, as one cell step. Clear formatting takes all four marks off.
  */
 
 import { uiText } from '../i18n/locale.ts';
@@ -20,7 +20,7 @@ import {
   type ShapeElement,
   type TableElement,
 } from '@openartifactsai/whiteboard-core';
-import { isLineTextMark, markDisabledReason, richTextTargets, toggleMarkAcross, type RichTextItem, type TextMark } from '../elements/mark-across.ts';
+import { clearMarksAcross, isLineTextMark, isRichTextItem, markDisabledReason, richTextTargets, toggleMarkAcross, type MarkAcrossResult, type RichTextItem, type TextMark } from '../elements/mark-across.ts';
 import { tableCellShape } from '../export/look.ts';
 import { useSelection } from '../state/selection.ts';
 import { pickedTableLines } from '../state/table-lines.ts';
@@ -63,7 +63,7 @@ export function toggleSelectionMark(mark: TextMark, repeat = false): boolean {
       return true;
     }
   }
-  markItems(targets, mark);
+  writeMarkedTexts(toggleMarkAcross(targets, mark));
   return true;
 }
 
@@ -73,16 +73,20 @@ export function toggleSelectionMark(mark: TextMark, repeat = false): boolean {
  * whatever else is selected with them.
  */
 export function toggleSelectedItemsMark(mark: TextMark): void {
+  rewriteSelectedItems((items) => toggleMarkAcross(items, mark));
+}
+
+/** Takes bold, italic, underline and strikethrough off the selected items' texts, one item or several. */
+export function clearSelectedItemsMarks(): void {
+  rewriteSelectedItems(clearMarksAcross);
+}
+
+/** Writes what `rewrite` makes of the selection's notes, shapes and texts, unless the selection cannot be changed. */
+function rewriteSelectedItems(rewrite: (items: readonly RichTextItem[]) => MarkAcrossResult): void {
   if (!canEditBoard()) return;
   const selected = selectedElements();
-  if (selected.some(isElementLocked)) {
-    refuse(LOCKED_MESSAGE);
-    return;
-  }
-  markItems(
-    selected.filter((element): element is RichTextItem => element.type === 'note' || element.type === 'shape' || element.type === 'text'),
-    mark,
-  );
+  if (selected.some(isElementLocked)) refuse(LOCKED_MESSAGE);
+  else writeMarkedTexts(rewrite(selected.filter(isRichTextItem)));
 }
 
 /** A table cell with words, as an item a mark is toggled over. */
@@ -118,9 +122,8 @@ export function toggleTableMark(id: ElementId, mark: TextMark): void {
   if (cut) notify(TEXT_CUT_NOTICE);
 }
 
-/** Writes a mark over items' texts as one "Edit text" step. */
-function markItems(targets: readonly RichTextItem[], mark: TextMark): void {
-  const { texts, cut } = toggleMarkAcross(targets, mark);
+/** Writes items' marked (or cleared) texts as one "Edit text" step. */
+function writeMarkedTexts({ texts, cut }: MarkAcrossResult): void {
   if (texts.size === 0) return;
   const elements = boardElements();
   const measures = currentMeasures();

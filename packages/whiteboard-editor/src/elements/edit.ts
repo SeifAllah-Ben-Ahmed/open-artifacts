@@ -10,7 +10,6 @@
  * wrap the selection in bold and italic marks.
  */
 
-import { uiText } from '../i18n/locale.ts';
 import type { TextEditTarget } from '../state/selection.ts';
 import type { TextKeyAction } from '@openartifactsai/whiteboard-core';
 
@@ -43,12 +42,14 @@ export interface KeyChordInput {
 /**
  * A key event as the chord names text profiles use (`Return`,
  * `Shift+Return`, `Mod+Return`, `Tab`, `Escape`, `Menu`, `Mod+B`…). `Mod`
- * is ⌘ on Apple platforms and Ctrl elsewhere.
+ * is ⌘ on Apple platforms and Ctrl elsewhere. Shift+F10 is `Menu` too,
+ * for keyboards without that key.
  */
 export function keyChord(event: KeyChordInput, apple: boolean): string {
-  const names: Record<string, string> = { Enter: 'Return', ContextMenu: uiText('Menu'), Esc: 'Escape' };
+  const names: Record<string, string> = { Enter: 'Return', ContextMenu: 'Menu', Esc: 'Escape' };
   const key = names[event.key] ?? (event.key.length === 1 ? event.key.toUpperCase() : event.key);
   const mod = apple ? event.metaKey : event.ctrlKey;
+  if (key === 'F10' && event.shiftKey && !mod && !event.altKey) return 'Menu';
   return [mod && 'Mod', event.altKey && 'Alt', event.shiftKey && 'Shift', key].filter(Boolean).join('+');
 }
 

@@ -56,7 +56,7 @@ import { ensureGitignore } from './artifact-files.ts';
 import { runCheck } from './project-check.ts';
 import { cmdStills } from './stills-cli.ts';
 import { cmdMeasure, cmdMeasureCompare } from './measure-cli.ts';
-import { ShowArgsError, dashboardPlaceOf, isDashboardShow, showArgsOf, showPlaceOf } from './show.ts';
+import { ShowArgsError, dashboardPlaceOf, isDashboardShow, showArgsOf, showPlaceOf, whiteboardPlaceOf } from './show.ts';
 import { cmdUpgrade } from './upgrade-cli.ts';
 import { keepMotionPicture } from './motion-pictures.ts';
 import { motionUploadNext, motionUploadProblem } from './motion.ts';
@@ -452,7 +452,7 @@ async function cmdAsking(args: Args): Promise<number> {
 }
 
 /**
- * `show`: the open pages of a dashboard or design
+ * `show`: the open pages of a dashboard, design or whiteboard
  * bring that place into view, through the running server that has it open.
  */
 async function cmdShow(argv: string[]): Promise<number> {
@@ -460,7 +460,9 @@ async function cmdShow(argv: string[]): Promise<number> {
   try {
     call = showArgsOf(argv);
     if (call.args.done !== true) {
-      if (isDashboardShow(call.args)) dashboardPlaceOf(call.args);
+      const type = await detectType(resolve(call.dir)).catch(() => null);
+      if (type === 'whiteboard') whiteboardPlaceOf(call.args);
+      else if (isDashboardShow(call.args)) dashboardPlaceOf(call.args);
       else showPlaceOf(call.args);
     }
   } catch (error) {
@@ -707,6 +709,9 @@ const USAGE = `open-artifacts-type-server <command>
   show <dir> [artboard…] [--page P] [--text T]… [--area x,y,w,h] [--present] [--done]
                                 A design: open pages bring that place into view while they follow you;
                                 --text (with one artboard, up to three) zooms to the element showing it.
+  show <dir> [--at ID]… [--text T]… [--page P] [--area x,y,w,h] [--done]
+                                A whiteboard: open pages bring those elements, the sections or words
+                                named (up to three), a page or an area into view while they follow you.
   history <dir> [--all] [--json]
                                 List versions, newest first (who changed which files when).
   history <dir> show <n> <path> Print a file (or db document) as version n left it.

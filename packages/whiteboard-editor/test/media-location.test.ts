@@ -56,6 +56,22 @@ describe('location data in media uploads', () => {
     assert.ok(out.includes('Trees'));
     assert.deepEqual(out.subarray(-frames.length), frames);
   });
+  it('takes a movie made of very many small boxes, and still finds the place among them', async () => {
+    const count = 130_000;
+    const small = Buffer.alloc(count * 8);
+    small.fill('\0\0\0\x08free', 0);
+    const bytes = data(atom('ftyp', data('isom')), atom('moov', data(small, atom('\u00a9xyz', data('+45.12-133.5/')))));
+    const out = await clean(bytes, 'video/mp4');
+    assert.ok(!out.includes('45.12'));
+    assert.deepEqual(out.subarray(0, 12 + 8 + small.length), bytes.subarray(0, 12 + 8 + small.length));
+  });
+  it('refuses a movie whose key list is cut short or whose boxes are nested too deep', async () => {
+    const keys = atom('keys', data(number(0), number(2), atom('mdta', data('title'))));
+    await assert.rejects(withoutLocation(packet(data(atom('ftyp', data('isom')), atom('moov', atom('meta', data(number(0), keys)))), 'video/mp4')));
+    let nested = atom('free', data());
+    for (let depth = 0; depth < 32; depth += 1) nested = atom('moov', nested);
+    await assert.rejects(withoutLocation(packet(data(atom('ftyp', data('isom')), nested), 'video/mp4')));
+  });
   it('preserves other WebM tags and a cluster whose payload happens to resemble a tag', async () => {
     const ebml = (id: number[], body: Buffer) => data(id, [128 + body.length], body);
     const tag = (name: string, value: string) => ebml([0x67, 0xc8], data(ebml([0x45, 0xa3], data(name)), ebml([0x44, 0x87], data(value))));

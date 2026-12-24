@@ -699,13 +699,13 @@ export const LIST_SHORTCUTS: readonly (readonly [string, ListKind])[] = [
 
 /**
  * The list a line start (the text from the line's start to the caret)
- * makes: `- ` and `* ` bullets, `1. ` numbers; with `extra`, also after
- * indentation, `• ` and any number (`7. ` starts a list at 7).
+ * makes: `- ` and `* ` bullets, `1. ` numbers; with `extra`, also `• ` and
+ * any number (`7. ` starts a list at 7). A line that starts with a space
+ * makes none.
  */
 export function listShortcutOf(lineStart: string, extra = false): ListKind | null {
-  let value = lineStart.replace(/\u00A0/g, ' ');
+  const value = lineStart.replace(/\u00A0/g, ' ');
   if (extra) {
-    value = value.replace(/^ +/, '');
     if (value === '• ') return 'ul';
     if (/^\d{1,3}\. $/.test(value)) return 'ol';
   }
@@ -716,7 +716,7 @@ export function listShortcutOf(lineStart: string, extra = false): ListKind | nul
 /** The first number of a numbered list a line start makes (`1` unless it names another). */
 export function listShortcutStart(lineStart: string): number {
   const start = Number.parseInt(lineStart.replace(/\u00A0/g, ' ').trim(), 10);
-  return Number.isFinite(start) && start > 0 ? start : 1;
+  return Number.isFinite(start) ? start : 1;
 }
 
 /**

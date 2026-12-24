@@ -172,6 +172,9 @@ root of the element. That Shell talks with the page that frames it over four mes
   document in the frame counts as found. The embedding page keeps the frame, out of sight, under a line and Open.
   A live card on a canvas on this computer (`open_artifacts_card=read` or `edit`) hears the same message from the Shell
   it frames.
+- A live card's Shell also sends `embed_escape` (no fields) to its parent window: Escape was pressed in the page and
+  nothing there took it (not typed in a field, not prevented, and it closed and changed nothing). A board takes the
+  keyboard back on the card. The Shell of a page embedded in a page sends none.
 - With `open_artifacts_card=read`, a page artifact's inner shell adds `card=read` to its requests: the server serves it
   as a viewer that may only view, so saves, data writes and comments are refused.
 

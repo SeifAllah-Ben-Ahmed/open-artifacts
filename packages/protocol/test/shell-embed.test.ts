@@ -55,6 +55,11 @@ describe('embed messages', () => {
     }
   });
 
+  it('embed_escape: says nothing more', () => {
+    assert.deepEqual(shellToHostOf({ openArtifacts: 'embed_escape', key: 'Escape' }), { openArtifacts: 'embed_escape' });
+    assert.equal(pageEmbedOf({ openArtifacts: 'embed_escape' }), null, 'no message of an embedded page to the page around it');
+  });
+
   it('embed_part: whether the part is there, a boolean', () => {
     for (const found of [true, false]) {
       assert.deepEqual(pageEmbedOf({ openArtifacts: 'embed_part', found, extra: 1 }), { openArtifacts: 'embed_part', found });

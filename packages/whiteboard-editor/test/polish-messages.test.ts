@@ -108,6 +108,11 @@ describe('the keys of typing', () => {
     assert.equal(typingHintText(true), 'Return starts a new line and Tab indents. Press Escape to finish, or Command Return to finish and add the next one.');
     assert.equal(typingHintText(false), 'Enter starts a new line and Tab indents. Press Escape to finish, or Ctrl+Enter to finish and add the next one.');
   });
+
+  it('leaves that key out where nothing is added', () => {
+    assert.equal(typingHintText(true, false), 'Return starts a new line and Tab indents. Press Escape to finish.');
+    assert.equal(typingHintText(false, false), 'Enter starts a new line and Tab indents. Press Escape to finish.');
+  });
 });
 
 describe('a group reached with Tab', () => {

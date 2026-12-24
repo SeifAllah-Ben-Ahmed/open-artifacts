@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { COMMON_TEXT_SIZES, textSizeChoices, wholeSizeMessage } from '../src/lib/text-size-choices.ts';
+import { COMMON_TEXT_SIZES, sizeRowForKey, textSizeChoices, wholeSizeMessage } from '../src/lib/text-size-choices.ts';
 
 describe('the sizes "Type a size" offers', () => {
   it('lists the common sizes and the ones in use, in range and in order, before anything is typed', () => {
@@ -29,7 +29,34 @@ describe('the sizes "Type a size" offers', () => {
     assert.deepEqual(textSizeChoices('5', [], 8, 40), []);
   });
 
+  it('fits the size the list opened at in among the common ones', () => {
+    const offered = (opened: number) => textSizeChoices('', [opened], 8, 400);
+    assert.deepEqual(offered(27).slice(5, 9), [20, 24, 27, 28]);
+    assert.deepEqual(offered(37).slice(8, 11), [32, 37, 40]);
+    assert.deepEqual(offered(24), [...COMMON_TEXT_SIZES]);
+    assert.deepEqual(offered(8), [8, ...COMMON_TEXT_SIZES]);
+    assert.equal(COMMON_TEXT_SIZES.length, 17);
+  });
+
   it('says the range when nothing fits', () => {
     assert.equal(wholeSizeMessage(8, 400), 'Enter a whole number from 8 to 400.');
+  });
+});
+
+describe('the row a key moves to in a list of sizes', () => {
+  it('goes round at both ends', () => {
+    assert.equal(sizeRowForKey('ArrowDown', 0, 17), 1);
+    assert.equal(sizeRowForKey('ArrowDown', 16, 17), 0);
+    assert.equal(sizeRowForKey('ArrowUp', 0, 17), 16);
+  });
+
+  it('jumps to the first and the last', () => {
+    assert.equal(sizeRowForKey('Home', 5, 17), 0);
+    assert.equal(sizeRowForKey('End', 5, 17), 16);
+  });
+
+  it('leaves other keys, and focus that is on no row, alone', () => {
+    assert.equal(sizeRowForKey('PageDown', 5, 17), undefined);
+    assert.equal(sizeRowForKey('ArrowDown', -1, 17), undefined);
   });
 });

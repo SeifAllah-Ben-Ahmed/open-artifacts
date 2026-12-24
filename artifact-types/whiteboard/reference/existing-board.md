@@ -57,6 +57,11 @@ context and no way to tell, ask which they mean. A comment sent to you was writt
 about what it is pinned to; its context line may add the words or cell it is on (`words: "..." at 12`,
 `cell: <row>/<column>`), or what they drew to point it out (`drawing: oval round elements/a note; ...`).
 
+To point the person at part of the board while you talk about it ("the risks are in the red section"), call `show`:
+`Artifact {action: "call", url, name: "show", args: {text: ["Risks"]}}`. It takes element ids (`at`), section titles or
+words (`text`), a `page` or an `area` (`reference/cli.md` has each in full). Only boards that still follow you move, so
+never count on it having moved one: say where the thing is as well.
+
 People can also draw on the board in comment mode (pen, boxes, ellipses, arrows, lines, numbered steps, text) to show
 what they mean, with or without words. Those marks are the comment's, not the board's: never copy them onto the board
 as items. The message then carries the thread's number (`Comment: #n`, also on its pin and in lists), the `Target box`

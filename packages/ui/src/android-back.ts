@@ -65,14 +65,14 @@ export function androidBack(view: BackWindow) {
   return stacks.get(view);
 }
 
-/** Use the popup's own Escape handling, including draft cancellation and focus restoration. */
-export function watchPopupBack(popup: HTMLElement): (() => void) | undefined {
-  const view = popup.ownerDocument.defaultView;
-  if (!view) return;
+/** Use the popup's own Escape handling, including draft cancellation and focus restoration. Serves as the popup's `ref`. */
+export function watchPopupBack(popup: HTMLElement | null): (() => void) | undefined {
+  const view = popup?.ownerDocument.defaultView;
+  if (!popup || !view) return;
   const register = androidBack(view);
   if (!register) return;
   const dismiss = () => popup.dispatchEvent(new view.KeyboardEvent('keydown', {
-    key: 'Escape', code: 'Escape', bubbles: true, cancelable: true,
+    key: 'Escape', code: 'Escape', bubbles: true, cancelable: true, composed: true,
   }));
   let release: (() => void) | undefined;
   const sync = () => {

@@ -37,6 +37,8 @@ import {
   type RichNodeFactory,
 } from './rich-text.ts';
 import { RICH_TEXT_CLIPBOARD_TYPE, hasInlineFormat, richClipboardHtml } from '../lib/rich-clipboard.ts';
+import { followsList, listsKeptApart } from './list-neighbors.ts';
+import { isTouchAppleDevice } from './typed-keys.ts';
 
 /* ------------------------------------------------------------------------ */
 /* Events and chrome                                                        */
@@ -257,19 +259,20 @@ export function toggleInlineStyle(style: 'bold' | 'italic', locks: MarkLocks, do
     runEditCommand(doc, style);
     return;
   }
-  commandFromFirstUnmarked(doc, root, selection, style === 'bold' ? BOLD_ELEMENT_SELECTOR : ITALIC_ELEMENT_SELECTOR, style);
+  commandFromFirst('unmarked', doc, root, selection, style === 'bold' ? BOLD_ELEMENT_SELECTOR : ITALIC_ELEMENT_SELECTOR, style);
 }
 
 /**
- * Runs a mark's command over the selection from its first words without
- * the mark (or that are not a chip), then puts the selection back.
+ * Runs a command over the selection from its first words with or without a
+ * mark (or, with none, from the first that are not a chip), then puts the
+ * selection back.
  */
-function commandFromFirstUnmarked(doc: Document, root: HTMLElement, selection: Selection, markSelector: string, command: string): void {
+function commandFromFirst(words: 'marked' | 'unmarked', doc: Document, root: HTMLElement, selection: Selection, markSelector: string, command: string): void {
   const range = selection.getRangeAt(0);
   const stretches = selectedStretches(root, range, markSelector);
   const first = stretches[0];
   const last = stretches[stretches.length - 1];
-  const from = stretches.find((stretch) => !stretch.chip && !stretch.marked) ?? stretches.find((stretch) => !stretch.chip);
+  const from = stretches.find((stretch) => !stretch.chip && stretch.marked === (words === 'marked')) ?? stretches.find((stretch) => !stretch.chip);
   if (first === undefined || last === undefined || from === undefined || from === first) {
     runEditCommand(doc, command);
     return;
@@ -302,6 +305,14 @@ function drawnWith(text: Node, shownBy: string): boolean {
   return text.parentElement?.closest(shownBy) != null;
 }
 
+/** Takes lines off the chips (code, links) some covered text is in; returns whether one had any. */
+function takeLinesOffChips(covered: readonly CoveredText[], shownBy: string): boolean {
+  const chips = new Set(covered.flatMap(({ text }) => elementOf(text)?.closest('[contenteditable="false"]') ?? []));
+  const drawn = [...chips].flatMap((chip) => [...chip.querySelectorAll(shownBy)]);
+  for (const element of drawn) element.replaceWith(...element.childNodes);
+  return drawn.length > 0;
+}
+
 /**
  * Underlines or strikes through the selection, or takes the line off when
  * every selected word has it. Taking it off also takes it off the chips
@@ -321,15 +332,7 @@ export function toggleLineMark(mark: 'underline' | 'strike', doc: Document = doc
   const covered = coveredTexts(root, selection.getRangeAt(0));
   const words = covered.filter(({ text }) => !inChip(text));
   const adding = words.some(({ text }) => !drawnWith(text, line.shownBy));
-  let chipsChanged = false;
-  if (!adding) {
-    const chips = new Set(covered.flatMap(({ text }) => elementOf(text)?.closest('[contenteditable="false"]') ?? []));
-    for (const chip of chips)
-      for (const drawn of chip.querySelectorAll(line.shownBy)) {
-        drawn.replaceWith(...drawn.childNodes);
-        chipsChanged = true;
-      }
-  }
+  const chipsChanged = !adding && takeLinesOffChips(covered, line.shownBy);
   const [head] = words;
   const tail = words.at(-1);
   if (head === undefined || tail === undefined) {
@@ -338,7 +341,7 @@ export function toggleLineMark(mark: 'underline' | 'strike', doc: Document = doc
     return;
   }
   if (!words.some(({ text }) => drawnWith(text, otherLine.shownBy))) {
-    commandFromFirstUnmarked(doc, root, selection, line.shownBy, line.command);
+    commandFromFirst('unmarked', doc, root, selection, line.shownBy, line.command);
     return;
   }
   // Some words have the other line, which the browser can drop along the way: each
@@ -361,6 +364,32 @@ export function toggleLineMark(mark: 'underline' | 'strike', doc: Document = doc
     if (run.other) ensure(run.start, run.end, otherLine, true);
   }
   pick(head.start, tail.end);
+}
+
+/** The elements that show a line, and those that show any of the four marks. */
+const LINE_SELECTOR = `${UNDER_ELEMENT_SELECTOR},${STRUCK_ELEMENT_SELECTOR}`;
+const MARK_SELECTOR = `${BOLD_ELEMENT_SELECTOR},${ITALIC_ELEMENT_SELECTOR},${LINE_SELECTOR}`;
+
+/**
+ * Takes bold, italic, underline and strikethrough off the selected words
+ * (nothing at a caret). Code, links and lists stay; code and links lose
+ * the lines on them.
+ */
+export function clearTextFormatting(doc: Document = document): void {
+  focusSelectionEditable(doc);
+  const selection = doc.getSelection();
+  const root = editableRootOf(selection?.anchorNode);
+  if (selection === null || selection.rangeCount === 0 || selection.isCollapsed || root === null) return;
+  const chipsChanged = takeLinesOffChips(coveredTexts(root, selection.getRangeAt(0)), LINE_SELECTOR);
+  // The command takes code apart, in some browsers even code that cannot be edited: it leaves what such an element holds.
+  for (const code of root.querySelectorAll(':not([contenteditable="false"]) > code')) {
+    const holder = doc.createElement('span');
+    holder.contentEditable = 'false';
+    code.before(holder);
+    holder.append(code);
+  }
+  commandFromFirst('marked', doc, root, selection, MARK_SELECTOR, 'removeFormat');
+  if (chipsChanged) root.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
 /** What the selection shows: bold, italic, underlined or struck all over. */
@@ -512,7 +541,7 @@ function isList(node: Node | null | undefined): node is HTMLElement {
 
 /**
  * Tab and Shift+Tab: nests or un-nests the selected list items (within
- * {@link MAX_LIST_INDENT_LEVEL}, and only under a previous item); outside
+ * {@link MAX_LIST_INDENT_LEVEL}, and only under a previous item or list); outside
  * lists, Tab types four spaces and Shift+Tab takes up to four from the
  * line's start. `force` un-nests even top-level items (out of the list).
  * Returns whether anything changed.
@@ -533,6 +562,7 @@ export function indentListSelection(root: HTMLElement, outdent: boolean, fits: (
   if (isCollapsed && isList(nextList)) selection.setBaseAndExtent(anchorNode, anchorOffset, nextList, nextList.childNodes.length);
   else if (!isCollapsed && endOffset === 0 && lastItem !== undefined) selection.setBaseAndExtent(anchorNode, anchorOffset, lastItem, lastItem.childNodes.length);
   const items = selectedItems();
+  const firstList = items[0]?.parentElement;
   let outerList: HTMLElement | null = null;
   for (let node = items[0]?.parentElement ?? null; node !== null && node !== root; node = node.parentElement) if (isList(node)) outerList = node;
   if (outerList?.contains(selection.getRangeAt(0).commonAncestorContainer) === true) {
@@ -543,7 +573,7 @@ export function indentListSelection(root: HTMLElement, outdent: boolean, fits: (
     });
     const go = outdent
       ? force || Math.min(...depths) > 0
-      : Math.max(...depths) < MAX_LIST_INDENT_LEVEL && (items[0]?.previousElementSibling != null || isList(items[0]?.parentElement?.previousElementSibling));
+      : Math.max(...depths) < MAX_LIST_INDENT_LEVEL && (items[0]?.previousElementSibling != null || (firstList != null && followsList(firstList, root)));
     if (go) runEditCommand(doc, outdent ? 'outdent' : 'indent');
     if (isCollapsed) selection.collapseToStart();
     return go;
@@ -641,16 +671,70 @@ export function toggleListAtCaret(root: HTMLElement, kind: ListKind): void {
 const autoformats = new WeakMap<HTMLElement, { intermediate: string; undoArmed: boolean; redoArmed: boolean }>();
 let autoformatRunning = false;
 
+/** The list shortcuts typed but not made into lists yet: each surface's way to drop its own. */
+const pendingShortcuts = new WeakMap<HTMLElement, () => void>();
+
+/** Whether the browser is Safari's engine, which must finish a typed key before its line can become a list. */
+function finishesKeysFirst(doc: Document): boolean {
+  return doc.defaultView?.navigator.vendor.startsWith('Apple') === true;
+}
+
+/**
+ * Sends the surface the same input once more after the browser is done
+ * with it, or before the next key if that comes first. Any other input in
+ * between drops it.
+ */
+function repeatInputLater(root: HTMLElement, event: InputEvent): void {
+  const drop = (): void => {
+    clearTimeout(timer);
+    root.removeEventListener('keydown', repeat, { capture: true });
+    pendingShortcuts.delete(root);
+  };
+  const repeat = (): void => {
+    drop();
+    root.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: event.inputType, data: event.data }));
+  };
+  const timer = setTimeout(repeat, 0);
+  root.addEventListener('keydown', repeat, { capture: true });
+  pendingShortcuts.set(root, drop);
+}
+
+/** The numbered lists a new list from `number` on the line at `line` must not be joined with ({@link listsKeptApart}). */
+function numberedListsToHold(root: HTMLElement, line: Node, number: number): HTMLElement[] {
+  const apart = listsKeptApart(root, line, number);
+  return [...root.querySelectorAll<HTMLElement>('ol')].filter((list) => {
+    const place = line.compareDocumentPosition(list);
+    return (apart.above && place === Node.DOCUMENT_POSITION_PRECEDING) || (apart.below && place === Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+}
+
+/** Makes the caret's line a numbered list from `number`, leaving the lists `held` as they are; the browser joins no list it cannot edit. */
+function startNumberedList(root: HTMLElement, number: number, held: readonly HTMLElement[]): void {
+  const doc = root.ownerDocument;
+  const itemCount = (): number => root.querySelectorAll('ol > li').length;
+  const listsBefore = new Set(root.querySelectorAll('ol'));
+  const itemsBefore = itemCount();
+  for (const list of held) list.setAttribute('contenteditable', 'false');
+  runEditCommand(doc, 'insertOrderedList');
+  for (const list of held) list.removeAttribute('contenteditable');
+  if (held.length > 0 && itemCount() === itemsBefore) runEditCommand(doc, 'insertOrderedList');
+  if (number <= 1) return;
+  const made = [...root.querySelectorAll('ol')].find((list) => !listsBefore.has(list)) ?? elementOf(doc.getSelection()?.anchorNode)?.closest('li')?.parentElement;
+  if (made?.tagName === 'OL' && made.childElementCount === 1) made.setAttribute('start', String(number));
+}
+
 /**
  * After an input: a typed space that completes `- `, `* ` or `1. ` (also
  * `• ` and any number) at the start of a line turns the line into a list
- * of the `allowed` kinds; in a list item, into the other kind of list.
+ * of the `allowed` kinds; in a list item, into the other kind of list. A
+ * number starts a list of its own next to lists it does not carry on.
  * Undo right after puts the typed marker back (one more undo step, so
  * the space typed stays), redo makes the list again. `read` serializes
  * the surface. Returns whether it made a list.
  */
 export function autoformatListShortcut(root: HTMLElement, event: InputEvent, read: (root: HTMLElement) => string, allowed: readonly ListKind[]): boolean {
   if (autoformatRunning) return false;
+  pendingShortcuts.get(root)?.();
   const doc = root.ownerDocument;
   const entry = autoformats.get(root);
   autoformats.delete(root);
@@ -680,11 +764,15 @@ export function autoformatListShortcut(root: HTMLElement, event: InputEvent, rea
   }
   const range = doc.createRange();
   range.selectNodeContents(block);
+  let line: Node = block === root ? caret.startContainer : block;
   if (item === null) {
     let start: Node | null = caret.startContainer;
     while (start !== null && start.parentNode !== block) start = start.parentNode;
     while (start?.previousSibling != null && !/^(DIV|P|UL|OL|BR)$/.test(start.previousSibling.nodeName)) start = start.previousSibling;
-    if (start !== null) range.setStartBefore(start);
+    if (start !== null) {
+      range.setStartBefore(start);
+      line = start;
+    }
   }
   range.setEnd(caret.startContainer, caret.startOffset);
   if (range.cloneContents().querySelector('[contenteditable="false"]')) return false;
@@ -692,16 +780,19 @@ export function autoformatListShortcut(root: HTMLElement, event: InputEvent, rea
   const kind = listShortcutOf(typed, true);
   if (kind === null || !allowed.includes(kind)) return false;
   if (item !== null && item.parentElement?.tagName === kind.toUpperCase()) return false;
-  const start = kind === 'ol' ? listShortcutStart(typed) : 1;
+  if (event.isTrusted && finishesKeysFirst(doc)) {
+    repeatInputLater(root, event);
+    return false;
+  }
+  const number = kind === 'ol' ? listShortcutStart(typed) : 1;
+  const held = kind === 'ol' ? numberedListsToHold(root, line, number) : [];
   selection.removeAllRanges();
   selection.addRange(range);
-  doc.execCommand('delete');
+  // Deleting backward would make an iPhone's or iPad's keyboard capitalize again.
+  doc.execCommand(isTouchAppleDevice(doc.defaultView?.navigator) ? 'forwardDelete' : 'delete');
   const intermediate = read(root);
-  runEditCommand(doc, kind === 'ul' ? 'insertUnorderedList' : 'insertOrderedList');
-  if (start > 1) {
-    const list = elementOf(doc.getSelection()?.anchorNode)?.closest('li')?.parentElement;
-    if (list?.tagName === 'OL' && list.childElementCount === 1) list.setAttribute('start', String(start));
-  }
+  if (kind === 'ul') runEditCommand(doc, 'insertUnorderedList');
+  else startNumberedList(root, number, held);
   autoformats.set(root, { intermediate, undoArmed: true, redoArmed: false });
   return true;
 }

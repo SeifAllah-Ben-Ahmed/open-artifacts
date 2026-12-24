@@ -56,7 +56,7 @@ pill fit fewer words, so make them larger.
 { "type": "image", "x": 0, "y": 0, "w": 320, "h": 200, "alt": "…", "src": "/_blob/<id>" }
   // a picture: an upload's url as returned, or a data:image/(webp|jpeg|png);base64 URI up to 100 KB.
   // "crop": {zoom (1+), x, y (0 to 1; 0.5: the middle)}. "href": an http(s) page it opens, or an element (reference/links.md).
-  // "alt": what screen readers say for it, up to 500 characters on one line; people can write and change it too
+  // "alt": what screen readers say for it, up to 5,000 characters on one line; people can write and change it too
 { "type": "image", "x": 0, "y": 0, "w": 440, "h": 300, "by": "agent", "style": "marker", "alt": "…", "src": "data:image/svg+xml,…" }
   // a drawing of yours, painted in its "style": see reference/drawing.md
 { "type": "image", "x": 0, "y": 0, "w": 480, "by": "agent", "alt": "…", "sketch": "<main title=\"Sign in\">…</main>" }

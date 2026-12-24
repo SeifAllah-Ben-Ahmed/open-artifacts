@@ -1052,7 +1052,8 @@ describe('actionsOfType', () => {
   it('lists the server\'s actions for every type, and a design\'s, a Sheet\'s or a doc\'s own after them', async () => {
     const { actionsOfType, SERVER_ACTIONS } = await import('../src/index.ts');
     const server = SERVER_ACTIONS.map((a) => a.name);
-    assert.deepEqual(actionsOfType('whiteboard').map((a) => a.name), server);
+    assert.deepEqual(actionsOfType('whiteboard').map((a) => a.name), [...server, 'show']);
+    assert.deepEqual(actionsOfType('slides').map((a) => a.name), server);
     assert.deepEqual(actionsOfType('design').map((a) => a.name), [...server, 'show']);
     assert.deepEqual(actionsOfType('sheets').map((a) => a.name), [...server, 'read', 'update', 'refresh', 'batch', 'widget', 'info', 'export']);
     // A doc's list starts with duplicate: nothing depends on where one list ends any more.

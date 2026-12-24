@@ -75,6 +75,7 @@ import { askedRecently, useAgent } from './agent.ts';
 import { installUndoHandler, redo, undo } from './commands.ts';
 import { session } from './session.ts';
 import { followArtifactCards } from './linked-artifacts.ts';
+import { followOutsiders } from './outsiders.ts';
 import { onShellCommand, setShellReport, useShellDraws } from './shell.ts';
 import { boardScope } from './storage-scope.ts';
 import { setLayerHistory } from './drawing-layers.ts';
@@ -201,7 +202,7 @@ function onlyBoardWideChanged(previous: BoardContent, next: BoardContent): boole
 export function startSync(options: SyncOptions = {}): () => void {
   const { db, canEdit } = session();
   const announce = options.announce ?? (() => {});
-  const stops: Array<() => void> = [followArtifactCards()];
+  const stops: Array<() => void> = [followArtifactCards(), followOutsiders()];
 
   // ---- the agent's answers --------------------------------------------------------------------------------------
 
@@ -451,7 +452,7 @@ export function startSync(options: SyncOptions = {}): () => void {
     refused = false;
     localChangeRefused = false;
     if (!commitStep(label, before, after)) {
-      if (!refused) writeContent(after);
+      if (!refused) stepDoc.setContent(after);
       return;
     }
     open = null;

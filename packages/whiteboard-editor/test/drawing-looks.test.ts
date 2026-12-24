@@ -10,7 +10,7 @@ import { describe, it } from 'node:test';
 import { paintDrawingLook } from '@openartifactsai/whiteboard-core';
 import { BLUEPRINT_PALETTES, GRAPHITE_INK, decodeSvgDataUrl, type BoardElement, type ImageElement, DRAWING_LOOK_TONES, DRAWING_STYLES, svgToBase64DataUrl, UNREADABLE_DRAWING_SVG } from '@openartifactsai/whiteboard-core';
 import { applyLookToDrawnSvg, applyPenToDrawnSvg, drawnImagePenFor, drawnImageSrc, drawnImageSrcForPen, drawnPenScheme, parseRestylableDrawnSvg } from '../src/export/drawn-svg.ts';
-import { drawingLookScale, drawingSourceId, isRasterLook, LOOK_SCALE_RANGE, lookPaintKey, lookPaintKeySource, lookPaintSize, MAX_LOOK_PX } from '../src/lib/drawing-looks.ts';
+import { drawingLookScale, drawingSourceId, findInLookFamily, isRasterLook, LOOK_SCALE_RANGE, lookPaintFamily, lookPaintKey, lookPaintKeySource, lookPaintSize, MAX_LOOK_PX } from '../src/lib/drawing-looks.ts';
 import { canvasReadsBackFaithfully, type ProbeContext } from '../src/lib/canvas-probe.ts';
 import { paintLooksForExport, requestDrawingLook, startDrawingLooks } from '../src/services/drawing-looks.ts';
 
@@ -124,6 +124,14 @@ describe('lookPaintKey', () => {
     const key = lookPaintKey(src, 'watercolor', 'dark', 400, 200);
     assert.equal(key, `${drawingSourceId(src)}|watercolor|dark|400x200`);
     assert.equal(lookPaintKeySource(key), drawingSourceId(src));
+  });
+
+  it('is found by source, look and scheme in any size', () => {
+    const keys = [lookPaintKey(src, 'marker', 'light', 400, 200), lookPaintKey(src, 'watercolor', 'dark', 200, 100), lookPaintKey(src, 'watercolor', 'light', 400, 200)];
+    assert.equal(findInLookFamily(keys, lookPaintFamily(src, 'watercolor', 'light')), keys[2]);
+    assert.equal(findInLookFamily(new Set(keys), lookPaintFamily(src, 'watercolor', 'dark')), keys[1]);
+    assert.equal(findInLookFamily(keys, lookPaintFamily(src, 'marker', 'dark')), undefined);
+    assert.equal(findInLookFamily(keys, lookPaintFamily(svgToBase64DataUrl(drawing.replace('#3b82f6', '#ef4444')), 'marker', 'light')), undefined);
   });
 
   it('differs for every part', () => {

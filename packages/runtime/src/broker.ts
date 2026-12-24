@@ -72,7 +72,7 @@ import { shellOrigin } from './shell.ts';
  * listen to `cap_ev`.
  */
 export const BROKERED_METHODS: { readonly [K in CapabilityName]: readonly string[] } = {
-  artifact: ['title', 'list', 'readText', 'readBytes', 'publish', 'info', 'systemCopy'],
+  artifact: ['title', 'list', 'readText', 'readBytes', 'publish', 'info', 'outsiders', 'systemCopy'],
   assets: ['upload'],
   user: ['me'],
   agent: ['send', 'status'],
@@ -96,7 +96,7 @@ export const BROKERED_METHODS: { readonly [K in CapabilityName]: readonly string
  * named here once per granted capability and forwards its events.
  */
 export const BROKERED_EVENTS = {
-  artifact: { onChange: 'files' },
+  artifact: { onChange: 'files', onOutsiders: 'outsiders' },
   agent: { onStatus: 'status' },
   downloads: { onPermission: 'permission' },
   room: { onPeers: 'peers', onMessage: 'message' },
@@ -348,6 +348,10 @@ export function createShellProvider(options: ShellProviderOptions = {}): Capabil
           publish: (batch) => c('publish', [batch]),
           onChange: (listener) => listen('artifact', BROKERED_EVENTS.artifact.onChange, listener),
           ...(config.info === true ? { info: (links: readonly string[]) => c<Record<string, LinkedArtifact>>('info', [links]) } : {}),
+          ...(config.outsiders === true ? {
+            outsiders: () => c<boolean>('outsiders'),
+            onOutsiders: (listener: (outsiders: boolean) => void) => listen('artifact', BROKERED_EVENTS.artifact.onOutsiders, listener),
+          } : {}),
           ...(config.systemCopy === true ? { systemCopy: (namespace: string, action: SystemCopyAction) => c<SystemCopyStatus>('systemCopy', [namespace, action]) } : {}),
         };
         return ns;

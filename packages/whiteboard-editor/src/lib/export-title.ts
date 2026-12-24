@@ -6,7 +6,7 @@
 
 /** Names a host gives an artifact nobody named: an export is never named after one. */
 import { uiText } from '../i18n/locale.ts';
-const UNNAMED: ReadonlySet<string> = new Set(['', uiText('Untitled'), uiText('Slides'), uiText('Design'), uiText('Migrated Design'), uiText('Whiteboard'), uiText('Motion'), uiText('Design System')]);
+const UNNAMED: ReadonlySet<string> = new Set(['', uiText('Untitled'), uiText('Slides'), uiText('Design'), uiText('Migrated Design'), uiText('Whiteboard'), uiText('Motion'), uiText('Design System'), uiText('Data')]);
 
 /** The host's own name for the board, and the board's title when exports were first named after it. */
 export interface HostName {

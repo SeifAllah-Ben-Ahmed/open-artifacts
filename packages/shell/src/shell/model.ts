@@ -427,6 +427,8 @@ export function pageAddress(boot: Pick<ShellBoot, 'page' | 'id'> & Partial<Pick<
     }
     if (boot.type === 'sheets') at.hash = sheetPageFragment(shell.hash);
     if (boot.type === 'whiteboard') {
+      // A board in a card that may be edited is told so: its own cards stay cards there.
+      if (embedded && shell.searchParams.get('open_artifacts_card') === 'edit') at.searchParams.set('open_artifacts_card', 'edit');
       if (ELEMENT_FRAGMENT.test(shell.hash) || GROUP_FRAGMENT.test(shell.hash) || BOARD_PAGE_FRAGMENT.test(shell.hash)) at.hash = shell.hash;
     }
     if (embedded && shell.searchParams.get('open_artifacts_card') === 'read') at.searchParams.set('open_artifacts_card', 'read');

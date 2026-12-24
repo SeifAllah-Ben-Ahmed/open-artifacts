@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
 import { arrowGeometry, layoutBoxResolver, tableColumnIds, type ArrowElement, type Board, type BoardElement, type ShapeElement, type TableElement } from '@openartifactsai/whiteboard-core';
+import { convertElementKind } from '../src/selection/kind-change.ts';
 import { onAnnouncement } from '../src/services/announce.ts';
 import { itemHintKeys, itemHintWords } from '../src/services/item-hints.ts';
 import { itemKeyAction } from '../src/services/keyboard.ts';
@@ -20,6 +21,7 @@ import {
   resizedMessage,
   routeKeyWay,
 } from '../src/selection/key-shape.ts';
+import { setRatioLock } from '../src/services/size-fields.ts';
 import { setBoardSnapshot, useBoard } from '../src/state/board.ts';
 import { noteHintUsed, useUsedHints } from '../src/state/item-hints.ts';
 import { useSelection } from '../src/state/selection.ts';
@@ -102,6 +104,57 @@ describe('resizing with the keys', () => {
     const widths = after?.type === 'table' ? Object.values(after.cols).map((column) => column.w ?? 0) : [];
     assert.equal(before, 3);
     assert.equal(widths.reduce((sum, w) => sum + w, 0) >= 363, true, String(widths));
+  });
+
+  it('changes both sides of a shape locked to its ratio, whichever is set', () => {
+    const sized = (dw: number, dh: number, extra: Partial<ShapeElement>): number[] => {
+      load([shape('s', 0, 0, { w: 200, h: 100, ...extra })], ['s']);
+      assert.equal(resizeSelectionByKeys(dw, dh), true);
+      const after = element('s');
+      assert.ok(after?.type === 'shape');
+      return [after.x, after.y, after.w, after.h].map(Math.round);
+    };
+    assert.deepEqual(sized(100, 0, { keepRatio: true }), [0, 0, 300, 150]);
+    assert.deepEqual(sized(-100, 0, { keepRatio: true }), [0, 0, 100, 50]);
+    assert.deepEqual(sized(0, 50, { keepRatio: true }), [0, 0, 300, 150]);
+    assert.deepEqual(sized(0, -50, { keepRatio: true }), [0, 0, 100, 50]);
+    assert.deepEqual(sized(100, 0, {}), [0, 0, 300, 100]);
+    assert.deepEqual(sized(20, 0, { kind: 'ellipse', w: 100 }), [0, 0, 120, 120], 'a circle stays round');
+  });
+
+  it('leaves an oval free when a typed size only happens to make it round', () => {
+    load([shape('s', 0, 0, { kind: 'ellipse', w: 200, h: 120 })], ['s']);
+    resizeSelectionByKeys(-80, 0);
+    const round = element('s');
+    assert.ok(round?.type === 'shape' && Math.round(round.w) === 120 && Math.round(round.h) === 120);
+    assert.equal(round.keepRatio, false);
+    load([shape('s', 0, 0, { kind: 'ellipse', w: 200, h: 200 })], ['s']);
+    resizeSelectionByKeys(-80, 0);
+    const smaller = element('s');
+    assert.ok(smaller?.type === 'shape' && smaller.keepRatio === undefined, 'a circle made smaller is still one');
+  });
+
+  it('locks and frees the ratio of a shape in one step', () => {
+    load([shape('s', 0, 0, { kind: 'ellipse', w: 100, h: 100 }), shape('l', 300, 0, { locked: true })], ['s']);
+    const kept = (id: string): boolean | undefined => {
+      const found = element(id);
+      return found?.type === 'shape' ? found.keepRatio : undefined;
+    };
+    setRatioLock('s', true);
+    assert.equal(kept('s'), undefined, 'a circle is locked already');
+    setRatioLock('s', false);
+    assert.equal(kept('s'), false);
+    setRatioLock('s', true);
+    assert.equal(kept('s'), true);
+    setRatioLock('l', true);
+    assert.equal(kept('l'), undefined, 'a locked item does not change');
+  });
+
+  it('goes when the shape becomes plain text, and stays with another kind of shape', () => {
+    const kept: ShapeElement = { ...shape('s', 0, 0), text: 'Words', keepRatio: true };
+    const box = { x: 0, y: 0, w: kept.w, h: kept.h };
+    assert.equal('keepRatio' in convertElementKind(kept, 'text', box), false);
+    assert.equal((convertElementKind(kept, 'ellipse', box) as ShapeElement).keepRatio, true);
   });
 
   it('refuses a locked selection once, and says when nothing changed', () => {

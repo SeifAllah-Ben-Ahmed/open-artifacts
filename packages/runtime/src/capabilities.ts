@@ -43,7 +43,7 @@ import type { SampleCapability } from './sample.ts';
 export type { AgentSessionInfo, SelectionSnapshot, SelectionSnapshotItem };
 
 /** Version of the capability contract described in this file. */
-export const CONTRACT_VERSION = '1.10.0';
+export const CONTRACT_VERSION = '1.11.0';
 
 /* -------------------------------------------------------------------------- */
 /* Errors                                                                     */
@@ -208,6 +208,13 @@ export interface ArtifactCapability {
    * page, a hosted copy).
    */
   info?(links: readonly string[]): Promise<Record<string, LinkedArtifact>>;
+  /**
+   * Whether people from outside can open the artifact now, or have changed what is in it (since 1.11.0). Absent where
+   * {@link info} is, and for the same reason.
+   */
+  outsiders?(): Promise<boolean>;
+  /** Calls `listener` with the new answer when {@link outsiders} changes (since 1.11.0). Returns an unsubscribe function. */
+  onOutsiders?(listener: (outsiders: boolean) => void): () => void;
   /** Stable artifact id. */
   readonly id: string;
   /** Current title as recorded by the host. */
@@ -375,13 +382,13 @@ export interface AgentStatus {
 }
 
 /**
- * A place the agent asks the open pages to show: a dashboard selection, artboards, a page, an area, or a few words
- * inside one artboard. Names and words come from the agent: a page only looks them up.
+ * A place the agent asks the open pages to show: a dashboard selection, artboards, a page, an area, a few words
+ * inside one artboard, or elements and sections of a whiteboard. Names and words come from the agent: a page only looks them up.
  */
 export interface AgentView {
   /** Differs with each request: a page acts on each value once, and not on the one it finds when it opens. */
   n: number;
-  /** Dashboard element ids, in order of preference. */
+  /** Dashboard element ids, in order of preference; on a whiteboard, the elements to frame. */
   at?: string[];
   /** Dashboard tab or section containing the selection. */
   in?: string;
@@ -391,9 +398,12 @@ export interface AgentView {
   boards?: string[];
   /** A page, by its id or its name. */
   page?: string;
-  /** An area of the canvas, in canvas px. */
+  /** An area of the canvas (canvas px) or of the board (board units). */
   area?: { x: number; y: number; w: number; h: number };
-  /** With one artboard: up to three pieces of its text; the page frames the smallest element that shows them all. */
+  /**
+   * With one artboard: up to three pieces of its text; the page frames the smallest element that shows them all. On a
+   * whiteboard: up to three section titles or words.
+   */
   text?: string[];
   /** With one artboard: open it on its own, filling the window. */
   present?: true;

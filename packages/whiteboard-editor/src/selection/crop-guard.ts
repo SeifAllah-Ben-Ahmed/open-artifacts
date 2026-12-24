@@ -5,23 +5,43 @@
  * write as they go, so what cropping changed is taken back wherever the
  * change from elsewhere left it as it was. Also what ending a crop says.
  *
- * Pure: unit-tested. The crop frame (`SelectionOverlay.tsx`) listens.
+ * The crop frame (`SelectionOverlay.tsx`) listens. Also which picture on
+ * the board is the one to crop, and whether it shows.
  */
 
 import { uiText } from '../i18n/locale.ts';
-import { DEFAULT_IMAGE_CROP, centerUncroppedImageAxes, imageCropsEqual, type Board, type BoardElement, type ElementId, type ImageCrop, type ImageElement } from '@openartifactsai/whiteboard-core';
+import { DEFAULT_IMAGE_CROP, centerUncroppedImageAxes, imageCropsEqual, svgToBase64DataUrl, UNREADABLE_DRAWING_SVG, type Board, type BoardElement, type ElementId, type ImageCrop, type ImageElement } from '@openartifactsai/whiteboard-core';
 
 /** Said when cropping stops because someone else changed the picture. */
 export const MISSING_CROP_IMAGE = uiText('This image isn\u2019t showing, so there is nothing to crop.');
 
+const elementSelector = (id: ElementId): string => `.wb-surface [data-wb-id="${CSS.escape(id)}"]`;
+
+/** The picture an image element shows: not what lies under its rubbed out layers, nor a picture being wiped away. */
 export function cropPreview(id: ElementId): HTMLImageElement | null {
   if (typeof document === 'undefined') return null;
-  return document.querySelector<HTMLImageElement>(`.wb-surface [data-wb-id="${CSS.escape(id)}"] img`);
+  return document.querySelector<HTMLImageElement>(`${elementSelector(id)} .wb-image-clip:not(.wb-under) > img:not([data-wb-wipe='out'])`);
+}
+
+/** Calls `changed` whenever {@link cropPreview} may have another picture; returns a function that stops. */
+export function watchCropPreview(id: ElementId, changed: () => void): () => void {
+  const element = document.querySelector(elementSelector(id));
+  if (element === null) return () => undefined;
+  const observer = new MutationObserver(changed);
+  observer.observe(element, { subtree: true, childList: true, attributeFilter: ['src'] });
+  return () => observer.disconnect();
+}
+
+const UNREADABLE_DRAWING_SRC = svgToBase64DataUrl(UNREADABLE_DRAWING_SVG);
+
+/** Whether an `<img>` shows a picture: loaded, and not the grey box of a drawing that cannot be read. */
+export function showsPicture(image: Pick<HTMLImageElement, 'src' | 'complete' | 'naturalWidth' | 'naturalHeight'>): boolean {
+  return image.complete && image.naturalWidth > 0 && image.naturalHeight > 0 && image.src !== UNREADABLE_DRAWING_SRC;
 }
 
 export function cropAvailable(id: ElementId): boolean {
   const image = cropPreview(id);
-  return image !== null && image.complete && image.naturalWidth > 0 && image.naturalHeight > 0;
+  return image !== null && showsPicture(image);
 }
 
 export const CROP_IMAGE_CHANGED_ELSEWHERE = uiText('The image changed while you were cropping, so the crop was not kept.');

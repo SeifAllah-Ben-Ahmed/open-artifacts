@@ -2,7 +2,8 @@
  * Browser helpers for pictures and videos people add to the board: telling
  * which files the board takes, shrinking pictures to fit the stored limits,
  * encoding a small inline picture when uploads are unavailable, and reading
- * a video's size and first frame.
+ * a video's size and first frame. What decodes a whole file waits its turn
+ * ({@link decodeInTurn}); the helpers inside such a turn take none of their own.
  *
  * Everything here needs a DOM (canvas, `createImageBitmap`, `<video>`).
  */
@@ -11,6 +12,7 @@ import { uiFormat, uiText } from '../i18n/locale.ts';
 import { videoLimit } from '@openartifactsai/editor-kit/video-shrink';
 import { blobToDataUrl, drawScaled, edgeScale, encodePreferringWebp } from '@openartifactsai/export-kit';
 import { isArtifactError } from '@openartifactsai/runtime';
+import { decodeInTurn } from './decode-turns.ts';
 import { withoutLocation } from './media-location.ts';
 
 /** Picture types the board takes. */
@@ -328,7 +330,11 @@ function closeSource(source: ImageBitmap | HTMLImageElement): void {
 }
 
 /** Pixel size of a picture file, `'svg_timeout'` when an SVG took too long to read, or `undefined` when it cannot be decoded. */
-export async function measureImage(blob: Blob): Promise<PixelSize | 'svg_timeout' | undefined> {
+export function measureImage(blob: Blob): Promise<PixelSize | 'svg_timeout' | undefined> {
+  return decodeInTurn(() => readImageSize(blob));
+}
+
+async function readImageSize(blob: Blob): Promise<PixelSize | 'svg_timeout' | undefined> {
   try {
     const source = await decodeImage(blob);
     const size = sourceSize(source);
@@ -337,12 +343,6 @@ export async function measureImage(blob: Blob): Promise<PixelSize | 'svg_timeout
   } catch (error) {
     return error instanceof SvgReadTimeout ? 'svg_timeout' : undefined;
   }
-}
-
-/** Pixel size of a picture file, or `undefined` when it cannot be decoded. */
-export async function imagePixelSize(blob: Blob): Promise<PixelSize | undefined> {
-  const size = await measureImage(blob);
-  return size === 'svg_timeout' ? undefined : size;
 }
 
 /** Draws a picture at most `maxEdge` pixels on its longest side. */
@@ -384,7 +384,7 @@ export function storedImageEdge(size: PixelSize, edge = MAX_STORED_IMAGE_EDGE): 
  * for long and wide pictures with `widen`, see {@link storedImageEdge}):
  * each try draws it smaller (×0.7) until the edge reaches {@link MIN_EDGE}.
  */
-export async function downsampleImage(blob: Blob, options: { maxEdge: number; maxBytes: number; widen?: boolean }): Promise<Blob> {
+async function downsampleImage(blob: Blob, options: { maxEdge: number; maxBytes: number; widen?: boolean }): Promise<Blob> {
   const source = await decodeImage(blob);
   try {
     const size = sourceSize(source);
@@ -404,7 +404,7 @@ export async function downsampleImage(blob: Blob, options: { maxEdge: number; ma
 
 /** A small inline picture (`data:image/…;base64`) for boards without uploads. */
 export async function inlineImageDataUrl(blob: Blob): Promise<string> {
-  const small = await downsampleImage(blob, { maxEdge: INLINE_START_EDGE, maxBytes: MAX_INLINE_IMAGE_BYTES });
+  const small = await decodeInTurn(() => downsampleImage(blob, { maxEdge: INLINE_START_EDGE, maxBytes: MAX_INLINE_IMAGE_BYTES }));
   return blobToDataUrl(small, () => new Error('Could not read the file.'));
 }
 
@@ -415,12 +415,16 @@ const STORED_LIMITS = { maxEdge: MAX_STORED_IMAGE_EDGE, maxBytes: MAX_STORED_IMA
  * The picture to upload: GIFs as they are (so they keep moving), SVG, AVIF,
  * BMP, HEIC and TIFF re-encoded, and anything over the stored limits shrunk.
  */
-export async function prepareImageUpload(file: Blob): Promise<Blob> {
+export function prepareImageUpload(file: Blob): Promise<Blob> {
+  return decodeInTurn(() => storedImage(file));
+}
+
+async function storedImage(file: Blob): Promise<Blob> {
   const type = fileMimeType(file as File);
   if (type === 'image/gif' && file.size <= MAX_IMAGE_UPLOAD_BYTES) return withoutLocation(file);
   if (TRANSCODED_IMAGE_TYPES.includes(type) || declaresPartlyOpened(file.type)) return downsampleImage(file, STORED_LIMITS);
-  const size = await imagePixelSize(file);
-  if (type !== 'image/gif' && file.size <= MAX_STORED_IMAGE_BYTES && size !== undefined && Math.max(size.w, size.h) <= storedImageEdge(size)) {
+  const size = await readImageSize(file);
+  if (type !== 'image/gif' && file.size <= MAX_STORED_IMAGE_BYTES && typeof size === 'object' && Math.max(size.w, size.h) <= storedImageEdge(size)) {
     return withoutLocation(file).catch(() => downsampleImage(file, STORED_LIMITS));
   }
   return downsampleImage(file, STORED_LIMITS);
@@ -449,7 +453,11 @@ export interface VideoProbe {
 }
 
 /** Loads a video file and grabs its first frame; a refusal when it cannot play here. */
-export async function probeVideo(file: File): Promise<VideoProbe | MediaRefusal> {
+export function probeVideo(file: File): Promise<VideoProbe | MediaRefusal> {
+  return decodeInTurn(() => readVideo(file));
+}
+
+async function readVideo(file: File): Promise<VideoProbe | MediaRefusal> {
   const type = await videoContainerType(file);
   if (!type.includes('/')) return type as MediaRefusal;
   const url = URL.createObjectURL(file);

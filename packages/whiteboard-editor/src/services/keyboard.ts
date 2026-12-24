@@ -56,6 +56,7 @@ import { COMMITTED_FIELD_ATTRIBUTE } from '@openartifactsai/ui/number-entry';
 import { DEFAULT_STICKER_SIZE, FACE_STICKER_ART, expandSelectionToGroups, isElementLocked, isFramedBoxElement, orderElementsForReading, tableColumnIds, tableRowIds, type BoardElement, type ElementId } from '@openartifactsai/whiteboard-core';
 import { panBy, type Point } from '../lib/camera.ts';
 import { alignShortcutOf, isApplePlatform, layerOrderShortcutOf, toolShortcutOf, zoomShortcutOf } from '../lib/tools.ts';
+import { enterCard, isLiveCard } from '../elements/card-control.ts';
 import { embedEnterAction, enterEmbed, focusBoardHome, isInSelectionBar, runEmbedAgain } from '../elements/embed-control.ts';
 import { toggleVideo } from '../elements/video-playback.ts';
 import { openLink } from './link-card.ts';
@@ -492,16 +493,16 @@ function jumpReadingOrder(last: boolean): boolean {
 }
 
 /** What Enter (`enter`), or F2, does to an item selected alone. */
-export type ItemKeyAction = 'open' | 'play' | 'use' | 'run-again' | 'edit' | 'locked';
+export type ItemKeyAction = 'open' | 'go-in' | 'play' | 'use' | 'run-again' | 'edit' | 'locked';
 
 /**
  * What Enter (`enter`) or F2 does to an item selected alone: open a link
- * card; on Enter, play or pause a video, use an embed that runs or run one stopped for taking the
+ * card (on Enter, go into the page it shows); on Enter, play or pause a video, use an embed that runs or run one stopped for taking the
  * keyboard again (on any board, even locked); edit its words (`editable`
  * board, unlocked) or say it is locked; or nothing.
  */
 export function itemKeyAction(element: BoardElement, enter: boolean, editable: boolean): ItemKeyAction | undefined {
-  if (element.type === 'link') return 'open';
+  if (element.type === 'link') return enter && isLiveCard(element.id) ? 'go-in' : 'open';
   if (element.type === 'image' && element.video !== undefined && enter) return 'play';
   if (element.type === 'html' && enter) {
     const embed = embedEnterAction(element);
@@ -524,6 +525,8 @@ function actOnSelection(enter: boolean): boolean {
       if (element.type === 'link') openLink(element.href);
       else if (element.type === 'image' && element.href !== undefined) openLink(element.href);
       return true;
+    case 'go-in':
+      return enterCard(element.id);
     case 'play':
       toggleVideo(element.id);
       return true;

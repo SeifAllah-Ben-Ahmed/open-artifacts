@@ -431,6 +431,8 @@ const EDGE = 8;
 /** A thread's card and the composer: 330px wide, 6px from the pin. */
 const CARD_WIDTH = 330;
 const CARD_GAP = 6;
+/** The room a pin and the card opened beside it take, to the edge. */
+export const COMMENT_ROOM = PIN + CARD_GAP + CARD_WIDTH + EDGE;
 /** The least room a card keeps beside its pin, however near the edge the pin is. */
 const CARD_MIN_ROOM = 48;
 

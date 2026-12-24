@@ -596,11 +596,23 @@ export interface TextResizeFitting {
   minResizeSizeForText(element: ShapeElement | NoteElement, frame: Box, w: number, h: number): { w: number; h: number };
 }
 
-/** The lone section being shrunk by a vertical edge drag (its stored height is smaller than the drag start). */
-export function shrinkingSoloContainer(drag: ResizeDrag): ContainerElement | undefined {
+/** A lone section shown larger than it is stored (its items need the room), along a side being dragged. */
+export interface TightSection {
+  section: ContainerElement;
+  /** Its right side is dragged and cannot go in. */
+  right: boolean;
+  /** Its bottom side is dragged and cannot go in. */
+  bottom: boolean;
+}
+
+/** The lone section a drag resizes along a side where it already is as small as its items allow. */
+export function shrinkingSoloContainer(drag: ResizeDrag): TightSection | undefined {
   const [onlyId] = drag.members.keys();
-  const member = drag.members.size === 1 && drag.edge.y !== null ? drag.before.elements.find((element) => element.id === onlyId) : undefined;
-  return member?.type === 'container' && drag.start.h > member.h ? member : undefined;
+  const section = drag.members.size === 1 ? drag.before.elements.find((element) => element.id === onlyId) : undefined;
+  if (section?.type !== 'container') return undefined;
+  const wide = drag.edge.x !== null && drag.start.w > section.w;
+  const tall = drag.edge.y !== null && drag.start.h > section.h;
+  return wide || tall ? { section, right: wide && drag.edge.x === 'right', bottom: tall && drag.edge.y === 'bottom' } : undefined;
 }
 
 const resizeStickerHostsCache = new WeakMap<object, Map<ElementId, ElementId>>();
@@ -647,7 +659,11 @@ export function applyResizeDrag(elements: readonly BoardElement[], drag: ResizeD
   const { x: toX, y: toY, w: toW, h: toH } = to;
   const start = drag.start;
   const solo = drag.members.size === 1;
-  const container = shrinkingSoloContainer(drag);
+  const tight = shrinkingSoloContainer(drag)?.section;
+  // A side no edge of which is dragged keeps its size, unless a resize in proportion changed it too.
+  const holdsW = drag.edge.x === null && (solo || Math.abs(toW - start.w) <= 0.5);
+  const holdsH = drag.edge.y === null && (solo || Math.abs(toH - start.h) <= 0.5);
+  const startById = solo ? undefined : new Map(drag.before.elements.map((element) => [element.id, element]));
   const scaleX = toW / start.w;
   const scaleY = toH / start.h;
   const anchorX = drag.edge.x ?? undefined;
@@ -699,9 +715,10 @@ export function applyResizeDrag(elements: readonly BoardElement[], drag: ResizeD
       const shiftY = drag.edge.y === 'top' ? y + h - (drawn.y + drawn.h) : y - drawn.y;
       return { ...next, x: next.x + shiftX, y: next.y + shiftY };
     }
-    const keepH =
-      (element.type === 'note' || element.type === 'container') && drag.edge.y === null ? element.h : container && toH === start.h ? container.h : undefined;
-    const newW = Math.max(MIN_ELEMENT_SIZE, member.w * scaleX);
+    const stored = startById?.get(element.id) ?? element;
+    const keepW = stored.type === 'container' && holdsW ? stored.w : tight && toW === start.w ? tight.w : undefined;
+    const keepH = (stored.type === 'note' || stored.type === 'container') && holdsH ? stored.h : tight && toH === start.h ? tight.h : undefined;
+    const newW = keepW ?? Math.max(MIN_ELEMENT_SIZE, member.w * scaleX);
     const newH = keepH ?? Math.max(MIN_ELEMENT_SIZE, member.h * scaleY);
     if (!isShapeOrNote(element)) return { ...element, x, y, w: newW, h: newH };
     const fitted = fitting.minResizeSizeForText(element, member, newW, newH);
@@ -787,6 +804,11 @@ export const ELEMENT_KIND_AFFORDANCES: Record<ElementType, ElementKindAffordance
   stroke: { words: 'none', resizes: true, dots: 'none' },
   html: { words: 'source', resizes: true, dots: 'none' },
 };
+
+/** Whether an element can be resized: its kind resizes, or it is a card that shows its artifact live. */
+export function supportsResize(element: BoardElement): boolean {
+  return ELEMENT_KIND_AFFORDANCES[element.type].resizes || (element.type === 'link' && element.preview !== undefined);
+}
 
 /** The chrome drawn around an element. */
 export interface SelectionChrome {

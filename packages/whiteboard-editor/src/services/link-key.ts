@@ -10,12 +10,8 @@ import { useBoard } from '../state/board.ts';
 import { useSelection } from '../state/selection.ts';
 import { isCopyLinkShortcut } from './keyboard.ts';
 import { copyPageLink, copySelectionLink } from './link-card.ts';
+import { modalOpen } from './overlays.ts';
 import { listedPages } from './pages.ts';
-
-/** True while a dialog that holds the page is open. */
-function dialogHoldsPage(): boolean {
-  return document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"]') !== null;
-}
 
 /** Installs the key; returns a function that removes it. */
 export function installCopyLinkKey(): () => void {
@@ -23,7 +19,7 @@ export function installCopyLinkKey(): () => void {
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.defaultPrevented || isComposingKey(event) || !isCopyLinkShortcut(event)) return;
     event.preventDefault();
-    if (event.repeat || dialogHoldsPage()) return;
+    if (event.repeat || modalOpen()) return;
     if (useSelection.getState().ids.length === 0 && listedPages().length > 1) void copyPageLink(useBoard.getState().page);
     else void copySelectionLink();
   };

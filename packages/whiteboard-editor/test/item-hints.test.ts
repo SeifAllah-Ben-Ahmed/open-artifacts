@@ -43,6 +43,14 @@ describe('itemHintKey', () => {
     assert.equal(at({ tool: 'note', readOnly: true }), 'read', 'a viewer places nothing');
   });
 
+  it('goes into a link card showing its page, on any board', () => {
+    assert.equal(at({ livePage: true }, 'link'), 'goIn');
+    assert.equal(at({ livePage: true, readOnly: true, leaveHintUsed: true }, 'link'), 'goIn');
+    assert.equal(at({ livePage: true, goesIn: true }, 'link'), 'move', 'its group is stepped into first');
+    assert.equal(itemHintTexts(hintKeyNames(true)).goIn, 'Press Return to use it.');
+    assert.equal(itemHintTexts(hintKeyNames(false)).goIn, 'Press Enter to use it.');
+  });
+
   it('opens links and plays videos, and says only how to leave on a read-only board', () => {
     assert.equal(at({}, 'link'), 'open');
     assert.equal(at({}, 'video'), 'play');

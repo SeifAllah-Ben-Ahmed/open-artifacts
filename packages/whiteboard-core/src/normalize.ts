@@ -439,6 +439,7 @@ function normalizeElementFields(raw: unknown, takenIds: ReadonlySet<ElementId>):
         ...(input.hollow === true && stroke !== undefined ? { hollow: true as const } : {}),
         text: elementText(input.text),
         ...(input.solid === true ? { solid: true as const } : {}),
+        ...(typeof input.keepRatio === 'boolean' ? { keepRatio: input.keepRatio } : {}),
         ...pickAuthorshipFields(input),
       };
     }

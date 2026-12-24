@@ -9,6 +9,7 @@
 
 import { clipboardTextIsFileNames, decodeHtmlEntities, htmlPieces, htmlWithTablesAsLines, lonePictureHtml, ownClipboardHtml } from '@openartifactsai/whiteboard-core';
 import { isImageFile } from './media.ts';
+import { isPastedFileName } from './picture-names.ts';
 
 /** The flavors of a paste. */
 export interface PastedFlavors {
@@ -25,6 +26,7 @@ export const INLINE_PICTURE_LIMIT = 20;
 const SMALLEST_PICTURE = { alone: 100, besideWords: 2048 } as const;
 /** An inlined picture narrower than this (its `width`) is not taken beside words. */
 const NARROWEST_PICTURE_BESIDE_WORDS = 48;
+const PASTED_ALT_LIMIT = 250;
 
 /** The words a pasted picture was described with, by its file. */
 const pictureWords = new WeakMap<File, string>();
@@ -118,9 +120,22 @@ function picturesInHtml(html: string, besideWords: boolean): File[] {
   return files;
 }
 
-/** A pasted description made fit to keep: entities read, one line, no control characters, at most 500 characters. */
+/**
+ * A pasted description made fit to keep: entities read, one line, no control
+ * characters, at most 250 characters. `""` when it shows nothing or is only
+ * the picture's file name.
+ */
 function pastedAlt(value: string | undefined): string {
-  return [...decodeHtmlEntities((value ?? '').slice(0, 4000)).replace(/[\p{Cc}\s]+/gu, ' ').trim()].slice(0, 500).join('');
+  const line = decodeHtmlEntities((value ?? '').slice(0, 4000)).replace(/[\p{Cc}\s]+/gu, ' ').trim();
+  const alt = [...line].slice(0, PASTED_ALT_LIMIT).join('');
+  return showsSomething(alt) && !isPastedFileName(alt) ? alt : '';
+}
+
+const BRAILLE_BLANK = '\u2800';
+
+/** Whether a description has a character anyone would see. */
+function showsSomething(text: string): boolean {
+  return [...text].some((char) => char.trim() !== '' && char !== BRAILLE_BLANK && !/\p{C}|\p{Default_Ignorable_Code_Point}/u.test(char));
 }
 
 /** The description of the one picture pasted HTML holds alone, else `""`. */

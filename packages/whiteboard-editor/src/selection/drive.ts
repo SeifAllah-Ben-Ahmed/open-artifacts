@@ -1,9 +1,12 @@
 /**
  * Runs a {@link Gesture} from a press on an overlay handle. Handles opt out
  * of the surface's press routing (`data-no-pan`), so they capture their own
- * pointer and route its moves and release here; Escape cancels. An abort
- * signal ends the gesture where it is, without its release or cancel (crop
- * mode ending because someone else changed the picture).
+ * pointer and route its moves and release here; Escape cancels. A handle
+ * that goes away under the press (its item was locked or deleted, another
+ * tool was taken) leaves the pointer to the surface, so the release still
+ * ends the gesture. An abort signal ends the gesture where it is, without
+ * its release or cancel (crop mode ending because someone else changed the
+ * picture).
  */
 
 import { edgeScroller } from '../tools/edge-scroll.ts';
@@ -34,25 +37,31 @@ export function driveFromHandle(event: PointerEvent, handle: Element, start: (sa
   event.stopPropagation();
   if (!gesture) return;
   const pointerId = event.pointerId;
-  try {
-    handle.setPointerCapture(pointerId);
-  } catch {
-    /* synthetic events cannot be captured */
-  }
+  const capture = (node: Element): void => {
+    try {
+      node.setPointerCapture(pointerId);
+    } catch {
+      /* synthetic events cannot be captured */
+    }
+  };
+  capture(handle);
+  // The page hears the pointer wherever it is: on the handle, or on the surface once the handle is gone.
+  const page = handle.ownerDocument;
   let done = false;
   const edges = edgeScroller(surface, gesture, event);
   const stop = (): void => {
     done = true;
     edges.stop();
-    handle.removeEventListener('pointermove', onMove as EventListener);
-    handle.removeEventListener('pointerup', onUp as EventListener);
-    handle.removeEventListener('pointercancel', onCancel as EventListener);
-    handle.removeEventListener('lostpointercapture', onCancel as EventListener);
+    page.removeEventListener('pointermove', onMove, { capture: true });
+    page.removeEventListener('pointerup', onUp, { capture: true });
+    page.removeEventListener('pointercancel', onCancel, { capture: true });
+    page.removeEventListener('lostpointercapture', onLost, { capture: true });
     window.removeEventListener('keydown', onKey, { capture: true });
     signal?.removeEventListener('abort', onAbort);
   };
   const onMove = (move: PointerEvent): void => {
     if (done || move.pointerId !== pointerId) return;
+    if (move.pointerType === 'mouse' && move.buttons === 0) return onUp(move);
     edges.track(move);
     const events = typeof move.getCoalescedEvents === 'function' ? move.getCoalescedEvents() : [];
     for (const each of events.length ? events : [move]) gesture.move?.(sampleOf(each, surface));
@@ -67,11 +76,16 @@ export function driveFromHandle(event: PointerEvent, handle: Element, start: (sa
     stop();
     gesture.cancel?.();
   };
+  const onLost = (lost: PointerEvent): void => {
+    if (done || lost.pointerId !== pointerId) return;
+    if (handle.isConnected || !surface.isConnected) onCancel(lost);
+    else capture(surface);
+  };
   const onAbort = (): void => {
     if (done) return;
     stop();
     try {
-      if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
+      for (const node of [handle, surface]) if (node.hasPointerCapture(pointerId)) node.releasePointerCapture(pointerId);
     } catch {
       /* already released */
     }
@@ -82,10 +96,10 @@ export function driveFromHandle(event: PointerEvent, handle: Element, start: (sa
     stop();
     gesture.cancel?.();
   };
-  handle.addEventListener('pointermove', onMove as EventListener);
-  handle.addEventListener('pointerup', onUp as EventListener);
-  handle.addEventListener('pointercancel', onCancel as EventListener);
-  handle.addEventListener('lostpointercapture', onCancel as EventListener);
+  page.addEventListener('pointermove', onMove, { capture: true });
+  page.addEventListener('pointerup', onUp, { capture: true });
+  page.addEventListener('pointercancel', onCancel, { capture: true });
+  page.addEventListener('lostpointercapture', onLost, { capture: true });
   window.addEventListener('keydown', onKey, { capture: true });
   signal?.addEventListener('abort', onAbort, { once: true });
 }

@@ -4,7 +4,7 @@
  */
 
 import { needsMeetingSave } from '../meeting.ts';
-import { BOARD_RECORD_CODEC, type DocumentMap, type OrderCarry } from '../codec.ts';
+import { BOARD_RECORD_CODEC, elementIdOfPath, type DocumentMap, type DocumentValue, type OrderCarry } from '../codec.ts';
 import { STRAY_PAINT_TTL_MS, strayPaintChanges } from '../paint-docs.ts';
 import { persistedElementByDerived } from '../derived.ts';
 import type { ElementMeasures } from '../geometry.ts';
@@ -12,6 +12,7 @@ import { canonicalValuesEqual } from '../json.ts';
 import { normalizeElement, parseBoardContent } from '../normalize.ts';
 import { MAX_BOARD_ELEMENTS, type Board, type BoardContent, type BoardElement, type DrawingStyle, type ElementId } from '../schema.ts';
 import { storedStickerOrder } from '../table-stickers.ts';
+import { holdsAll, joinElementText, typedOn } from '../text/offline-merge.ts';
 import { followStickerHosts, rebindStickersToHosts, unmarkFollowedStickers } from '../sticker-hosts.ts';
 import { createLiveStore, type LiveCache, type LiveCodec, type LiveStore } from './engine.ts';
 import { SYSTEM_TIMERS, type SyncTimers, type SyncTransport, type SyncWrite } from './transport.ts';
@@ -85,14 +86,37 @@ export function shareUnchangedBoard(previous: Board, next: Board): Board {
   return content === previous.content && next.title === previous.title ? previous : { title: next.title, content };
 }
 
+/** Elements whose words two people's edits are joined in. */
+const JOINED_TYPES: ReadonlySet<unknown> = new Set<BoardElement['type']>(['note', 'shape', 'text']);
+
+/** The words of a stored element, when they are joined. */
+const storedWords = (stored: DocumentValue): string | undefined =>
+  JOINED_TYPES.has(stored.type) ? (typeof stored.text === 'string' ? stored.text : '') : undefined;
+
+/** How long after the last typing an open text editor may still show the words it had before someone else's were joined in. */
+export const OPEN_TYPING_MS = 3000;
+
+/** An element's words after an edit made out of reach meets what someone else stored; `undefined` when the edit left them alone. */
+function joinedWords(theirs: DocumentValue, mine: DocumentValue, [base, ...sent]: readonly DocumentValue[]): string | undefined {
+  const own = storedWords(mine);
+  const stored = storedWords(theirs);
+  const before = base && storedWords(base);
+  if (own === undefined || stored === undefined || before === undefined || own === before) return undefined;
+  const versions = sent.map(storedWords).filter((text): text is string => text !== undefined);
+  if (versions.includes(own) && holdsAll(stored, own)) return stored;
+  return joinElementText(stored, own, [before, ...versions.filter((text) => text !== own)]);
+}
+
 /**
  * The board codec as the engine needs it. `parseContent` normalizes the
  * composed content (the editor may add steps, such as moving stickers with
- * their hosts).
+ * their hosts). `onJoined` hears each element whose words someone else's were
+ * joined into, with the words as this page had them.
  */
 export function createBoardLiveCodec(
   parseContent: (raw: unknown) => BoardContent = parseBoardContent,
   onCompose?: (documents: DocumentMap) => void,
+  onJoined?: (id: ElementId, own: string) => void,
 ): LiveCodec<Board, OrderCarry> {
   return {
     collections: BOARD_RECORD_CODEC.collections,
@@ -106,8 +130,19 @@ export function createBoardLiveCodec(
     replaceOnly: BOARD_RECORD_CODEC.replaceOnly,
     refuse: BOARD_RECORD_CODEC.refuse,
     share: shareUnchangedBoard,
+    joinOffline(path, theirs, mine, bases) {
+      const id = elementIdOfPath(path);
+      const text = id === undefined ? undefined : joinedWords(theirs, mine, bases);
+      if (id === undefined || text === undefined) return undefined;
+      const own = storedWords(mine)!;
+      if (text !== own) onJoined?.(id, own);
+      return { text };
+    },
   };
 }
+
+type WordedElement = Extract<BoardElement, { type: 'note' | 'shape' | 'text' }>;
+const hasJoinedWords = (element: BoardElement): element is WordedElement => JOINED_TYPES.has(element.type);
 
 /** Options of {@link createLiveBoardDocument}. */
 export interface LiveBoardOptions {
@@ -199,6 +234,7 @@ export function createLiveBoardDocument(options: LiveBoardOptions): LiveBoardDoc
   const measures = options.measures ?? (() => undefined);
   const timers = options.timers ?? SYSTEM_TIMERS;
   let more = false;
+  const ownWords = new Map<ElementId, { text: string; at: number }>();
   let paintDocuments: DocumentMap | undefined;
   let paintTimer: unknown;
   const tidyPaint = (): void => {
@@ -225,6 +261,7 @@ export function createLiveBoardDocument(options: LiveBoardOptions): LiveBoardDoc
         timers.clearTimeout(paintTimer);
         paintTimer = timers.setTimeout(tidyPaint, STICKER_FOLLOW_WRITE_DELAY_MS * (1 + 2 * timers.random()));
       },
+      (id, text) => ownWords.set(id, { text, at: timers.now() }),
     ),
     initial: options.initial ?? EMPTY_BOARD,
     ...(options.cache !== undefined ? { cache: options.cache } : {}),
@@ -232,9 +269,32 @@ export function createLiveBoardDocument(options: LiveBoardOptions): LiveBoardDoc
     ...(options.timers !== undefined ? { timers: options.timers } : {}),
     ...(options.formatTime !== undefined ? { formatTime: options.formatTime } : {}),
   });
-  const setContent = (content: BoardContent): boolean => {
+  /**
+   * `content` with typing that goes on from words this page had before
+   * someone else's were joined in (an open text editor still shows them)
+   * joined with the words on the board. After a pause it is taken as it is:
+   * by then a person may be taking the joined words out again.
+   */
+  const joinOpenTyping = (content: BoardContent): BoardContent => {
+    if (ownWords.size === 0) return content;
+    const shown = new Map(store.value().content.elements.map((element) => [element.id, element]));
+    const elements = content.elements.map((element): BoardElement => {
+      const own = ownWords.get(element.id);
+      const now = shown.get(element.id);
+      if (own === undefined || !hasJoinedWords(element) || now === undefined || !hasJoinedWords(now) || element.text === now.text) return element;
+      if (timers.now() - own.at >= OPEN_TYPING_MS || !typedOn(element.text, own.text, now.text)) {
+        ownWords.delete(element.id);
+        return element;
+      }
+      ownWords.set(element.id, { text: element.text, at: timers.now() });
+      return { ...element, text: joinElementText(now.text, element.text, [own.text]) };
+    });
+    return withElements(content, elements);
+  };
+  const setContent = (typed: BoardContent): boolean => {
     const board = store.value();
-    if (content === board.content) return store.canEdit();
+    if (typed === board.content) return store.canEdit();
+    const content = joinOpenTyping(typed);
     const elements = rebindStickersToHosts(board.content.elements, content.elements, measures());
     const next = withSnap(withPin(withElements(content, elements), board.content.pinnedStyle), board.content.snap);
     // History can restore a section, but it must not rewind the meeting feed.

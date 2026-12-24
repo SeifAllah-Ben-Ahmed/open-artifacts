@@ -41,6 +41,8 @@ export * from './backdrop.ts';
 // Geometry and editing.
 export * from './geometry.ts';
 export * from './snapping.ts';
+export * from './keep-ratio.ts';
+export * from './resize-box.ts';
 export * from './grid-snap.ts';
 export * from './hit-test.ts';
 export * from './reading-order.ts';
@@ -49,6 +51,7 @@ export * from './attachments.ts';
 export * from './embed-board.ts';
 export * from './edits.ts';
 export * from './layout.ts';
+export * from './named-places.ts';
 export * from './selection.ts';
 export * from './next-item.ts';
 
@@ -92,6 +95,7 @@ export * from './text/text-arrows.ts';
 export * from './text/markup.ts';
 export * from './text/measure.ts';
 export * from './text/fit.ts';
+export * from './text/offline-merge.ts';
 export * from './text/grow-room.ts';
 export * from './text/links.ts';
 export * from './text/placeholder.ts';

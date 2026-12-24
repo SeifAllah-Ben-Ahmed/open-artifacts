@@ -122,6 +122,26 @@ describe('createFollower', () => {
     assert.deepEqual({ unseen: follower.state().unseen, heading: follower.state().heading }, { unseen: 1, heading: 'w' });
   });
 
+  it('frames new items with what belongs to them when both fit, else the items alone', () => {
+    const arrow = { x: 1600, y: 300, w: 200, h: 10 };
+    const joined = (others: FollowRect[]) => {
+      const { host, boxes, advance } = fakeHost();
+      host.with = (keys) => (keys.includes('~arrow') ? others : []);
+      const follower = createFollower(host);
+      follower.working(true);
+      boxes.set('~arrow', arrow);
+      follower.remoteChanged();
+      advance(QUIET_MS);
+      assert.equal(host.gone.length, 1);
+      return viewOf(host.camera_, host.screen());
+    };
+    const [left, right] = [{ x: 1300, y: 200, w: 300, h: 200 }, { x: 1800, y: 200, w: 300, h: 200 }];
+    const near = joined([left, right]);
+    assert.ok([arrow, left, right].every((box) => shownIn(box, near)));
+    const far = { x: 9000, y: 200, w: 300, h: 200 };
+    assert.deepEqual(joined([left, far]), joined([]));
+  });
+
   it('keeps the items of the run in the column of the newest one in view when the host keeps the column', () => {
     for (const keeps of [false, true]) {
       const { host, boxes, advance } = fakeHost();

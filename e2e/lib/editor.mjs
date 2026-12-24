@@ -73,6 +73,23 @@ export async function clickOn(page, element, what = element) {
   await page.click(at.x, at.y);
 }
 
+/** Click the middle of `part`, a piece of `button` (both expressions): the button's own hit area may lie over it. */
+export async function clickInside(page, button, part, what = part) {
+  const ready = `(() => {
+    const r = (${part})?.getBoundingClientRect();
+    if (!r?.width) return null;
+    const x = r.x + r.width / 2, y = r.y + r.height / 2;
+    return (${button}).contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+  })()`;
+  let at = null;
+  assert.ok(await until(async () => {
+    const was = at;
+    at = await page.evaluate(ready);
+    return at && was && at.x === was.x && at.y === was.y;
+  }, 10000), `no stable pointer target: ${what}`);
+  await page.click(at.x, at.y);
+}
+
 /**
  * A selection strip too wide for the view has folded (`strip`: an expression for it): its "More tools" button shows;
  * Enter on it opens the card with the focus on the card's first control, and Escape closes the card and gives the

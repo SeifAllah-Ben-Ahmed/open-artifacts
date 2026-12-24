@@ -1,5 +1,5 @@
 import { Checkbox as BaseCheckbox } from '@base-ui/react/checkbox';
-import { isComposingKey } from '@openartifactsai/ui';
+import { isComposingKey, usePopupBackRef } from '@openartifactsai/ui';
 import { Menu as BaseMenu } from '@base-ui/react/menu';
 import { Tooltip as BaseTooltip } from '@base-ui/react/tooltip';
 import { clsx as cn } from 'clsx';
@@ -395,10 +395,11 @@ export function MenuItems({ items }: { items: readonly MenuItemSpec[] }) {
 
 export function MenuPopup({ align = 'center', side = 'bottom', children }: { align?: 'start' | 'center' | 'end'; /** Where it opens from its trigger (a toolbar at the foot of a surface opens its menus on top). */ side?: 'top' | 'bottom' | 'right'; children: ReactNode }) {
   const { container } = useCdsRoot();
-  const popup = useRef<HTMLDivElement>(null);
+  const shown = useRef<HTMLDivElement>(null);
+  const popup = usePopupBackRef(shown);
   // On close, focus goes back to the trigger unless it already moved on (an edit box took it).
   const finalFocus = () => {
-    const el = popup.current;
+    const el = shown.current;
     const active = el ? focusedIn(el) : null;
     return !(active && el && !el.contains(active));
   };

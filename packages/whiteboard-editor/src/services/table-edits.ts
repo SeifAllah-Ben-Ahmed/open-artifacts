@@ -13,7 +13,7 @@
  * order they happened.
  */
 
-import { uiText } from '../i18n/locale.ts';
+import { uiFormat, uiText } from '../i18n/locale.ts';
 import {
   BOARD_CLIPBOARD_KIND,
   TEXT_CUT_NOTICE,
@@ -41,6 +41,7 @@ import {
   type TableElement,
   type TextAlign,
 } from '@openartifactsai/whiteboard-core';
+import { hintKeyNames } from '../lib/item-hints.ts';
 import { TABLE_TINT_MESSAGES, heatChangeMessage, heatColorFor } from '../lib/table-heat.ts';
 import { TABLE_LINE_WORDS, lineMoves, pickedLinesTint, tableMoveTarget, type PickedLines, type TableMoveCommand } from '../lib/table-lines.ts';
 import { useBoard } from '../state/board.ts';
@@ -52,12 +53,17 @@ import { currentMeasures } from '../state/measures.ts';
 import { clearPickedTableLines, pickedTableLines, useTableLines } from '../state/table-lines.ts';
 import { TABLE_MESSAGES, ensureEditable } from './actions.ts';
 import { LOCKED_MESSAGE, announce, notify, refuse, textAlignedMessage } from './announce.ts';
+import { boardIsEmbedded } from './session.ts';
 
 /** Names of the buttons that add a row or a column. */
 export const TABLE_ADD_LABELS = { row: uiText('Add a row'), column: uiText('Add a column') } as const;
 
-/** Read to screen readers while a cell is being edited. */
-export const TABLE_EDITOR_HINT = uiText('Tab and Return move between cells. Shift+F10 opens row and column actions. Escape goes back to the table.');
+/** Read to screen readers while a cell is being edited. `lineActions`: rows and columns have a menu of their own. */
+export function tableEditorHint(apple?: boolean, lineActions = !boardIsEmbedded()): string {
+  const { enter } = hintKeyNames(apple);
+  if (!lineActions) return uiFormat`Tab and ${enter} move between cells. Escape goes back to the table.`;
+  return uiFormat`Tab and ${enter} move between cells. Shift+F10 opens row and column actions. Escape goes back to the table.`;
+}
 
 /** What the table edits say beyond the editor's own refusals. */
 export const TABLE_EDIT_MESSAGES = {
@@ -151,7 +157,8 @@ function pastedCells(text: string, html: string): string[][] | undefined {
  * the words are being pasted (a plain paste into the cell).
  */
 export function pasteTableCells(id: ElementId, row: string, col: string, text: string, html = ''): boolean {
-  if (editor === null || pastingPlainText()) return false;
+  // In the small view of another page a paste changes the one cell.
+  if (editor === null || pastingPlainText() || boardIsEmbedded()) return false;
   const grid = pastedCells(text, html);
   if (grid === undefined) return false;
   flushTableCell();

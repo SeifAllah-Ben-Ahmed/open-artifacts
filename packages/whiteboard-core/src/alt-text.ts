@@ -15,7 +15,7 @@ import { sanitizeShortLabel } from './links.ts';
 import type { ImageElement } from './schema.ts';
 
 /** Most characters of a picture's alt text. */
-export const MAX_ALT_CHARS = 500;
+export const MAX_ALT_CHARS = 5000;
 /** Most characters of alt text read out of a drawing's own words. */
 const DERIVED_ALT_CHARS = 120;
 /** Decoded drawing text the derived-alt cache holds before it starts over. */

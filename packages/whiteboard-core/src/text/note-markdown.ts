@@ -49,9 +49,12 @@ export interface NoteBlockOptions {
   lists?: boolean;
 }
 
+/** What comes before the `-` or the `.` that makes a line a list item. */
+const LIST_MARKER_START = /^ *(?:(?=[*\u2022-] )|\d{1,3}(?=\. ))/;
+
 /** Escapes a leading list marker so a paragraph line is not read as a list item. */
 export function escapeListMarker(line: string): string {
-  return line.replace(/^( *)([-•])(?= )/, '$1\\$2').replace(/^( *\d{1,3})\.(?= )/, '$1\\.');
+  return line.replace(LIST_MARKER_START, '$&\\');
 }
 
 /**

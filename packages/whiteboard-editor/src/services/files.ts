@@ -68,15 +68,15 @@ import {
   type UploadMiss,
   type VideoProbe,
 } from '../lib/media.ts';
+import { decodeInTurn } from '../lib/decode-turns.ts';
 import { withoutLocation } from '../lib/media-location.ts';
 import { storeAskingAgain, type StoreOutcome, type StoreTry } from '../lib/upload-retry.ts';
 import { pastedPictureAlt } from '../lib/paste-tidy.ts';
 import { offerFilesToAsk } from '../collab/AskPanel.tsx';
 import { unsupportedDropMessage } from '../collab/attached-files.ts';
 import { endUpload, showUpload } from '../collab/uploads.ts';
-import { replacedImage, sectionBottomAround } from '../lib/image-replace.ts';
+import { replacedImage } from '../lib/image-replace.ts';
 import { changeElements, useBoard } from '../state/board.ts';
-import { currentMeasures } from '../state/measures.ts';
 import { useCamera } from '../state/camera.ts';
 import { useSelection } from '../state/selection.ts';
 import { revealElements, viewCenter } from './navigation.ts';
@@ -182,7 +182,7 @@ const videoMissRefusal = (missed: UploadMiss): MediaRefusal => (missed === 'no_u
 
 /** Uploads one video and its first frame (both need uploads). */
 async function uploadVideo(file: File, probe: VideoProbe): Promise<UploadedMedia | VideoMissed> {
-  const clean = await withoutLocation(withMimeType(file, probe.type)).catch(() => null);
+  const clean = await decodeInTurn(() => withoutLocation(withMimeType(file, probe.type))).catch(() => null);
   if (!clean) return { missed: 'file_refused' };
   const video = await upload(clean, file.name);
   if (typeof video !== 'string') return video;
@@ -468,7 +468,7 @@ export async function replaceImageFile(id: ElementId, file: File): Promise<void>
     }
     const current = useBoard.getState().byId.get(id);
     if (current?.type === 'image' && current.src === original.src && current.video === original.video && !isElementLocked(current)) {
-      const next = replacedImage(current, { ...uploaded, size: sized.size }, sectionBottomAround(useBoard.getState().board.content.elements, id, currentMeasures()));
+      const next = replacedImage(current, { ...uploaded, size: sized.size });
       if (!changeElements((elements) => elements.map((element) => (element.id === id ? next : element)), { label: REPLACE_MEDIA_MESSAGES.button(video) })) return;
       stored = id;
       useSelection.getState().select([id]);

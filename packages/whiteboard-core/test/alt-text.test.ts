@@ -12,10 +12,11 @@ const svg = (attrs: string, body: string): string => `<svg xmlns="http://www.w3.
 const image = (fields: Record<string, unknown>): BoardElement | undefined => normalizeElement({ type: 'image', id: 'i1', x: 0, y: 0, w: 100, h: 100, src: 'data:image/png;base64,iVBORw0KGgo=', ...fields });
 
 describe('alt text', () => {
-  it('is kept on one line, at most 500 characters', () => {
-    assert.equal(MAX_ALT_CHARS, 500);
+  it('is kept on one line, at most 5,000 characters', () => {
+    assert.equal(MAX_ALT_CHARS, 5000);
     assert.equal(sanitizeAltText('A red\nbarn '), 'A red barn');
-    assert.equal([...sanitizeAltText('x'.repeat(600))].length, 500);
+    assert.equal([...sanitizeAltText('x'.repeat(5001))].length, 5000);
+    assert.equal([...sanitizeAltText('x'.repeat(600))].length, 600);
     assert.equal(sanitizeAltText(42), '');
   });
 

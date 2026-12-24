@@ -1235,11 +1235,70 @@ import type { FrameBoot } from '../wire.ts';
     const k = hostKeyPressed(ev, hostKeys.filter((key) => !onlyAlt(key)));
     if (k && !ev.defaultPrevented && !document.fullscreenElement) sendHostKey(ev, k);
   }
+  const focusedElement = (): Element | null => {
+    let el = document.activeElement;
+    while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+    return el;
+  };
+  /** Something is open that the browser itself closes on Escape. */
+  function closesOnEscape(roots: ParentNode[]): boolean {
+    if (document.fullscreenElement || document.pointerLockElement) return true;
+    return ['dialog:modal', '[popover]:not([popover=manual]):popover-open'].some((selector) => {
+      try {
+        return roots.some((root) => root.querySelector(selector) !== null);
+      } catch {
+        return false;
+      }
+    });
+  }
+  /**
+   * A board that shows this page as a live card takes the keyboard back on Escape, so the shell hears of one the page
+   * made nothing of: not typed in a field, not prevented, and after every listener ran the page and its focus are as they
+   * were. `watchUnusedEscape` of @openartifactsai/runtime is the same for the editors.
+   */
+  function passUnusedEscape(): void {
+    let pressed: KeyboardEvent | undefined;
+    let changes: MutationObserver | undefined;
+    let focus: Element | null = null;
+    // Marks of focus, and what the root and the body carry, are no use of the key.
+    const used = (records: MutationRecord[]): boolean =>
+      records.some(({ attributeName, target }) => attributeName === null || (!attributeName.includes('focus') && target !== document.documentElement && target !== document.body));
+    const settle = (ev: KeyboardEvent): void => {
+      queueMicrotask(() => {
+        if (ev !== pressed) return;
+        const changed = used(changes?.takeRecords() ?? []);
+        changes?.disconnect();
+        pressed = undefined;
+        if (!changed && !ev.defaultPrevented && focus === focusedElement()) post({ __frame_embed_escape: true });
+      });
+    };
+    addEventListener(
+      'keydown',
+      (ev: KeyboardEvent) => {
+        if (ev.key !== 'Escape' || ev.repeat || ev.isComposing || ev.keyCode === 229 || ev.metaKey || ev.ctrlKey || ev.altKey || ev.shiftKey) return;
+        changes?.disconnect();
+        pressed = undefined;
+        const roots = [document, ...ev.composedPath().filter((at) => at instanceof ShadowRoot)];
+        if (typingIn(ev) || closesOnEscape(roots)) return;
+        pressed = ev;
+        focus = focusedElement();
+        changes = new MutationObserver((records) => {
+          if (!used(records)) return;
+          changes?.disconnect();
+          pressed = undefined;
+        });
+        for (const root of roots) changes.observe(root, { subtree: true, childList: true, attributes: true, characterData: true });
+        // Moved behind the listeners the page added since the last press.
+        removeEventListener('keydown', settle);
+        addEventListener('keydown', settle);
+      },
+      true,
+    );
+  }
   /** The shell took the keyboard (comment mode turned on by its shortcut): the field the person was typing in lets go. */
   fromShell.set('__frame_leave_field', () => {
     heldFocus = null;
-    let el = document.activeElement;
-    while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+    const el = focusedElement();
     if (el instanceof HTMLElement && (el.closest(TYPING_FIELD) !== null || el.isContentEditable)) el.blur();
   });
 
@@ -1848,6 +1907,7 @@ import type { FrameBoot } from '../wire.ts';
   if (framed && !nested) {
     addEventListener('keydown', onHostKeyFirst, true);
     addEventListener('keydown', onHostKeyLast);
+    passUnusedEscape();
     keepTabStop();
     guardFocus(window as FrameWindow);
     keepHeldFocus();

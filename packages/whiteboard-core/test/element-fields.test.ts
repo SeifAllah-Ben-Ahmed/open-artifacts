@@ -166,3 +166,14 @@ describe('single-point pen stroke', () => {
     assert.equal(hitTestElement(dot, 140, 50), false);
   });
 });
+
+describe('a shape that keeps its ratio', () => {
+  it('reads whether it is set to, and nothing else', () => {
+    const read = (keepRatio: unknown): BoardElement | undefined => normalizeElement({ type: 'shape', id: 's1', kind: 'ellipse', x: 0, y: 0, w: 100, h: 100, color: 'white', text: '', keepRatio });
+    for (const set of [true, false]) {
+      const shape = read(set);
+      assert.equal(shape?.type === 'shape' && shape.keepRatio, set);
+    }
+    for (const other of [undefined, 1, 'true', null]) assert.equal('keepRatio' in (read(other) ?? {}), false, String(other));
+  });
+});

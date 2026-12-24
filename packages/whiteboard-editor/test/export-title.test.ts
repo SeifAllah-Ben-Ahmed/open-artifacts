@@ -8,10 +8,11 @@ describe('export title', () => {
   it("names exports after the host's own name for the board", () => {
     const known = hostNameAfter(null, '  Roadmap 2027 ');
     assert.equal(exportTitleOf(known, 'Untitled board').title, 'Roadmap 2027');
+    assert.equal(exportTitleOf(hostNameAfter(null, 'Q3 Data'), 'Untitled board').title, 'Q3 Data');
   });
 
   it('keeps the board title when the host gives a name nobody chose', () => {
-    for (const name of ['', 'Untitled', 'Whiteboard', 'Slides', 'Design', 'Migrated Design', 'Motion', 'Design System']) {
+    for (const name of ['', 'Untitled', 'Whiteboard', 'Slides', 'Design', 'Migrated Design', 'Motion', 'Design System', 'Data']) {
       const known = hostNameAfter(null, name);
       assert.equal(known, null, name);
       assert.equal(exportTitleOf(known, 'Team map').title, 'Team map');

@@ -142,6 +142,19 @@ describe('an embedded page’s inner shell', () => {
     ]);
   });
 
+  it('passes up an Escape the page made nothing of while the keyboard is in the page', async () => {
+    const shell = await innerShell({}, { outer: true });
+    const up = () => shell.toOuter.filter((m) => m.openArtifacts === 'embed_escape').length;
+    shell.focusFrame(false);
+    shell.page({ __frame_embed_escape: true });
+    assert.equal(up(), 0);
+    shell.focusFrame(true);
+    shell.page({ __frame_embed_escape: 'yes' });
+    assert.equal(up(), 0);
+    shell.page({ __frame_embed_escape: true });
+    assert.equal(up(), 1);
+  });
+
   it('is not embedded without the parameter or without a Shell of this computer around it', async () => {
     for (const opts of [{ outer: true }, { query: EMBEDDED }]) {
       const shell = await innerShell({}, opts);

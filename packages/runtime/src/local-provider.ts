@@ -316,7 +316,7 @@ export function createLocalProvider(options: LocalProviderOptions = {}): Capabil
 
   const builders: { [K in CapabilityName]: () => Promise<CapabilityMap[K] | null> } = {
     async artifact() {
-      const { artifact, stores } = await getSession();
+      const { artifact, stores, outsiders } = await getSession();
       const capability: ArtifactCapability = {
         id: artifact.id,
         ...(stores?.systemCopy ? {
@@ -328,6 +328,10 @@ export function createLocalProvider(options: LocalProviderOptions = {}): Capabil
             const body: ArtifactInfoRequest = { links: [...links] };
             return (await json<ArtifactInfoResponse>(API.artifactInfo, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).artifacts;
           },
+        } : {}),
+        ...(outsiders !== undefined ? {
+          outsiders: async () => (await json<SessionResponse>(API.session)).outsiders === true,
+          onOutsiders: (listener: (outsiders: boolean) => void) => subscribe('outsiders', listener),
         } : {}),
         title: async () => (await json<SessionResponse>(API.session)).artifact.title,
         list: async () => (await json<FilesResponse>(API.files)).files,

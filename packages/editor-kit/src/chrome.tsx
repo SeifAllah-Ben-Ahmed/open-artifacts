@@ -20,7 +20,7 @@ import { Menu as BaseMenu } from '@base-ui/react/menu';
 import { Popover as BasePopover } from '@base-ui/react/popover';
 import { Tooltip as BaseTooltip } from '@base-ui/react/tooltip';
 import { Check, ChevronDown, ChevronRight } from 'lucide-react';
-import { forwardRef, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentProps, type CSSProperties, type HTMLAttributes, type ReactElement, type ReactNode } from 'react';
+import { forwardRef, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentProps, type CSSProperties, type HTMLAttributes, type ReactElement, type ReactNode } from 'react';
 import type { ChromeDraw, ShellConnection } from '@openartifactsai/runtime';
 import {
   ariaPressed,
@@ -33,7 +33,9 @@ import {
   swallowFollowUpClicks,
   useMenuShortcutPopup,
   useFocusReturn,
+  usePopupBackRef,
   useTipClosesOnDialogEscape,
+  watchPopupBack,
   type KeyChord,
 } from '@openartifactsai/ui';
 import { menuFit, plannedSide, type SidePlan } from './menu-fit.ts';
@@ -261,10 +263,11 @@ export function ChromeMenu({
   const triggerElement = <BaseMenu.Trigger render={trigger} />;
   const { tree, popupProps } = useMenuShortcutPopup();
   const stopKeeping = useRef<(() => void) | null>(null);
-  const keepFocus = (popup: HTMLDivElement | null): void => {
+  const keepFocus = useCallback((popup: HTMLDivElement | null): void => {
     stopKeeping.current?.();
     stopKeeping.current = popup === null ? null : keepMenuFocus(popup);
-  };
+  }, []);
+  const popupRef = usePopupBackRef(keepFocus);
   return (
     <BaseMenu.Root
       open={open}
@@ -281,7 +284,7 @@ export function ChromeMenu({
       <BaseMenu.Portal>
         <BaseMenu.Positioner side={side} align={align} sideOffset={sideOffset} className="z-[1000]">
           <BaseMenu.Popup
-            ref={keepFocus}
+            ref={popupRef}
             {...(finalFocus === undefined ? {} : { finalFocus })}
             {...marked(mark)}
             {...(label === undefined ? {} : { 'aria-label': label })}
@@ -564,7 +567,7 @@ export function ChromeSubmenu({
       </BaseMenu.SubmenuTrigger>
       <BaseMenu.Portal>
         <BaseMenu.Positioner sideOffset={4} className="z-[1000]">
-          <BaseMenu.Popup {...marked(mark)} {...popupProps} className={cn(popupBase, className)} style={menuFit(className)}>
+          <BaseMenu.Popup ref={watchPopupBack} {...marked(mark)} {...popupProps} className={cn(popupBase, className)} style={menuFit(className)}>
             {children}
           </BaseMenu.Popup>
         </BaseMenu.Positioner>
@@ -696,6 +699,7 @@ export function ChromePopover({
           className="z-[1000]"
         >
           <BasePopover.Popup
+            ref={watchPopupBack}
             {...marked(mark)}
             aria-label={label}
             initialFocus={typeof initialFocus === 'function' ? (openedBy) => initialFocus(openedBy) ?? true : initialFocus ? undefined : false}

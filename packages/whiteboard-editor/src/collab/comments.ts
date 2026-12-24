@@ -26,13 +26,14 @@ import { create } from 'zustand';
 import { toast } from '@openartifactsai/ui';
 import type { CommentThread } from '@openartifactsai/runtime';
 import { COMMENT_TEXT_BYTES, canSendComment, createComments, openMessageCount, type AnnotatePress } from '@openartifactsai/editor-kit';
-import { boardPointTarget, elementBounds, type Box } from '@openartifactsai/whiteboard-core';
+import { ALL_COMMENTS_RIGHT, COMMENT_ROOM } from '@openartifactsai/editor-kit/react';
+import { boardPointTarget, elementBounds, elementBoundsWithTitle, type Box } from '@openartifactsai/whiteboard-core';
 import { surfaceRef } from '../canvas/surface.ts';
 import { screenToBoard, type Point } from '../lib/camera.ts';
-import { revealBox } from '../services/navigation.ts';
+import { revealComment } from '../services/navigation.ts';
 import { useAgent } from '../services/agent.ts';
 import { maybeSession } from '../services/session.ts';
-import { isPinching, panToPoint } from '../services/viewport.ts';
+import { isPinching } from '../services/viewport.ts';
 import { onShellCommand, setShellReport } from '../services/shell.ts';
 import { loadPinsChoice, pinsChoiceWord, setPinsHidden, usePinsChoice } from './pins-choice.ts';
 import { useBoard } from '../state/board.ts';
@@ -110,9 +111,13 @@ export const boardComments = createComments<BoardAnchor>({
   // A row of the "All comments" panel: the thread's place comes into view.
   reveal: (anchor) => {
     const zoom = useCamera.getState().camera.zoom;
-    const place = anchorPlace(anchor.anchor, useBoard.getState().board.content.elements, currentMeasures(), zoom);
-    if (place?.rect) revealBox(place.rect);
-    else if (place) panToPoint(place.point);
+    const { board, byId } = useBoard.getState();
+    const place = anchorPlace(anchor.anchor, board.content.elements, currentMeasures(), zoom);
+    const element = place?.id === undefined ? undefined : byId.get(place.id);
+    if (place) {
+      const box = place.rect ?? (element && elementBoundsWithTitle(element, currentMeasures())) ?? { ...place.point, w: 1, h: 1 };
+      revealComment(box, place.point, { list: useComments.getState().listOpen ? ALL_COMMENTS_RIGHT : 0, cardRoom: COMMENT_ROOM });
+    }
     sayCommentShown(place?.id, zoom);
   },
 });

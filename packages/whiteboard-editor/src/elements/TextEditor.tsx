@@ -99,6 +99,7 @@ import {
 } from './rich-dom.ts';
 import { BOLD_ELEMENT_SELECTOR, ITALIC_ELEMENT_SELECTOR, normalizeTextLinkUrl, serializeEditorText, setListLines, storedTextCost, toggleBulletLines, type ListKind } from './rich-text.ts';
 import { isBareWebAddress, linkTypedAddresses } from './typed-links.ts';
+import { isTouchAppleDevice, meantChord, watchShiftKey } from './typed-keys.ts';
 import type { ViewStyle } from './style.ts';
 
 /* ------------------------------------------------------------------------ */
@@ -170,6 +171,18 @@ const PLAINTEXT_ONLY = (() => {
 
 /** Whether ⌘ is the platform's command key. */
 const APPLE = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent);
+
+/** Whether the on-screen keyboard capitalizes, corrects and suggests by the lines the browser itself makes. */
+const TOUCH_APPLE = isTouchAppleDevice();
+
+/** Followed from the start, so a Shift key pressed before an edit counts. */
+const shiftKey = typeof window === 'undefined' ? undefined : watchShiftKey(window);
+
+/** The chord a key pressed in an editor means there. */
+function chordIn(root: HTMLElement, event: KeyboardEvent): string {
+  const field = { empty: root.textContent === '', selected: root.ownerDocument.getSelection()?.isCollapsed === false };
+  return meantChord(keyChord(event, APPLE), field, shiftKey?.held() ?? true, TOUCH_APPLE);
+}
 
 /** The plain text of the editing box (line breaks from text, `<br>` and block children). */
 function readText(root: HTMLElement): string {
@@ -382,7 +395,7 @@ function PlainTextEditor({ target, value, onChange, onEnd, onPasteText, profile,
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     const root = box.current;
     if (!root) return;
-    const chord = keyChord(event, APPLE);
+    const chord = chordIn(root, event);
     const keys = profile?.keys;
     if (profile?.marks === 'on' && (chord === 'Mod+B' || chord === 'Mod+I')) {
       event.preventDefault();
@@ -704,6 +717,7 @@ function RichTextEditor({
         return;
       }
       if (type === 'insertParagraph' || type === 'insertLineBreak') {
+        if (browserMakesLine(root)) return;
         event.preventDefault();
         event.stopImmediatePropagation();
         // Return from an on-screen keyboard: the same as the Return key.
@@ -755,12 +769,20 @@ function RichTextEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  /** Whether the caret is in a list item without words or items of its own. */
+  const inEmptyItem = (root: HTMLElement): boolean => {
+    const item = caretListItem(root);
+    return item !== null && item.textContent === '' && item.querySelector('ul, ol') === null;
+  };
+
+  /** Whether a new line here is left to the browser, which keeps the on-screen keyboard's capitals and suggestions going. */
+  const browserMakesLine = (root: HTMLElement): boolean => TOUCH_APPLE && profile.lines !== 'one' && !inEmptyItem(root) && fits('\n');
+
   /** A new line: a new paragraph or list item; on an empty list item, the item moves out a level instead. */
   const newLine = () => {
     const root = box.current;
     if (!root) return;
-    const item = caretListItem(root);
-    if (item !== null && item.textContent === '' && item.querySelector('ul, ol') === null) {
+    if (inEmptyItem(root)) {
       indentListSelection(root, true, fits, true);
       return;
     }
@@ -781,7 +803,7 @@ function RichTextEditor({
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     const root = box.current;
     if (!root) return;
-    const chord = keyChord(event, APPLE);
+    const chord = chordIn(root, event);
     // The link card first: Escape hides it, Tab moves into it; Alt+Enter opens the link at the caret.
     if ((chord === 'Escape' && linkCardFromEditor()) || (chord === 'Tab' && focusLinkCard())) {
       event.preventDefault();
@@ -801,6 +823,7 @@ function RichTextEditor({
     const backwards = chord === 'Shift+Tab';
     const action = keyAction(keys, chord) ?? (backwards ? keyAction(keys, 'Tab') : undefined) ?? (chord === 'Escape' ? 'end' : undefined);
     if (action !== undefined) {
+      if (action === 'line' && !event.altKey && !event.metaKey && !event.ctrlKey && browserMakesLine(root)) return;
       event.preventDefault();
       if (action === 'line') {
         if (profile.lines === 'one') session.finish();

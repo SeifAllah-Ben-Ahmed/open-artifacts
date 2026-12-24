@@ -455,6 +455,32 @@ interface OpenElement extends Layout {
 /** What is known of the line being read before its words. */
 type LineKind = Omit<PastedLine, 'text' | 'marks'>;
 
+/** An open list: the number of its next item (`undefined` for bullets), what each item adds to it, and its numbering style. */
+interface OpenList {
+  next: number | undefined;
+  step: 1 | -1;
+  numbering: string | undefined;
+}
+
+/** How many items each countdown list (`<ol reversed>`) has of its own, by where its tag starts. */
+function countdownLengths(html: string): ReadonlyMap<number, number> {
+  const lengths = new Map<number, number>();
+  if (!/\breversed\b/i.test(html)) return lengths;
+  const inside: number[] = [];
+  for (const piece of htmlPieces(html)) {
+    if (piece === undefined) break;
+    if (!('tag' in piece)) continue;
+    const { name, closing, from } = piece.tag;
+    const list = inside[inside.length - 1];
+    if (name === 'li' && !closing && list !== undefined) lengths.set(list, (lengths.get(list) ?? 0) + 1);
+    else if (name === 'ol' || name === 'ul') {
+      if (closing) inside.pop();
+      else inside.push(from);
+    }
+  }
+  return lengths;
+}
+
 /** Lines read from HTML: the lines, the check box each list item starts with, and where a blank line stood. */
 interface ReadHtml {
   lines: PastedLine[];
@@ -468,9 +494,7 @@ class HtmlLineReader {
   private readonly ticks = new Map<PastedLine, string>();
   private readonly blankBefore = new Set<number>();
   private readonly open: OpenElement[] = [];
-  /** The next number of each open list (`undefined` for bullets), and its numbering style. */
-  private readonly listNumbers: (number | undefined)[] = [];
-  private readonly listNumberings: (string | undefined)[] = [];
+  private readonly lists: OpenList[] = [];
   private chars: string[] = [];
   private looks: PastedLook[] = [];
   private kind: LineKind = {};
@@ -487,9 +511,11 @@ class HtmlLineReader {
   private brokeApart = false;
 
   private readonly root: Layout | undefined;
+  private readonly countdowns: ReadonlyMap<number, number>;
 
-  constructor(root: Layout | undefined) {
+  constructor(root: Layout | undefined, countdowns: ReadonlyMap<number, number>) {
     this.root = root;
+    this.countdowns = countdowns;
   }
 
   private endLine(): void {
@@ -581,7 +607,7 @@ class HtmlLineReader {
     }
 
     if (name === 'pre') this.preDepth = Math.max(0, this.preDepth + (closing ? -1 : 1));
-    else if (name === 'ul' || name === 'ol') this.listTag(name, closing, attributes);
+    else if (name === 'ul' || name === 'ol') this.listTag(tag);
     else if (name === 'li' && closing) {
       this.kind = {};
       this.tick = '';
@@ -590,24 +616,23 @@ class HtmlLineReader {
     return true;
   }
 
-  private listTag(name: string, closing: boolean, attributes: ReadonlyMap<string, string>): void {
+  private listTag({ name, closing, attributes, from }: HtmlTag): void {
     if (closing) {
-      this.listNumbers.pop();
-      this.listNumberings.pop();
+      this.lists.pop();
       return;
     }
-    this.listNumbers.push(name === 'ol' ? attributeNumber(attributes.get('start'), 1) : undefined);
-    this.listNumberings.push(numberingOf(attributes));
+    const countdown = attributes.has('reversed');
+    const first = countdown ? (this.countdowns.get(from) ?? 0) : 1;
+    this.lists.push({ next: name === 'ol' ? attributeNumber(attributes.get('start'), first) : undefined, step: countdown ? -1 : 1, numbering: numberingOf(attributes) });
   }
 
   private listItem(attributes: ReadonlyMap<string, string>): void {
-    const last = this.listNumbers.length - 1;
-    const next = this.listNumbers[last];
-    const n = next === undefined ? undefined : attributeNumber(attributes.get('value'), next);
-    if (n !== undefined) this.listNumbers[last] = n + 1;
-    const depth = Math.max(this.listNumbers.length, attributeNumber(attributes.get('data-aria-level'), 1), attributeNumber(attributes.get('data-stringify-indent'), 0) + 1) - 1;
+    const list = this.lists[this.lists.length - 1];
+    const n = list?.next === undefined ? undefined : attributeNumber(attributes.get('value'), list.next);
+    if (list !== undefined && n !== undefined) list.next = n + list.step;
+    const depth = Math.max(this.lists.length, attributeNumber(attributes.get('data-aria-level'), 1), attributeNumber(attributes.get('data-stringify-indent'), 0) + 1) - 1;
     this.kind = n !== undefined ? { level: depth, list: 'number', n } : { level: depth, list: 'bullet' };
-    const numbering = numberingOf(attributes) ?? this.listNumberings[this.listNumberings.length - 1];
+    const numbering = numberingOf(attributes) ?? list?.numbering;
     const fromDocument = attributes.has('data-listid') || (attributes.get('style') ?? '').includes('mso-list:');
     if (n !== undefined && numbering !== undefined && (numbering !== 'decimal' || fromDocument)) this.kind.label = `${listMarkerText(n, numbering)}.`;
     const checked = attributes.get('data-checked');
@@ -632,7 +657,7 @@ class HtmlLineReader {
 const CHILDREN_APART: Layout = { apart: false, parts: true };
 
 function readHtmlLines(html: string, altAsWords: boolean, root?: Layout, amounts = true): ReadHtml | undefined {
-  const reader = new HtmlLineReader(root);
+  const reader = new HtmlLineReader(root, countdownLengths(html));
   for (const piece of linePieces(html, amounts)) {
     if (piece === undefined) return undefined;
     if ('comment' in piece) continue;

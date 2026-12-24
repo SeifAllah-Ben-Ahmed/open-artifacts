@@ -295,6 +295,19 @@ export function ownsFindStepChord(event: FindKeyPress, state: { selected: number
 }
 
 /**
+ * What is said after replacing, or nothing: one match replaced shows by
+ * itself (the next one is marked), so only "all" and matches that stayed
+ * are worth a word.
+ */
+export function replaceNotice({ changed, skipped }: { changed: number; skipped: number }, all: boolean): string {
+  if (!all && skipped === 0) return '';
+  const said: string[] = [];
+  if (changed > 0) said.push(changed === 1 ? uiFormat`Replaced ${changed} match.` : uiFormat`Replaced ${changed} matches.`);
+  if (skipped > 0) said.push(skipped === 1 ? uiFormat`${skipped} match can\u2019t be changed here.` : uiFormat`${skipped} matches can\u2019t be changed here.`);
+  return said.join(' ');
+}
+
+/**
  * The text a find opened over a selection starts with: the selection
  * trimmed, its space runs as one space; nothing when it is longer than
  * {@link MAX_FIND_PREFILL_CHARS} or runs over more than one line.

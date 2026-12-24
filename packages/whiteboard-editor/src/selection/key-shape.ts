@@ -10,7 +10,6 @@
 import { uiFormat, uiText } from '../i18n/locale.ts';
 import {
   MAX_ARROW_BOW,
-  MAX_ELEMENT_SIZE,
   applyResizeDrag,
   arrowBow,
   arrowEndClearances,
@@ -18,12 +17,12 @@ import {
   arrowGeometry,
   bendsForDraggedSegment,
   canMoveRouteSegment,
-  carriedArrowEnds,
-  elementLayoutBox,
+  isElementLocked,
+  keepsRatio,
   layoutBoxResolver,
-  resizeRectFromEdges,
-  resizeRectKeepingAspect,
-  resizeRotatedRect,
+  releaseRatioLock,
+  resizedBox,
+  resizesInProportion,
   rotatePointAround,
   setArrowBends,
   setArrowBow,
@@ -34,7 +33,6 @@ import {
   type BoardElement,
   type Box,
   type ElementId,
-  type ResizeDrag,
   type ResizeEdges,
   type RoutePoint,
   detouredArrow,
@@ -45,7 +43,7 @@ import { curvedBowMessage, keyedBow } from '../lib/arrow-bow.ts';
 import { useBoard } from '../state/board.ts';
 import { useSelection } from '../state/selection.ts';
 import { currentMeasures } from '../state/measures.ts';
-import { RESIZE_FITTING, resizeHandlesFor, selectionFrame } from './transform.ts';
+import { RESIZE_FITTING, planSelectionResize, resizeHandlesFor, selectionFrame } from './transform.ts';
 
 /** Said when a resize key leaves the selection as it was. */
 export const SIZE_UNCHANGED_MESSAGE = uiText('Size unchanged');
@@ -88,13 +86,14 @@ export function routeKeyWay(event: ArrowKey): readonly [number, number] | undefi
 }
 
 /** The edges a key resize drags, or `undefined` when these handles cannot take it. */
-function keyEdges(handles: readonly string[], dw: number, dh: number): { edge: ResizeEdges; keepAspect: boolean } | undefined {
+function keyEdges(selected: readonly BoardElement[], dw: number, dh: number): ResizeEdges | undefined {
+  const handles = resizeHandlesFor(selected);
   if (handles.length === 0) return undefined;
-  // Pictures, stickers and drawings scale from their corner.
-  if (!handles.includes('e') && !handles.includes('s')) return { edge: { x: 'right', y: 'bottom' }, keepAspect: true };
+  // What keeps its proportions scales from its corner, whichever way the key goes.
+  if (resizesInProportion(selected, selected.length > 1) || (selected.length === 1 && keepsRatio(selected[0]!))) return { x: 'right', y: 'bottom' };
   const x = dw !== 0 ? 'right' : null;
   const y = dh !== 0 && handles.includes('s') ? 'bottom' : null;
-  return x === null && y === null ? undefined : { edge: { x, y }, keepAspect: false };
+  return x === null && y === null ? undefined : { x, y };
 }
 
 /** A table alone grows by at least a unit per column (and per row), so each of them changes. */
@@ -105,34 +104,34 @@ function tableFloor(selected: readonly BoardElement[], dw: number, dh: number): 
   return { x: atLeast(dw, tableColumnIds(table).length), y: atLeast(dh, tableRowIds(table).length) };
 }
 
+/** The selected items. */
+function selectedElements(): BoardElement[] {
+  const ids = selectedIds();
+  return boardElements().filter((element) => ids.has(element.id));
+}
+
+/** Whether two boxes measure the same, leaving aside float noise. */
+function sameSize(one: Box, other: Box): boolean {
+  return [one.w - other.w, one.h - other.h].every((change) => Math.abs(change) < 0.01);
+}
+
 /** The selection's resized elements, or `undefined` when the keys change nothing. */
 function resizedByKeys(dw: number, dh: number): { elements: BoardElement[]; box: Box } | undefined {
-  const before = useBoard.getState().board.content;
-  const measures = currentMeasures();
-  const ids = withoutLockedIds(before.elements, selectedIds());
-  const selected = before.elements.filter((element) => ids.has(element.id) && element.type !== 'arrow');
-  const frame = selectionFrame(selected, measures);
-  const edges = keyEdges(resizeHandlesFor(selected), dw, dh);
-  if (!frame || !edges || selected.length === 0) return undefined;
-  const members = new Map<ElementId, Box>();
-  for (const element of selected) {
-    const box = elementLayoutBox(element, measures);
-    if (box) members.set(element.id, box);
-  }
-  const start = frame.box;
-  const drag: ResizeDrag = { before, members, start, edge: edges.edge, freeEnds: carriedArrowEnds(before.elements, new Set(members.keys()), []) };
-  const { x: dx, y: dy } = rotatePointAround(tableFloor(selected, dw, dh), { x: 0, y: 0 }, frame.turn);
-  const min = { w: Math.min(40, start.w), h: Math.min(40, start.h) };
-  const max = { w: MAX_ELEMENT_SIZE, h: MAX_ELEMENT_SIZE };
-  const box =
-    frame.turn !== 0
-      ? resizeRotatedRect(start, frame.turn, edges.edge, dx, dy, min, max, edges.keepAspect)
-      : edges.keepAspect
-        ? resizeRectKeepingAspect(start, edges.edge, dx, dy, min, max)
-        : resizeRectFromEdges(start, edges.edge, dx, dy, min, max);
-  if (Math.abs(box.w - start.w) < 0.01 && Math.abs(box.h - start.h) < 0.01) return undefined;
-  const elements = applyResizeDrag(before.elements, drag, box, RESIZE_FITTING);
-  if (elements.every((element, index) => element === before.elements[index])) return undefined;
+  const selected = selectedElements();
+  const edge = keyEdges(selected, dw, dh);
+  const resize = edge && planSelectionResize(edge);
+  if (!resize) return undefined;
+  const { drag, plan } = resize;
+  const elementsBefore = drag.before.elements;
+  const { x: dx, y: dy } = rotatePointAround(tableFloor(selected, dw, dh), { x: 0, y: 0 }, plan.turn);
+  // The shortcut's own keys say nothing here: only a shape locked to its ratio keeps it.
+  const box = resizedBox(plan, dx, dy, { shift: selected.length === 1 && keepsRatio(selected[0]!), alt: false, command: true });
+  if (sameSize(box, drag.start)) return undefined;
+  const elements = applyResizeDrag(elementsBefore, drag, box, RESIZE_FITTING).map((element, index) => {
+    const before = elementsBefore[index];
+    return before === undefined || before === element ? element : releaseRatioLock(before, element);
+  });
+  if (elements.every((element, index) => element === elementsBefore[index])) return undefined;
   return { elements, box };
 }
 
@@ -143,9 +142,8 @@ export function resizesTall(): boolean {
 
 /** Whether the keys can resize the selection now (its resize hint is said). */
 export function canResizeByKeys(): boolean {
-  const elements = boardElements();
-  const ids = withoutLockedIds(elements, selectedIds());
-  return resizeHandlesFor(elements.filter((element) => ids.has(element.id) && element.type !== 'arrow')).length > 0;
+  const selected = selectedElements();
+  return !selected.every(isElementLocked) && resizeHandlesFor(selected).length > 0;
 }
 
 /** Resizes the selection by `dw` × `dh` from its right and bottom edges, and says its new size. */

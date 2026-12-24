@@ -211,8 +211,10 @@ test('list shortcuts', () => {
   assert.equal(listShortcutOf('# '), null);
   assert.equal(listShortcutOf('2. ', true), 'ol');
   assert.equal(listShortcutOf('• ', true), 'ul');
-  assert.equal(listShortcutOf('  - ', true), 'ul');
+  assert.equal(listShortcutOf('  - ', true), null);
+  assert.equal(listShortcutOf('\u00A03. ', true), null);
   assert.equal(listShortcutStart('7. '), 7);
+  assert.equal(listShortcutStart('0. '), 0);
   assert.equal(listShortcutStart('- '), 1);
 });
 
@@ -244,6 +246,7 @@ test('whole-list choices preserve chips, marks, nesting and blank lines', () => 
   assert.equal(setListLines(bullets, 'none'), plain);
   assert.equal(setListLines('7. first\n- second', 'ol'), '7. first\n8. second');
   assert.equal(setListLines('- - literal\n1. 3. also literal', 'none'), '\\- literal\n3\\. also literal');
+  assert.equal(setListLines('- * star\n1. * star', 'none'), '\\* star\n\\* star');
   for (const text of [numbered, bullets, plain]) assert.equal(roundTrip(text), text);
 });
 

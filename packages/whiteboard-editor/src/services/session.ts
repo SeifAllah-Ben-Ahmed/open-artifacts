@@ -25,6 +25,7 @@ import type {
 } from '@openartifactsai/runtime';
 import { connectHost, sessionSlot, type RoleAbilities } from '@openartifactsai/editor-kit';
 import { setVideoLimit } from '@openartifactsai/editor-kit/video-shrink';
+import { embeddedAt, insideAnotherAt } from '../lib/embedded.ts';
 import { MAX_VIDEO_UPLOAD_BYTES } from '../lib/media.ts';
 
 /** Everything the board talks to. Missing capabilities are `null`. */
@@ -56,6 +57,16 @@ export const session = slot.session;
 
 /** The session, or `null` before it started (for code that may run early). */
 export const maybeSession = slot.maybeSession;
+
+/** Whether another artifact shows this board inside itself (a host framing the editor's own page is not one). */
+export function boardIsEmbedded(): boolean {
+  return typeof location !== 'undefined' && embeddedAt(location.search);
+}
+
+/** Whether another artifact shows this board, as an embed or in a card of either kind. */
+export function boardIsInsideAnother(): boolean {
+  return typeof location !== 'undefined' && insideAnotherAt(location.search);
+}
 
 /**
  * Connects to the host. Rejects when the document store is unavailable. `shell`: the Shell connection the boot

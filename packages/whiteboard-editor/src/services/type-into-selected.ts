@@ -10,6 +10,7 @@ import { flushSync } from 'react-dom';
 import { isComposingKey } from '@openartifactsai/ui';
 import { isElementLocked, type BoardElement } from '@openartifactsai/whiteboard-core';
 import { isRichTextItem } from '../elements/mark-across.ts';
+import { losesFirstKey } from '../lib/first-key.ts';
 import { isApplePlatform, layerOrderShortcutOf, zoomShortcutOf } from '../lib/tools.ts';
 import { useBoard } from '../state/board.ts';
 import { usePreferences } from '../state/preferences.ts';
@@ -17,6 +18,7 @@ import { useSelection } from '../state/selection.ts';
 import { useTool } from '../state/tool.ts';
 import { canEditBoard } from './actions.ts';
 import { isChromeTarget, isTypingTarget } from './keyboard.ts';
+import { modalOpen } from './overlays.ts';
 import { cursorChatOpens } from '../collab/cursor-chat.ts';
 
 /** How far (CSS pixels) a press may travel and still count as a click that picked something. */
@@ -51,6 +53,14 @@ export function keyTypesCharacter(key: TypedKey, letterKeys: boolean, apple = is
   return zoomShortcutOf(key, true) === undefined || /^\d$/.test(key.key);
 }
 
+function putInFirstKey(event: KeyboardEvent): void {
+  const device = { apple: isApplePlatform(), touchPoints: navigator.maxTouchPoints, streamsFrom: 'from' in ReadableStream };
+  const active = document.activeElement;
+  if (!losesFirstKey(event.key, device) || !(active instanceof HTMLElement) || !active.isContentEditable) return;
+  event.preventDefault();
+  document.execCommand('insertText', false, event.key);
+}
+
 /** The item typing would go into: the one selected note, shape or text, when it can be edited. */
 export function itemTypedInto(): BoardElement | undefined {
   const { ids, editing } = useSelection.getState();
@@ -64,7 +74,7 @@ export function itemTypedInto(): BoardElement | undefined {
 
 /** A dialog, menu or popup over the board takes the keys. */
 function overlayOpen(): boolean {
-  return document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"], [role="menu"], [role="listbox"]') !== null;
+  return modalOpen() || document.querySelector('[role="menu"], [role="listbox"]') !== null;
 }
 
 /** Starts typing into the selected item on a typed character after a click on the board; returns a stop function. */
@@ -108,6 +118,7 @@ export function installTypeIntoSelected(surface: HTMLElement): () => void {
     // The editor mounts and takes focus before the key's default runs, so the character goes into it.
     event.stopPropagation();
     flushSync(() => useSelection.getState().edit({ kind: 'element', id: element.id }));
+    putInFirstKey(event);
   };
   window.addEventListener('pointerdown', onDown, true);
   window.addEventListener('pointermove', onMove, true);

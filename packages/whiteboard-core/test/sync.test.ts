@@ -470,8 +470,9 @@ describe('saved copy', () => {
     await timers.advance(LIVE_RECONNECT_BACKOFF_MS[0]!);
     await timers.advance(LIVE_EDIT_DEBOUNCE_MS);
     assert.equal(doc.getSnapshot().loadState, 'live');
-    assert.equal(textOf(doc, 'n1'), 'mine');
-    assert.equal(transport.docs.get('elements/n1')?.text, 'mine');
+    // The note was changed on both sides: its words are joined.
+    assert.equal(textOf(doc, 'n1'), 'a\nmine');
+    assert.equal(transport.docs.get('elements/n1')?.text, 'a\nmine');
     assert.equal(doc.getSnapshot().status, 'ready');
   });
 

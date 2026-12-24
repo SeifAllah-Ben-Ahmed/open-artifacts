@@ -94,6 +94,22 @@ export function watchCardPart(frame: HTMLIFrameElement, url: string, changed: (f
   };
 }
 
+/**
+ * Hears from a live card's frame that Escape was pressed in its page and nothing there took it, once this window has the
+ * keyboard back. Safari never gives it back from a page of another origin, so there the page keeps it and nothing is heard.
+ */
+export function watchCardEscape(frame: HTMLIFrameElement, url: string, pressed: () => void): () => void {
+  const origin = new URL(url).origin;
+  const onMessage = (event: MessageEvent): void => {
+    if (event.source !== frame.contentWindow || event.origin !== origin) return;
+    if ((event.data as { openArtifacts?: unknown } | null)?.openArtifacts !== 'embed_escape' || navigator.vendor?.startsWith('Apple')) return;
+    window.focus();
+    pressed();
+  };
+  window.addEventListener('message', onMessage);
+  return () => window.removeEventListener('message', onMessage);
+}
+
 /** Watches for someone at work in the page: a pointer held down, or keys just typed. */
 export function watchOperating(target: EventTarget, now: () => number = () => Date.now()): { busy(): boolean; stop(): void } {
   let held = false;

@@ -14,6 +14,9 @@
  *   moves to the next item in reading order (Shift+Tab: the previous one).
  * - A free text left blank is removed when its edit ends (one with a
  *   placeholder is kept, empty).
+ *
+ * With `inPlace` only the words there are typed in: Tab adds no row, and
+ * no key leads to another item or opens a menu.
  */
 
 import { uiFormat, uiText } from '../i18n/locale.ts';
@@ -66,7 +69,7 @@ function editCell(target: CellTarget, row: string, col: string): void {
  * full), and its first cell is edited. Before the first cell nothing
  * happens.
  */
-function stepCell(target: CellTarget, step: 1 | -1): void {
+function stepCell(target: CellTarget, step: 1 | -1, inPlace: boolean): void {
   const table = useBoard.getState().byId.get(target.id);
   if (table?.type !== 'table') return;
   const rows = tableRowIds(table);
@@ -77,6 +80,7 @@ function stepCell(target: CellTarget, step: 1 | -1): void {
     editCell(target, rows[Math.floor(index / cols.length)]!, cols[index % cols.length]!);
     return;
   }
+  if (inPlace) return;
   const lastRow = rows.at(-1);
   const firstCol = cols[0];
   if (lastRow === undefined || firstCol === undefined) return;
@@ -96,11 +100,11 @@ function cellRect(target: CellTarget): DOMRect | undefined {
 }
 
 /** A key a table cell hands to its grid; `false` lets the editor end the edit. */
-function cellKey(target: CellTarget, chord: string): boolean {
+function cellKey(target: CellTarget, chord: string, inPlace: boolean): boolean {
   switch (chord) {
     case 'Tab':
     case 'Shift+Tab':
-      stepCell(target, chord === 'Tab' ? 1 : -1);
+      stepCell(target, chord === 'Tab' ? 1 : -1, inPlace);
       return true;
     case 'Return':
     case 'Mod+Return': {
@@ -113,6 +117,7 @@ function cellKey(target: CellTarget, chord: string): boolean {
       return true;
     }
     case 'Menu': {
+      if (inPlace) return false;
       const rect = cellRect(target);
       const cell = rect ? document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) : null;
       useSelection.getState().edit(null);
@@ -211,11 +216,10 @@ function removeIfBlank(target: TextEditTarget): void {
 /* ------------------------------------------------------------------------ */
 
 /** Installs the board's text editor host; returns a function that removes it. */
-export function installTextEditHost(): () => void {
+export function installTextEditHost({ inPlace = false }: { inPlace?: boolean } = {}): () => void {
   return setTextEditHost({
-    cell: cellKey,
-    next: nextItem,
-    step: stepField,
+    cell: (target, chord) => cellKey(target, chord, inPlace),
+    ...(inPlace ? {} : { next: nextItem, step: stepField }),
     ended: removeIfBlank,
   });
 }

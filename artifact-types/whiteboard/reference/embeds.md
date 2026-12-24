@@ -1,7 +1,8 @@
 # Embeds
 
-Read this before you write or change an `html` element: a small working page on the board, for what must work
-rather than be read (an app, a calculator, a poll, a prototype, a moving chart).
+Read this before you write or change an `html` element: a small working page kept in the board itself. Under a host,
+something new that people will use on the board (a poll, a small app, a prototype) is usually a `page`
+artifact on a card: `reference/live.md` says when, and when an embed is still the one to make.
 
 ```jsonc
 { "type": "html", "x": 0, "y": 0, "w": 400, "h": 300, "html": "<title>Tip calculator</title><p>…</p>" }

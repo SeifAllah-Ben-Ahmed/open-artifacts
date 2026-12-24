@@ -17,18 +17,21 @@
 
 import { useSyncExternalStore } from 'react';
 import { createFollower, IDLE_FOLLOW, type Follower, type FollowState } from '@openartifactsai/editor-kit';
+import type { Box, PageId } from '@openartifactsai/whiteboard-core';
 import { useComments } from '../collab/comments.ts';
 import { describeElement } from '../elements/describe.ts';
-import { agentViewDescription, changedOutOfView, followBoxes, followEndZoom, fromFollowCamera, FOLLOW_AGENT_ANNOUNCEMENTS, followScreen, isArrowKey, isChangedKey, toFollowCamera, withChangedBoxes } from '../lib/follow-agent.ts';
-import { MIN_ZOOM, screenToBoard } from '../lib/camera.ts';
+import { agentViewDescription, changedOutOfView, followBoxes, followEndZoom, fromFollowCamera, FOLLOW_AGENT_ANNOUNCEMENTS, followScreen, isArrowKey, isChangedKey, joinedByArrows, toFollowCamera, withChangedBoxes } from '../lib/follow-agent.ts';
+import { fitRect, MIN_ZOOM, screenToBoard } from '../lib/camera.ts';
+import { SHOW_MAX_ZOOM, SHOW_PADDING } from '../lib/show-place.ts';
 import { onRemoteChange, useBoard } from '../state/board.ts';
-import { useCamera } from '../state/camera.ts';
+import { useCamera, zoomRange } from '../state/camera.ts';
 import { currentMeasures } from '../state/measures.ts';
 import { usePresence } from '../state/presence.ts';
 import { useAgent } from './agent.ts';
 import { turnActive, turnChanges, turnTracked, useTurn } from './agent-turn.ts';
 import { announce, announceIfIdle } from './announce.ts';
 import { isTypingTarget } from './keyboard.ts';
+import { switchPage } from './pages.ts';
 import { glideCamera, stopCameraGlide } from './viewport.ts';
 
 /** Marks the banner: presses and keys on it never stop following. */
@@ -91,6 +94,7 @@ export function startFollowAgent(): () => void {
       return changes.size === 0 ? boxes : withChangedBoxes(boxes, changes, byId, measures, shown);
     },
     minor: isArrowKey,
+    with: (keys) => joinedByArrows(keys, useBoard.getState().byId, currentMeasures()),
     held: withPerson,
     screen: () => {
       const { width, height } = useCamera.getState();
@@ -250,6 +254,28 @@ function takeOver(): void {
   const was = instance.state().following;
   instance.touched();
   if (was && !instance.state().following) announce(FOLLOW_AGENT_ANNOUNCEMENTS.ended);
+}
+
+/** The agent asks to show a place (`true`), or no longer does. */
+export function agentShowing(on: boolean): void {
+  follower?.showing(on);
+}
+
+/** A shown place may still change the view (the person has not taken over). */
+export function mayShowPlace(): boolean {
+  return !withPerson() && (follower?.mayShow() ?? false);
+}
+
+/** Glides to a board area the agent shows; returns false once the person took over. */
+export function goToShownPlace(area: Box): boolean {
+  const { width, height, insets } = useCamera.getState();
+  const camera = fitRect(area, width, height, { insets, padding: SHOW_PADDING, minZoom: zoomRange().min, maxZoom: SHOW_MAX_ZOOM });
+  return follower?.goShown(toFollowCamera(camera, insets)) ?? false;
+}
+
+/** Opens `page` to reach a shown place, still following. */
+export function turnForShownPlace(page: PageId): void {
+  if (switchPage(page)) follower?.turned();
 }
 
 /** Goes to the new work and follows the agent again. */

@@ -9,6 +9,8 @@ import { describe, it } from 'node:test';
 import { MAX_TEXT_CHARS, TEXT_PROFILES, type ArrowElement, type BoardElement, type NoteElement, type TextElement } from '@openartifactsai/whiteboard-core';
 import {
   ALREADY_BOLD_MESSAGE,
+  clearMarksAcross,
+  clearMarksInText,
   markAcrossState,
   markCoverage,
   markDisabledReason,
@@ -158,5 +160,33 @@ describe('underline and strikethrough over whole items', () => {
     assert.equal(markAcrossState(items, 'underline'), false);
     assert.deepEqual([...toggleMarkAcross(items, 'underline').texts], [['n2', '<u>b</u>']]);
     assert.deepEqual([...toggleMarkAcross([note('n1', '~~a~~'), note('n2', '~~b~~')], 'strike').texts], [['n1', 'a'], ['n2', 'b']]);
+  });
+});
+
+describe('clearing marks', () => {
+  const cleared = (words: string): string | undefined => clearMarksInText(words, TEXT_PROFILES.note)?.text;
+
+  it('takes all four marks off the words', () => {
+    assert.equal(cleared('**a** *b* <u>c</u> ~~d~~'), 'a b c d');
+    assert.equal(cleared('***x*** plain'), 'x plain');
+    assert.equal(cleared('<u>~~***x***~~</u>'), 'x');
+  });
+
+  it('keeps lists, code and links, without the lines on them', () => {
+    assert.equal(cleared('- **one**\n  1. ~~two~~'), '- one\n  1. two');
+    assert.equal(cleared('<u>`code`</u> ~~[site](https://x.dev/)~~ **b**'), '`code` [site](https://x.dev/) b');
+  });
+
+  it('changes nothing in text without marks', () => {
+    for (const words of ['', 'plain \\*text\\*', '`code` [site](https://x.dev/)', '- one\n- two']) assert.equal(cleared(words), undefined, words);
+  });
+
+  it('clears every item that has a mark, sizes that are drawn bold too', () => {
+    const { texts, cut } = clearMarksAcross([note('n1', '**a**'), note('n2', 'b'), text('t1', '**c** d', 'huge')]);
+    assert.deepEqual([...texts], [
+      ['n1', 'a'],
+      ['t1', 'c d'],
+    ]);
+    assert.equal(cut, false);
   });
 });

@@ -30,6 +30,7 @@ import {
   type ChromeReport,
   type ChromeToastPlace,
 } from '@openartifactsai/protocol';
+import { watchUnusedEscape } from './unused-escape.ts';
 
 /** A request the Shell never answered: it went away, or the page lost its line to it. */
 export class ShellNoAnswerError extends Error {
@@ -93,6 +94,8 @@ export interface ShellConnection {
   currentSlide(hash: string): void;
   /** The place the page's address names is not there (`false`), or is there again; for whoever shows this page. */
   embedPart?(found: boolean): void;
+  /** The height this page wants where another artifact shows it (CSS pixels); `null` leaves it to that artifact. */
+  embedSize?(height: number | null): void;
   copySlideLink(hash: string): void;
   /** Has the Shell copy the link to a whiteboard element (its address at `#element=<id>`). */
   copyElementLink(id: string): void;
@@ -221,6 +224,7 @@ export function connectShell(): ShellConnection | null {
     }
   };
   window.addEventListener('message', onMessage);
+  watchUnusedEscape(() => post({ openArtifacts: 'embed_escape' }));
 
   return {
     origin,
@@ -307,6 +311,9 @@ export function connectShell(): ShellConnection | null {
     currentDocPlace(hash) { post({ openArtifacts: 'doc_place', hash }); },
     embedPart(found) {
       post({ openArtifacts: 'embed_part', found });
+    },
+    embedSize(height) {
+      post({ openArtifacts: 'embed_size', height });
     },
     currentSlide(hash) {
       post({ openArtifacts: 'current_slide', hash });

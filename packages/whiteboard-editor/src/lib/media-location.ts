@@ -193,19 +193,16 @@ interface Chunk {
 function movieBoxes(b: Bytes): boolean {
   const data = view(b);
   const kind = (box: Chunk) => read(b, box.start + 4, 4);
-  let budget = 120_000;
-  const boxes = (start: number, end: number): Chunk[] => {
-    const list: Chunk[] = [];
+  // A long recording holds a box for every few seconds, so they are read one at a time and never counted against a limit.
+  const boxes = function* (start: number, end: number): Generator<Chunk> {
     for (let p = start; p + 8 <= end;) {
-      check(--budget > 0);
       const word = data.getUint32(p);
       const size = word === 0 ? end - p : word === 1 ? Number(data.getBigUint64(p + 8)) : word;
       const header = word === 1 ? 16 : 8;
       check(size >= header && p + size <= end);
-      list.push({ start: p, data: p + header, end: p + size, id: data.getUint32(p + 4) });
+      yield { start: p, data: p + header, end: p + size, id: data.getUint32(p + 4) };
       p += size;
     }
-    return list;
   };
   let changed = false;
   const pad = (box: Chunk): void => {
@@ -214,40 +211,42 @@ function movieBoxes(b: Bytes): boolean {
     changed = true;
   };
   const children = new Set(['moov', 'trak', 'udta', 'mdia', 'minf', 'moof', 'traf']);
-  const scan = (list: Chunk[], depth: number): void => {
+  const scan = (start: number, end: number, depth: number): void => {
     check(depth < 32);
     const privateFields = new Set<number>();
-    for (const box of list) {
+    for (const box of boxes(start, end)) {
       if (kind(box) !== 'keys') continue;
       check(box.data + 8 <= box.end);
-      const names = boxes(box.data + 8, box.end);
-      check(names.length === data.getUint32(box.data + 4));
-      names.forEach((name, i) => {
-        if (geographic(read(b, name.data, name.end - name.data))) privateFields.add(i + 1);
-      });
+      let count = 0;
+      for (const name of boxes(box.data + 8, box.end)) {
+        count += 1;
+        if (geographic(read(b, name.data, name.end - name.data))) privateFields.add(count);
+      }
+      check(count === data.getUint32(box.data + 4));
     }
-    for (const box of list) {
+    for (const box of boxes(start, end)) {
       const type = kind(box);
       if (type === '\u00a9xyz' || type === '@xyz' || type === 'loci') pad(box);
       else if (type === 'meta') {
         const bytes = read(b, box.data + 4, 4) === 'hdlr' ? 0 : 4;
-        scan(boxes(box.data + bytes, box.end), depth + 1);
+        scan(box.data + bytes, box.end, depth + 1);
       } else if (type === 'ilst') {
         for (const item of boxes(box.data, box.end)) {
           if (privateFields.has(item.id) || ['\u00a9xyz', '@xyz', 'loci'].includes(kind(item))) pad(item);
           else if (kind(item) === '----') {
-            const fields = boxes(item.data, item.end);
-            if (fields.some(f => kind(f) === 'name' && geographic(read(b, f.data, f.end - f.data)))) pad(item);
+            let named = false;
+            for (const f of boxes(item.data, item.end)) named ||= kind(f) === 'name' && geographic(read(b, f.data, f.end - f.data));
+            if (named) pad(item);
           }
         }
-      } else if (children.has(type)) scan(boxes(box.data, box.end), depth + 1);
+      } else if (children.has(type)) scan(box.data, box.end, depth + 1);
       else if (type === 'XMP_' || type === 'xml ' || type === 'uuid') {
         const value = b.subarray(box.data + (type === 'uuid' ? 16 : 0), box.end);
         if (geographic(latin.decode(value).replaceAll('\0', ''))) pad(box);
       }
     }
   };
-  scan(boxes(0, b.length), 0);
+  scan(0, b.length, 0);
   return changed;
 }
 

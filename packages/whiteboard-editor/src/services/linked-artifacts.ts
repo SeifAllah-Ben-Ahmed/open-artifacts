@@ -3,6 +3,7 @@ import { create } from 'zustand';
 import { NO_LINKED_ARTIFACTS, watchLinkedArtifacts, type LinkedArtifacts } from '@openartifactsai/editor-kit';
 import { artifactAddressParts, isArtifactLink, isLinkKind, type LinkElement, type LinkKind } from '@openartifactsai/whiteboard-core';
 import type { LinkedArtifact } from '@openartifactsai/runtime';
+import { canEditInCard } from '../lib/link-connection.ts';
 import { useBoard } from '../state/board.ts';
 import { maybeSession } from './session.ts';
 
@@ -46,13 +47,16 @@ interface HostFrame {
   artifactId?: string | null;
 }
 
-export function cardSource(item: LinkElement, info: LinkedArtifact | undefined, host: HostFrame | null | undefined, canEdit: boolean): { url: string; page: string; editing: boolean } | undefined {
+/**
+ * The address a card's page is shown at, or none when it stays a card. `inside`: another artifact shows this board, whose
+ * own cards then stay cards, so two boards with a card of each other never show one another without end.
+ */
+export function cardSource(item: LinkElement, info: LinkedArtifact | undefined, host: HostFrame | null | undefined, canEdit: boolean, inside: boolean): { url: string; page: string; editing: boolean } | undefined {
   const address = artifactAddressParts(item.href);
-  if (!host || !address || !info || item.look || host.artifactId === address.artifact) return;
-  // Never nest one board inside another, even indirectly. Only known document
-  // editors and plain pages with a local host view can appear in a card.
-  if (!['slides', 'sheets', 'docs', 'data', 'design', 'motion', 'page'].includes(info.type)) return;
-  const editing = canEdit && item.preview?.editable === true;
+  if (!host || inside || !address || !info || item.look || host.artifactId === address.artifact) return;
+  // Only known document editors and plain pages with a local host view can appear in a card.
+  if (!['slides', 'sheets', 'docs', 'data', 'design', 'motion', 'whiteboard', 'page'].includes(info.type)) return;
+  const editing = canEdit && item.preview?.editable === true && canEditInCard(info.type, address.place);
   try {
     const url = new URL('/a/' + encodeURIComponent(address.artifact), host.origin);
     if (!['http:', 'https:'].includes(url.protocol) || url.origin !== host.origin) return;
@@ -60,7 +64,8 @@ export function cardSource(item: LinkElement, info: LinkedArtifact | undefined, 
     page.hash = address.place ?? '';
     url.searchParams.set('ask', '0');
     url.searchParams.set('toolbar', '0');
-    url.searchParams.set('open_artifacts_card', editing ? 'edit' : 'read');
+    // A page keeps what people enter in it with their own access to it: there is no editor to hold back.
+    url.searchParams.set('open_artifacts_card', editing || info.type === 'page' ? 'edit' : 'read');
     url.hash = address.place || (!editing && ['slides', 'data'].includes(info.type) ? '#view-inline' : '');
     return { url: url.href, page: page.href, editing };
   } catch {

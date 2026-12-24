@@ -11,10 +11,9 @@
 import { uiText } from '../i18n/locale.ts';
 import {
   ARROW_LEG_GRAB_PX,
-  ELEMENT_KIND_AFFORDANCES,
-  MAX_ELEMENT_SIZE,
   applyResizeDrag,
   arrowBow,
+  arrowOppositeEnd,
   bendsForDraggedSegment,
   curveForDraggedHandle,
   captureRotationStart,
@@ -24,17 +23,19 @@ import {
   guidesTouchingEdges,
   isElementLocked,
   layoutBoxResolver,
+  minResizeSizeForText,
   nextNoteBeside,
   nextShapeBeside,
   normalizeArrow,
   normalizeTurnDegrees,
   panImageCrop,
   placeNextItemAtSide,
+  planResize,
   resizeCropViewport,
   zoomImageCrop,
   resizeRectFromEdges,
-  resizeRectKeepingAspect,
-  resizeRotatedRect,
+  resizedBox,
+  resizesInProportion,
   rotatableSelection,
   rotatedBoundingBox,
   rotateElements,
@@ -42,9 +43,11 @@ import {
   setArrowBends,
   setArrowBow,
   snapResizeEdgesToGuides,
+  supportsResize,
   unionBounds,
   withoutLockedIds,
   type ArrowElement,
+  type ArrowEndChoice,
   type ArrowSide,
   type BoardElement,
   type Box,
@@ -57,6 +60,7 @@ import {
   type NextItem,
   type ResizeDrag,
   type ResizeEdges,
+  type ResizePlan,
   type RoutePoint,
   type TextResizeFitting,
   detouredArrow,
@@ -64,20 +68,24 @@ import {
 import { create } from 'zustand';
 import { ARROW_ROUTE_MOVED_MESSAGE, addedMessage, announce, turnedMessage } from '../services/announce.ts';
 import { boardElements, editContent, selectedIds, viewerAuthor } from '../services/actions.ts';
-import { useBoard } from '../state/board.ts';
-import { currentMeasures } from '../state/measures.ts';
+import { onRemoteChange, useBoard } from '../state/board.ts';
+import { currentMeasures, useMeasures } from '../state/measures.ts';
 import { useSelection } from '../state/selection.ts';
 import { useTool } from '../state/tool.ts';
 import { glideToReveal } from '../services/navigation.ts';
-import { arrowDrawGesture } from '../tools/arrow.ts';
+import { arrowDrawGesture, linedUpArrowPoint } from '../tools/arrow.ts';
 import { scrollAtEdges } from '../tools/edge-scroll.ts';
 import { gestureKey, type Gesture, type PointerSample } from '../tools/gesture.ts';
 import { arrowEndAt, hitContext } from '../tools/hit.ts';
-import { currentZoom, ensureRoom, newNoteTilt, nextNoteGap } from '../tools/place.ts';
-import { hasModifier, tapArrowHandle } from '../tools/select.ts';
+import { TOUCH_PEN_SLOP, isTouchScreenPen } from '../tools/pen-input.ts';
+import { TRANSFORM_START_SLOP_PX, currentZoom, ensureRoom, newNoteTilt, nextNoteGap } from '../tools/place.ts';
+import { tapArrowHandle } from '../tools/select.ts';
 import { guideLines, snapCandidatesNear, snapDistanceFor, stillBoxes } from '../tools/snap.ts';
+import { cropPreview } from './crop-guard.ts';
+import { dragSteps, heldKeys } from './drag-steps.ts';
 import { offerNextItem } from './next-offer.ts';
 import { useInteraction } from './store.ts';
+import { wordsHeight } from './words-height.ts';
 
 /* ------------------------------------------------------------------------ */
 /* Resize                                                                   */
@@ -102,36 +110,49 @@ const CORNERS: readonly HandleName[] = ['nw', 'ne', 'se', 'sw'];
 const SIDES_X: readonly HandleName[] = ['w', 'e'];
 const ALL_HANDLES: readonly HandleName[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
 
-/** Types that always keep their aspect ratio. */
-const ASPECT_TYPES: ReadonlySet<BoardElement['type']> = new Set(['sticker', 'image', 'stroke']);
-
 /**
- * The resize handles a selection gets: none when something in it does not
- * resize; texts and tables only change width; a picture alone scales from
- * its sides too; stickers, drawings and pictures among others only scale
- * from their corners.
+ * The resize handles a selection gets: some when an unlocked item in it can
+ * be resized (a text only counts alone); a text or a table only changes
+ * width; what only ever scales ({@link resizesInProportion}) has its
+ * corners, a picture alone its sides too.
  */
-export function resizeHandlesFor(elements: readonly BoardElement[]): readonly HandleName[] {
-  const boxes = elements.filter((element) => element.type !== 'arrow');
-  if (boxes.length === 0 || boxes.some((element) => !ELEMENT_KIND_AFFORDANCES[element.type].resizes)) return [];
+export function resizeHandlesFor(selected: readonly BoardElement[]): readonly HandleName[] {
+  const sole = selected.length === 1 ? selected[0] : undefined;
+  if (!selected.some((element) => supportsResize(element) && !isElementLocked(element) && (sole !== undefined || element.type !== 'text'))) return [];
+  const boxes = selected.filter((element) => element.type !== 'arrow');
   if (boxes.length === 1 && (boxes[0]!.type === 'text' || boxes[0]!.type === 'table')) return SIDES_X;
-  if (boxes.length === 1 && boxes[0]!.type === 'image') return ALL_HANDLES;
-  if (boxes.every((element) => ASPECT_TYPES.has(element.type))) return CORNERS;
-  return ALL_HANDLES;
+  if (sole?.type === 'image') return ALL_HANDLES;
+  return resizesInProportion(selected, selected.length > 1) ? CORNERS : ALL_HANDLES;
 }
 
-/** Text fitting while resizing: text re-wraps at the new width, keeping the edge across from the dragged one. */
+/** A box shorter than this on screen (pixels) has one handle under a finger: more would cover it. */
+const FINGER_HANDLES_MIN_PX = 80;
+
+/** Which of a selection's `handles` show when a finger drags them: on a small `frame`, the bottom right one alone, or the right one of the two sides. */
+export function fingerHandles(handles: readonly HandleName[], frame: SelectionFrame, zoom: number): readonly HandleName[] {
+  const onlySides = !handles.includes('se');
+  const { w, h } = rotatedBoundingBox(frame.box, frame.turn);
+  const across = onlySides ? frame.box.w : Math.min(w, h);
+  if (across * zoom >= FINGER_HANDLES_MIN_PX) return handles;
+  return handles.filter((handle) => handle === (onlySides ? 'e' : 'se'));
+}
+
+/** Text fitting while resizing: text re-wraps at the new width, keeping the edge across from the dragged one; shapes and notes keep their words inside. */
 export const RESIZE_FITTING: TextResizeFitting = {
   fitTextToWidth(element, frame, edge, width) {
     return { ...element, wrap: width, x: edge === 'left' ? frame.x + frame.w - width : frame.x };
   },
-  minResizeSizeForText(_element, _frame, w, h) {
-    return { w, h };
-  },
+  minResizeSizeForText,
 };
 
+/** The frame drawn around a selection: its box, before it is turned by `turn` degrees. */
+export interface SelectionFrame {
+  box: Box;
+  turn: number;
+}
+
 /** The box the selection frame draws around elements: a lone element's own box, or the union of turned bounds. */
-export function selectionFrame(elements: readonly BoardElement[], measures = currentMeasures()): { box: Box; turn: number } | undefined {
+export function selectionFrame(elements: readonly BoardElement[], measures = currentMeasures()): SelectionFrame | undefined {
   const boxes = elements.filter((element) => element.type !== 'arrow');
   if (boxes.length === 1) {
     const box = elementLayoutBox(boxes[0]!, measures);
@@ -144,59 +165,88 @@ export function selectionFrame(elements: readonly BoardElement[], measures = cur
   return union ? { box: union, turn: 0 } : undefined;
 }
 
-/** Starts resizing the selection from a handle. */
-export function resizeGesture(sample: PointerSample, handle: HandleName): Gesture | null {
+/** The selection about to be resized by its `edge`: the boxes to resize and what each step may make of them. */
+export interface SelectionResize {
+  drag: ResizeDrag;
+  plan: ResizePlan;
+}
+
+/** Settles a resize of the selection's unlocked items, or `undefined` with nothing to resize. */
+export function planSelectionResize(edge: ResizeEdges): SelectionResize | undefined {
   const before = useBoard.getState().board.content;
   const measures = currentMeasures();
-  const ids = withoutLockedIds(before.elements, selectedIds());
-  const selected = before.elements.filter((element) => ids.has(element.id) && element.type !== 'arrow');
+  const ids = selectedIds();
+  const selected = before.elements.filter((element) => ids.has(element.id));
   const frame = selectionFrame(selected, measures);
-  if (!frame || selected.length === 0) return null;
   const members = new Map<ElementId, Box>();
   for (const element of selected) {
-    const box = elementLayoutBox(element, measures);
+    const box = element.type === 'arrow' || isElementLocked(element) ? undefined : elementLayoutBox(element, measures);
     if (box) members.set(element.id, box);
   }
-  const edge = HANDLE_EDGES[handle];
-  const start = frame.box;
-  const drag: ResizeDrag = { before, members, start, edge, freeEnds: carriedArrowEnds(before.elements, new Set(members.keys()), []) };
-  const corner = edge.x !== null && edge.y !== null;
-  const aspectTypes = selected.every((element) => ASPECT_TYPES.has(element.type));
-  // A picture alone dragged by a side keeps its shape and grows from that side.
-  const soleImage = selected.length === 1 && selected[0]!.type === 'image';
-  const min = { w: Math.min(40, start.w), h: Math.min(40, start.h) };
-  const max = { w: MAX_ELEMENT_SIZE, h: MAX_ELEMENT_SIZE };
-  const still = stillBoxes(before.elements, new Set(members.keys()), measures);
-  const key = gestureKey('resize', selected[0]!.id);
-  useInteraction.getState().setTransform('resize');
+  if (!frame || members.size === 0) return undefined;
+  const drag: ResizeDrag = { before, members, start: frame.box, edge, freeEnds: carriedArrowEnds(before.elements, new Set(members.keys()), []) };
+  return { drag, plan: planResize(drag, { turn: frame.turn, several: selected.length > 1, wordsHeight }) };
+}
+
+/** Tells whether a handle pressed with `first` is dragged yet: once the pointer left the place it pressed, and from then on wherever it goes. */
+function handleDrag(first: PointerSample): (next: PointerSample) => boolean {
+  const slop = isTouchScreenPen(first.event) ? TOUCH_PEN_SLOP.grabPx : TRANSFORM_START_SLOP_PX;
+  let dragged = false;
+  return (next) => (dragged ||= Math.hypot(next.board.x - first.board.x, next.board.y - first.board.y) * currentZoom() >= slop);
+}
+
+/** The keys that change how a resize goes. */
+const RESIZE_KEYS: ReadonlySet<string> = new Set(['Shift', 'Alt', 'Meta', 'Control']);
+
+/** Starts resizing the selection from a handle. */
+export function resizeGesture(sample: PointerSample, handle: HandleName): Gesture | null {
+  const resize = planSelectionResize(HANDLE_EDGES[handle]);
+  if (!resize) return null;
+  const { drag, plan } = resize;
+  const { start, edge, members } = drag;
   const origin = sample.board;
+  const still = stillBoxes(drag.before.elements, new Set(members.keys()), currentMeasures());
+  const key = gestureKey('resize', [...members.keys()][0]!);
+  const dragged = handleDrag(sample);
+  let wrote = false;
+  const write = (box: Box): void => {
+    wrote = true;
+    editContent((content) => ({ ...content, elements: applyResizeDrag(content.elements, drag, box, RESIZE_FITTING) }), { label: uiText('Resize'), coalesce: key });
+  };
+  const steps = dragSteps(({ at, keys }) => {
+    let [dx, dy] = [at.x - origin.x, at.y - origin.y];
+    const snaps = plan.turn === 0 && !keys.command;
+    const { view, zoom } = hitContext();
+    // The guides are those near where the sides are pulled to.
+    const pulled = resizeRectFromEdges(start, edge, dx, dy, plan.least, plan.most);
+    const candidates = snaps ? snapCandidatesNear(still, pulled, view, zoom) : [];
+    // The snap answers the whole drag (the pointer's deltas, moved onto a guide when one is near), not a correction to add.
+    if (snaps) ({ dx, dy } = snapResizeEdgesToGuides(start, edge, dx, dy, candidates, snapDistanceFor(pulled, zoom)));
+    write(resizedBox(plan, dx, dy, keys));
+    const shown = snaps ? selectionFrame(boardElements().filter((element) => members.has(element.id)))?.box : undefined;
+    useInteraction.getState().setGuides(shown ? guideLines(guidesTouchingEdges(shown, edge, candidates), still, shown, view, zoom) : []);
+  });
+  const onKey = (event: KeyboardEvent): void => {
+    if (RESIZE_KEYS.has(event.key) && !event.repeat) steps.again(heldKeys(event));
+  };
+  const stop = (): void => {
+    window.removeEventListener('keydown', onKey, true);
+    window.removeEventListener('keyup', onKey, true);
+    steps.stop();
+    useInteraction.getState().reset();
+  };
+  window.addEventListener('keydown', onKey, true);
+  window.addEventListener('keyup', onKey, true);
+  useInteraction.getState().setTransform('resize');
   return {
     move(next) {
       scrollAtEdges();
-      let dx = next.board.x - origin.x;
-      let dy = next.board.y - origin.y;
-      const keepAspect = (corner && aspectTypes) !== next.event.shiftKey || selected.some((element) => element.type === 'sticker') || (!corner && soleImage);
-      const context = hitContext();
-      let box: Box;
-      if (frame.turn !== 0) box = resizeRotatedRect(start, frame.turn, edge, dx, dy, min, max, keepAspect);
-      else if (keepAspect) box = resizeRectKeepingAspect(start, edge, dx, dy, min, max);
-      else {
-        const candidates = hasModifier(next.event) ? [] : snapCandidatesNear(still, start, context.view, context.zoom);
-        const snap = snapResizeEdgesToGuides(start, edge, dx, dy, candidates, snapDistanceFor(start, context.zoom));
-        // The snap answers the whole drag (the pointer's deltas, moved onto a guide when one is near), not a correction to add.
-        dx = snap.dx;
-        dy = snap.dy;
-        box = resizeRectFromEdges(start, edge, dx, dy, min, max);
-        useInteraction.getState().setGuides(guideLines(guidesTouchingEdges(box, edge, candidates), still, box, context.view, context.zoom));
-      }
-      editContent((content) => ({ ...content, elements: applyResizeDrag(content.elements, drag, box, RESIZE_FITTING) }), { label: uiText('Resize'), coalesce: key });
+      if (dragged(next)) steps.move(next);
     },
-    up() {
-      useInteraction.getState().reset();
-    },
+    up: stop,
     cancel() {
-      useInteraction.getState().reset();
-      editContent((content) => ({ ...content, elements: applyResizeDrag(content.elements, drag, start, RESIZE_FITTING) }), { label: uiText('Resize'), coalesce: key });
+      stop();
+      if (wrote) write(start);
     },
   };
 }
@@ -232,14 +282,18 @@ export function turnGesture(sample: PointerSample, options: { knob?: boolean } =
   const base = items.length === 1 ? elementTurn(items[0]) : 0;
   const from = sample.board;
   const key = gestureKey('turn', items[0]!.id);
+  const dragged = handleDrag(sample);
   let degrees = 0;
+  let wrote = false;
   useInteraction.getState().setTransform('turn');
   useInteraction.getState().setTurnDegrees(base);
   return {
     cursor: 'grabbing',
     move(next) {
+      if (!dragged(next)) return;
       degrees = rotationAngle(start, from, next.board, next.event.shiftKey, base);
       if (options.knob && !next.event.shiftKey) degrees = normalizeTurnDegrees(snapKnobTurn(base + degrees) - base);
+      wrote = true;
       editContent((content) => ({ ...content, elements: rotateElements(content.elements, start, degrees) }), { label: uiText('Turn'), coalesce: key });
       useInteraction.getState().setTurnDegrees(normalizeTurnDegrees(base + degrees));
     },
@@ -249,7 +303,7 @@ export function turnGesture(sample: PointerSample, options: { knob?: boolean } =
     },
     cancel() {
       useInteraction.getState().reset();
-      editContent((content) => ({ ...content, elements: rotateElements(content.elements, start, 0) }), { label: uiText('Turn'), coalesce: key });
+      if (wrote) editContent((content) => ({ ...content, elements: rotateElements(content.elements, start, 0) }), { label: uiText('Turn'), coalesce: key });
     },
   };
 }
@@ -265,43 +319,94 @@ export function withArrowEnd(arrow: ArrowElement, end: 'from' | 'to', target: Ar
   return { ...rest, [end]: target, ...(side !== undefined && typeof target === 'string' ? { [sideKey]: side } : {}) } as ArrowElement;
 }
 
-/** Starts dragging one end of an arrow (⌘ leaves it free). */
+/** Whether `end` of two states of an arrow is on the same item and side, or at the same point. */
+function sameEndPlace(a: ArrowElement, b: ArrowElement, end: 'from' | 'to'): boolean {
+  const side = end === 'from' ? 'fromSide' : 'toSide';
+  return String(a[end]) === String(b[end]) && a[side] === b[side];
+}
+
+/** Screen pixels an arrow's end or leg must be dragged before it moves, per pointer type. */
+export const ARROW_LEG_START_SLOP_PX = { mouse: 6, touch: 16 } as const;
+
+/** Whether a drag of an arrow's handle that started with `first` has gone far enough at `next` to move it. */
+function pastArrowSlop(first: PointerSample, next: PointerSample): boolean {
+  const slop = first.event.pointerType === 'mouse' ? ARROW_LEG_START_SLOP_PX.mouse : ARROW_LEG_START_SLOP_PX.touch;
+  return Math.hypot(next.screen.x - first.screen.x, next.screen.y - first.screen.y) >= slop;
+}
+
+/** Starts dragging one end of an arrow, onto items and in line with its other end (⌘ leaves it free). */
 export function arrowEndGesture(sample: PointerSample, arrowId: ElementId, end: 'from' | 'to'): Gesture | null {
   const arrow = useBoard.getState().byId.get(arrowId);
   if (arrow?.type !== 'arrow' || isElementLocked(arrow)) return null;
-  const other = end === 'from' ? arrow.to : arrow.from;
-  const own = typeof other === 'string' ? other : undefined;
   const key = gestureKey('arrow-end', arrowId);
-  useInteraction.getState().setTransform('arrow');
-  const write = (next: ArrowElement): void => {
-    editContent((content) => ({ ...content, elements: content.elements.map((element) => (element.id === arrowId ? next : element)) }), { label: uiText('Move arrow end'), coalesce: key });
+  let moved = false;
+  let point: readonly [number, number] = [sample.board.x, sample.board.y];
+  // What a canceled drag goes back to.
+  let begun = arrow;
+  const write = (next: ArrowElement, putBack = false): void => {
+    editContent((content) => ({ ...content, elements: putBack ? [...content.elements, next] : content.elements.map((element) => (element.id === arrowId ? next : element)) }), { label: uiText('Move arrow end'), coalesce: key });
   };
-  void sample;
+  const steps = dragSteps(({ at, keys, pointerType }) => {
+    const context = hitContext();
+    const shown = context.byId.get(arrowId);
+    if (shown?.type !== 'arrow') return;
+    const [other, otherSide] = arrowOppositeEnd(shown, end);
+    const aim = keys.command ? at : linedUpArrowPoint(context, at, pointerType, { end: other, ...(otherSide !== undefined ? { side: otherSide } : {}) });
+    point = [aim.x, aim.y];
+    const choice: ArrowEndChoice = keys.command ? { end: point } : arrowEndAt(context, aim, pointerType, other);
+    // An arrow does not join an item to itself.
+    const target = typeof choice.end === 'string' && choice.end === other ? point : choice.end;
+    const side = typeof target === 'string' ? choice.side : undefined;
+    useInteraction.getState().setConnect(typeof target === 'string' ? { id: target, ...(side !== undefined ? { side } : {}) } : null);
+    const next = withArrowEnd(shown, end, target, side);
+    if (!sameEndPlace(shown, next, end)) write(next);
+  });
+  // The item the end rests on may move or go, by someone else's hand: the end is aimed again.
+  const offRemote = onRemoteChange(() => {
+    const { byId } = useBoard.getState();
+    const home = begun[end];
+    if (typeof home === 'string' && !byId.has(home)) begun = withArrowEnd(begun, end, point, undefined);
+    if (!byId.has(arrowId)) {
+      const target = useInteraction.getState().connect?.id;
+      if (target === undefined || byId.has(target)) {
+        useInteraction.getState().setConnect(null);
+        return;
+      }
+      // A deleted item takes the arrows on it along, but this one is in hand.
+      write(begun, true);
+      useSelection.getState().select([arrowId]);
+    }
+    steps.again();
+  });
+  const offMeasures = useMeasures.subscribe(() => steps.again());
+  const stop = (): void => {
+    offRemote();
+    offMeasures();
+    steps.stop();
+    useInteraction.getState().reset();
+  };
   return {
-    cursor: 'grabbing',
+    cursor: 'move',
     move(next) {
+      if (!moved && !pastArrowSlop(sample, next)) return;
+      if (!moved) useInteraction.getState().setTransform('arrow');
+      moved = true;
       scrollAtEdges();
-      const point = next.board;
-      const choice = hasModifier(next.event) ? { end: [point.x, point.y] as const } : arrowEndAt(hitContext(), point, next.event.pointerType, own);
-      const target = typeof choice.end === 'string' && choice.end === own ? ([point.x, point.y] as const) : choice.end;
-      useInteraction.getState().setConnect(typeof target === 'string' ? { id: target, ...('side' in choice && choice.side !== undefined ? { side: choice.side } : {}) } : null);
-      write(withArrowEnd(arrow, end, target, 'side' in choice ? choice.side : undefined));
+      steps.move(next);
     },
     up() {
-      useInteraction.getState().reset();
+      stop();
       // An end dragged off into empty board offers a next item there.
-      const moved = useBoard.getState().byId.get(arrowId);
-      if (moved?.type === 'arrow' && moved !== arrow) offerNextItem(moved);
+      const dropped = moved ? useBoard.getState().byId.get(arrowId) : undefined;
+      if (dropped?.type === 'arrow' && dropped !== arrow) offerNextItem(dropped);
     },
     cancel() {
-      useInteraction.getState().reset();
-      write(arrow);
+      stop();
+      if (moved) write(begun);
     },
   };
 }
 
-/** Screen pixels a leg drag must travel before it bends the route, per pointer type. */
-export const ARROW_LEG_START_SLOP_PX = { mouse: 6, touch: 16 } as const;
 /** How close (screen pixels) the middle of a bowed arrow dragged by its handle snaps onto the straight line. */
 const BOW_SNAP_PX = 8;
 
@@ -323,11 +428,8 @@ export function arrowLegGesture(sample: PointerSample, arrowId: ElementId, leg: 
   const arrow = detouredArrow(stored, useBoard.getState().byId, currentMeasures());
   const sides = arrow === stored ? undefined : { fromSide: arrow.fromSide, toSide: arrow.toSide };
   const key = gestureKey('arrow-leg', arrowId);
-  const start = sample.screen;
-  const slop = sample.event.pointerType === 'mouse' ? ARROW_LEG_START_SLOP_PX.mouse : ARROW_LEG_START_SLOP_PX.touch;
   let moved = false;
   let held = arrow;
-  useInteraction.getState().setTransform('arrow');
   const write = (next: ArrowElement): void => {
     if (sameRoute(next, held)) return;
     held = next;
@@ -344,10 +446,11 @@ export function arrowLegGesture(sample: PointerSample, arrowId: ElementId, leg: 
     });
   };
   return {
-    cursor: 'grabbing',
+    cursor: arrowBow(arrow) === undefined ? 'grabbing' : 'move',
     move(next) {
-      moved ||= Math.hypot(next.screen.x - start.x, next.screen.y - start.y) >= slop;
-      if (!moved) return;
+      if (!moved && !pastArrowSlop(sample, next)) return;
+      if (!moved) useInteraction.getState().setTransform('arrow');
+      moved = true;
       scrollAtEdges();
       if (arrowBow(arrow) !== undefined) {
         const curve = curveForDraggedHandle(arrow, next.board.x - sample.board.x, next.board.y - sample.board.y, BOW_SNAP_PX / currentZoom(), useBoard.getState().byId, layoutBoxResolver(currentMeasures()));
@@ -463,8 +566,7 @@ export function sideDotGesture(sample: PointerSample, elementId: ElementId, side
 
 /** The natural size of an image element's picture (from its view), or its frame when not loaded. */
 export function naturalImageSize(id: ElementId, frame: { w: number; h: number }): { w: number; h: number } {
-  if (typeof document === 'undefined') return frame;
-  const image = document.querySelector<HTMLImageElement>(`.wb-surface [data-wb-id="${CSS.escape(id)}"] img`);
+  const image = cropPreview(id);
   return image && image.naturalWidth > 0 ? { w: image.naturalWidth, h: image.naturalHeight } : frame;
 }
 

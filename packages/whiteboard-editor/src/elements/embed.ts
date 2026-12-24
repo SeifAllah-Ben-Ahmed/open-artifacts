@@ -205,6 +205,28 @@ function scriptJson(value: unknown): string {
   return JSON.stringify(value).replace(/</g, '\\u003c').replace(/[\u2028\u2029]/g, (char) => `\\u${char.charCodeAt(0).toString(16)}`);
 }
 
+/** How long the page's own code has to answer the end of its animations before the picture is taken, ms. */
+const AFTER_FINISH_MS = 50;
+
+/** Ends every animation and transition of a picture's copy of the page at once: what still moves was written into its styles first. */
+const EMBED_HELD_STYLE = '*,::before,::after{animation-duration:0s!important;animation-delay:0s!important;transition:none!important}';
+
+/**
+ * Bootstrap functions that ready the page's animations for a picture. The picture is the same for people who turn
+ * motion down, so `freely(run)` runs with the calm style off. `finishAll()` puts each animation that has an end at its
+ * end, and says whether any was still going. `pose()` writes the rest, repeating or paused, into the elements' own
+ * styles where they stand, and returns what undoes it.
+ */
+export const EMBED_POSE_SCRIPT = `function freely(run){var calm=document.querySelector('style[data-reduced-motion]');if(calm)calm.disabled=true;try{return run();}finally{if(calm)calm.disabled=false;}}
+function animations(visit){(document.getAnimations?document.getAnimations():[]).forEach(function(animation){var effect=animation.effect;try{if(effect&&effect.target)visit(animation,effect,effect.getComputedTiming());}catch(e){}});}
+function goesOn(animation,timing){return animation.playState==='paused'||(animation.playState==='running'&&timing.endTime===Infinity);}
+function finishAll(){var any=false;animations(function(animation,effect,timing){if(animation.playState==='running'&&!goesOn(animation,timing)){animation.finish();any=true;}});return any;}
+function pose(){var before=[],still=[];
+animations(function(animation,effect){before.push([effect.target,effect.target.getAttribute('style')]);});
+animations(function(animation,effect,timing){var on=goesOn(animation,timing);if(!on&&!(animation.playState==='finished'&&(timing.fill==='forwards'||timing.fill==='both')))return;animation.commitStyles();if(on&&!effect.pseudoElement)still.push(effect.target);});
+still.forEach(function(element){element.style.setProperty('animation-name','none','important');});
+return function(){before.forEach(function(was){if(was[1]===null)was[0].removeAttribute('style');else was[0].setAttribute('style',was[1]);});};}`;
+
 /**
  * The bootstrap that defines `window.boardEmbed` with the given initial
  * state, and hands the board its private port (see the module comment). It
@@ -231,14 +253,18 @@ function answer(data){answered=data.answered;var fn=whenAnswered;whenAnswered=un
 function shoot(data){var n=data.shot,w=data.width,h=data.height;function done(pixels){var message={kind:'shot',shot:n,width:w,height:h,pixels:pixels};try{apply(send,port,pixels?[message,[pixels]]:[message]);}catch(e){}}
 function still(from,to){var canvas=document.createElement('canvas'),width=from.naturalWidth||from.width,height=from.naturalHeight||from.height;if(!width||!height)return;canvas.width=width;canvas.height=height;try{canvas.getContext('2d').drawImage(from,0,0);to.setAttribute('src',canvas.toDataURL());}catch(e){}}
 function flatten(from,to){if(!from.width||!from.height||!to.parentNode)return;var flat=document.createElement('img'),look=getComputedStyle(from);try{flat.setAttribute('src',from.toDataURL());}catch(e){return;}flat.setAttribute('style',(to.getAttribute('style')||'')+';position:'+look.position+';left:'+look.left+';top:'+look.top+';display:'+look.display+';margin:'+look.margin+';width:'+from.offsetWidth+'px;height:'+from.offsetHeight+'px');if(to.id)flat.id=to.id;flat.className=to.className;to.parentNode.replaceChild(flat,to);}
-later(function(){try{var root=document.documentElement,cw=Math.max(1,root.clientWidth||w),ch=Math.max(1,root.clientHeight||h),copy=root.cloneNode(true),i,from=root.querySelectorAll('img'),to=copy.querySelectorAll('img');
+${EMBED_POSE_SCRIPT}
+function take(){try{var root=document.documentElement,cw=Math.max(1,root.clientWidth||w),ch=Math.max(1,root.clientHeight||h),free=pose(),copy,i,from,to;try{copy=root.cloneNode(true);from=root.querySelectorAll('img');to=copy.querySelectorAll('img');
 for(i=0;i<from.length&&i<to.length;i++){to[i].setAttribute('decoding','sync');if(!/^data:/i.test(to[i].getAttribute('src')||'')){to[i].removeAttribute('srcset');still(from[i],to[i]);}}
-from=root.querySelectorAll('canvas');to=copy.querySelectorAll('canvas');for(i=0;i<from.length&&i<to.length;i++)flatten(from[i],to[i]);
-var gone;while((gone=copy.querySelector('script')))gone.remove();
+from=root.querySelectorAll('canvas');to=copy.querySelectorAll('canvas');for(i=0;i<from.length&&i<to.length;i++)flatten(from[i],to[i]);}finally{free();}
+var gone;while((gone=copy.querySelector('script,style[data-reduced-motion]')))gone.remove();
+var held=document.createElement('style');held.textContent=${scriptJson(EMBED_HELD_STYLE)};(copy.querySelector('head')||copy).appendChild(held);
 var fit=';width:'+cw+'px;height:'+ch+'px',body=copy.querySelector('body');copy.setAttribute('style',(copy.getAttribute('style')||'')+fit);if(body)body.setAttribute('style',(body.getAttribute('style')||'')+fit);
 var NS='http://www.w3.org/2000/svg',outer=document.createElementNS(NS,'svg'),inner=document.createElementNS(NS,'foreignObject');outer.setAttribute('width',String(cw));outer.setAttribute('height',String(ch));inner.setAttribute('width','100%');inner.setAttribute('height','100%');inner.appendChild(copy);outer.appendChild(inner);
 var picture=new Image();picture.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(outer));
-picture.decode().then(function(){var canvas=document.createElement('canvas'),g;canvas.width=w;canvas.height=h;g=canvas.getContext('2d');if(!g)throw new Error('no canvas');var paint=function(){g.fillStyle='#fff';g.fillRect(0,0,w,h);g.drawImage(picture,0,0,w,h);};paint();later(function(){try{paint();done(g.getImageData(0,0,w,h).data.buffer);}catch(e){done(null);}},0);}).catch(function(){done(null);});}catch(e){done(null);}},data.settle);}
+picture.decode().then(function(){var canvas=document.createElement('canvas'),g;canvas.width=w;canvas.height=h;g=canvas.getContext('2d');if(!g)throw new Error('no canvas');var paint=function(){g.fillStyle='#fff';g.fillRect(0,0,w,h);g.drawImage(picture,0,0,w,h);};paint();later(function(){try{paint();done(g.getImageData(0,0,w,h).data.buffer);}catch(e){done(null);}},0);}).catch(function(){done(null);});}catch(e){done(null);}}
+function shot(){freely(function(){finishAll();take();});}
+later(function(){if(freely(finishAll))later(shot,${AFTER_FINISH_MS});else shot();},data.settle);}
 function edge(value){return typeof value==='number'&&value>0&&value<=${MAX_EMBED_SHOT_EDGE}&&value===Math.floor(value);}
 port.onmessage=function(event){var data=event.data;if(!data)return;if(typeof data.ping==='number')tell({kind:'echo',n:data.ping});else if(typeof data.enter==='boolean')entered=data.enter;else if(typeof data.answered==='number')answer(data);else if('copy' in data)copied(data);else if(typeof data.shot==='number'&&edge(data.width)&&edge(data.height))shoot(data);};
 parent.postMessage({boardEmbed:'port'},'*',[channel.port2]);
@@ -285,7 +311,8 @@ export const EMBED_CLIP_STYLE = 'html,body{margin:0;padding:0;overflow:hidden}';
 
 /**
  * For people who turn motion down: every CSS animation in the embed plays once and lands on its last frame at once.
- * In a layer of its own, so its `!important` outranks the embed's own rules.
+ * In a layer of its own, so its `!important` outranks the embed's own rules, and in a `<style>` of its own, which a
+ * picture of the page leaves out.
  */
 export const EMBED_CALM_STYLE =
   '@layer{@media (prefers-reduced-motion: reduce){*,::before,::after{animation-iteration-count:1!important;animation-timing-function:step-start!important}}}';
@@ -294,7 +321,7 @@ export const EMBED_CALM_STYLE =
 export function buildEmbedSrcdoc(html: string, state: string | undefined): string {
   const body = html.replace(/^\s*<!doctype[^>]*>/i, '');
   const csp = EMBED_CSP.replace(/"/g, '&quot;');
-  return `<!doctype html><meta http-equiv="Content-Security-Policy" content="${csp}"><style>${EMBED_CLIP_STYLE}${EMBED_CALM_STYLE}</style><script>${embedBootstrap(state)}</script>${body}`;
+  return `<!doctype html><meta http-equiv="Content-Security-Policy" content="${csp}"><style>${EMBED_CLIP_STYLE}</style><style data-reduced-motion>${EMBED_CALM_STYLE}</style><script>${embedBootstrap(state)}</script>${body}`;
 }
 
 /* ------------------------------------------------------------------------ */

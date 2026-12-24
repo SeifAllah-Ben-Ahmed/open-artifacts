@@ -6,7 +6,7 @@ import { inflateSync } from 'node:zlib';
 import { after, before, describe, it } from 'node:test';
 import { findChrome, launch, screenshots } from './lib/browser.mjs';
 import { cli, run as runCli } from './lib/cli.mjs';
-import { checkCanvasPinch, checkFoldCard, clickOn, pinchOver, safariPinch } from './lib/editor.mjs';
+import { checkCanvasPinch, checkFoldCard, clickInside, clickOn, pinchOver, safariPinch } from './lib/editor.mjs';
 import { clickInFrame, inFrameLayer } from './lib/host-page.mjs';
 import { png, until } from './lib/http.mjs';
 import { browserOff, fixtures, install, removeTmp, skipFor, tmpDir, typePath } from './lib/target.mjs';
@@ -2016,7 +2016,7 @@ describe('whiteboard', { skip: skipFor('whiteboard') }, () => {
     } finally { await p.close(); await run.run(['stop', board]); }
   });
 
-  it('replaces a picture with a chosen file, keeping its width and taking the new shape', { skip: noBrowser, timeout: 60000 }, async () => {
+  it('replaces a picture with a chosen file, fitted into the old frame and centred there', { skip: noBrowser, timeout: 60000 }, async () => {
     const board = tmpDir('whiteboard-replace');
     const elements = { pic: { type: 'image', x: 350, y: 0, w: 130, h: 120, src: '_blob/' + pictureId, href: 'https://example.org/' } };
     for (const sub of ['db/elements', 'db/board', '_blobs']) fs.mkdirSync(path.join(board, sub), { recursive: true });
@@ -2051,7 +2051,7 @@ describe('whiteboard', { skip: skipFor('whiteboard') }, () => {
       const saved = () => JSON.parse(fs.readFileSync(path.join(board, 'db/elements/pic.json')));
       assert.ok(await until(() => saved().src !== '_blob/' + pictureId, 10000), 'the picture was replaced');
       const after = saved();
-      assert.deepEqual([after.x, after.y, after.w, after.h, after.href], [350, 0, 130, 71, 'https://example.org/']);
+      assert.deepEqual([after.x, after.y, after.w, after.h, after.href], [350, 24.5, 130, 71, 'https://example.org/']);
       assert.ok(await p.waitFor(`(document.querySelector('.wb-announcer')?.textContent ?? '').includes('Image replaced')`, 3000), 'it says so');
       assert.deepEqual(p.problems, []);
     } finally {
@@ -3297,12 +3297,13 @@ describe('whiteboard', { skip: skipFor('whiteboard') }, () => {
     it('sets a pixel text size from Custom in the text size panel and shows it on the button', async () => {
       const p = await fresh();
       const sizeButton = `document.querySelector('button[aria-label^="Text style: "]')`;
+      const styleName = `${sizeButton}?.querySelector('.truncate')`;
       const row = `document.querySelector('[data-custom-size]')`;
       const search = `document.querySelector('input[aria-label="Type a size"]')`;
       const custom = `document.querySelector('input[aria-label="Custom text size"]')`;
       const stored = () => JSON.parse(fs.readFileSync(path.join(board, 'db/elements/under.json'), 'utf8')).size;
       const typeASize = async size => {
-        await clickOn(p, sizeButton, 'the text size button');
+        await clickInside(p, sizeButton, styleName, 'the text size button');
         assert.ok(await p.waitFor(row, 3000), 'the panel has a Custom row');
         await clickOn(p, row, 'the Custom row');
         assert.ok(await p.waitFor(`document.activeElement === ${search}`, 3000), 'it opens Type a size');
@@ -3312,7 +3313,7 @@ describe('whiteboard', { skip: skipFor('whiteboard') }, () => {
       };
       try {
         await selectOnly(p, 'under');
-        await clickOn(p, sizeButton, 'the text size button');
+        await clickInside(p, sizeButton, styleName, 'the text size button');
         assert.ok(await p.waitFor(row, 3000), 'the panel has a Custom row');
         await p.press('Escape');
         await typeASize('31');
@@ -3325,7 +3326,7 @@ describe('whiteboard', { skip: skipFor('whiteboard') }, () => {
 
         // A size past the range is held at its end: typed in the Custom field, as on a touch screen.
         await p.cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
-        await clickOn(p, sizeButton, 'the text size button');
+        await clickInside(p, sizeButton, styleName, 'the text size button');
         assert.ok(await p.waitFor(custom, 3000), 'with touch the Custom row holds a field');
         await clickOn(p, custom, 'the Custom field');
         await p.evaluate(`${custom}.select()`);
@@ -5005,7 +5006,7 @@ describe('whiteboard', { skip: skipFor('whiteboard') }, () => {
         await p.click(box.x + box.w / 2, box.y + box.h / 2);
         assert.ok(await p.waitFor(`${selection} === '["whole"]'`, 5000));
         const menu = `document.querySelector('[data-wb-lines="whole-lines-menu"]')`;
-        assert.ok(await p.waitFor(`${menu}?.getAttribute('aria-label') === 'Underline or strikethrough'`, 5000), 'the bar has the line menu');
+        assert.ok(await p.waitFor(`${menu}?.getAttribute('aria-label') === 'More formatting'`, 5000), 'the bar has the line menu');
         assert.equal(await p.evaluate(`document.querySelector('[data-wb-lines="whole-lines-underline"]')?.getAttribute('aria-label')`), 'Underline', 'underline is shown first');
         await p.evaluate(`${menu}.click()`);
         const item = name => `[...document.querySelectorAll('[role^="menuitem"]')].find(e => e.textContent.includes('${name}'))`;
@@ -5562,8 +5563,8 @@ describe('whiteboard', { skip: skipFor('whiteboard') }, () => {
         assert.equal(await p.evaluate(`${surface}.classList.contains('wb-drop-over')`), false, 'the board highlight goes while Alt is held');
         await fileDrag(p, at, one, { types: ['drop'], alt: true });
         assert.ok(await until(() => saved().pic.src !== '_blob/' + pictureId, 10000), 'the Alt drop replaced the picture');
-        const { x, y, w } = saved().pic;
-        assert.deepEqual([x, y, w], [0, 0, 240], 'the picture keeps its place and width');
+        const { x, y, w, h } = saved().pic;
+        assert.deepEqual([x, y, w, h], [1, 0, 238, 200], 'the picture fits the old one\u2019s frame, centred in it');
         assert.equal(Object.keys(saved()).length, 1, 'nothing was added');
         assert.ok(await p.waitFor(`!document.querySelector('[data-wb-replace-ring], [data-wb-replace-hint]')`, 2000), 'the hint goes on the drop');
         await fileDrag(p, at, one);
@@ -6363,7 +6364,7 @@ describe('whiteboard', { skip: skipFor('whiteboard') }, () => {
         await pickWith(p, colHandle, 'r3', 'c2');
         const wide = `JSON.stringify([...document.querySelectorAll('[data-wb-bar="selection"] [data-table-wide] button')].map(b => b.getAttribute('aria-label').split(':')[0]))`;
         assert.equal(await p.evaluate(wide), '["Text style","Text color"]', 'the size and text color work on the whole table, the alignment on the picked column');
-        await p.click(...await steadyAt(p, '[data-wb-bar="selection"] [data-table-wide] button[aria-label^="Text style"]'));
+        await p.click(...await steadyAt(p, '[data-wb-bar="selection"] [data-table-wide] button[aria-label^="Text style"] .truncate'));
         assert.ok(await p.waitFor(`!${picked}`, 3000), 'pressing one lets the column go');
         assert.ok(await p.waitFor(`document.querySelector('[role=dialog][aria-label="Text size"]')`, 3000), 'and it opens');
         await p.press('Escape');
@@ -6482,6 +6483,7 @@ describe('whiteboard', { skip: skipFor('whiteboard') }, () => {
     const at = selector => `document.querySelector(${JSON.stringify(selector)})`;
     const center = selector => `(() => { const r = ${at(selector)}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`;
     const sizeButton = 'button[aria-label^="Text style: "]';
+    const styleName = `${sizeButton} .truncate`;
     const thickness = 'input[aria-label="Line thickness"]';
     const makeBoard = (name, elements, pages) => {
       const board = tmpDir(name);
@@ -6536,7 +6538,7 @@ describe('whiteboard', { skip: skipFor('whiteboard') }, () => {
         await p.press('Escape');
         await p.cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
         assert.ok(await p.waitFor(`!${at(bar + ' [data-wb-lines="whole-lines-underline"]')} && ${at(bar + ' [data-fold-more]')}`));
-        assert.deepEqual(await p.evaluate(measure), [44, ['Kind', 42, 4, 0], ['Underline or strikethrough', 42, 4, 0], ['List', 42, 4, 0], ['Alignment', 42, 4, 0]]);
+        assert.deepEqual(await p.evaluate(measure), [44, ['Kind', 42, 4, 0], ['More formatting', 42, 4, 0], ['List', 42, 4, 0], ['Alignment', 42, 4, 0]]);
         await p.cdp('Emulation.setDeviceMetricsOverride', { width: 340, height: 640, deviceScaleFactor: 1, mobile: true });
         const row = at(bar + ' [data-fold-row]');
         assert.ok(await p.waitFor(`${row}.clientWidth <= 324 && ${row}.scrollWidth > ${row}.clientWidth && !${at(bar + ' [data-fold-toggle]')}`), 'a narrow touch strip scrolls');
@@ -6581,7 +6583,7 @@ describe('whiteboard', { skip: skipFor('whiteboard') }, () => {
       const said = "document.querySelector('.wb-announcer')?.textContent";
       try {
         await selectBox(p, 'box');
-        await p.click(...await p.evaluate(center(sizeButton)));
+        await p.click(...await p.evaluate(center(styleName)));
         assert.ok(await p.waitFor(at('[data-custom-size]'), 3000), 'the panel ends in a Custom row');
         assert.equal(await p.evaluate(`${at('[data-custom-size]')}.getAttribute('aria-label')`), 'Custom: 31', 'it shows the custom size');
         assert.equal(await p.evaluate(`Boolean(${at('input[aria-label="Custom text size"]')})`), false, 'with no field of its own on a desktop');
@@ -6623,7 +6625,7 @@ describe('whiteboard', { skip: skipFor('whiteboard') }, () => {
         await p.cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
         assert.ok(await p.waitFor(`matchMedia('(pointer: coarse)').matches`, 3000), 'the page sees a touch screen');
         await selectBox(p, 'box');
-        await p.click(...await p.evaluate(center(sizeButton)));
+        await p.click(...await p.evaluate(center(styleName)));
         assert.ok(await p.waitFor(at(custom), 3000), 'the Custom row holds a number field');
         assert.equal(await p.evaluate(`Boolean(${at('[data-custom-size]')})`), false);
         await typeInto(p, custom, '500');
@@ -7011,7 +7013,7 @@ describe('whiteboard', { skip: skipFor('whiteboard') }, () => {
         await p.cdp('Emulation.setDeviceMetricsOverride', { width: 1000, height: 240, deviceScaleFactor: 1, mobile: false });
         await settle();
         assert.ok(await p.waitFor(`${button}?.getClientRects().length > 0`, 3000), 'the button shows in the short window');
-        await clickOn(p, button);
+        await clickInside(p, button, `${button}.querySelector('.truncate')`);
         assert.ok(await p.waitFor(panel, 3000), 'the panel opens');
         await settle();
         const place = await p.evaluate(`(() => { const b = ${button}.getBoundingClientRect(), q = ${panel}.getBoundingClientRect(); return { above: q.bottom <= b.top + 1, below: q.top >= b.bottom - 1, across: q.left < b.right && q.right > b.left, inside: q.top >= -1 && q.bottom <= innerHeight + 1 }; })()`);

@@ -28,6 +28,10 @@ export interface AgentState {
   requests?: AgentStatus['requests'];
   /** The owner session as its app shows it (title, model, effort), when the host says it. */
   session?: AgentStatus['session'];
+  /** A place the agent asks to show now. */
+  shows?: AgentStatus['shows'];
+  /** The place already being shown when this page first heard from the agent (`null`: none): it is not gone to. */
+  shownBefore?: number | null;
 }
 
 export const useAgent = create<AgentState>()(() => ({ available: false, busy: false, name: 'Agent' }));
@@ -81,10 +85,11 @@ export function watchAgent(): () => void {
     } catch { /* Storage is optional in embedded boards. */ }
     settleAgent();
   };
-  const unavailable = () => publish({ available: false, busy: false, waitingForPerson: undefined, name: 'Agent', wakesIdle: undefined, unowned: undefined, requests: undefined, session: undefined });
+  const unavailable = () => publish({ available: false, busy: false, waitingForPerson: undefined, name: 'Agent', wakesIdle: undefined, unowned: undefined, requests: undefined, session: undefined, shows: undefined });
   if (!agent) unavailable();
   const off = watchAgentStatus(agent, status => publish({
     available: status.available, busy: status.busy, waitingForPerson: status.busy ? status.waitingForPerson : undefined, name: status.name || 'Agent', wakesIdle: status.wakesIdle, unowned: status.unowned, requests: status.requests, session: status.session,
+    shows: status.shows, shownBefore: useAgent.getState().shownBefore === undefined ? (status.shows?.n ?? null) : useAgent.getState().shownBefore,
   }), unavailable);
   return () => {
     off();

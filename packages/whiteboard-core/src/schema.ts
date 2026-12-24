@@ -413,6 +413,8 @@ export interface ShapeElement extends ElementBase, Authorship, BoxGeometry, Text
   hollow?: true;
   /** The stroke keeps its exact color in both themes. */
   solid?: true;
+  /** Whether resizing keeps width and height in proportion; without it only a round circle does. */
+  keepRatio?: boolean;
   text: string;
 }
 
@@ -541,7 +543,7 @@ export interface ImageElement extends ElementBase, BoxGeometry {
   href?: string;
   /** How an SVG drawing is drawn; only SVG drawings carry it. */
   style?: string;
-  /** What screen readers say for it (one line, at most 500 characters). */
+  /** What screen readers say for it (one line, at most 5,000 characters). */
   alt?: string;
   /**
    * A screen sketch: the markup it is drawn from. It is stored with its

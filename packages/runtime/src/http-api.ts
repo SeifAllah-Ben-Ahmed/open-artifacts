@@ -228,6 +228,8 @@ export interface SessionResponse {
   agent: AgentStatus;
   /** The largest upload (`POST _api/assets`) this server takes for the artifact, in bytes. Left out: 20 MB. */
   uploadMaxBytes?: number;
+  /** Whether people from outside can open the artifact, or have changed it (told to the owner on this computer only). */
+  outsiders?: boolean;
   /** Stores the type keeps beside its files; absent ones are not offered (`db` / `comments` resolve `null`). */
   stores?: {
     systemCopy?: boolean;
@@ -494,6 +496,8 @@ export interface ServerEvents {
   sheetWalkthrough: SheetWalkthrough;
   /** A write to a doc, its tabs or its dropdown lists (types with `store: "doc"`). */
   doc: DocFrame;
+  /** `SessionResponse.outsiders` changed (the owner's pages only). */
+  outsiders: boolean;
 }
 
 export type ServerEventName = keyof ServerEvents;

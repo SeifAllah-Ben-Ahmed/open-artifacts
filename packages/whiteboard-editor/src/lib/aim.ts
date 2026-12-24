@@ -13,12 +13,12 @@
 
 import { uiFormat, uiText } from '../i18n/locale.ts';
 import {
-  ELEMENT_KIND_AFFORDANCES,
   arrowEndIds,
   boxesNearlyTouch,
   isCenteredInside,
   isFramedBoxElement,
   isRotatableElement,
+  supportsResize,
   type ArrowEndChoice,
   type ArrowSide,
   type BoardElement,
@@ -175,7 +175,7 @@ export function aimCommandsFor(selected: readonly BoardElement[], bends: (arrow:
     commands.push('move-start', 'move-end');
     if (bends(sole)) commands.push('bend');
   } else {
-    const sized = selected.some((element) => ((element.type === 'link' && element.preview !== undefined) || ELEMENT_KIND_AFFORDANCES[element.type].resizes) && (sole !== undefined || element.type !== 'text'));
+    const sized = selected.some((element) => supportsResize(element) && (sole !== undefined || element.type !== 'text'));
     const turned = selected.some(isRotatableElement) && selected.every((element) => element.type === 'arrow' || isRotatableElement(element));
     if (sized) commands.push(turned ? 'size-turn' : 'resize');
     else if (turned) commands.push('turn');

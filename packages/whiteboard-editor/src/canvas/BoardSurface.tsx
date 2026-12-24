@@ -25,6 +25,7 @@ import { installGrowingNotes } from '../services/growing-notes.ts';
 import { installEditFieldUndo } from '../services/edit-field-undo.ts';
 import { editCoalesceKey } from '../elements/TextEditor.tsx';
 import { installTypeIntoSelected } from '../services/type-into-selected.ts';
+import { installAssistiveClicks } from '../services/assistive-click.ts';
 import { installPalmRejection } from '../services/palm-rejection.ts';
 import { installFingerTaps } from '../services/finger-taps.ts';
 import { edgeScroller } from '../tools/edge-scroll.ts';
@@ -78,11 +79,13 @@ export function BoardSurface({ elements, children, overlay }: BoardSurfaceProps)
     measure();
     const stopWatching = watchHeldPointers();
     const stopTypingIn = installTypeIntoSelected(element);
+    const stopAssistiveClicks = installAssistiveClicks(element);
     const stopGrowingNotes = installGrowingNotes();
     const stopEditFieldUndo = installEditFieldUndo(editCoalesceKey);
     return () => {
       stopWatching();
       stopTypingIn();
+      stopAssistiveClicks();
       stopGrowingNotes();
       stopEditFieldUndo();
       observer.disconnect();

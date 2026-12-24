@@ -15,6 +15,7 @@ export const SIZE_FIELD_WORDS = {
   curve: uiText('Curve'),
   curveAt: uiText('Curve at'),
   height: uiText('Height'),
+  lockRatio: uiText('Lock ratio'),
   angle: uiText('Rotation'),
   angleSaid: uiText('Rotation, in degrees clockwise'),
   angleBy: uiText('Rotate by'),

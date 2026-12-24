@@ -1,11 +1,12 @@
 /**
  * Underline and strikethrough as one control: a button for the line last
  * used (or the one the text has, when it has only one) beside a menu with
- * both. On a touch screen the menu is the whole control.
+ * both and Clear formatting. On a touch screen the menu is the whole control.
  */
 
 import { uiText } from '../i18n/locale.ts';
 import { CaretFace, SelectionCaret, SelectionIcon } from './SelectionIcon.tsx';
+import { Eraser } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { isApplePlatform } from '../lib/tools.ts';
 import { ChromeButton, ChromeMenu, ChromeMenuItem, ToolButton, type ChromeSide } from './chrome.tsx';
@@ -23,6 +24,8 @@ export interface LineChoiceProps {
 export interface LineMarksControlProps {
   underline: LineChoiceProps;
   strike: LineChoiceProps;
+  /** Takes all formatting off the words; `reason` says why it cannot now. */
+  clear: { onClick: () => void; reason?: string };
   /** Which shortcuts to show: both (⌘U and ⇧⌘X), underline's only, or none. */
   keys?: 'both' | 'underline';
   side: ChromeSide;
@@ -32,8 +35,8 @@ export interface LineMarksControlProps {
   onMenuClosed?: () => void;
 }
 
-/** The name of the whole control. */
-export const LINE_MARKS_LABEL = uiText('Underline or strikethrough');
+/** The name of the menu. */
+const MORE_FORMATTING_LABEL = uiText('More formatting');
 
 const NAMES: Readonly<Record<LineChoice, string>> = { underline: uiText('Underline'), strike: uiText('Strikethrough') };
 const ICONS: Readonly<Record<LineChoice, ReactNode>> = { underline: <SelectionIcon name="underline" />, strike: <SelectionIcon name="strike" /> };
@@ -49,7 +52,7 @@ function shortcutOf(choice: LineChoice, keys: LineMarksControlProps['keys'], coa
   return apple ? '⇧⌘X' : 'Ctrl+Shift+X';
 }
 
-export function LineMarksControl({ underline, strike, keys, side, name = 'lines', onMenuClosed }: LineMarksControlProps): ReactNode {
+export function LineMarksControl({ underline, strike, clear, keys, side, name = 'lines', onMenuClosed }: LineMarksControlProps): ReactNode {
   const coarse = useCoarsePointer();
   const lines: Readonly<Record<LineChoice, LineChoiceProps>> = { underline, strike };
   const shown: LineChoice = underline.pressed === strike.pressed ? lastChosen : underline.pressed ? 'underline' : 'strike';
@@ -62,15 +65,15 @@ export function LineMarksControl({ underline, strike, keys, side, name = 'lines'
     <ChromeMenu
       side={side}
       align="start"
-      tip={{ label: LINE_MARKS_LABEL, side }}
+      tip={{ label: MORE_FORMATTING_LABEL, side }}
       {...(onMenuClosed !== undefined ? { onOpenChange: (open: boolean) => void (open || requestAnimationFrame(onMenuClosed)) } : {})}
       trigger={
         coarse ? (
-          <ChromeButton size="xl" aria-label={LINE_MARKS_LABEL} aria-pressed={underline.pressed || strike.pressed} data-wb-lines={`${name}-menu`} className="wb-caret-button">
+          <ChromeButton size="xl" aria-label={MORE_FORMATTING_LABEL} aria-pressed={underline.pressed || strike.pressed} data-wb-lines={`${name}-menu`} className="wb-caret-button">
             <CaretFace>{ICONS[shown]}</CaretFace>
           </ChromeButton>
         ) : (
-          <ChromeButton size="xl" aria-label={LINE_MARKS_LABEL} data-wb-lines={`${name}-menu`} className="wb-lines-caret mx-0.5 px-0!">
+          <ChromeButton size="xl" aria-label={MORE_FORMATTING_LABEL} data-wb-lines={`${name}-menu`} className="wb-lines-caret mx-0.5 px-0!">
             <SelectionCaret />
           </ChromeButton>
         )
@@ -90,6 +93,14 @@ export function LineMarksControl({ underline, strike, keys, side, name = 'lines'
           </ChromeMenuItem>
         );
       })}
+      <ChromeMenuItem
+        icon={<Eraser strokeWidth={1.5} aria-hidden="true" />}
+        checked={false}
+        onSelect={clear.onClick}
+        {...(clear.reason !== undefined ? { disabled: true, reason: clear.reason } : {})}
+      >
+        {uiText('Clear formatting')}
+      </ChromeMenuItem>
     </ChromeMenu>
   );
   if (coarse) return menu;

@@ -1,14 +1,14 @@
 /**
  * The Size and rotation fields under the selection (`services/size-fields.ts`
- * opens them): Width, Height (when the height can be set), Rotation (Rotate
- * by for several items) and, for a lone table, Which column and Column width.
+ * opens them): Width, Height (when the height can be set), Lock ratio for a
+ * lone shape, Rotation (Rotate by for several items) and, for a lone table, Which column and Column width.
  * Tab goes round the fields, Return closes them (in Which column it goes on
  * to the width), Escape puts back what was typed and says the value kept.
  * While a picture is cropped they are its Exact crop fields instead: how much
  * each side leaves out and the zoom; Return ends cropping and ⌘Z cancels it.
  */
 
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import {
   COLUMN_WIDTH_LIMITS,
@@ -19,13 +19,15 @@ import {
   columnWidth,
   elementTurn,
   isElementLocked,
+  keepsRatio,
   normalizeTurnDegrees,
   rotatableSelection,
   tableColumnIds,
   widenColumnToFit,
   type BoardElement,
+  type ElementId,
 } from '@openartifactsai/whiteboard-core';
-import { ScrubNumberField, isComposingKey, minusIgnoredMessage, type NumberLimit } from '@openartifactsai/ui';
+import { ScrubNumberField, SwitchInput, isComposingKey, minusIgnoredMessage, type NumberLimit } from '@openartifactsai/ui';
 import { SIZE_FIELD_WORDS as WORDS, shownAngle, sizeFieldsName, unchangedMessage } from '../lib/size-fields.ts';
 import { MoveHorizontal } from 'lucide-react';
 import { gestureKey } from '../tools/gesture.ts';
@@ -33,7 +35,7 @@ import { announce } from '../services/announce.ts';
 import { canEditBoard, rotateSelectionBy } from '../services/actions.ts';
 import { undo, redo } from '../services/commands.ts';
 import { undoKeyCommand } from '../services/keyboard.ts';
-import { closeSizeFields, finishCropFromFields, pickSizeColumn, setCurvePercent, setSizeColumnWidth, useSizeFields, type SizeFieldsOpen } from '../services/size-fields.ts';
+import { closeSizeFields, finishCropFromFields, pickSizeColumn, setCurvePercent, setRatioLock, setSizeColumnWidth, useSizeFields, type SizeFieldsOpen } from '../services/size-fields.ts';
 import { cancelCrop, setCropSide, setCropZoom } from '../services/crop.ts';
 import { CROP_FIELD_WORDS, cropFields } from '../lib/crop-fields.ts';
 import { canResizeByKeys, resizeSelectionByKeys } from '../selection/key-shape.ts';
@@ -88,8 +90,16 @@ function cropFieldsFor(id: string, elements: readonly BoardElement[]): { fields:
   return { fields, name: CROP_FIELD_WORDS.name };
 }
 
+/** What the popover shows. */
+interface ShownFields {
+  fields: SizeField[];
+  name: string;
+  /** The lone shape whose ratio can be locked, and whether it is; its switch sits under Height. */
+  ratio?: { id: ElementId; locked: boolean };
+}
+
 /** The fields for what is open now, or none when nothing can change. */
-function fieldsFor(open: SizeFieldsOpen, elements: readonly BoardElement[], ids: readonly string[]): { fields: SizeField[]; name: string } | undefined {
+function fieldsFor(open: SizeFieldsOpen, elements: readonly BoardElement[], ids: readonly string[]): ShownFields | undefined {
   if (open.crop !== undefined) return cropFieldsFor(open.crop, elements);
   const editable = canEditBoard();
   if (open.curve) {
@@ -155,22 +165,37 @@ function fieldsFor(open: SizeFieldsOpen, elements: readonly BoardElement[], ids:
       },
     );
   }
-  return { fields, name: sizeFieldsName(resizes, turning !== undefined) };
+  const ratio = resizes && selected.length === 1 && only?.type === 'shape' ? { id: only.id, locked: keepsRatio(only) } : undefined;
+  return { fields, name: sizeFieldsName(resizes, turning !== undefined), ...(ratio ? { ratio } : {}) };
 }
 
-/** The inputs of the fields, in order. */
-function inputsOf(root: HTMLElement): HTMLInputElement[] {
-  return [...root.querySelectorAll<HTMLInputElement>('input:not([aria-hidden])')];
+/** The number fields and the switch, in order. */
+function stopsOf(root: HTMLElement): HTMLElement[] {
+  return [...root.querySelectorAll<HTMLElement>('input:not([aria-hidden]), [role="switch"]')];
+}
+
+function selectText(field: HTMLElement): void {
+  if (field instanceof HTMLInputElement) field.select();
 }
 
 /** Focuses the field `by` places from `from` (going round), its text selected; returns it. */
-function stepField(root: HTMLElement, from: HTMLInputElement, by: number): HTMLInputElement {
-  const inputs = inputsOf(root);
-  const next = inputs.at((inputs.indexOf(from) + by) % inputs.length) ?? from;
+function stepField(root: HTMLElement, from: HTMLElement, by: number): HTMLElement {
+  const stops = stopsOf(root);
+  const next = stops.at((stops.indexOf(from) + by) % stops.length) ?? from;
   from.blur();
   next.focus();
-  next.select();
+  selectText(next);
   return next;
+}
+
+/** The Lock ratio switch; its whole row switches it. */
+function RatioLock({ id, locked }: { id: ElementId; locked: boolean }): ReactNode {
+  return (
+    <label className="flex min-h-7 items-center justify-between gap-3 text-[13px] pointer-coarse:min-h-10">
+      {WORDS.lockRatio}
+      <SwitchInput checked={locked} onChange={(on) => setRatioLock(id, on)} aria-label={WORDS.lockRatio} />
+    </label>
+  );
 }
 
 export function SizeFields(): ReactNode {
@@ -189,14 +214,14 @@ export function SizeFields(): ReactNode {
   if (!open?.curve) scrub.current = undefined;
   lastSet.current = undefined;
   /** The field stepped to: its text is selected again once a new value shows in it (until something is typed). */
-  const stepped = useRef<HTMLInputElement | null>(null);
-  const step = (from: HTMLInputElement, by: number): void => {
+  const stepped = useRef<HTMLElement | null>(null);
+  const step = (from: HTMLElement, by: number): void => {
     if (!root.current) return;
     const next = stepField(root.current, from, by);
     stepped.current = next;
     // The picked column's width shows after the fields render again.
     setTimeout(() => {
-      if (stepped.current === next && document.activeElement === next) next.select();
+      if (stepped.current === next && document.activeElement === next) selectText(next);
     });
   };
   const shown = open !== null && open.of === ids && editing === null && tool === 'select' && !commentMode && !aiming ? fieldsFor(open, elements, ids) : undefined;
@@ -210,7 +235,7 @@ export function SizeFields(): ReactNode {
 
   const onKeyDownCapture = (event: KeyboardEvent<HTMLDivElement>): void => {
     const target = event.target;
-    if (event.key.length === 1 && !event.metaKey && !event.ctrlKey) typedIn.current = target;
+    if (target instanceof HTMLInputElement && event.key.length === 1 && !event.metaKey && !event.ctrlKey) typedIn.current = target;
     const history = undoKeyCommand(event.nativeEvent);
     if (history !== undefined && typedIn.current !== target) {
       event.preventDefault();
@@ -231,7 +256,7 @@ export function SizeFields(): ReactNode {
       typedIn.current = null;
       event.preventDefault();
       event.stopPropagation();
-      if (target instanceof HTMLInputElement) step(target, event.shiftKey ? -1 : 1);
+      if (target instanceof HTMLElement) step(target, event.shiftKey ? -1 : 1);
       return;
     }
     if (event.key === 'Escape' && !event.repeat && typedIn.current === target && target instanceof HTMLInputElement) {
@@ -244,7 +269,9 @@ export function SizeFields(): ReactNode {
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.key !== 'Enter' || event.repeat || isComposingKey(event.nativeEvent)) return;
     const target = event.target;
-    if (target instanceof HTMLInputElement && target.closest('[data-wb-picks]')) step(target, 1);
+    // On the switch, Return switches.
+    if (!(target instanceof HTMLInputElement)) return;
+    if (target.closest('[data-wb-picks]')) step(target, 1);
     else if (open.crop !== undefined) finishCropFromFields();
     else closeSizeFields();
   };
@@ -267,34 +294,37 @@ export function SizeFields(): ReactNode {
           stepped.current = null;
         }} onKeyDown={onKeyDown}>
         {shown.fields.map((field) => (
-          <label key={field.label} data-wb-picks={field.picks ? '' : undefined} className="flex items-center justify-between gap-3 text-[13px]">
-            {field.label}
-            <ScrubNumberField
-              aria-label={field.said}
-              value={field.value}
-              unit={field.unit === '' ? undefined : field.unit}
-              min={field.min}
-              max={field.max}
-              step={field.step}
-              {...(open.curve ? {
-                label: <MoveHorizontal className="size-3.5" aria-hidden="true" />,
-                onChange: (next: number) => {
-                  const key = scrub.current ??= gestureKey('curve', field.label);
-                  field.set(next, key);
-                },
-              } : {})}
-              smallStep={1}
-              className="w-28"
-              {...(field.picks ? { onLimit: (limits: readonly NumberLimit[]) => limits.some((limit) => limit.reason === 'no-minus') && announce(minusIgnoredMessage()) } : {})}
-              onCommit={(value) => {
-                typedIn.current = null;
-                if (lastSet.current === field.label + String(value)) return;
-                lastSet.current = field.label + String(value);
-                field.set(value, scrub.current);
-                scrub.current = undefined;
-              }}
-            />
-          </label>
+          <Fragment key={field.label}>
+            <label data-wb-picks={field.picks ? '' : undefined} className="flex items-center justify-between gap-3 text-[13px]">
+              {field.label}
+              <ScrubNumberField
+                aria-label={field.said}
+                value={field.value}
+                unit={field.unit === '' ? undefined : field.unit}
+                min={field.min}
+                max={field.max}
+                step={field.step}
+                {...(open.curve ? {
+                  label: <MoveHorizontal className="size-3.5" aria-hidden="true" />,
+                  onChange: (next: number) => {
+                    const key = scrub.current ??= gestureKey('curve', field.label);
+                    field.set(next, key);
+                  },
+                } : {})}
+                smallStep={1}
+                className="w-28"
+                {...(field.picks ? { onLimit: (limits: readonly NumberLimit[]) => limits.some((limit) => limit.reason === 'no-minus') && announce(minusIgnoredMessage()) } : {})}
+                onCommit={(value) => {
+                  typedIn.current = null;
+                  if (lastSet.current === field.label + String(value)) return;
+                  lastSet.current = field.label + String(value);
+                  field.set(value, scrub.current);
+                  scrub.current = undefined;
+                }}
+              />
+            </label>
+            {shown.ratio !== undefined && field.label === WORDS.height && <RatioLock {...shown.ratio} />}
+          </Fragment>
         ))}
       </div>
     </ChromePopover>

@@ -5,6 +5,7 @@
 @import "./selection/selection.css";
 @import "./collab/collab.css";
 @import "./find/find.css";
+@import "./ui/inline-board.css";
 @source "./";
 
 /*
@@ -175,6 +176,22 @@ body {
   user-select: none;
   -webkit-user-select: none;
   outline: none;
+}
+
+/* What lies on the board is the work, not the editor: it keeps its size. */
+html[data-larger-text] .wb-surface {
+  -webkit-text-size-adjust: 100%;
+  --ui-icon-zoom: 1;
+}
+html[data-larger-text] .wb-surface [data-wb-chrome] {
+  -webkit-text-size-adjust: var(--ui-text-size);
+  --ui-icon-zoom: var(--ui-icon-scale);
+}
+
+/* Pinching behind a dialog, an opened picture or a menu must not enlarge the page either. */
+:root:has(.wb-surface) [data-base-ui-portal]:has(> :is([role='dialog'], [role='alertdialog'])) > :not([role='dialog'], [role='alertdialog']),
+:root:has(.wb-surface) [data-base-ui-inert][role='presentation'] {
+  touch-action: pan-x pan-y;
 }
 
 .wb-surface::before {

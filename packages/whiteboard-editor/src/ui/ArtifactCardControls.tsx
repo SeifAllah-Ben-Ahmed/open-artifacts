@@ -1,19 +1,16 @@
 import { uiText } from '../i18n/locale.ts';
 import { useRef } from 'react';
-import { ARTIFACT_FRAME, elementLayoutBox, isElementLocked, placeResizedLink, type LinkElement } from '@openartifactsai/whiteboard-core';
+import { ARTIFACT_FRAME, artifactAddressParts, elementLayoutBox, isElementLocked, placeResizedLink, type LinkElement } from '@openartifactsai/whiteboard-core';
 import { canEditBoard, editElements } from '../services/actions.ts';
 import { LOCKED_MESSAGE } from '../services/announce.ts';
-import { offersConnection, withConnection } from '../lib/link-connection.ts';
+import { canEditInCard, offersConnection, withConnection } from '../lib/link-connection.ts';
 import { connectLink } from '../services/link-connection.ts';
 import { cardSource, useLinkInfo } from '../services/linked-artifacts.ts';
 import { visibleArea } from '../services/room.ts';
-import { maybeSession } from '../services/session.ts';
+import { boardIsInsideAnother, maybeSession } from '../services/session.ts';
 import { currentMeasures } from '../state/measures.ts';
 import { useLinkConnections } from '../state/link-connections.ts';
 import { ChromeButton, Tip, type ChromeSide } from './chrome.tsx';
-
-/** Types shown in a page without an edit mode there: a film, and a plain page. */
-const NO_EDITS_IN_PAGE = new Set(['motion', 'page']);
 
 /** Types whose page lets people change its words in place with a double-click. */
 const WORDS_IN_PLACE = new Set(['slides', 'whiteboard', 'design']);
@@ -33,10 +30,11 @@ export function ArtifactCardControls({ link, side }: { link: LinkElement; side: 
   const info = useLinkInfo(link.href);
   const asked = useLinkConnections(s => s.asked.has(link.id));
   const declined = useLinkConnections(s => s.declined.has(link.id));
+  const isolated = useLinkConnections(s => s.isolated);
   const last = useRef<LinkElement['preview']>(undefined);
   const active = link.preview;
-  const canShow = cardSource(link, info, maybeSession()?.shell, canEditBoard());
-  if (!canShow && !active) return null;
+  const canShow = cardSource(link, info, maybeSession()?.shell, canEditBoard(), boardIsInsideAnother());
+  if (!canShow && (!active || boardIsInsideAnother())) return null;
   const locked = isElementLocked(link);
   const change = (preview: LinkElement['preview']): void => {
     if (!canEditBoard() || locked) return;
@@ -57,7 +55,7 @@ export function ArtifactCardControls({ link, side }: { link: LinkElement; side: 
   };
   const label = active ? uiText('Show as card') : uiText('Show in page');
   const connected = active?.page === true;
-  const connects = active !== undefined && canShow !== undefined && offersConnection(link, info?.type, asked, declined);
+  const connects = active !== undefined && canShow !== undefined && offersConnection(link, info?.type, { asked, declined, isolated });
   return (
     <>
       <Tip side={side} label={locked ? LOCKED_MESSAGE : active ? label : uiText('Show this artifact in the page?')}>
@@ -65,7 +63,7 @@ export function ArtifactCardControls({ link, side }: { link: LinkElement; side: 
           {label}
         </ChromeButton>
       </Tip>
-      {active && canShow && info?.type !== undefined && !NO_EDITS_IN_PAGE.has(info.type) && (
+      {active && canShow && canEditInCard(info?.type, artifactAddressParts(link.href)?.place) && (
         <Tip side={side} label={locked ? LOCKED_MESSAGE : editsTip(active.editable === true, info?.type)}>
           <ChromeButton data-wb-card-edit="" disabled={locked} aria-pressed={active.editable} pressed={active.editable}
             onClick={() => change({ ...active, editable: !active.editable })}>

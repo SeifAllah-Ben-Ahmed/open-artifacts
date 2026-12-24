@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { listMarkerText, looksLikeAmount, typedBullet, withoutListLabels } from '../src/pasted-lines.ts';
+import { linesOfPastedHtml, listMarkerText, looksLikeAmount, typedBullet, withoutListLabels } from '../src/pasted-lines.ts';
 import { looksLikeMarkdown } from '../src/pasted-markdown.ts';
 import { pastedFormattedText, plainPastedText } from '../src/pasted-text.ts';
 
@@ -55,6 +55,20 @@ describe('formatted text pasted from other apps', () => {
   it('numbers from a list’s start and keeps preformatted lines as typed', () => {
     assert.equal(pastedFormattedText('c\nd', '<ol start="3"><li>c</li><li><b>d</b></li></ol>'), '3. c\n4. **d**');
     assert.equal(pastedFormattedText('x = 1\n- y', '<pre><b>x</b> = 1\n- y</pre>'), '**x** = 1\n\\- y');
+  });
+
+  it('counts down a reversed list, each nested list on its own', () => {
+    const numbers = (plain: string, html: string) => linesOfPastedHtml(html, plain, false)?.map((line) => line.n);
+    assert.deepEqual(numbers('a\nb\nc', '<ol reversed><li>a</li><li>b</li><li>c</li></ol>'), [3, 2, 1]);
+    assert.deepEqual(numbers('a\nb\nc', '<OL REVERSED=""><LI>a<LI>b<LI>c</OL>'), [3, 2, 1]);
+    assert.deepEqual(numbers('a\nb\nc', '<ol start="10" reversed><li>a</li><li>b</li><li>c</li></ol>'), [10, 9, 8]);
+    assert.deepEqual(numbers('a\nb\nc', '<ol reversed><li>a</li><li value="7">b</li><li>c</li></ol>'), [3, 7, 6]);
+    assert.deepEqual(numbers('a\nb\nc', '<ol reversed start="1"><li>a</li><li>b</li><li>c</li></ol>'), [1, 0, -1]);
+    assert.deepEqual(numbers('a\nx\ny\nb', '<ol reversed><li>a<ol reversed><li>x</li><li>y</li></ol></li><li>b</li></ol>'), [2, 2, 1, 1]);
+    assert.deepEqual(numbers('a\nb', '<ul reversed><li>a</li><li>b</li></ul>'), [undefined, undefined]);
+    assert.deepEqual(numbers('a\nb\nc', '<ol start="3"><li>a</li><li>b</li><li>c</li></ol>'), [3, 4, 5]);
+    assert.equal(pastedFormattedText('a\nb', '<ol reversed><li><b>a</b></li><li>b</li></ol>'), '2. **a**\n1. b');
+    assert.equal(pastedFormattedText('a\nb', '<ol type="a" reversed><li><b>a</b></li><li>b</li></ol>'), 'b. **a**\na. b');
   });
 
   it('keeps a blank line the plain text and the HTML both have', () => {

@@ -116,8 +116,9 @@ describe('resize handles', () => {
     assert.deepEqual(resizeHandlesFor([picture, other]), ['nw', 'ne', 'se', 'sw']);
   });
 
-  it('gives none when something in the selection does not resize', () => {
-    assert.deepEqual(resizeHandlesFor([note, link]), []);
+  it('gives them while something in the selection resizes', () => {
+    assert.equal(resizeHandlesFor([note, link]).length, 8);
+    assert.deepEqual(resizeHandlesFor([link]), []);
     assert.deepEqual(resizeHandlesFor([]), []);
   });
 

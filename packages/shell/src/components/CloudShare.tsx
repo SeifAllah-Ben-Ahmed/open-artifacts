@@ -12,7 +12,7 @@ import { Menu as BaseMenu } from '@base-ui/react/menu';
 import type { CloudMember, GeneralAccess, ShareCloudView, ShareGuest, ShareRequest, ShareRole, ShareView, SitePeopleKind } from '@openartifactsai/protocol';
 import { Building2, Check, ChevronDown, Globe, Link, Lock, MoreHorizontal, Trash2, Users } from 'lucide-react';
 import { createContext, forwardRef, useContext, useEffect, useId, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactElement, type ReactNode } from 'react';
-import { Button, IconButton, TextInput, cn, type ButtonProps } from '@openartifactsai/ui';
+import { Button, IconButton, TextInput, cn, watchPopupBack, type ButtonProps } from '@openartifactsai/ui';
 import { Avatar } from './Account.tsx';
 import { ALL_PEOPLE_KINDS, accessRequest, addMembersRequest, fieldKinds, memberOff, memberRoleRequest, parseMembers, peopleFieldWords } from '../lib/cloud.ts';
 import { ago, avatarColor, initials } from '../lib/format.ts';
@@ -121,6 +121,7 @@ export function PanelMenu({ trigger, items, align = 'end' }: { trigger: ReactEle
       <BaseMenu.Portal>
         <BaseMenu.Positioner side="bottom" align={align} sideOffset={6} collisionPadding={12} className="z-[1001]">
           <BaseMenu.Popup
+            ref={watchPopupBack}
             data-share-menu=""
             className="max-h-[min(20rem,var(--available-height))] min-w-[200px] max-w-[min(340px,calc(100vw-24px))] overflow-y-auto rounded-xl bg-surface p-1.5 text-sm text-fg shadow-popup outline-none transition-opacity duration-100 data-[ending-style]:opacity-0 data-[starting-style]:opacity-0"
           >

@@ -18,6 +18,7 @@
 
 import { uiFormat, uiText } from '../i18n/locale.ts';
 import { Menu as BaseMenu } from '@base-ui/react/menu';
+import { usePopupBackRef } from '@openartifactsai/ui';
 import {
   GROUPING_REFUSALS,
   MAX_PAGES,
@@ -920,6 +921,7 @@ function BoardMenuPopup() {
   const count = useSelection((state) => state.ids.length);
   const picked = usePickedLayer() !== undefined;
   const popup = useRef<HTMLDivElement>(null);
+  const popupRef = usePopupBackRef(popup);
   useEffect(() => {
     if (open) chosenByKey = false;
   }, [open]);
@@ -969,7 +971,7 @@ function BoardMenuPopup() {
       <BaseMenu.Portal>
         <BaseMenu.Positioner anchor={anchor} side="bottom" align="start" sideOffset={2} collisionPadding={8} className="z-[1000]">
           <BaseMenu.Popup
-            ref={popup}
+            ref={popupRef}
             data-wb-chrome=""
             aria-label={name}
             className={POPUP}

@@ -26,6 +26,7 @@ import {
 } from './codec.ts';
 import { UNKNOWN_SVG_PART, unknownSvgParts } from './drawn-svg/vetting.ts';
 import { MAX_SVG_DATA_URL_CHARS, MAX_SVG_SOURCE_CHARS, UPLOADED_BLOB_PATH_PATTERN, normalizeImageSource } from './image-source.ts';
+import { ARTIFACT_FRAME, ARTIFACT_FRAME_RANGE, isArtifactLink, normalizeLinkHref } from './links.ts';
 import { SCREEN_SKETCH_LIMITS } from './screen-sketch/limits.ts';
 import { escapedJsonByteLength } from './json.ts';
 import { normalizeClaimedAreas, normalizeElement } from './normalize.ts';
@@ -287,6 +288,27 @@ export function strokeBrushFindings(stroke: { brush?: unknown; wet?: unknown; wi
   return findings;
 }
 
+/** Findings about the `preview` of a link card, read as written: the board drops or changes what is off without a word. */
+export function linkPreviewFindings(link: { href?: unknown; preview?: unknown }): Array<[BoardCheckLevel, string]> {
+  const { preview } = link;
+  if (preview === undefined) return [];
+  const href = normalizeLinkHref(link.href);
+  if (href === undefined) return [];
+  if (!isArtifactLink(href)) return [['error', '"preview" shows an artifact in its card, so it only works with an "href" of open-artifacts://artifact/<id>: the board drops it and shows a plain card.']];
+  if (!isPlainObject(preview)) return [['error', '"preview" is {"w", "h", "editable"?, "page"?}: the board drops this one and shows a plain card.']];
+  const findings: Array<[BoardCheckLevel, string]> = [];
+  const { min, max } = ARTIFACT_FRAME_RANGE;
+  for (const side of ['w', 'h'] as const) {
+    const size = preview[side];
+    if (typeof size !== 'number' || !Number.isFinite(size)) findings.push(['warning', `The preview's "${side}" is a number from ${min} to ${max}: the board draws it at ${ARTIFACT_FRAME[side]}.`]);
+    else if (size < min || size > max) findings.push(['warning', `The preview's "${side}" is ${size}; it goes from ${min} to ${max}. The board draws it at ${Math.min(max, Math.max(min, size))}.`]);
+  }
+  for (const flag of ['editable', 'page'] as const) {
+    if (preview[flag] !== undefined && typeof preview[flag] !== 'boolean') findings.push(['warning', `The preview's "${flag}" is true, false or left out: the board reads ${JSON.stringify(preview[flag])} as false.`]);
+  }
+  return findings;
+}
+
 const PAGE_SHAPE = '{"pages": {<id>: {"name", "at", "parent"}}}';
 
 /** Findings about `board/pages`: its shape, its ids, and each page's fields. */
@@ -425,6 +447,9 @@ export function checkBoardDocuments(
     }
     if (raw.type === 'stroke') {
       for (const [level, message] of strokeBrushFindings(raw)) add(path, level, message);
+    }
+    if (raw.type === 'link') {
+      for (const [level, message] of linkPreviewFindings(raw)) add(path, level, message);
     }
     if (stored?.page !== undefined && !isPageId(stored.page)) {
       add(path, 'error', '"page" is the id of the page it is on (from board/pages, or the page in the view context), or left out for the first page, p1. The board puts it on p1.');

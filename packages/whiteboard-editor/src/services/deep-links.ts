@@ -57,7 +57,7 @@ function sayMissing(message: string): void {
 }
 
 /** Whether what a fragment names is on the board; `null` before the board shows, or when it names nothing. */
-function placeThere(hash: string): boolean | null {
+export function placeThere(hash: string): boolean | null {
   const { revealed, whole } = useBoard.getState();
   if (!revealed) return null;
   const element = elementAnchorId(hash);

@@ -10,12 +10,15 @@
  */
 
 import { uiFormat, uiText } from '../i18n/locale.ts';
-import { memo, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type PointerEvent as ReactPointerEvent, type ReactElement, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { ArrowUpRight, Play } from 'lucide-react';
-import { FACE_STICKER_ART, IMAGE_FRAME_PADDING, elementTurn, imageAltText, imageCropCss, imageDrawingLook, isSvgBase64DataUrl, rotatedBoundingBox, stickerDrawingOf, stickerLabel, type ColorScheme, type ElementId, type ImageElement, type StickerElement } from '@openartifactsai/whiteboard-core';
+import { FACE_STICKER_ART, IMAGE_FRAME_PADDING, elementTurn, imageAltText, imageCropCss, imageDrawingLook, isSvgBase64DataUrl, rotatedBoundingBox, stickerDrawingOf, stickerLabel, type ColorScheme, type DrawingLook, type ElementId, type ImageElement, type StickerElement } from '@openartifactsai/whiteboard-core';
 import { drawnImageSrc, drawnPenScheme, type DrawnPen } from '../export/drawn-svg.ts';
 import { isRasterLook } from '../lib/drawing-looks.ts';
+import { distanceFromCenter } from '../lib/paint-queue.ts';
+import { dropPicture, endWipe, lostPicture, NO_PICTURE, showsWhole, standIn, swapPicture, WIPE_MS, wipingPen, type PictureWipe, type WantedPicture } from '../lib/picture-swap.ts';
+import { inFrameCapture } from '../lib/wet-strokes.ts';
 import { lookRequestKey, requestDrawingLook, retainDrawingLook, type LookRequest } from '../services/drawing-looks.ts';
 import { announce, notify } from '../services/announce.ts';
 import { maybeSession } from '../services/session.ts';
@@ -65,31 +68,12 @@ function textureRequest(element: ImageElement, scheme: ColorScheme, scale: numbe
   return { src: element.src, look, scheme, w: element.w, h: element.h, scale };
 }
 
-/**
- * The painted look of a drawing in a textured look, once it is ready; asked
- * for only while `view` is in the viewport. While a new painting is on its
- * way (the drawing changed, or the zoom did), the last one of the same look,
- * scheme and size keeps showing. `dropKept` gives that one up when it fails
- * to load.
- */
-function usePaintedLook(request: LookRequest | undefined, view: RefObject<HTMLDivElement | null>): { url: string | undefined; dropKept: (url: string) => void } {
-  const key = request === undefined ? undefined : lookRequestKey(request).key;
-  const painted = useDrawingLooks((state) => (key === undefined ? undefined : state.painted.get(key)));
-  const last = useRef<(LookRequest & { key: string }) | undefined>(undefined);
-  const [broken, setBroken] = useState<string | undefined>(undefined);
-  const previous = last.current;
-  const previousKey = request && previous?.look === request.look && previous.scheme === request.scheme &&
-    previous.w === request.w && previous.h === request.h ? previous.key : undefined;
-  const kept = useDrawingLooks(state => previousKey ? state.painted.get(previousKey) : undefined);
-  const fallback = kept === broken ? undefined : kept;
-  useLayoutEffect(() => {
-    if (painted && key && request) last.current = { ...request, key };
-    else if (!previousKey) last.current = undefined;
-  }, [key, painted, previousKey]);
+/** Whether the element in `view` is in the viewport; followed only while `needed`. */
+function useInView(view: RefObject<HTMLDivElement | null>, needed: boolean): boolean {
   const [inView, setInView] = useState(false);
   useEffect(() => {
     const node = view.current;
-    if (request === undefined || node === null) return;
+    if (!needed || node === null) return;
     if (typeof IntersectionObserver === 'undefined') {
       setInView(true);
       return;
@@ -97,17 +81,112 @@ function usePaintedLook(request: LookRequest | undefined, view: RefObject<HTMLDi
     const observer = new IntersectionObserver((entries) => setInView(entries.some((entry) => entry.isIntersecting)));
     observer.observe(node);
     return () => observer.disconnect();
-  }, [request === undefined, view]);
+  }, [needed, view]);
+  return inView;
+}
+
+/** What the view of a drawing shows in its clip. */
+interface DrawingPictures {
+  src: string;
+  /** The key of the picture's `<img>`, which stays in place as the one that leaves when a wipe brings the next. */
+  turn: number;
+  /** The look the picture is drawn in. */
+  look: DrawingLook | undefined;
+  img: ComponentProps<'img'>;
+  /** The picture being wiped away: an `<img>` beside the first, after it. */
+  leaving: ReactElement | null;
+}
+
+/**
+ * The picture of `drawing` in its look. A textured look is asked for only
+ * while `view` is in the viewport, the drawings nearest its middle first;
+ * until it is painted the last picture stands in, or the plain drawing when
+ * there is none (`lib/picture-swap.ts`).
+ */
+function useDrawingPictures(drawing: ImageElement | undefined, pen: DrawnPen, crop: ViewStyle | undefined, view: RefObject<HTMLDivElement | null>): DrawingPictures | undefined {
+  const [swap, setSwap] = useState(NO_PICTURE);
+  const [running, setRunning] = useState<PictureWipe | undefined>(undefined);
+  const image = useRef<HTMLImageElement>(null);
+  const scale = useDrawingLooks((state) => state.scale);
+  const { wipe } = swap;
+  const drawn = drawing !== undefined && wipe !== undefined ? { ...drawing, style: wipe.look } : drawing;
+  const drawnPen = wipingPen(swap, pen);
+  const request = drawn === undefined ? undefined : textureRequest(drawn, drawnPenScheme(drawnPen), scale);
+  const key = request === undefined ? undefined : lookRequestKey(request).key;
+  const painted = useDrawingLooks((state) => (key === undefined ? undefined : state.painted.get(key)));
+  const unpaintable = useDrawingLooks((state) => key !== undefined && state.unpaintable.has(key));
+  const lost = useDrawingLooks((state) => lostPicture(swap, state.painted));
+  const inView = useInView(view, request !== undefined);
+
+  const still = inFrameCapture();
+  const unpainted = (): string => (drawn === undefined ? '' : drawnImageSrc(drawn, drawnPen));
+  const wanted: WantedPicture | undefined =
+    drawn === undefined
+      ? undefined
+      : {
+          url: painted ?? (request === undefined || unpaintable ? unpainted() : undefined),
+          painting: painted === undefined ? undefined : key,
+          look: unpaintable ? undefined : imageDrawingLook(drawn),
+          pen: drawnPen,
+          w: drawn.w,
+          h: drawn.h,
+          crop: drawn.crop ? JSON.stringify(drawn.crop) : '',
+        };
+  const kept = lost === undefined ? swap : dropPicture(swap, lost);
+  const next = wanted === undefined ? NO_PICTURE : swapPicture(kept, wanted, still);
+  if (next !== swap) setSwap(next);
+  const waited = wanted === undefined ? undefined : standIn(next, wanted, still);
+
+  const held = waited?.painting ?? next.wipe?.from.painting;
+  // Before the next painting's effect lets go of the last one.
   useLayoutEffect(() => {
-    if (inView && previousKey && !painted) return retainDrawingLook(previousKey);
-  }, [inView, previousKey, painted]);
+    if (inView && held !== undefined) return retainDrawingLook(held);
+  }, [inView, held]);
   useEffect(() => {
     if (!inView || !request || !key) return;
     const release = retainDrawingLook(key);
-    void requestDrawingLook(request);
+    const box = view.current?.getBoundingClientRect();
+    void requestDrawingLook({ ...request, rank: box === undefined ? 0 : distanceFromCenter(box, { width: innerWidth, height: innerHeight }) });
     return release;
   }, [key, inView]);
-  return { url: painted ?? fallback, dropKept: (url) => { if (url === kept) setBroken(url); } };
+
+  const end = (): void => setSwap((now) => (now.wipe === wipe ? endWipe(now) : now));
+  // Both pictures move together, once the new one can be drawn.
+  useLayoutEffect(() => {
+    if (wipe === undefined) return;
+    let current = true;
+    const start = (): void => {
+      if (current) setRunning(wipe);
+    };
+    (image.current?.decode() ?? Promise.resolve()).then(start, start);
+    return () => {
+      current = false;
+    };
+  }, [wipe]);
+  useEffect(() => {
+    if (wipe === undefined || running !== wipe) return;
+    const timer = setTimeout(end, 2 * WIPE_MS);
+    return () => clearTimeout(timer);
+  }, [wipe, running]);
+
+  if (wanted === undefined) return undefined;
+  const whole = waited !== undefined && showsWhole(waited, wanted);
+  const moving = next.wipe !== undefined && running === next.wipe ? '' : undefined;
+  return {
+    src: waited?.url ?? wanted.url ?? unpainted(),
+    turn: next.turn,
+    look: waited === undefined ? (wanted.url === undefined ? undefined : wanted.look) : waited.look,
+    img: {
+      ref: image,
+      style: crop ?? (whole ? { objectFit: 'contain' } : undefined),
+      onError: waited === undefined ? undefined : () => setSwap((now) => dropPicture(now, waited.url)),
+      ...(next.wipe === undefined ? {} : { 'data-wb-wipe': 'in', 'data-wb-wiping': moving }),
+    },
+    leaving:
+      next.wipe === undefined ? null : (
+        <img key={next.turn - 1} src={next.wipe.from.url} alt="" draggable={false} style={crop} data-wb-wipe="out" data-wb-wiping={moving} onAnimationEnd={end} onError={end} />
+      ),
+  };
 }
 
 /* ------------------------------------------------------------------------ */
@@ -117,12 +196,11 @@ function usePaintedLook(request: LookRequest | undefined, view: RefObject<HTMLDi
 /** The drawing without a layer rubbed out on its own, in the drawing's look, where that layer was rubbed out. */
 function LayerUnderView({ look, under, pen, crop }: { look: ImageElement; under: DrawingUnder; pen: DrawnPen; crop: ViewStyle | undefined }) {
   const view = useRef<HTMLDivElement>(null);
-  const scale = useDrawingLooks((state) => state.scale);
-  const shown = { ...look, src: under.src };
-  const { url, dropKept } = usePaintedLook(textureRequest(shown, drawnPenScheme(pen), scale), view);
+  const pictures = useDrawingPictures({ ...look, src: under.src }, pen, crop, view);
   return (
     <div ref={view} className="wb-image-clip wb-under" style={under.style} aria-hidden="true">
-      <img src={url ?? drawnImageSrc(shown, pen)} alt="" draggable={false} style={crop} {...(url !== undefined ? { onError: () => dropKept(url) } : {})} />
+      <img key={pictures?.turn} src={pictures?.src} alt="" draggable={false} {...pictures?.img} />
+      {pictures?.leaving}
     </div>
   );
 }
@@ -134,13 +212,12 @@ export const ImageView = memo(function ImageView({ element }: { element: ImageEl
   const item = useItemProps(element);
   const plain = isDrawing(element.src);
   const view = useRef<HTMLDivElement>(null);
-  const scale = useDrawingLooks((state) => state.scale);
   const previewed = usePreviewedStyle(element.id);
   const look = previewed === undefined ? element : { ...element, style: previewed };
-  const { url: painted, dropKept } = usePaintedLook(plain ? textureRequest(look, scheme, scale) : undefined, view);
-  const src = painted ?? (plain ? drawnImageSrc(look, pen) : resolveAssetUrl(element.src));
   const style: ViewStyle = { left: element.x, top: element.y, width: element.w, height: element.h, ...rotationStyle(element), ...(plain ? {} : { padding: IMAGE_FRAME_PADDING }) };
   const crop = element.crop ? (imageCropCss(element.crop) as ViewStyle) : undefined;
+  const pictures = useDrawingPictures(plain ? look : undefined, pen, crop, view);
+  const src = pictures?.src ?? resolveAssetUrl(element.src);
   const edits = useDrawingEdits(element, pen);
   const editsWords = useEditsDescription(element);
   const editsId = editsWords !== '' ? `${element.id}-edits` : undefined;
@@ -148,7 +225,10 @@ export const ImageView = memo(function ImageView({ element }: { element: ImageEl
     element.video !== undefined ? (
       <BoardVideo id={element.id} src={resolveAssetUrl(element.video)} poster={src} crop={crop} />
     ) : (
-      <img loading={plain ? undefined : 'lazy'} src={src} alt="" draggable={false} style={crop} {...(painted !== undefined ? { onError: () => dropKept(painted) } : {})} />
+      <>
+        <img key={pictures?.turn} loading={plain ? undefined : 'lazy'} src={src} alt="" draggable={false} style={crop} {...pictures?.img} />
+        {pictures?.leaving}
+      </>
     );
   const target = element.href !== undefined ? boardLinkTarget(element.href) : undefined;
   const alt = imageAltText(element);
@@ -181,7 +261,7 @@ export const ImageView = memo(function ImageView({ element }: { element: ImageEl
         </span>
       ) : null}
       {plain ? <PaintingFrame element={element} /> : null}
-      {element.sketch !== undefined ? <SketchWords element={element} style={look.style} scheme={scheme} /> : null}
+      {element.sketch !== undefined ? <SketchWords element={element} style={pictures?.look} scheme={scheme} /> : null}
       {partsId !== undefined ? <span id={partsId} hidden>{parts}</span> : null}
       {notDrawn !== undefined ? (
         <div className="wb-sketch-not-drawn" aria-hidden="true">

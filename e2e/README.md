@@ -719,6 +719,21 @@ line has them). `lib/fake-agent-bin.mjs` runs it as a program and appends its ar
 - A word no sticker matches offers to draw it; the drawing streams onto the stage, a typed change redraws it from the last answer, and Use it places it: saved with its three strokes, the fills `RK-` (red, black, none) and the hue `red`, the colour most of its shapes are filled with. Before, the fake still wrote the earlier form (`hue red`, `f` and `p` marks), so a shape was skipped and the hue read `rose`.
 - Then the picker's keys and the touch screen: Escape stops a drawing, a held Enter and an input method's Enter neither use nor redraw it, a closed picker keeps its drawing, and on a touch screen a drawing leaves the focus alone.
 
+**Working on a whiteboard's items** (`whiteboard-editing.test.mjs`, Chrome only, each group on a board of its own)
+
+- Handles: a straight arrow has three round grips and no halo, an elbow arrow has pills, two selected arrows have only their halos; the grips stay in sight while an end is dragged. Shift pressed while the pointer rests in a resize counts at once. A locked ratio holds for typed sizes and for a corner. A column keeps the width it was dragged to when its controls go away, as one undo step. A pinch behind a dialog leaves the page's own size alone.
+- Text: **Clear formatting** on the words selected while typing keeps them selected, and on a selected note works without opening it, in one undo step. The font size panel gives the typed text its selection back on Return. A list starts at the number typed when it does not carry on the list above.
+- Cards that show a page: the page has its own size, Return goes into it and Escape comes back to the card, and a page that asks to be connected gets its question focused. A connected page stays apart from a board that has content from people outside.
+- Drawings: the old painting stays until the next one is ready, another style wipes over the old picture (not with reduced motion), each layer's small picture is 20 px wide and shows its place in the painting, and a drawing that cannot be read is not cropped.
+- The find bar closes an open menu first and stays shut under a dialog; **Replace all** says what it did, with **Undo** until the board changes. With an Android user agent the typing bar leaves room over selected words.
+- What the agent shows, and a comment picked from the list, come into view clear of the panels. A timer keeps its size when it is resized with something else; a small box has one handle for a finger.
+
+**A whiteboard shown on another page** (`whiteboard-embed.test.mjs`, Chrome only)
+
+- A daemon in the test's process makes a whiteboard and a page that calls `embed.render` on two elements: one that may be edited and one view-only.
+- Both show the fitted board without the editor's tools, in a frame that follows the height of what is on it. The wheel scrolls the page; with Command or Ctrl held it zooms the board, and **Reset view** fits it again.
+- A double click on words too small to read zooms in to type them, saves them, and Escape shows the whole board again. The view-only one is not typed in. Opened by itself, the board is the whole editor.
+
 **A whiteboard request the session took from its inbox** (`whiteboard-ask-taken.test.mjs`, Chrome only)
 
 - A real daemon from source in a temporary home, the built Whiteboard type in the Shell, and a session attached with `harness-kit` whose adapter holds what it is sent, so a request waits in the session's inbox.

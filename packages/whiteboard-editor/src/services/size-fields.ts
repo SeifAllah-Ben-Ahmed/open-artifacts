@@ -11,6 +11,7 @@ import {
   arrowBoundsBox,
   arrowBow,
   isElementLocked,
+  keepsRatio,
   setArrowBow,
   columnWidth,
   elementTurn,
@@ -37,7 +38,7 @@ import { announce, announceIfIdle } from './announce.ts';
 import { croppedPictureMoves } from './crop.ts';
 import { CROP_FIELD_WORDS, cropFieldsHow } from '../lib/crop-fields.ts';
 import { enterKeyLabel } from '../selection/next-offer.ts';
-import { boardElements, canEditBoard, editContent } from './actions.ts';
+import { boardElements, canEditBoard, editContent, patchElements } from './actions.ts';
 import { contentBounds } from './navigation.ts';
 
 /** The fields while they are open. */
@@ -124,6 +125,14 @@ export function closeSizeFields(): void {
   const toggle = stillCropping ? document.querySelector<HTMLElement>('[data-wb-crop-toggle="fields"]') : null;
   (toggle ?? surfaceRef.current)?.focus({ preventScroll: true });
   if (stillCropping && open.crop !== undefined && croppedPictureMoves(open.crop)) announceIfIdle(CROP_FIELD_WORDS.moves);
+}
+
+/** Locks a shape to its ratio, or lets its width and height change apart. */
+export function setRatioLock(id: ElementId, on: boolean): void {
+  // Off is kept too: a circle is locked until it says otherwise.
+  patchElements([id], (element) => (element.type === 'shape' && !isElementLocked(element) && keepsRatio(element) !== on ? { ...element, keepRatio: on } : element), {
+    label: on ? uiText('Lock') : uiText('Unlock'),
+  });
 }
 
 /** The table the column fields work on, as it is now. */

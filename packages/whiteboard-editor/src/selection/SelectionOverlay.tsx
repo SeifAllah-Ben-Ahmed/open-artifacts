@@ -16,7 +16,7 @@
  */
 
 import { uiText } from '../i18n/locale.ts';
-import { useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { Check, RotateCcw, RotateCw, SlidersHorizontal, Type } from 'lucide-react';
 import {
@@ -81,6 +81,7 @@ import { effectiveTool, useTool } from '../state/tool.ts';
 import { useCoarsePointer } from '../ui/hooks.ts';
 import { sideDotPoint } from '../tools/hit.ts';
 import { SIDE_DOTS_MIN_SIZE, SIDE_DOT_OFFSET_PX } from '../tools/place.ts';
+import { pointGripHitPx } from '../lib/point-grips.ts';
 import { sideDotTitle, sideDotsWithRoom } from '../lib/side-dots.ts';
 import { gestureKey } from '../tools/gesture.ts';
 import { lassoPath } from '../tools/lasso.ts';
@@ -94,7 +95,7 @@ import { BrushPaint } from '../elements/BrushPaint.tsx';
 import { usePickedScreenPart, type PickedScreenPart } from '../services/screen-parts.ts';
 import { layerFrameBox } from '../lib/layer-picking.ts';
 import { AreaMarquee } from './AreaMarquee.tsx';
-import { CROP_IMAGE_CHANGED_ELSEWHERE, cropTargetChanged } from './crop-guard.ts';
+import { CROP_IMAGE_CHANGED_ELSEWHERE, cropPreview, cropTargetChanged, watchCropPreview } from './crop-guard.ts';
 import { usePreferences } from '../state/preferences.ts';
 import { CROP_FIELD_WORDS, CROP_PRESSABLE, cropKeyAction, croppingKeysMessage } from '../lib/crop-fields.ts';
 import { isTypingTarget } from '../services/keyboard.ts';
@@ -112,6 +113,7 @@ import {
   canTurnSelection,
   cropFrameGesture,
   cropPanGesture,
+  fingerHandles,
   naturalImageSize,
   resizeGesture,
   resizeHandlesFor,
@@ -551,40 +553,47 @@ function labelRoom(arrow: ArrowElement, line: ArrowGeometry, byId: ReadonlyMap<E
   return { x: at.x - size / 2, y: at.y - size / 2, w: size, h: size, onLine: true };
 }
 
-/** An arrow's end handles, its leg handles (drag a leg to bend the route) and its label handle. */
-function ArrowHandles({ arrow, camera, line, legs, labelAt, editable }: { arrow: ArrowElement; camera: Camera; line: ArrowGeometry; legs: ArrowLegs; labelAt: Point; editable: boolean }): ReactNode {
+/**
+ * An arrow's handles: round grips on its ends and on the middle of a straight
+ * or curved one, pills on the legs of an elbow one (drag a leg to bend the
+ * route), and the label handle. `legSlots` handles are drawn even when the
+ * arrow has fewer legs now, so the one being dragged keeps the pointer.
+ */
+function ArrowHandles({ arrow, camera, line, legs, legSlots, labelAt, coarse }: { arrow: ArrowElement; camera: Camera; line: ArrowGeometry; legs: ArrowLegs; legSlots: number; labelAt: Point; coarse: boolean }): ReactNode {
   const from = screenPoint(camera, line.x1, line.y1);
   const to = screenPoint(camera, line.x2, line.y2);
   const label = screenPoint(camera, labelAt.x, labelAt.y);
-  if (!editable) return null;
+  const round = line.elbow === undefined;
+  const grips = [{ x: line.x1, y: line.y1 }, { x: line.x2, y: line.y2 }, ...(round ? legs.handles : [])];
+  const hit = { '--wb-grip-hit': `${pointGripHitPx(grips, camera.zoom, coarse)}px` } as CSSProperties;
   return (
     <>
-      {legs.handles.map((handle) => {
-        const at = screenPoint(camera, handle.x, handle.y);
+      {Array.from({ length: Math.max(legSlots, legs.handles.length) }, (_, slot) => {
+        const handle = legs.handles[slot];
+        const at = handle && screenPoint(camera, handle.x, handle.y);
         return (
           <div
-            key={handle.leg}
+            key={slot}
             className="wb-arrow-leg"
-            data-level={handle.level || undefined}
+            data-round={round || undefined}
+            data-level={handle?.level || undefined}
             data-no-pan
             aria-hidden="true"
-            style={{ left: at.x, top: at.y }}
-            onPointerDown={press((sample) => arrowLegGesture(sample, arrow.id, handle.leg, legs.route))}
+            style={at ? { ...hit, left: at.x, top: at.y } : { opacity: 0 }}
+            onPointerDown={handle && press((sample) => arrowLegGesture(sample, arrow.id, handle.leg, legs.route))}
           />
         );
       })}
       {(['from', 'to'] as const).map((end) => {
         const at = end === 'from' ? from : to;
-        const attached = typeof arrow[end] === 'string';
         return (
           <div
             key={end}
             className="wb-arrow-end"
             data-end={end}
-            data-attached={attached || undefined}
             data-no-pan
             aria-hidden="true"
-            style={{ left: at.x, top: at.y }}
+            style={{ ...hit, left: at.x, top: at.y }}
             onPointerDown={press((sample) => arrowEndGesture(sample, arrow.id, end))}
           />
         );
@@ -616,11 +625,10 @@ const CROP_WHEEL_RATE = 0.002;
 /** A wheel pause this long starts a new undo step. */
 const CROP_WHEEL_IDLE_MS = 400;
 
-/** The source of an image element's on-board picture. */
-function imageSource(id: ElementId): string | undefined {
-  if (typeof document === 'undefined') return undefined;
-  const image = document.querySelector<HTMLImageElement>(`.wb-surface [data-wb-id="${CSS.escape(id)}"] img`);
-  return image?.currentSrc || image?.src || undefined;
+/** The source of an image element's on-board picture, followed as its look, its painting or the color scheme changes. */
+function useImageSource(id: ElementId): string | undefined {
+  const watch = useCallback((changed: () => void) => watchCropPreview(id, changed), [id]);
+  return useSyncExternalStore(watch, () => cropPreview(id)?.src || undefined);
 }
 
 /** Leaves crop mode. */
@@ -640,7 +648,7 @@ function CropFrame({ image, camera }: { image: ImageElement; camera: Camera }): 
   const frame = screenFrame(camera, image, elementTurn(image));
   const natural = naturalImageSize(id, { w: image.w, h: image.h });
   const ghost = imageCropRect({ w: image.w, h: image.h }, natural, image.crop ?? { zoom: 1, x: 0.5, y: 0.5 });
-  const source = useMemo(() => imageSource(id), [id, image.src]);
+  const source = useImageSource(id);
   const editable = canEditBoard() && !isElementLocked(image);
   const fieldsOpen = useSizeFields((state) => state.open?.crop === image.id);
   const bar = useRef<HTMLDivElement>(null);
@@ -891,24 +899,27 @@ export function SelectionOverlay(): ReactNode {
   // A lone shape whose text is cut opens into a card below its box: the frame then keeps only its handles.
   const opened = useMemo(() => lone?.type === 'shape' && overflowFitSize(lone) !== undefined, [lone]);
 
-  // Leg handles of a lone arrow. While an arrow handle is dragged they stay
-  // as they were when it started (hidden), so the pressed one keeps its
-  // pointer capture however the route changes.
+  // Leg handles of a lone arrow.
   const legsNow = useMemo((): ArrowLegs => {
     if (!loneArrow || typing || (!loneArrow.line.elbow && arrowBow(loneArrow.arrow) === undefined)) return NO_LEGS;
     const { arrow, line } = loneArrow;
     return { route: line.elbow ?? [], handles: arrowLegHandles(detouredArrow(arrow, byId, measures), line, byId, layoutBoxResolver(measures), labelRoom(arrow, line, byId, measures, camera.zoom), camera.zoom, coarse) };
   }, [loneArrow, typing, byId, measures, camera.zoom, coarse]);
-  const legsHeld = useRef(legsNow);
-  if (transform !== 'arrow') legsHeld.current = legsNow;
+  const legSlots = useRef(0);
+  if (transform !== 'arrow') legSlots.current = legsNow.handles.length;
 
-  // Handles: only for an editable, unlocked selection with the Select tool, outside text editing, crop mode and a picked layer.
+  // Handles: only for an editable selection with the Select tool, outside text editing, crop mode and a picked layer.
   const pickedDrawingLayer = usePickedLayer();
   const pickedPart = usePickedScreenPart();
   const pickedLayer = pickedDrawingLayer ?? pickedPart;
-  const active = editable && selecting && !locked && !typing && croppingImage === undefined && pickedLayer === undefined;
-  const handles = active ? resizeHandlesFor(boxes) : [];
-  const turnable = active && boxes.length > 0 && canTurnSelection(elements, new Set(ids));
+  const handling = editable && selecting && !typing && croppingImage === undefined && pickedLayer === undefined;
+  const allHandles = handling ? resizeHandlesFor(selected) : [];
+  const handlesNow = coarse && frame ? fingerHandles(allHandles, frame, camera.zoom) : allHandles;
+  // A resize keeps the handles it started with, however small the box gets: the pressed one holds the pointer.
+  const handlesHeld = useRef(handlesNow);
+  if (transform !== 'resize') handlesHeld.current = handlesNow;
+  const handles = allHandles.filter((handle) => handlesHeld.current.includes(handle));
+  const turnable = handling && !locked && boxes.length > 0 && canTurnSelection(elements, new Set(ids));
   const lastInput = useLastInput((state) => state.kind);
   const view = useCamera(useShallow((state) => ({ width: state.width, height: state.height, bottom: state.insets.bottom })));
   const dotsFor =
@@ -988,7 +999,10 @@ export function SelectionOverlay(): ReactNode {
   const glowBox = glow ? elementLayoutBox(glow, measures) : undefined;
   const section = glow && glowBox ? { box: glowBox, turn: elementTurn(glow) } : undefined;
 
-  const arrowLines = lines.map(({ arrow, line }) => ({ id: arrow.id, d: polylinePath(arrowPoints(line)) }));
+  const arrowInHand = loneArrow && editable && selecting && !typing && !isElementLocked(loneArrow.arrow) ? loneArrow : undefined;
+  // An arrow with its handles out needs no other mark.
+  const marked = typing || (arrowInHand && (transform === null || transform === 'arrow')) ? [] : lines;
+  const arrowLines = marked.map(({ arrow, line }) => ({ id: arrow.id, d: polylinePath(arrowPoints(line)) }));
   // A lone note's ring leans with its tilt.
   const ringTurn = frame ? frame.turn + (lone?.type === 'note' ? lone.tilt : 0) : 0;
   const textOutset = lone?.type === 'text' && tool !== 'arrow' ? TEXT_FRAME_OUTSET_PX : 0;
@@ -1007,7 +1021,7 @@ export function SelectionOverlay(): ReactNode {
         connect={connect}
         hairlines={hairlines}
         groups={groups}
-        arrowLines={typing ? [] : arrowLines}
+        arrowLines={arrowLines}
         draft={draft}
         ink={ink}
         offer={offer}
@@ -1016,18 +1030,19 @@ export function SelectionOverlay(): ReactNode {
         edged={edged}
       />
       {screen && croppingImage === undefined && !titling ? (
-        <div className="wb-sel-frame" data-locked={locked || undefined} data-thin={typing || pickedLayer !== undefined || undefined} data-sides={handles.length === 2 || undefined} data-bare={opened || undefined} style={{ ...frameStyle(screen), ...(lone?.type === 'table' ? { borderRadius: TABLE_RADIUS * camera.zoom } : {}) }}>
+        <div className="wb-sel-frame" data-locked={locked || undefined} data-thin={typing || pickedLayer !== undefined || undefined} data-sides={allHandles.length === 2 || undefined} data-bare={opened || undefined} style={{ ...frameStyle(screen), ...(lone?.type === 'table' ? { borderRadius: TABLE_RADIUS * camera.zoom } : {}) }}>
           <FrameHandles handles={handles} turnable={turnable} turn={screen.turn} dots={dotChoices} dotsFor={dotsFor} turning={turning} />
         </div>
       ) : null}
-      {loneArrow && !typing ? (
+      {arrowInHand ? (
         <ArrowHandles
-          arrow={loneArrow.arrow}
+          arrow={arrowInHand.arrow}
           camera={camera}
-          line={loneArrow.line}
-          legs={legsHeld.current}
-          labelAt={labelPoint(loneArrow.arrow, loneArrow.line, byId, measures)}
-          editable={editable && selecting && !isElementLocked(loneArrow.arrow)}
+          line={arrowInHand.line}
+          legs={legsNow}
+          legSlots={legSlots.current}
+          labelAt={labelPoint(arrowInHand.arrow, arrowInHand.line, byId, measures)}
+          coarse={coarse}
         />
       ) : null}
       {screen && turnable && lastInput !== 'mouse' && !titling ? <TurnKnob at={turnKnobCenter(screen, view.width, view.height, view.bottom)} /> : null}

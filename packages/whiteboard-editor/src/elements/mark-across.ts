@@ -12,6 +12,7 @@
  * A selection turns the mark on unless every item that can take it
  * already has it throughout; turning it on skips items that already have
  * it, so a mixed selection ends all marked and a second press clears it.
+ * Clearing takes all four marks off at once.
  */
 
 import { uiText } from '../i18n/locale.ts';
@@ -253,13 +254,18 @@ export function markCoverage(text: string, profile: TextProfile, mark: TextMark)
  * profile's cap. `undefined` when nothing would change.
  */
 export function toggleMarkInText(text: string, profile: TextProfile, mark: TextMark, on: boolean): { text: string; cut: boolean } | undefined {
+  return rewriteTokens(text, profile, (token) => markedToken(token, mark, on));
+}
+
+/** Stored text with each token replaced (`rewrite` returns the same token to leave it), cut to the cap; `undefined` when nothing would change. */
+function rewriteTokens(text: string, profile: TextProfile, rewrite: (token: InlineToken) => InlineToken): { text: string; cut: boolean } | undefined {
   const blocks = editorBlocks(text, profile);
   let changed = false;
   const next = mapBlockTokens(blocks, (tokens) =>
     tokens.map((token) => {
-      const marked = markedToken(token, mark, on);
-      changed ||= marked !== token;
-      return marked;
+      const written = rewrite(token);
+      changed ||= written !== token;
+      return written;
     }),
   );
   if (!changed) return undefined;
@@ -288,7 +294,22 @@ function markedToken(token: InlineToken, mark: TextMark, on: boolean): InlineTok
   return next;
 }
 
-/** What {@link toggleMarkAcross} changes. */
+/** A token without any mark (the same token when it has none). */
+function unmarkedToken(token: InlineToken): InlineToken {
+  if (token.under !== true && token.struck !== true && (!isWordToken(token) || token.kind === 'text')) return token;
+  const { under: _under, struck: _struck, ...rest } = token;
+  return isWordToken(rest) ? { ...rest, kind: 'text' } : rest;
+}
+
+/**
+ * Stored text without bold, italic, underline or strikethrough; code,
+ * links and lists stay. `undefined` when nothing would change.
+ */
+export function clearMarksInText(text: string, profile: TextProfile): { text: string; cut: boolean } | undefined {
+  return rewriteTokens(text, profile, unmarkedToken);
+}
+
+/** What {@link toggleMarkAcross} or {@link clearMarksAcross} changes. */
 export interface MarkAcrossResult {
   /** The next text of each item that changes. */
   texts: Map<string, string>;
@@ -331,6 +352,19 @@ export function toggleMarkAcross(elements: readonly RichTextItem[], mark: TextMa
     const profile = profileOf(element);
     if (on && markCoverage(element.text, profile, mark).all) continue;
     const next = toggleMarkInText(element.text, profile, mark, on);
+    if (next === undefined) continue;
+    texts.set(element.id, next.text);
+    cut ||= next.cut;
+  }
+  return { texts, cut };
+}
+
+/** Takes every mark off items' texts, also bold off sizes that draw bold by themselves. */
+export function clearMarksAcross(elements: readonly RichTextItem[]): MarkAcrossResult {
+  const texts = new Map<string, string>();
+  let cut = false;
+  for (const element of elements) {
+    const next = clearMarksInText(element.text, profileOf(element));
     if (next === undefined) continue;
     texts.set(element.id, next.text);
     cut ||= next.cut;

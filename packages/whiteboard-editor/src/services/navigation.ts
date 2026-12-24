@@ -26,10 +26,11 @@ import {
   withoutLockedIdsUnlessAll,
 } from '@openartifactsai/whiteboard-core';
 import { boardToScreen, panBy, sameCamera, screenToBoard, type Point } from '../lib/camera.ts';
+import { cameraForComment, widthBesideList } from '../lib/comment-view.ts';
 import { useBoard } from '../state/board.ts';
 import { announce, selectionCountMessage } from './announce.ts';
 import { PAGE_MESSAGES, switchPage } from './pages.ts';
-import { useCamera } from '../state/camera.ts';
+import { useCamera, zoomRange } from '../state/camera.ts';
 import { MAX_JUMP_BACK, useJump, type JumpView } from '../state/jump.ts';
 import { currentMeasures } from '../state/measures.ts';
 import { useSelection } from '../state/selection.ts';
@@ -198,6 +199,17 @@ function viewGeometry() {
 export function revealBox(box: Box): void {
   const { camera, viewport, insets } = viewGeometry();
   setCamera(fitsInViewport(camera, box, viewport, insets) ? panCameraToReveal(camera, box, viewport, insets) : centerCameraOn(camera, box, viewport, insets));
+}
+
+/**
+ * Brings what a comment is on (`box`) and its pin into view, large enough to
+ * read, with `cardRoom` beside the pin for the comment's card; `list` is the
+ * width the open comments list covers at the right.
+ */
+export function revealComment(box: Box, pin: Point, room: { list: number; cardRoom: number }): void {
+  const { camera, viewport, insets } = viewGeometry();
+  const { cardRoom } = room;
+  setCamera(cameraForComment(camera, box, pin, { w: widthBesideList(viewport.w, room.list, cardRoom), h: viewport.h, insets, zoom: zoomRange(), cardRoom }));
 }
 
 export const VIEW_WORDS = {

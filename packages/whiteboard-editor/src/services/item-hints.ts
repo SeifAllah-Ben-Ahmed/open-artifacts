@@ -20,6 +20,7 @@ import {
   type BoardElement,
   type ElementId,
 } from '@openartifactsai/whiteboard-core';
+import { isLiveCard, useLiveCards } from '../elements/card-control.ts';
 import { useEmbedStops } from '../elements/embed-control.ts';
 import { itemHintId, itemHintKey, itemHintTexts, type ItemHintKey } from '../lib/item-hints.ts';
 import { canResizeByKeys, hasKeyBentLegs } from '../selection/key-shape.ts';
@@ -66,6 +67,7 @@ export function itemHintKeys(element: BoardElement): ItemHintKey[] {
     turnKeyUsed: used.turn,
     freeEnd: element.type === 'arrow' && arrowEndIds(element).length < 2,
     embed: element.type === 'html' ? useEmbedStops.getState().shown.get(element.id) : undefined,
+    livePage: element.type === 'link' && isLiveCard(element.id),
     turns: (element.type === 'arrow' || isRotatableElement(element)) && turnables.upright.length === 0 && turnables.items.length > 0,
     goesIn: stepsIntoGroup(elements, element, selected),
     layers: picksLayers(element) || picksScreenParts(element),
@@ -130,7 +132,7 @@ export function installItemHints(): () => void {
     const next = currentHints(element).describedBy;
     if (next !== useCurrentItemHints.getState().describedBy) useCurrentItemHints.setState({ describedBy: next });
   };
-  const stops = [useSelection.subscribe(refresh), useTool.subscribe(refresh), useBoard.subscribe(refresh), useUsedHints.subscribe(refresh), useEmbedStops.subscribe(refresh), useAim.subscribe(refresh)];
+  const stops = [useSelection.subscribe(refresh), useTool.subscribe(refresh), useBoard.subscribe(refresh), useUsedHints.subscribe(refresh), useEmbedStops.subscribe(refresh), useLiveCards.subscribe(refresh), useAim.subscribe(refresh)];
   return () => {
     for (const stop of stops) stop();
   };

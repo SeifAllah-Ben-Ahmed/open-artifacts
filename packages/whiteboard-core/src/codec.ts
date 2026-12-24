@@ -34,6 +34,7 @@ import { BOARD_PAGES_PATH, FIRST_PAGE_ID, isPageId, pagesFromRecord, pagesToReco
 import { PAINT_COLLECTION, composeElementPaint, namedPaintPaths, paintPath, splitElementPaint, type SplitPaint } from './paint-docs.ts';
 import { drawingEditSummaries, type DrawingEditSummary } from './drawing-edits.ts';
 import { drawingLayersOf } from './drawn-svg/layers.ts';
+import { joinSetAside } from './text/offline-merge.ts';
 
 /** The meta document: title and drawing order. */
 export const BOARD_META_PATH = 'board/meta';
@@ -275,7 +276,8 @@ export function decomposeBoard(board: Board, previous?: DocumentMap, carry?: Ord
  * invalid shows an empty drawing; a sketch that also carries a real picture
  * is that picture (the sketch is dropped, and the agent told why).
  */
-function composedElement(id: ElementId, value: { [field: string]: unknown }): BoardElement {
+function composedElement(id: ElementId, record: Readonly<Record<string, unknown>>): BoardElement {
+  const value = joinSetAside(record);
   if (value.type !== 'image') return { ...value, id } as unknown as BoardElement;
   const picture = normalizeImageSource(value.src);
   if (typeof value.sketch === 'string') {

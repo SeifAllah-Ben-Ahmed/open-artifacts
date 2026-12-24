@@ -26,6 +26,7 @@ of it). The first `write-db` that writes `board/meta` starts it.
 | `open-artifacts archive <root> [--out file.zip]` | Zips the board (documents, uploads, comments, history) beside its folder, without `_agent/` and this machine's files. |
 | `open-artifacts wait <root> [--timeout 600]` | Waits for a request sent from the board and prints it; exit 2 on timeout. |
 | `open-artifacts context <root>` | What the viewer has on screen and selected right now. |
+| `open-artifacts show <root> [--at <id>]… [--text <words>]… [--page <page>] [--area x,y,w,h] [--done]` | Points people at a place: boards that still follow you go there. Give element ids, up to three section titles or words from the board, a page by id or name, or an area in board units; use one of `--at`, `--text` and `--area` at a time, and `--page` alone or with the last two. Someone who has moved the view themselves is left where they are, and a board opened afterwards does not go there. It lasts a minute; `--done` ends it sooner. The Artifact tool has the same as its `show` action: `call` with `{at, text, page, area}`. |
 | `open-artifacts share <root> [--off] [--json]` | Shares it on the local network when the person asks (Sharing below); prints a link per role. |
 
 A refused call prints `{"error": "<CODE>", "message": …}`, exits 1 and writes nothing: fix what the message

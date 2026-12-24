@@ -55,6 +55,19 @@ describe('tidying a paste from another app', () => {
     assert.ok(!tidied.html.includes('data:image'), tidied.html);
   });
 
+  it('keeps the start of a long description, and none that is only a file name or shows nothing', () => {
+    const altOf = (alt: string): string | undefined => {
+      const tidied = tidyPaste(paste({ html: `<img src="${dataPng(300)}" alt="${alt}">` }), false);
+      assert.ok(tidied !== 'nothing');
+      return pastedPictureAlt(tidied.files[0] as File);
+    };
+    assert.equal(altOf('Two  &amp;\n three'), 'Two & three');
+    assert.equal(altOf('\u{1f600}'.repeat(300)), '\u{1f600}'.repeat(250));
+    assert.equal(altOf('team-offsite.png'), undefined);
+    assert.equal(altOf('&#8203;\u2800'), undefined);
+    assert.equal(altOf(`${'a'.repeat(260)}.png`), 'a'.repeat(250));
+  });
+
   it('takes small inlined pictures when there are no words, but leaves them when pasting as plain text', () => {
     const html = `<img src="${dataPng(300)}">`;
     const alone = tidyPaste(paste({ html }), false);

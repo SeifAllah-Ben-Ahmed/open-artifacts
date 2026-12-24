@@ -9,9 +9,10 @@
  */
 
 import { normalizeElementOrKeep, persistedElementByDerived } from '../derived.ts';
-import { MIN_ELEMENT_SIZE, TEXT_LINE_HEIGHT, TEXT_SIZE_STYLES,
+import { MAX_ELEMENT_SIZE, MIN_ELEMENT_SIZE, TEXT_LINE_HEIGHT, TEXT_SIZE_STYLES,
   textStyleForSize, type BoardContent, type BoardElement, type BoxGeometry, type NoteElement, type ShapeElement, type ShapeKind, type TextAlign, type TextElement, type BoardTextSize } from '../schema.ts';
 import { elementLayoutBox, type ElementMeasures } from '../geometry.ts';
+import { boxKeepsRatio, keepsRatio, type RatioBox } from '../keep-ratio.ts';
 import { shapeTextInsets } from '../shape-paths.ts';
 import { createFormFit } from './fit-forms.ts';
 import { growthMeetsNeighbor, grownSizeMeetsNeighbor } from './grow-room.ts';
@@ -256,10 +257,37 @@ function fitBoxToTextOnce(kind: ShapeKind, w: number, h: number, fit: FitMode, p
   return { w: width, h: Math.max(h, Math.min(MAX_AUTO_FIT_BOX.h, round((lineCount * px * TEXT_LINE_HEIGHT + fit.tall) / innerY))) };
 }
 
+/** The smallest factor from `low` (too small) to `high` (large enough) that `works`, to within a 256th of the way. */
+function smallestFactor(low: number, high: number, works: (factor: number) => boolean): number {
+  for (let step = 0; step < 8; step += 1) {
+    const middle = (low + high) / 2;
+    if (works(middle)) high = middle;
+    else low = middle;
+  }
+  return high;
+}
+
+/** The size a box needs for its text when its sides grow together. */
+function proportionalFit(element: FittableText & RatioBox): { w: number; h: number } {
+  const { w, h } = element;
+  const grown = (factor: number): { w: number; h: number } => (factor === 1 ? { w, h } : { w: Math.ceil(w * factor), h: Math.ceil(h * factor) });
+  const shortBy = (size: { w: number; h: number }): number => {
+    const needed = fitBoxToText(element, size.w, size.h, FIT_LOOSE);
+    return Math.max(needed.w / size.w, needed.h / size.h);
+  };
+  const most = Math.min(shortBy(element), MAX_ELEMENT_SIZE / Math.max(w, h));
+  return grown(Math.max(1, smallestFactor(1, most, (factor) => shortBy(grown(factor)) <= 1)));
+}
+
+/** The size a box needs for its text with room to spare, in proportion when it keeps its ratio. */
+function looseFit(element: FittableText & RatioBox): { w: number; h: number } {
+  return boxKeepsRatio(element) ? proportionalFit(element) : fitBoxToText(element, element.w, element.h, FIT_LOOSE);
+}
+
 /**
  * How a note or shape grows to fit its text (undefined when it already
  * fits). Notes only widen, up to their widest word; shapes grow around
- * their center.
+ * their center, in proportion when they keep their ratio.
  */
 export function fittedBoxPatch(element: NoteElement | ShapeElement): Partial<BoxGeometry> | undefined {
   if (element.type === 'note') {
@@ -269,13 +297,13 @@ export function fittedBoxPatch(element: NoteElement | ShapeElement): Partial<Box
     const width = Math.min(MAX_AUTO_FIT_BOX.w, Math.ceil(widest + FIT_WORD_SLACK + NOTE_TEXT_PADDING));
     return width > element.w ? { w: width } : undefined;
   }
-  const { w, h } = element.size === undefined ? element : fitBoxToText(element, element.w, element.h, FIT_LOOSE);
+  const { w, h } = element.size === undefined ? element : looseFit(element);
   return w === element.w && h === element.h ? undefined : { x: element.x - (w - element.w) / 2, y: element.y - (h - element.h) / 2, w, h };
 }
 
 /** The size a shape needs when its text overflows (undefined when it fits exactly). */
-export function overflowFitSize(element: FittableText & { w: number; h: number }): { w: number; h: number } | undefined {
-  return fitBoxToText(element, element.w, element.h, FIT_EXACT).h === element.h ? undefined : fitBoxToText(element, element.w, element.h, FIT_LOOSE);
+export function overflowFitSize(element: FittableText & RatioBox): { w: number; h: number } | undefined {
+  return fitBoxToText(element, element.w, element.h, FIT_EXACT).h === element.h ? undefined : looseFit(element);
 }
 
 /**
@@ -294,15 +322,23 @@ export function autoFitPatch(element: NoteElement | ShapeElement): Partial<BoxGe
   return element.type === 'shape' && overflowFitSize(element) === undefined ? undefined : fittedBoxPatch(element);
 }
 
+/** The ways a box may grow to its text, best first: a box that keeps its ratio may stretch where growing in proportion has no room. */
+function growthChoices<T extends NoteElement | ShapeElement>(element: T): readonly T[] {
+  return keepsRatio(element) ? [element, { ...element, keepRatio: false }] : [element];
+}
+
 /**
  * {@link autoFitPatch} among the board's `elements`: `undefined` also when
- * the growth would run into an item the box was clear of (it then keeps
+ * any growth would run into an item the box was clear of (it then keeps
  * its size, and its text overflows).
  */
 export function autoFitPatchWithRoom(element: NoteElement | ShapeElement, elements: readonly BoardElement[], measures?: ElementMeasures): Partial<BoxGeometry> | undefined {
-  const patch = autoFitPatch(element);
-  const before = patch && elementLayoutBox(element, measures);
-  return before !== undefined && growthMeetsNeighbor(elements, element.id, before, { ...before, ...patch }, measures) ? undefined : patch;
+  for (const choice of growthChoices(element)) {
+    const patch = autoFitPatch(choice);
+    const before = patch && elementLayoutBox(element, measures);
+    if (before === undefined || !growthMeetsNeighbor(elements, element.id, before, { ...before, ...patch }, measures)) return patch;
+  }
+  return undefined;
 }
 
 /**
@@ -315,6 +351,16 @@ export function minResizeSizeForText(element: NoteElement | ShapeElement, box: {
   const w = Math.max(minW, Math.min(box.w, fitBoxToText(element, MIN_ELEMENT_SIZE, MIN_ELEMENT_SIZE, FIT_LOOSE).w));
   const overflow = Math.max(0, fitBoxToText(element, box.w, MIN_ELEMENT_SIZE, FIT_LOOSE_NO_WORD).h - box.h);
   return { w, h: fitBoxToText(element, w, Math.max(minH, fitBoxToText(element, w, MIN_ELEMENT_SIZE, FIT_LOOSE_NO_WORD).h - overflow), FIT_EXACT).h };
+}
+
+/** The smallest part of its size (0 to 1) a shape shrunk in proportion keeps its text inside at. */
+export function smallestTextScale(element: ShapeElement, box: { w: number; h: number }): number {
+  if (hasBlankText(element)) return 0;
+  return smallestFactor(0, 1, (scale) => {
+    const [w, h] = [box.w * scale, box.h * scale];
+    const needed = minResizeSizeForText(element, box, w, h);
+    return needed.w <= w && needed.h <= h;
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -375,9 +421,10 @@ export function createFontFitContent(): (raw: BoardContent, userEdit?: boolean) 
       let fitted = fitCache.get(element);
       let blocked = false;
       if (fitted === undefined) {
-        const grow = sameLayout ? undefined : overflowFitSize(element);
-        blocked = grow !== undefined && grownSizeMeetsNeighbor(raw.elements, element, grow);
-        fitted = grow === undefined || blocked ? element : normalizeElementOrKeep<ShapeElement>({ ...element, ...grow });
+        const sizes = sameLayout ? [] : growthChoices(element).flatMap((choice) => overflowFitSize(choice) ?? []);
+        const grow = sizes.find((size) => !grownSizeMeetsNeighbor(raw.elements, element, size));
+        blocked = sizes.length > 0 && grow === undefined;
+        fitted = grow === undefined ? element : normalizeElementOrKeep<ShapeElement>({ ...element, ...grow });
       }
       if (fitted !== element) fitCache.set(element, fitted);
       else if (!blocked) unchangedById.set(element.id, element);

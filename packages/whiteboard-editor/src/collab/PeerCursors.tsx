@@ -115,13 +115,14 @@ export function PeerCursors() {
         ))}
       {outside.length > 0 ? (
         <div role="group" aria-label={uiText("Cursors outside your view")} className="wb-edge-marks" data-wb-chrome="">
-          {outside.map(({ peer, at }) => {
+          {outside.map(({ peer, at, dim }) => {
             const mark = edgePoint(at, width, height, insets.top, insets.bottom);
             return (
               <button
                 key={peer.id}
                 type="button"
                 className="wb-edge-mark"
+                data-dim={dim ? '' : undefined}
                 aria-label={uiFormat`Go to ${peer.name}`}
                 title={uiFormat`Go to ${peer.name}`}
                 style={{ transform: `translate(${mark.x}px, ${mark.y}px)`, ['--wb-peer' as string]: peer.color }}

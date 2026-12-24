@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { normalizeElement, tableCellGrid, tableFromGrid, type BoardElement } from '@openartifactsai/whiteboard-core';
 import { createFindController } from '../src/find/find-controller.ts';
-import { findOffsets, isReplaceShortcut } from '../src/find/find-text.ts';
+import { findOffsets, isReplaceShortcut, replaceNotice } from '../src/find/find-text.ts';
 import { elementWords } from '../src/find/page-words.ts';
 import { mergeReplacement, planReplacement } from '../src/find/replace.ts';
 
@@ -73,5 +73,21 @@ describe('replace words in a board', () => {
     assert.equal(find.replace('y', true)?.changed, 1);
     assert.equal(calls, 1);
     find.dispose();
+  });
+});
+
+describe('what is said after replacing', () => {
+  it('counts what replacing all changed and what it could not', () => {
+    assert.equal(replaceNotice({ changed: 3, skipped: 0 }, true), 'Replaced 3 matches.');
+    assert.equal(replaceNotice({ changed: 1, skipped: 0 }, true), 'Replaced 1 match.');
+    assert.equal(replaceNotice({ changed: 2, skipped: 1 }, true), 'Replaced 2 matches. 1 match can\u2019t be changed here.');
+    assert.equal(replaceNotice({ changed: 0, skipped: 4 }, true), '4 matches can\u2019t be changed here.');
+    assert.equal(replaceNotice({ changed: 0, skipped: 0 }, true), '');
+  });
+
+  it('speaks after a single one only when it stayed', () => {
+    assert.equal(replaceNotice({ changed: 1, skipped: 0 }, false), '');
+    assert.equal(replaceNotice({ changed: 0, skipped: 1 }, false), '1 match can\u2019t be changed here.');
+    assert.equal(replaceNotice({ changed: 0, skipped: 0 }, false), '');
   });
 });

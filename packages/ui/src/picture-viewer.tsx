@@ -6,6 +6,7 @@ import { Dialog as BaseDialog } from '@base-ui/react/dialog';
 import { Loader2, X } from 'lucide-react';
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { cn } from './cn.ts';
+import { usePopupBackRef } from './popup-back.ts';
 
 /** Props of {@link PictureViewer}. */
 export interface PictureViewerProps {
@@ -33,6 +34,7 @@ const ZOOM_LIMIT = 3;
 
 export function PictureViewer({ src, alt, shownWidth = 0, title = 'Image', loadingLabel = 'Loading', onClose, onError }: PictureViewerProps): ReactNode {
   const popup = useRef<HTMLDivElement | null>(null);
+  const popupRef = usePopupBackRef(popup);
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
   const [zoomAt, setZoomAt] = useState<{ x: number; y: number } | null>(null);
   const space = room();
@@ -50,7 +52,7 @@ export function PictureViewer({ src, alt, shownWidth = 0, title = 'Image', loadi
       <BaseDialog.Portal>
         <BaseDialog.Backdrop className="fixed inset-0 z-[900] bg-black opacity-95" />
         <BaseDialog.Popup
-          ref={popup}
+          ref={popupRef}
           initialFocus={popup}
           data-testid="picture-view"
           className="fixed inset-0 z-[901] m-auto h-fit max-h-dvh w-fit max-w-full overflow-auto outline-none"

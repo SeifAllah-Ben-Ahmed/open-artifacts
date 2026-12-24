@@ -17,6 +17,12 @@
  * two people editing different fields of one element both win; the same
  * field: the last write wins.
  *
+ * An edit made while the store was out of reach waits much longer, so what
+ * someone else stored meanwhile is joined with it instead, when the codec
+ * knows how ({@link LiveCodec.joinOffline}). A joined edit is written only
+ * over the document it was joined with; otherwise that document is read
+ * again and joined once more.
+ *
  * Order: events arrive in the store's order, but a listing or a write's
  * answer may arrive before or after events about older or newer changes.
  * When the store keeps an order ({@link SyncOrder}), each of them carries a
@@ -45,6 +51,7 @@
  * store.
  */
 
+import { documentSha256 } from './doc-hash.ts';
 import {
   applyJsonMergePatch,
   canonicalValuesEqual,
@@ -112,6 +119,10 @@ export const MAX_CONCURRENT_LIVE_WRITES = 25;
 export const MAX_WRITES_PER_BATCH = 100;
 /** Approximate bytes per write call, at most (one larger document still goes alone). */
 export const MAX_BATCH_BYTES = 1_048_576;
+/** Versions of an unsent edit kept to recognize it, at most. */
+export const MAX_OFFLINE_BASES = 8;
+/** After this many refusals in a row, a joined edit is written whatever the store holds. */
+export const MAX_OFFLINE_CONFLICTS = 3;
 /** Quiet time before the saved copy is updated after the store's documents change. */
 export const LIVE_CACHE_WRITE_DELAY_MS = 2000;
 
@@ -148,6 +159,15 @@ export interface LiveCodec<T, C = unknown> {
   refuse(path: string, value: unknown, totalBytes: number): string | undefined;
   /** Keeps unchanged parts of `previous` in `next` (identity); returns `previous` when equal. */
   share?(previous: T, next: T): T;
+  /**
+   * Joins an edit made while the store was out of reach with what someone
+   * else stored meanwhile (between people online, the later write wins).
+   * `mine` is the document with the edit; `bases` are the stored document it
+   * was made on, then versions of it sent without an answer. Returns the
+   * fields to write instead of the edit's, or `undefined` when the edit
+   * changes nothing that needs joining.
+   */
+  joinOffline?(path: string, theirs: DocumentValue, mine: DocumentValue, bases: readonly DocumentValue[]): DocumentValue | undefined;
 }
 
 /**
@@ -359,6 +379,14 @@ interface Entry {
   parked: Parked | undefined;
   /** Write this document alone (a batch containing it was rejected). */
   solo: boolean;
+  /** What the unsent edit was made on, then the versions sent without an answer (kept only for a codec that joins). */
+  bases: DocumentValue[];
+  /** The unsent edit was made, or failed to be stored, while the store was out of reach. */
+  offline: boolean;
+  /** Joined writes the store refused in a row, because the document had changed again. */
+  conflicts: number;
+  /** The document is being read again after such a refusal. */
+  reading: boolean;
   goneNoticed: boolean;
 }
 
@@ -527,6 +555,10 @@ export function createLiveStore<T, C = unknown>(options: LiveStoreOptions<T, C>)
         seq: 0,
         parked: undefined,
         solo: false,
+        bases: [],
+        offline: false,
+        conflicts: 0,
+        reading: false,
         goneNoticed: false,
       };
       entries.set(path, entry);
@@ -567,14 +599,90 @@ export function createLiveStore<T, C = unknown>(options: LiveStoreOptions<T, C>)
       entry.pending = undefined;
       entry.firstAt = 0;
       if (entry.parked?.refused === true) entry.parked = undefined;
+      if (entry.inflight === undefined) forgetBases(entry);
       return;
     }
     if (entry.pending === undefined) {
       entry.firstAt = now;
       entry.seq = ++seqCounter;
+      if (entry.inflight === undefined) startBases(entry);
     }
+    if (loadState === 'cached') entry.offline = true;
     entry.pending = change;
     entry.lastAt = now;
+  }
+
+  /* ------------------------------------------------- edits made out of reach */
+
+  function forgetBases(entry: Entry): void {
+    entry.bases = [];
+    entry.offline = false;
+    entry.conflicts = 0;
+  }
+
+  /** The unsent edit is made on the document as it stands. */
+  function startBases(entry: Entry): void {
+    forgetBases(entry);
+    const base = codec.joinOffline === undefined ? undefined : viewOf(entry, false);
+    if (base !== undefined) entry.bases = [base];
+  }
+
+  /** The fields to write so that an unsent edit joins `theirs`; `undefined` when there is nothing to join. */
+  function joinedFields(entry: Entry, theirs: DocumentValue | undefined): DocumentValue | undefined {
+    const change = entry.pending;
+    const base = entry.bases[0];
+    if (!entry.offline || theirs === undefined || base === undefined || change === undefined || change.kind === 'delete' || change.replace) return undefined;
+    const mine = applyChange(base, change, false);
+    return mine === undefined ? undefined : codec.joinOffline?.(entry.path, theirs, mine, entry.bases);
+  }
+
+  /** Joins the unsent edit of a document with what someone else stored in it; returns whether the edit changed. */
+  function joinStored(entry: Entry): boolean {
+    if (!entry.offline || entry.inflight !== undefined) return false;
+    const theirs = viewOf(entry, false);
+    if (theirs === undefined || entry.bases[0] === undefined || canonicalValuesEqual(theirs, entry.bases[0])) return false;
+    const fields = joinedFields(entry, theirs);
+    if (fields !== undefined) setPending(entry, changeBetween(theirs, applyJsonMergePatch(applyChange(theirs, entry.pending!, false), fields), false), entry.lastAt);
+    if (entry.pending !== undefined) entry.bases = [theirs];
+    return fields !== undefined;
+  }
+
+  /** Whether an unsent edit may only be stored over the document it was joined with. */
+  function storesOverRead(entry: Entry): boolean {
+    return entry.server !== undefined && entry.conflicts < MAX_OFFLINE_CONFLICTS && joinedFields(entry, entry.bases[0]) !== undefined;
+  }
+
+  /** Keeps what was sent without an answer: the store may hold it. */
+  function rememberSent(entry: Entry): void {
+    if (codec.joinOffline === undefined || entry.bases.length === 0) return;
+    entry.offline = true;
+    const sent = viewOf(entry, false);
+    if (sent === undefined || entry.bases.some((base) => canonicalValuesEqual(base, sent))) return;
+    entry.bases = [entry.bases[0]!, ...entry.bases.slice(1).slice(2 - MAX_OFFLINE_BASES), sent];
+  }
+
+  /** Reads a document again after the store refused a joined edit of it: it changed meanwhile. */
+  function readAgain(entry: Entry): void {
+    entry.conflicts += 1;
+    entry.reading = true;
+    entry.notBefore = 0;
+    const done = (take: () => void): void => {
+      entry.reading = false;
+      if (disposed) return;
+      materialize();
+      take();
+      pump();
+      resolveFlushWaiters();
+    };
+    transport.get(entry.path).then(
+      (stored) =>
+        done(() => {
+          entry.acked = [];
+          takeDocument(entry, stored);
+          refresh([entry.path], true);
+        }),
+      () => done(() => backOff(entry, timers.now(), false)),
+    );
   }
 
   function showNotice(message: string): void {
@@ -586,6 +694,7 @@ export function createLiveStore<T, C = unknown>(options: LiveStoreOptions<T, C>)
     entry.pending = undefined;
     entry.firstAt = 0;
     entry.parked = undefined;
+    forgetBases(entry);
     if (!entry.goneNoticed) {
       entry.goneNoticed = true;
       showNotice(messages.itemGone);
@@ -724,6 +833,7 @@ export function createLiveStore<T, C = unknown>(options: LiveStoreOptions<T, C>)
       const patch = dropShapeConflicts(pending.patch, viewOf(entry, false));
       if (patch !== pending.patch) setPending(entry, Object.keys(patch).length === 0 ? undefined : { kind: 'patch', patch, replace: false }, entry.lastAt);
     }
+    joinStored(entry);
   }
 
   /* ----------------------------------------------------------------- order */
@@ -964,6 +1074,7 @@ export function createLiveStore<T, C = unknown>(options: LiveStoreOptions<T, C>)
     listAll().then(
       (listings) => {
         if (attempt !== loadAttempt || disposed) return;
+        materialize();
         clearLoadTimers();
         listings.forEach((result, index) => takeListing(codec.collections[index]!, result));
         loadState = 'live';
@@ -1086,7 +1197,7 @@ export function createLiveStore<T, C = unknown>(options: LiveStoreOptions<T, C>)
   /* ---------------------------------------------------------------- writes */
 
   function sendable(entry: Entry): boolean {
-    return entry.pending !== undefined && entry.inflight === undefined && entry.parked === undefined && !guarded.has(entry.path);
+    return entry.pending !== undefined && entry.inflight === undefined && entry.parked === undefined && !entry.reading && !guarded.has(entry.path);
   }
 
   function dueAt(entry: Entry): number {
@@ -1152,12 +1263,13 @@ export function createLiveStore<T, C = unknown>(options: LiveStoreOptions<T, C>)
         while (ready.length > 0 && batch.length < MAX_WRITES_PER_BATCH) {
           const entry = ready[0]!;
           const size = bytes.get(entry.path) ?? 256;
-          if (entry.solo && batch.length > 0) break;
+          const alone = entry.solo || storesOverRead(entry);
+          if (alone && batch.length > 0) break;
           if (batch.length > 0 && batchBytes + size > MAX_BATCH_BYTES) break;
           ready.shift();
           batch.push(entry);
           batchBytes += size;
-          if (entry.solo) break;
+          if (alone) break;
         }
         send(batch);
       }
@@ -1200,6 +1312,7 @@ export function createLiveStore<T, C = unknown>(options: LiveStoreOptions<T, C>)
           inflight = { kind: 'patch', patch: data, replace: true };
         } else write = { op: 'update', path: entry.path, patch: change.patch };
       }
+      if (storesOverRead(entry)) write.ifMatch = documentSha256(entry.server);
       entry.inflight = inflight;
       entry.pending = undefined;
       entry.firstAt = 0;
@@ -1299,6 +1412,10 @@ export function createLiveStore<T, C = unknown>(options: LiveStoreOptions<T, C>)
         entry.acked.push({ change, at: now });
         if (entry.acked.length > MAX_UNCOALESCED_ACKNOWLEDGED_WRITES) entry.acked.shift();
       });
+      for (const entry of flight.entries) {
+        if (entry.pending === undefined) forgetBases(entry);
+        else startBases(entry);
+      }
       if (seq !== undefined) for (const entry of flight.entries) sweep(entry);
       refresh(
         flight.entries.map((entry) => entry.path),
@@ -1311,6 +1428,11 @@ export function createLiveStore<T, C = unknown>(options: LiveStoreOptions<T, C>)
   }
 
   function handleFailure(flight: Flight, code: SyncErrorCode, error: unknown, now: number): void {
+    if (code === 'conflict' && flight.entries.length === 1 && flight.writes[0]!.ifMatch !== undefined) {
+      restorePending(flight.entries[0]!, now);
+      readAgain(flight.entries[0]!);
+      return;
+    }
     const why = syncErrorMessage(error);
     lastError = { code, message: why, path: flight.entries.length === 1 ? flight.entries[0]!.path : undefined };
     if (isAccessError(code)) {
@@ -1342,17 +1464,26 @@ export function createLiveStore<T, C = unknown>(options: LiveStoreOptions<T, C>)
     }
     const busy = code === 'resource_exhausted';
     if (busy) backpressureSince ??= now;
+    const joined: string[] = [];
     for (const entry of flight.entries) {
+      if (code === 'unavailable') rememberSent(entry);
       restorePending(entry, now);
-      entry.failures += 1;
-      const failures = entry.failures;
-      const delay = busy
-        ? Math.min(BACKPRESSURE_RETRY_MAX_MS, BACKPRESSURE_RETRY_BASE_MS * 2 ** (failures - 1))
-        : failures === 1
-          ? INITIAL_WRITE_RETRY_JITTER_MS[0] + timers.random() * (INITIAL_WRITE_RETRY_JITTER_MS[1] - INITIAL_WRITE_RETRY_JITTER_MS[0])
-          : Math.min(WRITE_RETRY_MAX_MS, WRITE_RETRY_BASE_MS * 2 ** Math.max(0, failures - 2));
-      entry.notBefore = now + delay;
+      if (joinStored(entry)) joined.push(entry.path);
+      backOff(entry, now, busy);
     }
+    if (joined.length > 0) refresh(joined, true);
+  }
+
+  /** Waits longer after each failed try of a document. */
+  function backOff(entry: Entry, now: number, busy: boolean): void {
+    entry.failures += 1;
+    const failures = entry.failures;
+    const delay = busy
+      ? Math.min(BACKPRESSURE_RETRY_MAX_MS, BACKPRESSURE_RETRY_BASE_MS * 2 ** (failures - 1))
+      : failures === 1
+        ? INITIAL_WRITE_RETRY_JITTER_MS[0] + timers.random() * (INITIAL_WRITE_RETRY_JITTER_MS[1] - INITIAL_WRITE_RETRY_JITTER_MS[0])
+        : Math.min(WRITE_RETRY_MAX_MS, WRITE_RETRY_BASE_MS * 2 ** Math.max(0, failures - 2));
+    entry.notBefore = now + delay;
   }
 
   /* ----------------------------------------------------------------- flush */
@@ -1361,7 +1492,7 @@ export function createLiveStore<T, C = unknown>(options: LiveStoreOptions<T, C>)
     if (flights.size > 0 || directWrites > 0) return false;
     if (!writing()) return true;
     const now = timers.now();
-    for (const entry of entries.values()) if (sendable(entry) && entry.failures === 0 && entry.notBefore <= now) return false;
+    for (const entry of entries.values()) if (entry.reading || (sendable(entry) && entry.failures === 0 && entry.notBefore <= now)) return false;
     return !unmaterialized;
   }
 

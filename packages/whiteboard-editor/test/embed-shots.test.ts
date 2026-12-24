@@ -6,8 +6,9 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { runInNewContext } from 'node:vm';
 import type { BoardElement, HtmlElement } from '@openartifactsai/whiteboard-core';
-import { readEmbedPortMessage } from '../src/elements/embed.ts';
+import { EMBED_POSE_SCRIPT, readEmbedPortMessage } from '../src/elements/embed.ts';
 import { boardPictureNotes, embedPageBox, pictureNotesTitle, planEmbedShots } from '../src/lib/embed-shots.ts';
 
 const embed = (id: string, w = 402, h = 326, html = '<p>hi</p>'): HtmlElement => ({ type: 'html', id, x: 0, y: 0, w, h, html });
@@ -56,5 +57,63 @@ describe('embeds in the board picture', () => {
     assert.equal(readEmbedPortMessage({ kind: 'shot', shot: 1, width: 2, height: 3, pixels: new ArrayBuffer(4) }), undefined);
     assert.equal(readEmbedPortMessage({ kind: 'shot', shot: 1, width: 0, height: 3, pixels: null }), undefined);
     assert.equal(readEmbedPortMessage({ kind: 'shot', shot: 1, width: 2.5, height: 3, pixels: null }), undefined);
+  });
+});
+
+describe('the animations of an embed in its picture', () => {
+  type Play = { state: string; ends: number; fill?: string; pseudo?: string; style?: string | null };
+
+  /** A page with one animated element per entry, each committing `left:<index>px`. */
+  function pageWith(plays: Play[]) {
+    const calm = { disabled: false };
+    const seen: boolean[] = [];
+    const elements = plays.map((play) => {
+      const attributes: { style: string | null } = { style: play.style ?? null };
+      return {
+        attributes,
+        getAttribute: () => attributes.style,
+        setAttribute: (_name: string, value: string) => void (attributes.style = value),
+        removeAttribute: () => void (attributes.style = null),
+        style: { setProperty: (name: string, value: string, priority: string) => void (attributes.style = `${attributes.style ?? ''}${name}:${value}!${priority};`) },
+      };
+    });
+    const animations = plays.map((play, index) => ({
+      playState: play.state,
+      effect: { target: elements[index], pseudoElement: play.pseudo ?? null, getComputedTiming: () => ({ endTime: play.ends, fill: play.fill ?? 'none' }) },
+      finish() {
+        seen.push(calm.disabled);
+        this.playState = 'finished';
+      },
+      commitStyles: () => void (elements[index]!.attributes.style = `${elements[index]!.attributes.style ?? ''}left:${index}px;`),
+    }));
+    const document = { querySelector: () => calm, getAnimations: () => animations };
+    const run = <T>(code: string): T => runInNewContext(`${EMBED_POSE_SCRIPT};${code}`, { document });
+    return { calm, seen, styles: () => elements.map((element) => element.attributes.style), run };
+  }
+
+  it('finishes what has an end, with the calm style off', () => {
+    const page = pageWith([
+      { state: 'running', ends: 1000 },
+      { state: 'running', ends: Infinity },
+      { state: 'paused', ends: 1000 },
+    ]);
+    assert.equal(page.run('freely(finishAll)'), true);
+    assert.deepEqual(page.seen, [true]);
+    assert.equal(page.calm.disabled, false);
+    assert.equal(pageWith([{ state: 'running', ends: Infinity }]).run('freely(finishAll)'), false);
+  });
+
+  it('writes what repeats or is paused where it stands, and what keeps its last frame, then puts the styles back', () => {
+    const page = pageWith([
+      { state: 'running', ends: Infinity, style: 'top:1px;' },
+      { state: 'paused', ends: 1000 },
+      { state: 'finished', ends: 1000, fill: 'forwards' },
+      { state: 'finished', ends: 1000, fill: 'none' },
+      { state: 'running', ends: Infinity, pseudo: '::before' },
+    ]);
+    const undo = page.run<() => void>('pose()');
+    assert.deepEqual(page.styles(), ['top:1px;left:0px;animation-name:none!important;', 'left:1px;animation-name:none!important;', 'left:2px;', null, 'left:4px;']);
+    undo();
+    assert.deepEqual(page.styles(), ['top:1px;', null, null, null, null]);
   });
 });

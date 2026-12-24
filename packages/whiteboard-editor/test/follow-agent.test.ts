@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { followView } from '@openartifactsai/editor-kit';
 import type { ArrowElement, BoardElement, NoteElement } from '@openartifactsai/whiteboard-core';
-import { agentViewDescription, FOLLOW_AGENT_ANNOUNCEMENTS, FOLLOW_AGENT_LABELS, followBoxes, followScreen, fromFollowCamera, isArrowKey, toFollowCamera } from '../src/lib/follow-agent.ts';
+import { agentViewDescription, FOLLOW_AGENT_ANNOUNCEMENTS, FOLLOW_AGENT_LABELS, followBoxes, followScreen, fromFollowCamera, isArrowKey, joinedByArrows, toFollowCamera } from '../src/lib/follow-agent.ts';
 
 const note = (id: string, x: number, extra: Partial<NoteElement> = {}): NoteElement => ({ type: 'note', id, x, y: 0, w: 100, h: 100, color: 'yellow', text: '', tilt: 0, ...extra });
 /** An id in the form a page mints: eight base-36 digits of time, a dash, five more. */
@@ -25,6 +25,23 @@ describe('what can be followed', () => {
     const keys = [...boxes.keys()];
     assert.deepEqual(keys.map(isArrowKey), [false, true]);
     assert.ok(boxes.get(keys[1]!)!.w > 0);
+  });
+});
+
+describe('what is seen together with new arrows', () => {
+  const arrow = (id: string, from: ArrowElement['from'], to: ArrowElement['to']): ArrowElement => ({ type: 'arrow', id, from, to, head: 'end', dash: false, color: 'ink' });
+  const elements: BoardElement[] = [note('n1', 0), note('n2', 900), arrow('a1', 'n1', 'n2'), arrow('a2', 'n1', [400, 50]), arrow('a3', [0, 0], [400, 50])];
+  const byId = new Map(elements.map((element) => [element.id, element]));
+  const lefts = (...keys: string[]) => joinedByArrows(keys, byId).map((box) => box.x);
+
+  it('is what they join, each once', () => {
+    assert.deepEqual(lefts('~a1'), [0, 900]);
+    assert.deepEqual(lefts('~a1', '~a2'), [0, 900]);
+    assert.deepEqual(lefts('a2\r3'), [0], 'an arrow the agent changed');
+  });
+
+  it('is nothing for free ends and other items', () => {
+    assert.deepEqual(lefts('~a3', 'n1', '~gone'), []);
   });
 });
 

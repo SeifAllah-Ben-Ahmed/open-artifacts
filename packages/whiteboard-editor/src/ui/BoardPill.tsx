@@ -349,7 +349,7 @@ function PeerFace({ color, name }: { color: string; name: string }) {
 }
 
 /** Save status, only when there is something to say and the Shell does not draw it. */
-function SaveStatus() {
+export function SaveStatus() {
   const status = useBoard((state) => state.status);
   const pending = useBoard((state) => state.pending);
   const refusal = useBoard((state) => state.refusal);

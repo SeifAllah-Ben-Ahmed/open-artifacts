@@ -48,9 +48,20 @@ export function drawingSourceId(src: string): string {
   return `${hashText(src)}.${src.length.toString(36)}`;
 }
 
+/** What the cache keys of one source's paintings in a look and scheme start with, whatever their size. */
+export function lookPaintFamily(src: string, look: RasterLook, scheme: ColorScheme): string {
+  return `${drawingSourceId(src)}|${look}|${scheme}|`;
+}
+
+/** The first of `keys` in a family, if there is one. */
+export function findInLookFamily(keys: Iterable<string>, family: string): string | undefined {
+  for (const key of keys) if (key.startsWith(family)) return key;
+  return undefined;
+}
+
 /** The cache key of one painted look: the source, look, scheme and the painted pixel size. */
 export function lookPaintKey(src: string, look: RasterLook, scheme: ColorScheme, width: number, height: number): string {
-  return `${drawingSourceId(src)}|${look}|${scheme}|${String(width)}x${String(height)}`;
+  return `${lookPaintFamily(src, look, scheme)}${String(width)}x${String(height)}`;
 }
 
 /** The source part of a key made by {@link lookPaintKey}. */

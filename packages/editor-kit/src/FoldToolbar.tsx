@@ -55,7 +55,7 @@ const TEXT_FIELD = 'input, select, textarea, [contenteditable="true"], [contente
 /** A popup (menu, popover) opened from a control of the strip; a tooltip is not one. */
 const STRIP_POPUP = '[aria-expanded="true"]:not([data-fold-toggle])';
 /** A modal dialog anywhere on the page. */
-const MODAL = '[role="dialog"][aria-modal="true"], [role="alertdialog"]';
+const MODAL = '[data-modal-dialog], [role="dialog"][aria-modal="true"], [role="alertdialog"]';
 const NARROW_TOUCH = '(pointer: coarse) and (max-width: 599px)';
 /** Margins kept around a control scrolled into view: along the strip, and inside the card. */
 const ROW_SCROLL_MARGIN = 48;

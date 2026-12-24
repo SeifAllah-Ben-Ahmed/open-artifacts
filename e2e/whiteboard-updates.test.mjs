@@ -12,6 +12,7 @@ import { browserOff, fixtures, install, removeTmp, skipFor, tmpDir, typePath } f
 const shot = screenshots();
 const query = selector => `document.querySelector(${JSON.stringify(selector)})`;
 const action = name => `[...document.querySelectorAll('.wb-find-bar button')].find(el => el.textContent.trim() === ${JSON.stringify(name)})`;
+const toastAction = name => `[...document.querySelectorAll('[data-toast] button')].find(el => el.textContent.trim() === ${JSON.stringify(name)})`;
 const mac = process.platform === 'darwin';
 const primary = mac ? { meta: true } : { ctrl: true };
 
@@ -86,12 +87,12 @@ describe('whiteboard editing across pages and layers', { skip: skipFor('whiteboa
     await clickOn(p, query('.wb-find-bar [aria-label="Replace with"]'));
     await p.type('Lemon');
     await clickOn(p, action('Replace all'));
-    assert.ok(await p.waitFor(`${action('Undo')} && ${query('.wb-find-bar')}.innerText.includes('Replaced 2')`, 4000));
+    assert.ok(await p.waitFor(`${toastAction('Undo')} && ${query('[data-toast]')}.innerText.includes('Replaced 2')`, 4000));
     assert.ok(await until(() => item('remote').text === '[Lemon](https://example.com/fruit)' && item('choices').rows.two.b === '**Lemon** tart'));
     assert.equal(item('short').text, 'A plum');
     assert.equal(item('stable').text, 'Plum tree');
     await shot(p, 'whiteboard-replace.png');
-    await clickOn(p, action('Undo'));
+    await clickOn(p, toastAction('Undo'));
     assert.ok(await until(() => item('remote').text.startsWith('[Plum]') && item('choices').rows.two.b === '**Plum** tart'));
     await matches(3);
     await p.press('Escape');
@@ -498,7 +499,7 @@ parent.postMessage({ boardEmbed: 'port', want: true }, '*', [link.port2]);
     await shot(p, 'whiteboard-language.png');
     await clickOn(p, action('\u5168\u90e8\u66ff\u6362'));
     assert.ok(await until(() => item('idea').text === 'Redo {2} {1} Undo \u4fbf\u7b7e'));
-    await clickOn(p, action('\u64a4\u9500'));
+    await clickOn(p, toastAction('\u64a4\u9500'));
     assert.ok(await until(() => item('idea').text === before.text));
     await p.press('Escape');
     await p.cdp('Page.reload', {});

@@ -18,6 +18,7 @@ export type ItemHintKey =
   | 'label'
   | 'open'
   | 'openRead'
+  | 'goIn'
   | 'play'
   | 'playRead'
   | 'layers'
@@ -62,6 +63,8 @@ export interface ItemHintState {
   freeEnd: boolean;
   /** How an embed is showing, for embeds. */
   embed?: EmbedShown | undefined;
+  /** A link card showing its page, which the main key goes into. */
+  livePage?: boolean | undefined;
   /** The selection turns with the turn keys. */
   turns: boolean;
   /** The item is in a group the selection would step into. */
@@ -106,6 +109,7 @@ export function itemHintKey(kind: ItemHintKind, state: ItemHintState): ItemHintK
     if (known) return undefined;
     return state.readOnly || state.locked || (kind === 'arrow' && !state.freeEnd) ? 'read' : 'move';
   }
+  if (state.livePage) return 'goIn';
   if (state.embed !== undefined) return embedHint(state.embed, state.readOnly);
   if (state.readOnly) return known ? undefined : readHint(kind);
   if (state.locked) {
@@ -151,6 +155,7 @@ export function itemHintTexts(names: HintKeyNames = hintKeyNames()): Readonly<Re
     label: uiFormat`${enter} to edit, ${leave}`,
     open: uiFormat`${enter} to open, arrow keys to move, ${leave}`,
     openRead: uiFormat`${enter} to open, ${leave}`,
+    goIn: uiFormat`Press ${enter} to use it.`,
     play: uiFormat`${enter} to play or pause, arrow keys to move, ${leave}`,
     playRead: uiFormat`${enter} to play or pause, ${leave}`,
     layers: uiFormat`${enter} to select a layer, arrow keys to move, ${leave}`,
@@ -187,8 +192,9 @@ export function itemHintId(key: ItemHintKey): string {
 /** The DOM id of the hidden keys of typing in a note, shape or text. */
 export const TYPING_HINT_ID = 'wb-item-hint-typing';
 
-/** The keys of typing in a note, shape or text. */
-export function typingHintText(apple: boolean = isApplePlatform()): string {
+/** The keys of typing in a note, shape or text. `addsNext`: a key finishes it and adds the next one. */
+export function typingHintText(apple: boolean = isApplePlatform(), addsNext = true): string {
   const { enter } = hintKeyNames(apple);
+  if (!addsNext) return uiFormat`${enter} starts a new line and Tab indents. Press Escape to finish.`;
   return uiFormat`${enter} starts a new line and Tab indents. Press Escape to finish, or ${apple ? uiText('Command Return') : 'Ctrl+Enter'} to finish and add the next one.`;
 }

@@ -97,7 +97,7 @@ import { findChrome, snapshotPage, snapshotPreview, type SnapshotRequest } from 
 import { previewData } from './preview-data.ts';
 import { placeAt, previewPlaces } from './preview-pages.ts';
 import { previewSlide } from './preview-slides.ts';
-import { LanSharing, assertRoleMay, withShim, type ShareChange } from './sharing.ts';
+import { LanSharing, assertRoleMay, withShim, type ShareChange, type ShareViewFull } from './sharing.ts';
 import { indexedUploads, normalizeSystemIndex } from '@openartifactsai/design-system-core';
 import { sendArchive } from './archive.ts';
 import { ConnectorsHost } from './connectors.ts';
@@ -113,7 +113,7 @@ import { DOC_API, type DocCallRequest, type DocHistoryRequest, type DocReadReque
 import { DocHost, DocRequestError } from './docs/host.ts';
 import { assertRoomForGuest, uploadHeaders, uploadTypeOf } from './docs/uploads.ts';
 import { DOC_ACTIONS, type DocActionName, isDocAction, runDocAction } from './docs/actions.ts';
-import { dashboardPlaceOf, showActions, ShowArgsError, ShownPlace, showPlaceOf } from './show.ts';
+import { dashboardPlaceOf, showActions, ShowArgsError, ShownPlace, showPlaceOf, whiteboardPlaceOf } from './show.ts';
 import { exportDocFile, importDocFile, DocTransferError } from './docs/transfer.ts';
 import { formatOf } from './docs/import.ts';
 import { SAMPLE_ROUTES, handleSample, sampleApiOf } from './sample.ts';
@@ -255,7 +255,7 @@ export interface TypeAction {
  * types a server hosts; this is the list per type, for a caller that must know whose action is whose.
  */
 export function actionsOfType(type: TypeName): readonly TypeAction[] {
-  const own: readonly TypeAction[] = type === 'sheets' ? SHEET_ACTIONS : type === 'docs' ? DOC_ACTIONS : type === 'motion' ? MOTION_ACTIONS : showActions(type === 'design', type === 'data');
+  const own: readonly TypeAction[] = type === 'sheets' ? SHEET_ACTIONS : type === 'docs' ? DOC_ACTIONS : type === 'motion' ? MOTION_ACTIONS : showActions(type === 'design', type === 'data', type === 'whiteboard');
   return [...SERVER_ACTIONS, ...own];
 }
 
@@ -920,6 +920,26 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
     ...(options.lanAddresses ? { addresses: options.lanAddresses } : {}),
     ...(options.isLocal ? { isLocal: options.isLocal } : {}),
   });
+
+  const tellOutsiders = (artifact: OpenArtifacts): void => {
+    const outsiders = sharing.outsiders(artifact.id);
+    for (const client of artifact.clients.values()) if (client.viewer.role === 'owner') client.send('outsiders', outsiders);
+  };
+  const changeSharing = async (artifact: OpenArtifacts, change: ShareChange): Promise<ShareViewFull> => {
+    try {
+      return await sharing.change(artifact.id, change);
+    } finally {
+      tellOutsiders(artifact);
+    }
+  };
+  const noteGuestWrite = (artifact: OpenArtifacts, who: Viewer): void => {
+    if (hosting || who.role === 'owner') return;
+    try {
+      if (sharing.guestWrote(artifact.id)) tellOutsiders(artifact);
+    } catch (error) {
+      log(`sharing ${artifact.id}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
 
   const isAnonymousViewer = (who: Pick<Viewer, 'id' | 'kind'>): boolean => who.kind === 'anonymous' || who.id === 'anonymous';
   const peerList = (artifact: OpenArtifacts): Peer[] => [...artifact.peers.values()];
@@ -2051,6 +2071,7 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
           viewer: who,
           agent,
           uploadMaxBytes: uploadLimitOf(artifact.type, hosting !== null),
+          ...(who.role === 'owner' && !hosting && artifactInfoOf(daemon) ? { outsiders: sharing.outsiders(artifact.id) } : {}),
           stores: {
             ...(SYSTEM_RECORD_INDEX[artifact.type as TypeName] && (hosting ? !!hosting.systemSource : true) ? { systemCopy: true } : {}),
             ...(who.role === 'owner' && !hosting && artifactInfoOf(daemon) ? { artifactInfo: true } : {}),
@@ -2093,6 +2114,7 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
           return written;
         });
         if (Object.keys(hashes).length) {
+          noteGuestWrite(artifact, who);
           emit(artifact, 'files', { changes: hashes, author }, typeof body.client === 'string' ? body.client : undefined);
           void reportTouch(daemon, artifact.id, who.role === 'owner' ? 'owner' : who.name, Object.keys(hashes));
           // The index title may have changed.
@@ -2342,7 +2364,10 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
 
       default:
         if (artifact.history && (await artifact.history.handle(route, req, res, url, who))) return;
-        if (artifact.db && (await artifact.db.handle(route, req, res, url, who.role === 'owner' ? undefined : { name: who.name, client: author, id: who.id, role: who.role }))) return;
+        if (artifact.db && (await artifact.db.handle(route, req, res, url, who.role === 'owner' ? undefined : { name: who.name, client: author, id: who.id, role: who.role }))) {
+          if (route === API.dbWrite) noteGuestWrite(artifact, who);
+          return;
+        }
         throw new HttpError(404, 'not_found', `Unknown route ${route}.`);
     }
   };
@@ -2629,17 +2654,17 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
     return sendJson(res, answer.status, answer.body);
   };
 
-  /** Ask the open pages to bring a dashboard element or a place on the canvas into view. */
+  /** Ask the open pages to bring a dashboard element or a place on the canvas or board into view. */
   const runShow = async (body: Partial<ActionRequest>, res: ServerResponse): Promise<void> => {
     const { root, open, type } = await callTargetOf(body);
-    if ((type !== 'design' && type !== 'data') || !hosted.has(type))
+    if ((type !== 'design' && type !== 'data' && type !== 'whiteboard') || !hosted.has(type))
       throw new HttpError(404, 'unknown_action', `No action show for ${root}.`);
     if (!open) throw new HttpError(409, 'not_open', `${root} is not open here: open it first, then show.`);
     const args = body.args && typeof body.args === 'object' ? (body.args as Record<string, unknown>) : {};
     if (args.done === true) open.shown.set(null);
     else {
       try {
-        open.shown.set(type === 'data' ? dashboardPlaceOf(args) : showPlaceOf(args));
+        open.shown.set(type === 'data' ? dashboardPlaceOf(args) : type === 'whiteboard' ? whiteboardPlaceOf(args) : showPlaceOf(args));
       } catch (error) {
         if (error instanceof ShowArgsError) throw new HttpError(400, 'invalid_argument', `show: ${error.message}`);
         throw error;
@@ -2774,7 +2799,7 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
         if (typeof body.id !== 'string' || !byId.has(body.id)) throw new HttpError(404, 'not_found', 'This artifact is not open here: open it first.');
         if (get) return sendJson(res, 200, sharing.view(body.id));
         const { id, ...change } = body as ShareChange & { id: string };
-        return sendJson(res, 200, await sharing.change(id, change));
+        return sendJson(res, 200, await changeSharing(byId.get(id)!, change));
       }
       case 'archive': {
         // `GET|HEAD ?id=`: the whole folder as a zip, for the Shell's Export page (through the daemon).
@@ -2804,7 +2829,7 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
           artifacts: [...byId.values()].map((a) => ({ id: a.id, type: a.type, root: a.root, title: a.title, url: pageUrl(a), pages: a.clients.size })),
         });
       case 'actions':
-        if (req.method === 'GET') return sendJson(res, 200, { actions: [...SERVER_ACTIONS, ...showActions(hosted.has('design'), hosted.has('data')), ...(hosted.has('sheets') ? SHEET_ACTIONS : []), ...(hosted.has('docs') ? DOC_ACTIONS : []), ...(hosted.has('motion') ? MOTION_ACTIONS : [])] });
+        if (req.method === 'GET') return sendJson(res, 200, { actions: [...SERVER_ACTIONS, ...showActions(hosted.has('design'), hosted.has('data'), hosted.has('whiteboard')), ...(hosted.has('sheets') ? SHEET_ACTIONS : []), ...(hosted.has('docs') ? DOC_ACTIONS : []), ...(hosted.has('motion') ? MOTION_ACTIONS : [])] });
         throw new HttpError(404, 'unknown_action', 'Name the action: /__open-artifacts/actions/<name>.');
       default:
         // Internal `open-artifacts.*` actions are answered in runReserved.
@@ -3191,7 +3216,7 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
         throw new HttpError(403, 'not_granted', 'Sharing settings must be changed from the local frame.');
       }
       const change = await readJson<ShareChange>(req);
-      return sendJson(res, 200, await artifact.run(() => sharing.change(artifact.id, change)));
+      return sendJson(res, 200, await artifact.run(() => changeSharing(artifact, change)));
     }
     if (rel.startsWith('_api/')) return handleApi(artifact, rel, req, res, url, who);
 

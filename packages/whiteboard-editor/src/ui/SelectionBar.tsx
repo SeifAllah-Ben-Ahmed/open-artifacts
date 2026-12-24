@@ -106,7 +106,7 @@ import { copyElementLink, openLink } from '../services/link-card.ts';
 import { COPY_LINK_LABELS } from '../lib/link-place.ts';
 import { PICTURE_LINK_KEY_EVENT } from '../services/keyboard.ts';
 import { isRichTextItem, markAcrossState, markSomewhere, type RichTextItem, type TextMark } from '../elements/mark-across.ts';
-import { tableCellItems, toggleSelectedItemsMark, toggleTableMark } from '../services/text-marks.ts';
+import { clearSelectedItemsMarks, tableCellItems, toggleSelectedItemsMark, toggleTableMark } from '../services/text-marks.ts';
 import { boardToScreen } from '../lib/camera.ts';
 import { tableHeadColors, textInkColor } from '../export/look.ts';
 import { useElementView } from '../elements/view-state.ts';
@@ -153,6 +153,7 @@ import { ArrowRouteIcon } from './ArrowRouteIcon.tsx';
 import { ColorPopover, TextColorChip, hexOf, useInkSwatches } from './ColorPopover.tsx';
 import { currentInkSwatch, highlighterSwatches, inkCode, namedInkSwatches } from '../lib/color-rows.ts';
 import { CustomSizeRow, useInlineCustomSize } from './CustomTextSize.tsx';
+import { FONT_SIZE_LABEL, FONT_SIZE_PANEL_HEIGHT, SIZE_NUMBER_ATTRIBUTE, TextSizePanel, useFontSizePanel } from './FontSizePanel.tsx';
 import { ALIGN_ACTION_LABELS, ALT_TEXT_MESSAGES, LINK_EDIT_MESSAGES, DISTRIBUTE_ACTION_LABELS, LOCKED_MESSAGE, TEXT_ALIGN_LABELS, announce, colorUpdatedMessage, refuse } from '../services/announce.ts';
 import { pickTableHeatColor, setTableCellFill, setTableColumnAligns, setTableLineHeat, tintPickedTableLines, toggleTableLineHeat } from '../services/table-edits.ts';
 import { useBoard } from '../state/board.ts';
@@ -162,7 +163,7 @@ import { useMeasures } from '../state/measures.ts';
 import { useSelection } from '../state/selection.ts';
 import { useTableLines, type PickedTableLines } from '../state/table-lines.ts';
 import { TABLE_WIDE_ATTRIBUTE, pickedLinesTint, tableBarRoom } from '../lib/table-lines.ts';
-import { cropAvailable, cropPreview, MISSING_CROP_IMAGE } from '../selection/crop-guard.ts';
+import { cropAvailable, cropPreview, MISSING_CROP_IMAGE, watchCropPreview } from '../selection/crop-guard.ts';
 import { openCropFields } from '../services/size-fields.ts';
 import { useTableHeat } from '../state/table-heat.ts';
 import { useColorScheme } from '../state/theme.ts';
@@ -179,6 +180,7 @@ import { FormatBar, LINK_FIELD_MESSAGES } from './FormatBar.tsx';
 import { hintKeyNames } from '../lib/item-hints.ts';
 import { textSizeName, textStyleChip, textStyleChipText, type TextStyleChip } from '../lib/text-style-chip.ts';
 import { useAnyCoarsePointer, useCoarsePointer } from './hooks.ts';
+import { useSelectionMenuShift } from './selection-menu.ts';
 import { LineWeightIcon, ShapeKindIcon } from './icons.tsx';
 import { LineMarksControl } from './LineMarks.tsx';
 import { linkAction, selectionLinks } from './selection-links.ts';
@@ -640,7 +642,17 @@ function severalMarkButtons(selected: readonly BoardElement[], side: ChromeSide,
   const lines =
     under === undefined
       ? []
-      : [<LineMarksControl key="several-lines" side={side} keys="both" name="several-lines" underline={line('underline', under)} strike={line('strike', markAcrossState(items, 'strike') === true)} />];
+      : [
+          <LineMarksControl
+            key="several-lines"
+            side={side}
+            keys="both"
+            name="several-lines"
+            underline={line('underline', under)}
+            strike={line('strike', markAcrossState(items, 'strike') === true)}
+            clear={{ onClick: clearSelectedItemsMarks }}
+          />,
+        ];
   const marks = (['bold', 'italic'] as const satisfies readonly TextMark[]).flatMap((mark) => {
     const state = markAcrossState(items, mark);
     if (state === undefined) return [];
@@ -866,7 +878,14 @@ const TextSizeButton = forwardRef<HTMLButtonElement, ChromeButtonProps & { tipSi
       <ChromeButton ref={ref} size="xl" className="gap-1 ps-2 pe-1.5" {...rest}>
         <span className="flex items-baseline gap-1.5">
           <span className="max-w-24 truncate">{chip.name}</span>
-          {chip.size === undefined ? null : <span className="tabular-nums opacity-65 max-[336px]:hidden">{chip.size}</span>}
+          {chip.size === undefined ? null : (
+            <span
+              {...{ [SIZE_NUMBER_ATTRIBUTE]: '' }}
+              className="relative isolate cursor-text tabular-nums opacity-65 before:absolute before:-inset-x-1 before:-inset-y-0.5 before:-z-10 before:rounded-[6px] hover:text-chrome-accent hover:opacity-100 hover:before:bg-chrome-accent/10 pointer-coarse:before:-inset-y-2 max-[336px]:hidden"
+            >
+              {chip.size}
+            </span>
+          )}
         </span>
         <SelectionCaret />
       </ChromeButton>
@@ -877,26 +896,35 @@ const TextSizeButton = forwardRef<HTMLButtonElement, ChromeButtonProps & { tipSi
 /**
  * The text size panel: its button shows the style (`Large 28`, `Sans 31`
  * for a pixel size); each named size is set in its own size with its
- * pixels beside it, and Custom takes a pixel size.
+ * pixels beside it, and Custom takes a pixel size. A press on the pixels in
+ * the button opens the font size panel in its place.
  */
 function TextSizeMenu({ current, px, chip, side }: SideProps & { current: BoardTextSize | undefined; px: number | undefined; chip: TextStyleChip }) {
   const [open, setOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
   const inline = useInlineCustomSize();
+  const coarse = useCoarsePointer();
+  const fontSize = useFontSizePanel();
   const commit = (size: BoardTextSize | undefined) => {
     if (size !== undefined && size !== current) setTextSize(size);
   };
   return (
     <ChromePopover
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={(next, details) => {
+        if (next) fontSize.opening(details.event);
+        else fontSize.closing(details.event);
+        setOpen(next);
+      }}
       side={side}
-      align="center"
-      label={uiText("Text size")}
-      className="min-w-40 p-1.5"
-      planHeight={TEXT_SIZE_PANEL_HEIGHT}
+      align={fontSize.shown ? 'start' : 'center'}
+      label={fontSize.shown ? FONT_SIZE_LABEL : uiText("Text size")}
+      className={fontSize.shown ? 'w-32 min-w-32! p-1.5 pointer-coarse:w-40' : 'min-w-40 p-1.5'}
+      planHeight={fontSize.shown ? FONT_SIZE_PANEL_HEIGHT : TEXT_SIZE_PANEL_HEIGHT}
       initialFocus={(openedBy) =>
-        openedBy !== 'keyboard' && openedBy !== ''
+        fontSize.shown
+          ? !coarse && (fontSize.body.current?.querySelector('input') ?? null)
+          : openedBy !== 'keyboard' && openedBy !== ''
           ? false
           : panelRef.current?.querySelector<HTMLElement>(`${SIZE_ITEM}[aria-pressed="true"]`) ??
         panelRef.current?.querySelector<HTMLElement>(typeof current === 'number' ? 'input, [data-custom-size]' : SIZE_ITEM) ??
@@ -911,13 +939,24 @@ function TextSizeMenu({ current, px, chip, side }: SideProps & { current: BoardT
           onKeyDown={(event) => {
             if (!open && isPlainArrowUpOrDown(event)) {
               event.preventDefault();
+              fontSize.opening();
               setOpen(true);
             }
           }}
         />
       }
     >
-      <div ref={panelRef}>
+      <TextSizePanel
+        state={fontSize}
+        stylePanel={panelRef}
+        px={px}
+        {...TEXT_SIZE_PIXEL_RANGE}
+        onSize={(size) => commit(normalizeBoardTextSize(size))}
+        onClose={(event) => {
+          fontSize.closing(event);
+          setOpen(false);
+        }}
+      >
         <div role="group" aria-label={uiText("Text size")} onKeyDown={moveBetweenSizes}>
           {TEXT_SIZES.map((size) => {
             const { px: sizePx, weight } = TEXT_SIZE_STYLES[size];
@@ -982,7 +1021,7 @@ function TextSizeMenu({ current, px, chip, side }: SideProps & { current: BoardT
             </label>
           </>
         ) : null}
-      </div>
+      </TextSizePanel>
     </ChromePopover>
   );
 }
@@ -1566,14 +1605,20 @@ function pickOneFile(accept: string, chosen: (file: File) => void): void {
 function CropButton({ image, side, locked, layered }: SideProps & { image: ImageElement; locked: boolean; layered: boolean }) {
   const [ready, setReady] = useState(() => cropAvailable(image.id));
   useLayoutEffect(() => {
-    const preview = cropPreview(image.id);
+    let listening = new AbortController();
     const check = () => setReady(cropAvailable(image.id));
-    check();
-    preview?.addEventListener('load', check);
-    preview?.addEventListener('error', check);
+    const follow = () => {
+      listening.abort();
+      listening = new AbortController();
+      const preview = cropPreview(image.id);
+      for (const type of ['load', 'error']) preview?.addEventListener(type, check, { signal: listening.signal });
+      check();
+    };
+    follow();
+    const stop = watchCropPreview(image.id, follow);
     return () => {
-      preview?.removeEventListener('load', check);
-      preview?.removeEventListener('error', check);
+      stop();
+      listening.abort();
     };
   }, [image.id, image.src, image.video]);
   const why = locked ? LOCKED_MESSAGE : !ready ? MISSING_CROP_IMAGE : undefined;
@@ -1844,6 +1889,7 @@ export function SelectionBar(): ReactNode {
     observer.observe(bar);
     return () => observer.disconnect();
   }, [shown]);
+  const menuShift = useSelectionMenuShift(barRef, shown && typing && coarse);
 
   if (!shown || model === undefined || bounds === undefined) return null;
 
@@ -1861,11 +1907,12 @@ export function SelectionBar(): ReactNode {
   const surface = surfaceRef.current?.getBoundingClientRect();
   const style: CSSProperties = {
     left: (surface?.left ?? 0) + placement.x,
-    top: (surface?.top ?? 0) + placement.y,
+    top: (surface?.top ?? 0) + placement.y + menuShift,
     transform: 'translateX(-50%)',
     ...(size.width === 0 ? { visibility: 'hidden' } : {}),
   };
-  const side: ChromeSide = placement.below ? 'bottom' : 'top';
+  const below = menuShift === 0 ? placement.below : menuShift > 0;
+  const side: ChromeSide = below ? 'bottom' : 'top';
   const cell = typing && editing?.kind === 'cell';
   /** Leaves the text being typed (it is kept) before a command that works on the item. */
   const leaveTyping = (): void => {
@@ -2078,7 +2125,7 @@ export function SelectionBar(): ReactNode {
         style={style}
         fold
         foldKey={ids.join()}
-        placed={placement.below ? 'below' : 'above'}
+        placed={below ? 'below' : 'above'}
         limit={viewWidth - 16}
       >
         {content}

@@ -5,7 +5,7 @@
  * clipboard, drops, the text editor's host). Returns a function that stops everything.
  */
 
-import { lastSeen } from '@openartifactsai/editor-kit';
+import { guardFileDrops, lastSeen } from '@openartifactsai/editor-kit';
 import { connectShell, type ShellConnection } from '@openartifactsai/runtime';
 import { surfaceRef } from '../canvas/BoardSurface.tsx';
 import { startCollab } from '../collab/index.ts';
@@ -24,6 +24,7 @@ import { startPeople } from './drawing-people.ts';
 import { startDrawingLooks } from './drawing-looks.ts';
 import { startWetStrokes } from './wet-strokes.ts';
 import { startAutoFit } from './auto-fit.ts';
+import { startInlineView } from './inline-view.ts';
 import { openedAtElement, openedAtGroup, openedAtPage, startElementDeepLinks } from './deep-links.ts';
 import { installClipboard } from './clipboard.ts';
 import { startCropMemory } from './crop.ts';
@@ -42,11 +43,12 @@ import { startAgentPageTurns } from './agent-page.ts';
 import { startAgentTurn } from './agent-turn.ts';
 import { startChangedPages } from './changed-pages.ts';
 import { startFollowAgent } from './follow-agent.ts';
+import { startShowing } from './show.ts';
 import { installPenClicks } from './pen-clicks.ts';
 import { keepPensForTab } from './pen-session.ts';
 import { installRegions } from './regions.ts';
 import { installShortcutSheet } from './shortcut-sheet.ts';
-import { startSession } from './session.ts';
+import { boardIsEmbedded, startSession } from './session.ts';
 import { setShellReport, startShell } from './shell.ts';
 import { boardScope } from './storage-scope.ts';
 import { startSync } from './sync.ts';
@@ -91,7 +93,8 @@ export async function startBoard(): Promise<() => void> {
   stops.push(startTextMetrics());
   try {
     await startSession(shell);
-    startServices(stops);
+    if (boardIsEmbedded()) startInlineServices(stops);
+    else startServices(stops);
   } catch (error) {
     // The page shows why it could not open.
     shell?.report({ ready: true });
@@ -153,12 +156,34 @@ function startBoardView(): () => void {
   return () => stop();
 }
 
+/** Tells the Shell when the board is shown. */
+function reportReady(): () => void {
+  setShellReport({ ready: useBoard.getState().revealed });
+  return useBoard.subscribe((state, previous) => {
+    if (state.revealed !== previous.revealed) setShellReport({ ready: state.revealed });
+  });
+}
+
+/** Starts what the small view of a board on another page needs: live content, how it is drawn, and typing in place. */
+function startInlineServices(stops: Array<() => void>): void {
+  stops.push(reportReady());
+  stops.push(startShell());
+  stops.push(watchAgent());
+  stops.push(learnWhetherAlone());
+  stops.push(startSync({ announce }));
+  stops.push(startDrawingLooks());
+  stops.push(startPeople());
+  stops.push(startWetStrokes());
+  stops.push(trackHeldPointers(window));
+  stops.push(guardFileDrops(window));
+  stops.push(installTextEditHost({ inPlace: true }));
+  stops.push(startTextPush());
+  stops.push(startInlineView());
+}
+
 /** Starts the board's services once the session is up, adding how to stop each to `stops`. */
 function startServices(stops: Array<() => void>): void {
-  setShellReport({ ready: useBoard.getState().revealed });
-  stops.push(useBoard.subscribe((state, previous) => {
-    if (state.revealed !== previous.revealed) setShellReport({ ready: state.revealed });
-  }));
+  stops.push(reportReady());
   stops.push(startShell());
   stops.push(watchAgent());
   stops.push(learnWhetherAlone());
@@ -201,6 +226,7 @@ function startServices(stops: Array<() => void>): void {
   stops.push(onceRevealed(startAgentTurn));
   stops.push(onceRevealed(startChangedPages));
   stops.push(onceRevealed(startFollowAgent));
+  stops.push(onceRevealed(startShowing));
   stops.push(onceRevealed(startAgentPageTurns));
   const surface = surfaceRef.current;
   if (surface) {

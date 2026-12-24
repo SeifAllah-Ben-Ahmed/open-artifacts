@@ -12,6 +12,7 @@
 
 import { create } from 'zustand';
 import { resolveWordPick, wordPickOf, type BoardElement, type PickedWords, type WordPick } from '@openartifactsai/whiteboard-core';
+import { modalOpen } from '../services/overlays.ts';
 import { useBoard } from '../state/board.ts';
 import { useSelection } from '../state/selection.ts';
 import { useTool } from '../state/tool.ts';
@@ -78,7 +79,7 @@ export function startWordPick(): () => void {
     const inText = event.target instanceof Element && event.target.closest(EDITOR_SELECTOR) !== null;
     if (inText) {
       if (event.isComposing || event.keyCode === 229) return;
-      const blocked = event.key === 'Escape' && document.querySelector('[role="menu"], [aria-modal="true"]') !== null;
+      const blocked = event.key === 'Escape' && (modalOpen() || document.querySelector('[role="menu"]') !== null);
       if ((event.key === 'Enter' || event.key === 'Tab' || event.key === 'Escape') && !blocked) clearWordPick();
       return;
     }

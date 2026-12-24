@@ -36,6 +36,21 @@ export function followBoxes(elements: readonly BoardElement[], byId: ElementsByI
   return boxes;
 }
 
+/** The boxes of the elements that the arrows among `keys` join. */
+export function joinedByArrows(keys: readonly string[], byId: ElementsById, measures?: ElementMeasures): FollowRect[] {
+  const ends = new Set<string>();
+  for (const key of keys) {
+    const [id = ''] = (isArrowKey(key) ? key.slice(ARROW_KEY_PREFIX.length) : key).split('\r');
+    const arrow = byId.get(id);
+    if (arrow?.type !== 'arrow') continue;
+    for (const end of [arrow.from, arrow.to]) if (typeof end === 'string') ends.add(end);
+  }
+  return [...ends].flatMap((id) => {
+    const element = byId.get(id);
+    return (element && elementBounds(element, measures)) ?? [];
+  });
+}
+
 /** Chrome over the top and bottom of the viewport, px. */
 export interface FollowInsets {
   top: number;

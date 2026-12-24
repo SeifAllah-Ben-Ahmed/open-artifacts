@@ -77,6 +77,8 @@ export interface Shell {
   frameBox: { left: number; top: number; width: number; height: number };
   /** The page frame loads a document (its `load` event). */
   loadFrame(): void;
+  /** The keyboard is in the page frame, or out of it. */
+  focusFrame(focused: boolean): void;
   /** The shell's window resizes. */
   resize(): void;
   /** The ResizeObservers the shell made: what each watches, and its callback. */
@@ -271,6 +273,7 @@ export async function innerShell(routes: Record<string, Route>, opts: InnerShell
     outer: (data) => emit(data, outerWin, outerOrigin),
     frameBox,
     loadFrame: () => frame.fire('load'),
+    focusFrame: (focused) => Object.assign(document, { activeElement: focused ? frame : null, hasFocus: () => focused }),
     resize: () => listeners.get('resize')?.forEach((fn) => fn({ type: 'resize' })),
     observers,
     link: () => {

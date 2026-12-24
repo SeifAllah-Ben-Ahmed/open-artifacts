@@ -6,7 +6,7 @@
  * screen size at any zoom (`--wb-ts` is 1 / zoom).
  */
 
-import { useRef, type CSSProperties, type PointerEvent } from 'react';
+import { useEffect, useRef, type CSSProperties, type PointerEvent } from 'react';
 import { Plus } from 'lucide-react';
 import { IconButton } from '@openartifactsai/ui';
 import { columnWidth, exceedsTableCellLimit, isElementLocked, tableColumnIds, tableRowIds, type ElementId, type TableElement } from '@openartifactsai/whiteboard-core';
@@ -60,11 +60,17 @@ export function TableControls({ element, scale }: { element: TableElement; scale
     edges.push(right);
   }
 
-  const endDrag = (event: PointerEvent<HTMLDivElement>): void => {
+  const settleDrag = (): void => {
     const current = drag.current;
     drag.current = undefined;
-    delete event.currentTarget.dataset.held;
     if (current !== undefined) tableEditor()?.colWidth(id, current.col, current.w, current.from);
+  };
+  // The controls can go while an edge is held (the selection changes, say): the width reached stays, as a step to undo.
+  useEffect(() => settleDrag, []);
+
+  const endDrag = (event: PointerEvent<HTMLDivElement>): void => {
+    delete event.currentTarget.dataset.held;
+    settleDrag();
   };
 
   const edgeHandlers = (col: string) => ({

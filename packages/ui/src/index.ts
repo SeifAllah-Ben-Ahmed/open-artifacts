@@ -12,6 +12,8 @@ export * from './menu.tsx';
 export * from './tab-strip.tsx';
 export * from './tab-strip-layout.ts';
 export * from './overlays.tsx';
+export { watchPopupBack } from './android-back.ts';
+export * from './popup-back.ts';
 export * from './picture-viewer.tsx';
 export * from './fields.tsx';
 export * from './text-area-view.tsx';

@@ -33,6 +33,12 @@ export function textSizeChoices(typed: string, kept: readonly (number | undefine
   return Array.from({ length: max - min + 1 }, (_, index) => min + index).filter((size) => String(size).startsWith(digits));
 }
 
+/** The row a key moves to from row `at` of a list of `count` sizes, round its ends; undefined for any other key. */
+export function sizeRowForKey(key: string, at: number, count: number): number | undefined {
+  const rows: Record<string, number> = { ArrowDown: (at + 1) % count, ArrowUp: (at + count - 1) % count, Home: 0, End: count - 1 };
+  return at < 0 || at >= count ? undefined : rows[key];
+}
+
 /** What the list says when nothing it offers fits what was typed. */
 export function wholeSizeMessage(min: number, max: number): string {
   return uiFormat`Enter a whole number from ${min.toLocaleString('en-US')} to ${max.toLocaleString('en-US')}.`;

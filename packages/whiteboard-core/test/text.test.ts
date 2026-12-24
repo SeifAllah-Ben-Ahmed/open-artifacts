@@ -107,6 +107,9 @@ describe('note markdown', () => {
     ]);
     assert.deepEqual(parseNoteBlocks('- a', { lists: false }), [{ kind: 'p', text: '- a' }]);
     assert.equal(escapeListMarker('- a'), '\\- a');
+    assert.equal(escapeListMarker('  * a'), '  \\* a');
+    assert.equal(escapeListMarker('*a*'), '*a*');
+    assert.equal(escapeListMarker('\\* a'), '\\* a');
     assert.equal(escapeListMarker('12. a'), '12\\. a');
   });
 

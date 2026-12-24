@@ -75,6 +75,8 @@ export interface SharingState {
   port?: number;
   links: Record<ShareRole, ShareLink>;
   guests: Guest[];
+  /** A guest changed the artifact at some time: it holds content from outside, whoever can open it now. */
+  guestsWrote?: true;
 }
 
 /** {@link ShareView} with what the CLI and a richer panel show besides. */
@@ -148,6 +150,7 @@ export class SharingFile {
         if (isRecord(link) && typeof link.token === 'string' && link.token.length >= 16) state.links[role] = { token: link.token, on: link.on !== false };
       }
     }
+    if (raw.guestsWrote === true) state.guestsWrote = true;
     if (Array.isArray(raw.guests)) {
       for (const g of raw.guests) {
         if (!isRecord(g) || typeof g.id !== 'string' || typeof g.secret !== 'string' || g.secret.length < 16 || !isGuestRole(g.role) || typeof g.link !== 'string') continue;
@@ -226,6 +229,14 @@ export class SharingFile {
       this.state = prior;
       throw error;
     }
+  }
+
+  /** Records that a guest changed the artifact, for good. False when that was known. */
+  guestWrote(): boolean {
+    if (this.state.guestsWrote) return false;
+    this.state.guestsWrote = true;
+    this.save();
+    return true;
   }
 
   setLink(role: ShareRole, on: boolean): void {
@@ -407,6 +418,19 @@ export class LanSharing {
     const entry = this.entries.get(id);
     if (!entry) return [];
     return entry.file.state.guests.filter((g) => entry.file.valid(g)).map((g) => ({ id: `guest-${g.id}`, name: g.name }));
+  }
+
+  /** Whether anyone but the owner can open the artifact now, or a guest changed it before. */
+  outsiders(id: string): boolean {
+    const entry = this.entries.get(id);
+    if (!entry) return false;
+    const { links, guestsWrote } = entry.file.state;
+    return guestsWrote === true || (entry.on && GUEST_ROLES.some((role) => links[role].on));
+  }
+
+  /** A guest changed the artifact. True the first time. */
+  guestWrote(id: string): boolean {
+    return this.entries.get(id)?.file.guestWrote() ?? false;
   }
 
   /** Whether a viewer let in earlier still has access (owners always do). */

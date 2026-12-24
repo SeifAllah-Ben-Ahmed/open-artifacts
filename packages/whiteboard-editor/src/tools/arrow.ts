@@ -28,14 +28,17 @@ import { keptBow, newArrowLabel, trailBow, trailPosition } from '../lib/arrow-bo
 import type { Point } from '../lib/camera.ts';
 import { addedMessage, announce } from '../services/announce.ts';
 import { editContent } from '../services/actions.ts';
+import { onRemoteChange } from '../state/board.ts';
+import { useMeasures } from '../state/measures.ts';
 import { useSelection } from '../state/selection.ts';
 import { newArrowWeight, useTool } from '../state/tool.ts';
+import { dragSteps } from '../selection/drag-steps.ts';
 import { offerNextItem } from '../selection/next-offer.ts';
 import { useInteraction } from '../selection/store.ts';
 import type { Gesture, PointerSample } from './gesture.ts';
-import { arrowEndAt, arrowEndPoint, hitContext, snapEndToFortyFiveDegrees } from './hit.ts';
+import { arrowEndAt, arrowEndPoint, hitContext, snapEndToFortyFiveDegrees, type HitContext } from './hit.ts';
 import { ensureRoom } from './place.ts';
-import { forgetTap, hasModifier } from './select.ts';
+import { forgetTap } from './select.ts';
 import { SNAP_DISTANCE_PX } from './snap.ts';
 import { scrollAtEdges } from './edge-scroll.ts';
 import { DRAG_THRESHOLD_PX } from './gesture.ts';
@@ -56,11 +59,27 @@ function movedPastDrawSlop(start: Point, point: Point, zoom: number): boolean {
   return distance * zoom >= DRAG_THRESHOLD_PX && distance >= 8;
 }
 
-/** Draws an arrow from `from`, the end where the press started. */
-export function arrowDrawGesture(sample: PointerSample, from: ArrowEndChoice, options: ArrowDrawOptions): Gesture {
+/**
+ * Where a dragged arrow end goes for a pointer at `point`: level with or
+ * plumb to the arrow's `other` end when it nearly is. A point on an item
+ * stays, and lining up never moves an end onto one.
+ */
+export function linedUpArrowPoint(context: HitContext, point: Point, pointerType: string, other: ArrowEndChoice): Point {
+  const onItem = (at: Point): boolean => typeof arrowEndAt(context, at, pointerType, other.end).end === 'string';
+  const anchor = arrowEndPoint(context, other);
+  if (anchor === undefined || onItem(point)) return point;
+  const side = typeof other.end === 'string' ? other.side : undefined;
+  const linedUp = alignArrowEndPoint(anchor, side, point.x, point.y, SNAP_DISTANCE_PX / context.zoom);
+  return onItem(linedUp) ? point : linedUp;
+}
+
+/** Draws an arrow from `pressed`, the end where the press started. */
+export function arrowDrawGesture(sample: PointerSample, pressed: ArrowEndChoice, options: ArrowDrawOptions): Gesture {
   const start = sample.board;
   const interaction = useInteraction.getState();
-  const origin = (): Point => arrowEndPoint(hitContext(), from) ?? start;
+  /** The end the arrow starts on now: the press point once the item pressed is gone. */
+  const startEnd = ({ byId }: HitContext): ArrowEndChoice => (typeof pressed.end === 'string' && !byId.has(pressed.end) ? { end: [start.x, start.y] } : pressed);
+  const originOf = (context: HitContext): Point => arrowEndPoint(context, startEnd(context)) ?? start;
   const route = useTool.getState().arrowRoute;
   let bow = arrowRouteBow(route);
   const trail = bow !== undefined && bow !== 0 ? [start.x, start.y] : undefined;
@@ -69,47 +88,52 @@ export function arrowDrawGesture(sample: PointerSample, from: ArrowEndChoice, op
     return { ...(bow !== undefined ? { bow: keptBow(bow) } : {}), ...(bowAt !== undefined ? { bowAt } : {}), ...newArrowWeight() };
   };
   interaction.setTransform('arrow');
-  interaction.setArrowDraft({ from: origin(), to: start, color: options.color, ...look() });
+  interaction.setArrowDraft({ from: originOf(hitContext()), to: start, color: options.color, ...look() });
   let drop: ArrowEndChoice | undefined;
   let moved = false;
 
-  /** The pointer, constrained (Shift) or aligned with the start (unless ⌘). */
-  const endPoint = (next: PointerSample): Point => {
+  const steps = dragSteps(({ at, keys, pointerType }) => {
     const context = hitContext();
-    const point = next.board;
-    if (next.event.shiftKey) {
-      const snapped = snapEndToFortyFiveDegrees(origin(), point);
-      const end = arrowEndAt(context, snapped, next.event.pointerType, from.end).end;
-      return typeof from.end === 'string' && end === from.end ? point : snapped;
-    }
-    const isFree = (at: Point): boolean => typeof arrowEndAt(context, at, next.event.pointerType, from.end).end !== 'string';
-    if (hasModifier(next.event) || !isFree(point)) return point;
-    const aligned = alignArrowEndPoint(origin(), typeof from.end === 'string' ? from.side : undefined, point.x, point.y, SNAP_DISTANCE_PX / context.zoom);
-    return isFree(aligned) ? aligned : point;
+    const from = startEnd(context);
+    const origin = originOf(context);
+    let point = at;
+    if (keys.shift) {
+      const snapped = snapEndToFortyFiveDegrees(origin, at);
+      const end = arrowEndAt(context, snapped, pointerType, from.end).end;
+      if (typeof end !== 'string' || end !== from.end) point = snapped;
+    } else if (!keys.command) point = linedUpArrowPoint(context, at, pointerType, from);
+    const drawing = moved && movedPastDrawSlop(start, point, context.zoom);
+    if (trail && bow !== undefined && appendPenPoint(trail, at.x, at.y) && drawing) bow = trailBow(trail, bow);
+    drop = drawing ? arrowEndAt(context, point, pointerType, from.end) : undefined;
+    const target = drop && typeof drop.end === 'string' ? drop.end : undefined;
+    useInteraction.getState().setConnect(target !== undefined ? { id: target, ...(drop?.side !== undefined ? { side: drop.side } : {}) } : null);
+    useInteraction.getState().setArrowDraft({ from: origin, to: (drop && arrowEndPoint(context, drop)) ?? point, color: options.color, ...look() });
+  });
+  // The items at either end may move or go, by someone else's hand: the end is aimed again.
+  const offRemote = onRemoteChange(() => steps.again());
+  const offMeasures = useMeasures.subscribe(() => steps.again());
+  const stop = (): void => {
+    offRemote();
+    offMeasures();
+    steps.stop();
+    useInteraction.getState().reset();
   };
 
   return {
     cursor: 'crosshair',
     move(next) {
-      const context = hitContext();
-      const point = endPoint(next);
-      moved ||= movedPastDrawSlop(start, next.board, context.zoom);
+      moved ||= movedPastDrawSlop(start, next.board, hitContext().zoom);
       if (moved) scrollAtEdges();
-      const drawing = movedPastDrawSlop(start, point, context.zoom);
-      if (trail && bow !== undefined && appendPenPoint(trail, next.board.x, next.board.y) && drawing) bow = trailBow(trail, bow);
-      drop = drawing ? arrowEndAt(context, point, next.event.pointerType, from.end) : undefined;
-      const target = drop && typeof drop.end === 'string' ? drop.end : undefined;
-      useInteraction.getState().setConnect(target !== undefined ? { id: target, ...(drop?.side !== undefined ? { side: drop.side } : {}) } : null);
-      useInteraction.getState().setArrowDraft({ from: origin(), to: (drop && arrowEndPoint(context, drop)) ?? point, color: options.color, ...look() });
+      steps.move(next);
     },
     up(end) {
-      useInteraction.getState().reset();
+      stop();
       if (!moved || !drop) {
         if (options.onClick) options.onClick(end);
         else if (options.byTool) useTool.getState().pick({ tool: 'select' });
         return;
       }
-      const ends = newArrowEnds({ from, drop, start, byTool: options.byTool });
+      const ends = newArrowEnds({ from: startEnd(hitContext()), drop, start, byTool: options.byTool });
       if (!ends || !ensureRoom()) return;
       const arrow: ArrowElement = { type: 'arrow', id: createElementId(), ...ends, ...look(), head: 'end', dash: false, color: options.color };
       const label = newArrowLabel(arrowEndIds(arrow).length === 2, route);
@@ -119,9 +143,7 @@ export function arrowDrawGesture(sample: PointerSample, from: ArrowEndChoice, op
       // Drawn from an item into empty board: offer a next item at the free end, saying only how to add it.
       if (!offerNextItem(arrow)) announce(addedMessage('arrow'));
     },
-    cancel() {
-      useInteraction.getState().reset();
-    },
+    cancel: stop,
   };
 }
 

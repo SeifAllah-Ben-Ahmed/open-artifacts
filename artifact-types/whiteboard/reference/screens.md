@@ -14,7 +14,7 @@ describe the screen and never draw it:
 - With no `style` it is drawn in plain pen. `draft`, `marker`, `blueprint` and `comic` draw it in that look; other
   styles are dropped. People can't restyle a screen, so pick the look when you write it.
 
-For a product the person wants to try out, see [embeds.md](embeds.md). For a layout whose copy
+For a product the person wants to try out, see [live.md](live.md). For a layout whose copy
 they will edit directly on the board, use ordinary blocks and text. Words in a sketch can be found,
 but automatic replacements skip its markup.
 

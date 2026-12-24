@@ -709,6 +709,8 @@ export type PageToShell =
    * embedded Shell, and a Shell drawn as a live card, pass it on to the window that frames them.
    */
   | { openArtifacts: 'embed_part'; found: boolean }
+  /** Escape was pressed in the page and nothing there took it. A Shell drawn as a live card passes it on to its board. */
+  | { openArtifacts: 'embed_escape' }
   /** On a site: an embed for the Shell to draw over the page ({@link EmbedOverlayMessage}). */
   | EmbedOverlayMessage
   | CapToShell;
@@ -957,7 +959,9 @@ export type ShellToHost =
   | { openArtifacts: 'embed_size'; height: number | null }
   | { openArtifacts: 'embed_emit'; data: unknown }
   /** An embedded Shell's or a live card's: its page's `embed_part`. A card's goes to its parent window (`*`). */
-  | { openArtifacts: 'embed_part'; found: boolean };
+  | { openArtifacts: 'embed_part'; found: boolean }
+  /** A live card's, to its parent window (`*`): its page made nothing of an Escape, so the board takes the keyboard back. */
+  | { openArtifacts: 'embed_escape' };
 
 /** The save states {@link ChromeSaved} names, for checking a message's. */
 const CHROME_SAVED: readonly ChromeSaved[] = ['saved', 'saving', 'unsaved', 'reconnecting', 'readonly'];
@@ -1171,6 +1175,8 @@ export function shellToHostOf(received: unknown): ShellToHost | null {
     case 'embed_emit':
     case 'embed_part':
       return pageEmbedOf(value);
+    case 'embed_escape':
+      return { openArtifacts: 'embed_escape' };
     default:
       return null;
   }

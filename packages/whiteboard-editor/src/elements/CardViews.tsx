@@ -60,6 +60,7 @@ import {
   timerRemainingMs,
   type BoardElement,
   type ElementId,
+  type FillColor,
   type LinkElement,
   type LinkKind,
   type PageId,
@@ -73,12 +74,13 @@ import { TABLE_LINE_COLORS, TABLE_RADIUS, tableHeadColors, tableHeadWeight, tabl
 import { announce } from '../services/announce.ts';
 import { timerActionWords } from '../lib/timer-words.ts';
 import { isBoardAlone } from '../state/alone.ts';
-import { TABLE_EDITOR_HINT, flushTableCell, pasteTableCells, typeTableCell } from '../services/table-edits.ts';
+import { flushTableCell, pasteTableCells, tableEditorHint, typeTableCell } from '../services/table-edits.ts';
 import { linkedKind, useLinkInfo } from '../services/linked-artifacts.ts';
 import { ArtifactFrame } from './ArtifactFrame.tsx';
 import { maybeSession } from '../services/session.ts';
 import { updateElements, useBoard } from '../state/board.ts';
 import { useColorScheme } from '../state/theme.ts';
+import { cellBandColor } from './cell-band.ts';
 import { useMeasureNode } from './hooks.ts';
 import { useItemProps } from './item.tsx';
 import { boardLinkElement, boardLinkTarget, thisBoardId } from './links.ts';
@@ -232,10 +234,11 @@ const LinkCardView = memo(function LinkCardView({ element }: { element: LinkElem
 /* Table                                                                    */
 /* ------------------------------------------------------------------------ */
 
-/** A tinted cell's colors: its background, text and code chips, and the paper-colored dividers toward tinted neighbors. */
-function tintedCellStyle(paint: TableCellPaint, dividers: TableCellDividers | undefined): ViewStyle {
+/** A tinted cell's colors: its background, text and code chips, the band it shows in forced colors, and the paper-colored dividers toward tinted neighbors. */
+function tintedCellStyle(paint: TableCellPaint, fill: FillColor | undefined, dividers: TableCellDividers | undefined): ViewStyle {
   return {
     background: paint.fill,
+    '--wb-band': cellBandColor(paint.fill, fill),
     '--wb-paper-chip': chipColorOn(paint.fill),
     ...(paint.ink !== undefined ? { color: paint.ink } : {}),
     ...(dividers?.right ? { borderRightColor: 'var(--wb-paper)' } : {}),
@@ -309,7 +312,7 @@ export const TableView = memo(function TableView({ element }: { element: TableEl
                         data-wb-col={col}
                         data-wb-meant={col === meant ? '' : undefined}
                         data-wb-side={tableCellTextAlign(element, col)}
-                        {...(paint !== undefined ? { 'data-wb-tint': paint.fill, style: tintedCellStyle(paint, dividers[row]?.[col]) } : {})}
+                        {...(paint !== undefined ? { 'data-wb-tint': paint.fill, style: tintedCellStyle(paint, fill, dividers[row]?.[col]) } : {})}
                       >
                         {cellEditing ? (
                           <TextEditor
@@ -337,7 +340,7 @@ export const TableView = memo(function TableView({ element }: { element: TableEl
       {controls !== undefined ? <TableControls element={element} scale={controls} /> : null}
       {editing !== null ? (
         <span id={`wb-${element.id}-keys`} hidden>
-          {TABLE_EDITOR_HINT}
+          {tableEditorHint()}
         </span>
       ) : null}
     </div>

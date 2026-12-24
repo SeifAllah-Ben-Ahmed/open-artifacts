@@ -6,6 +6,7 @@
 
 import { uiFormat, uiText } from '../i18n/locale.ts';
 import { CAMERA_GLIDE_MS, centerOn, fitRect, glideCameraAt, nextZoomStep, panBy, recallCamera, rememberCamera, sameCamera, zoomAround, zoomPercent, type Camera, type Point, type Rect } from '../lib/camera.ts';
+import { wheelZoomsBoard } from '../lib/inline-view.ts';
 import { useCamera, zoomRange } from '../state/camera.ts';
 import { setOpenPage, useBoard } from '../state/board.ts';
 import { isTouchScreenPen } from '../tools/pen-input.ts';
@@ -289,6 +290,8 @@ export interface ViewportGestureOptions {
   /** Called when a two-finger gesture starts (cancel any one-finger gesture in progress). */
   onGestureStart?(): void;
   onGestureEnd?(): void;
+  /** The page around the board scrolls: the wheel is left to it, but for zooming (with ⌘ or Ctrl held, or a pinch). */
+  pageScrolls?: boolean;
 }
 
 /**
@@ -311,6 +314,7 @@ export function attachViewportGestures(options: ViewportGestureOptions): () => v
       event.preventDefault();
       return;
     }
+    if (options.pageScrolls === true && !wheelZoomsBoard(event)) return;
     const decision = wheel.decide(event.timeStamp, event.ctrlKey || event.metaKey, event.deltaX !== 0 || event.deltaY !== 0, () => scrollsNatively(event.target, element), wheelZooms());
     if (decision === 'native') return;
     event.preventDefault();

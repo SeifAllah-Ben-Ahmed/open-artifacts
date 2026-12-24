@@ -197,6 +197,9 @@ export function sanitizeLinkTitle(title: unknown): string {
  */
 export const ARTIFACT_FRAME = { w: 560, h: 360, editable: false } as const;
 
+/** The smallest and largest width or height an artifact is shown at in its card. */
+export const ARTIFACT_FRAME_RANGE = { min: 120, max: 8000 } as const;
+
 export function normalizeLinkFields(input: { href?: unknown; title?: unknown; kind?: unknown; look?: unknown; preview?: unknown }): Pick<LinkElement, 'href' | 'title' | 'kind' | 'look' | 'preview'> | undefined {
   const href = normalizeLinkHref(input.href);
   if (href === undefined) return undefined;
@@ -205,7 +208,7 @@ export function normalizeLinkFields(input: { href?: unknown; title?: unknown; ki
   if (boardPageAnchorId(href) !== undefined) return { href, ...(title !== '' ? { title } : {}), ...(input.look === 'page' ? { look: 'page' as const } : {}) };
   const kind = input.kind === 'board' ? 'whiteboard' : input.kind;
   const entry = input.preview;
-  const dimension = (n: unknown, fallback: number) => typeof n === 'number' && Number.isFinite(n) ? Math.min(8000, Math.max(120, n)) : fallback;
+  const dimension = (n: unknown, fallback: number) => typeof n === 'number' && Number.isFinite(n) ? Math.min(ARTIFACT_FRAME_RANGE.max, Math.max(ARTIFACT_FRAME_RANGE.min, n)) : fallback;
   const preview = isArtifactLink(href) && entry && typeof entry === 'object' && !Array.isArray(entry)
     ? {
         w: dimension('w' in entry ? entry.w : null, ARTIFACT_FRAME.w),

@@ -71,6 +71,8 @@ export interface FollowHost {
   boxes(): Map<string, FollowRect>;
   /** True for a minor item's key. */
   minor?(key: string): boolean;
+  /** What is worth seeing together with these items (what new arrows join): framed with them when it fits. */
+  with?(keys: readonly string[]): readonly FollowRect[];
   /** Something else drives the camera (the viewer follows a person): nothing is framed or counted meanwhile. */
   held?(): boolean;
   /** The viewport size in screen px. */
@@ -303,7 +305,7 @@ export function createFollower(host: FollowHost): Follower {
     return focus === undefined ? undefined : { candidates, focus };
   };
 
-  /** All fresh items when they fit at the lowest zoom, else the newest unseen main item. */
+  /** All fresh items when they fit at the lowest zoom, else the newest unseen main item; either with what belongs to them when that fits too. */
   const frameTarget = (): FollowCamera | undefined => {
     const framing = worthFraming();
     if (!framing) return undefined;
@@ -315,7 +317,13 @@ export function createFollower(host: FollowHost): Follower {
     const screen = host.screen();
     const padded = (r: FollowRect, scale: number): FollowRect => ({ x: r.x - FRAME_PADDING / scale, y: r.y - FRAME_PADDING / scale, w: r.w + (2 * FRAME_PADDING) / scale, h: r.h + (2 * FRAME_PADDING) / scale });
     const fits = (r: FollowRect) => Math.min(screen.w / padded(r, zoom.min).w, screen.h / padded(r, zoom.min).h) >= zoom.min;
-    const target = fits(area) ? padded(area, zoom.max) : host.keepsColumn?.() === true ? inColumn(boxes.get(focus)!, padded(boxes.get(focus)!, zoom.max), zoom, screen) : padded(boxes.get(focus)!, zoom.max);
+    const alone = boxes.get(focus)!;
+    const withOthers = (box: FollowRect, keys: readonly string[]): FollowRect | undefined => {
+      const others = host.with?.(keys) ?? [];
+      return others.length > 0 ? union([box, ...others]) : undefined;
+    };
+    const whole = [withOthers(area, candidates), area, withOthers(alone, [focus])].find((rect) => rect !== undefined && fits(rect));
+    const target = whole ? padded(whole, zoom.max) : host.keepsColumn?.() === true ? inColumn(alone, padded(alone, zoom.max), zoom, screen) : padded(alone, zoom.max);
     for (const key of fresh) {
       considered.add(key);
       const box = boxes.get(key);

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createPartReport, watchCardPart, watchOperating, PART_MISSING_MS } from '../src/part-report.ts';
+import { createPartReport, watchCardEscape, watchCardPart, watchOperating, PART_MISSING_MS } from '../src/part-report.ts';
 
 /** A canvas of named artboards. */
 function designPlace(hash: string, boards: readonly string[] | null): boolean | null {
@@ -144,5 +144,33 @@ test('a card hears only its own frame, from the address it shows, and counts a n
   stop();
   say({ openArtifacts: 'embed_part', found: false });
   assert.deepEqual(heard, [false, true]);
+  Reflect.deleteProperty(globalThis, 'window');
+});
+
+test('a card hears an Escape its page made nothing of, from its own frame only', () => {
+  let focused = 0;
+  const window = Object.assign(new EventTarget(), { focus: () => (focused += 1) });
+  Object.assign(globalThis, { window });
+  const frame = Object.assign(new EventTarget(), { contentWindow: {} });
+  let presses = 0;
+  const stop = watchCardEscape(frame as unknown as HTMLIFrameElement, 'http://cards.test/a/x', () => (presses += 1));
+  const say = (data: unknown, source: unknown = frame.contentWindow, origin = 'http://cards.test'): void => {
+    window.dispatchEvent(Object.assign(new Event('message'), { data, source, origin }));
+  };
+  say({ openArtifacts: 'embed_escape' }, {});
+  say({ openArtifacts: 'embed_escape' }, frame.contentWindow, 'http://other.test');
+  say({ openArtifacts: 'embed_part', found: true });
+  say(null);
+  assert.deepEqual([presses, focused], [0, 0]);
+  say({ openArtifacts: 'embed_escape' });
+  assert.deepEqual([presses, focused], [1, 1], 'the window has the keyboard back');
+  const { navigator } = globalThis;
+  Object.defineProperty(globalThis, 'navigator', { value: { vendor: 'Apple Computer, Inc.' }, configurable: true });
+  say({ openArtifacts: 'embed_escape' });
+  Object.defineProperty(globalThis, 'navigator', { value: navigator, configurable: true });
+  assert.deepEqual([presses, focused], [1, 1], 'Safari');
+  stop();
+  say({ openArtifacts: 'embed_escape' });
+  assert.equal(presses, 1);
   Reflect.deleteProperty(globalThis, 'window');
 });

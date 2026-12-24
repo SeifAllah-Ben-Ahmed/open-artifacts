@@ -10,6 +10,7 @@
 
 import { uiText } from '../i18n/locale.ts';
 import { Menu as BaseMenu } from '@base-ui/react/menu';
+import { usePopupBackRef } from '@openartifactsai/ui';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import { elementTurn, exceedsTableCellLimit, tableColumnIds, tableRowIds, type TableAxis, type TableElement } from '@openartifactsai/whiteboard-core';
 import {
@@ -133,6 +134,7 @@ export function TableLineHandles({ element, scale, controls }: { element: TableE
   const [drag, setDrag] = useState<LineDrag>();
   const press = useRef<LinePress | null>(null);
   const popup = useRef<HTMLDivElement>(null);
+  const popupRef = usePopupBackRef(popup);
   const handleOf = useRef<Record<TableAxis, HTMLButtonElement | null>>({ rows: null, cols: null });
   /** The cell typed in when a handle was pressed, to type on in after its menu. */
   const resume = useRef<CellIndex | undefined>(undefined);
@@ -544,7 +546,7 @@ export function TableLineHandles({ element, scale, controls }: { element: TableE
             collisionPadding={8}
             className="z-[1000]"
           >
-            <BaseMenu.Popup ref={popup} data-wb-chrome="" aria-label={TABLE_LINE_WORDS.name(menu?.axis ?? 'rows')} className={POPUP}>
+            <BaseMenu.Popup ref={popupRef} data-wb-chrome="" aria-label={TABLE_LINE_WORDS.name(menu?.axis ?? 'rows')} className={POPUP}>
               {menuRows.flatMap((row, index) => {
                 const key = row.kind === 'header' ? 'header' : row.command;
                 const separated = index > 0 && (row.kind === 'header' || (row.kind === 'command' && row.danger));

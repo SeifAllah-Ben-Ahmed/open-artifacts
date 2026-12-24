@@ -272,6 +272,31 @@ test('artifact has info only when the Shell grants it with it, and carries it as
   });
 });
 
+test('artifact tells whether people from outside are on it only when the Shell grants it, and hears it change', async () => {
+  await withFakeWindow(async ({ posted, answer, provider }) => {
+    const pending = provider.get('artifact') as Promise<ArtifactCapability | null>;
+    answer({ openArtifacts: 'cap_grant', cap: 'artifact', ok: true, gen: 0, config: { id: 'art_board00001', outsiders: true } });
+    const artifact = (await pending)!;
+    const asked = artifact.outsiders!();
+    const call = posted.find((m) => m.openArtifacts === 'cap' && m.method === 'outsiders')!;
+    answer({ openArtifacts: 'cap_r', id: call.id, result: false });
+    assert.equal(await asked, false);
+    const heard: boolean[] = [];
+    const stop = artifact.onOutsiders!((outsiders) => heard.push(outsiders));
+    answer({ openArtifacts: 'cap_ev', cap: 'artifact', event: 'outsiders', data: true });
+    stop();
+    answer({ openArtifacts: 'cap_ev', cap: 'artifact', event: 'outsiders', data: false });
+    assert.deepEqual(heard, [true]);
+  });
+  await withFakeWindow(async ({ answer, provider }) => {
+    const pending = provider.get('artifact') as Promise<ArtifactCapability | null>;
+    answer({ openArtifacts: 'cap_grant', cap: 'artifact', ok: true, gen: 0, config: { id: 'art_board00001' } });
+    const artifact = await pending;
+    assert.equal(artifact?.outsiders, undefined);
+    assert.equal(artifact?.onOutsiders, undefined);
+  });
+});
+
 // #193: a design or deck opened in the Shell never showed whether its design system's copy was behind.
 test('artifact compares a design system copy when the Shell grants it, as a call', async () => {
   await withFakeWindow(async ({ posted, answer, provider }) => {

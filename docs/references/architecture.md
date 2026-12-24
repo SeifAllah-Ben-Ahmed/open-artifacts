@@ -1058,6 +1058,10 @@ when its controller is released, another replaces it or the page reloads.
   away. The type server serves it as `POST _api/history/rename`, for the owner and editors (403 `not_writer` for anyone
   else), and keeps the name on the version (`packages/type-server/src/history.ts`). A version with a name or a note
   takes no later changes, and is removed for age only when every other one has either.
+- **A page knows whether outsiders are let in** (runtime contract 1.11.0): `artifact.outsiders()` and `onOutsiders` say
+  whether a share link is on, or a guest has ever changed the artifact (`guestsWrote` in its sharing file, never taken
+  back). Told to the owner's pages on this computer only: the session's `outsiders`, then an `outsiders` event. A
+  whiteboard gives a connected page none of its content while it is true.
 - **A refused call says which rule refused it**: a type's data action can answer with a `refusal` word beside `code` and
   `message` (a Sheet's `unknownSheetName`, `answerTooLarge`). It passes through the daemon's Artifact tool
   (`OpenArtifactsError.refusal` in `packages/protocol/src/errors.ts`), so a page reads the word and not the sentence.
@@ -1897,7 +1901,9 @@ when its controller is released, another replaces it or the page reloads.
   (`SHELL_PARAMS.embed`) takes `embed_input` from its parent window only and passes the page's `embed_size` and
   `embed_emit` back to that origin (`docs/spec/embed.md`), as well as the editor's `embed_part` when the part the
   address names is not there (`editor-kit/src/part-report.ts`; the page hides the frame under a line and Open, and a
-  canvas's live card does the same); it hands its page no board port. A page artifact's inner
+  canvas's live card does the same); it hands its page no board port. A live card's Shell also passes up `embed_escape`,
+  an Escape its page made nothing of (`runtime/src/unused-escape.ts` in the editors, `frame/client/page.ts` in a page), and
+  a whiteboard takes the keyboard back on the card (`watchCardEscape`). A page artifact's inner
   shell under `open_artifacts_card=read` adds `card=read` to every `/api/frame/*` request, and `viewerOf` serves it as
   a `view` viewer that cannot comment, so view-only holds on the server (also for a page in a board's or design's card).
   On a site the page cannot frame the app origin (the page's frame is on a content domain, and the session cookie is

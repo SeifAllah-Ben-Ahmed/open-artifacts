@@ -896,6 +896,7 @@ type Any = any;
     }
     if (m.__frame_embed_size === true) return embedSize(m.height);
     if (m.__frame_embed_emit === true) return embedEmit(m.data);
+    if (m.__frame_embed_escape === true) return passEscape();
     if (m.__frame_embed_show === true) return showOverlay(m);
     if (m.__frame_embed_place === true) return placeOverlay(m);
     if (m.__frame_embed_drop === true) return dropOverlay(m.key);
@@ -945,6 +946,11 @@ type Any = any;
   function embedEmit(data: unknown): void {
     const json = embedded ? jsonOf(data, MAX_EMBED_EMIT_BYTES) : null;
     if (json) toOuter({ openArtifacts: 'embed_emit', data: json.value });
+  }
+
+  /** An Escape the page made nothing of, up to the Shell: a board that shows it as a live card takes the keyboard back. */
+  function passEscape(): void {
+    if (frame && document.activeElement === frame && document.hasFocus()) toOuter({ openArtifacts: 'embed_escape' });
   }
 
   const EMBED_PART = /^#[^\s#]{1,512}$/;

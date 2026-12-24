@@ -16,11 +16,14 @@
  *   VersionHistory                   the history panel and a past version's preview
  * .wb-veil                           over the board until its first view settles
  * ```
+ *
+ * In a frame on another artifact's page the root holds the small view
+ * instead (`ui/InlineBoardView.tsx`).
  */
 
 import { useCardInUse } from './state/card-in-use.ts';
 import { uiText } from './i18n/locale.ts';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { ExportDeliveryDialog, ExportNotesDialog } from '@openartifactsai/editor-kit/react';
 import { VideoShrinkNotice } from '@openartifactsai/editor-kit/video-shrink/notice';
 import { EmptyState } from '@openartifactsai/ui';
@@ -38,7 +41,7 @@ import { SelectionOverlay } from './selection/SelectionOverlay.tsx';
 import { focusBoardHome } from './elements/embed-control.ts';
 import { sayExportSaved } from './services/export.ts';
 import { useBoardRecovery, showBoardMedia } from './services/load-recovery.ts';
-import { maybeSession } from './services/session.ts';
+import { boardIsEmbedded, maybeSession } from './services/session.ts';
 import { startBoard } from './services/boot.ts';
 import { waitForViewportReady } from './services/reveal.ts';
 import { setBoardRevealed, useBoard } from './state/board.ts';
@@ -54,6 +57,7 @@ import { GestureNotice } from './ui/GestureNotice.tsx';
 import { BoardNotices } from './ui/BoardNotices.tsx';
 import { ReplaceHint } from './ui/ReplaceHint.tsx';
 import { BoardContextMenu } from './ui/ContextMenu.tsx';
+import { InlineBoardView } from './ui/InlineBoardView.tsx';
 import { LinkCard } from './ui/LinkCard.tsx';
 import { SelectionBar } from './ui/SelectionBar.tsx';
 import { TimerEndGlow } from './ui/Timer.tsx';
@@ -105,6 +109,53 @@ function CardAwareOverlay() {
   return useCardInUse((s) => s.card !== null) ? null : <SelectionOverlay />;
 }
 
+/** The board with all of the editor around it. `ready`: the board's services run. */
+function FullBoard({ ready, recovery }: { ready: boolean; recovery: ReactNode }) {
+  return (
+    <>
+      {/* Beside the surface, not in it: focus handed back to the surface must not land on the stop. */}
+      <BoardStop />
+      <BoardContextMenu>
+        <BoardSurface
+          overlay={ready ? <><CardAwareOverlay /><CollabOverlay /><JumpFlash /><ZoomSheet /></> : null}
+          elements={<ElementsLayer />}
+        >
+          {ready && <WetInk />}
+          {ready && <UploadPlaceholders />}
+          {ready && <CollabBoardLayer />}
+          {ready && <NextItemOffer />}
+        </BoardSurface>
+      </BoardContextMenu>
+      {ready && (
+        <>
+          {recovery}
+          <TimerEndGlow />
+          <PagesBar />
+          <PageLinkTools />
+          <BoardPill />
+          <BoardFoot />
+          <SelectionBar />
+          <LinkCard />
+          <CollabChrome />
+          <TurnDone />
+          <FollowAgentBanner />
+          <AimBar />
+          <AreaChoiceBar />
+          <SizeFields />
+          <FindBar />
+          <GestureNotice />
+          <ReplaceHint />
+          <VideoShrinkNotice />
+          <VersionHistory />
+          <ShortcutSheet />
+          <ExportDeliveryDialog downloads={maybeSession()?.downloads ?? null} onSaved={sayExportSaved} />
+          <ExportNotesDialog home={focusBoardHome} />
+        </>
+      )}
+    </>
+  );
+}
+
 /** The editor root. */
 export function App() {
   const paused = useBoardRecovery((state) => state.paused);
@@ -153,54 +204,19 @@ export function App() {
   }
 
   const ready = phase.kind === 'ready';
+  const recovery = ready && paused ? (
+    <div role="status" className="wb-recovery">
+      {maybeSession()?.canEdit
+        ? uiText("This board didn\u2019t finish loading last time, so images and web embeds are off for now. They\u2019re still saved. If you know which one caused it, delete it first.")
+        : uiText("This board didn\u2019t finish loading last time, so images and web embeds are off for now. They\u2019re still saved.")}
+      <button type="button" onClick={() => void showBoardMedia()}>{uiText("Show pictures and embeds")}</button>
+    </div>
+  ) : null;
   return (
     <div className="wb-root">
       <BoardNotices />
       <div inert={!revealed} className="contents">
-        {/* Beside the surface, not in it: focus handed back to the surface must not land on the stop. */}
-        <BoardStop />
-        <BoardContextMenu>
-          <BoardSurface
-            overlay={ready ? <><CardAwareOverlay /><CollabOverlay /><JumpFlash /><ZoomSheet /></> : null}
-            elements={<ElementsLayer />}
-          >
-            {ready && <WetInk />}
-            {ready && <UploadPlaceholders />}
-            {ready && <CollabBoardLayer />}
-            {ready && <NextItemOffer />}
-          </BoardSurface>
-        </BoardContextMenu>
-        {ready && (
-          <>
-            {paused && <div role="status" className="wb-recovery">
-              {maybeSession()?.canEdit
-                ? uiText("This board didn\u2019t finish loading last time, so images and web embeds are off for now. They\u2019re still saved. If you know which one caused it, delete it first.")
-                : uiText("This board didn\u2019t finish loading last time, so images and web embeds are off for now. They\u2019re still saved.")}
-              <button type="button" onClick={() => void showBoardMedia()}>{uiText("Show pictures and embeds")}</button>
-            </div>}
-            <TimerEndGlow />
-            <PagesBar />
-            <PageLinkTools />
-            <BoardPill />
-            <BoardFoot />
-            <SelectionBar />
-            <LinkCard />
-            <CollabChrome />
-            <TurnDone />
-            <FollowAgentBanner />
-            <AimBar />
-            <AreaChoiceBar />
-            <SizeFields />
-            <FindBar />
-            <GestureNotice />
-            <ReplaceHint />
-            <VideoShrinkNotice />
-            <VersionHistory />
-            <ShortcutSheet />
-            <ExportDeliveryDialog downloads={maybeSession()?.downloads ?? null} onSaved={sayExportSaved} />
-            <ExportNotesDialog home={focusBoardHome} />
-          </>
-        )}
+        {boardIsEmbedded() ? <><InlineBoardView ready={ready} />{recovery}</> : <FullBoard ready={ready} recovery={recovery} />}
       </div>
       {!revealed && (
         <div className="wb-veil" data-wb-veil="" role="status">

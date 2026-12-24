@@ -5,16 +5,18 @@
  * anywhere, the arrow buttons) and tints them in place (`board-find.ts`).
  *
  * ⌘F takes over the browser's own find, which cannot see past the view;
- * Find in the zoom menu opens it too. Text selected when it opens (short,
- * on one line) fills the field. ⌘G stays "group" while items are selected
- * on an editable board and the keyboard is on the board; F3 always steps.
+ * Find in the zoom menu opens it too, and so does a step key while the bar
+ * is shut. Text selected when it opens (short, on one line) fills the
+ * field. ⌘G stays "group" while items are selected on an editable board and
+ * the keyboard is on the board; F3 always steps. The keys: `find-open.ts`.
  * Escape closes the bar and puts the keyboard back where it was: into the
  * text being edited, with its caret, unless something else was pressed
  * meanwhile; on the button of the menu find was picked in; on the board
- * when the view moved. A modal dialog or full screen keeps the bar shut.
+ * when the view moved. A menu or panel in the way closes first; a modal
+ * dialog or full screen keeps the bar shut.
  */
 
-import { uiFormat, uiText } from '../i18n/locale.ts';
+import { uiText } from '../i18n/locale.ts';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { isComposingKey } from '@openartifactsai/ui/keys';
@@ -25,8 +27,9 @@ import { elementDomId } from '../elements/item.tsx';
 import { sameCamera } from '../lib/camera.ts';
 import { isApplePlatform } from '../lib/tools.ts';
 import { canEditBoard } from '../services/actions.ts';
-import { undo } from '../services/commands.ts';
 import { isTypingTarget } from '../services/keyboard.ts';
+import { closePopupInFront, pageTaken, popupShowing } from '../services/overlays.ts';
+import { boardIsEmbedded } from '../services/session.ts';
 import { useBoard } from '../state/board.ts';
 import { useCamera } from '../state/camera.ts';
 import { useSelection } from '../state/selection.ts';
@@ -34,6 +37,7 @@ import { Card, ChromeButton, TipGroup, ToolButton } from '../ui/chrome.tsx';
 import { createBoardFindAdapter, FIND_BAR_ATTR } from './board-find.ts';
 import { createFindController, type FindController } from './find-controller.ts';
 import { focusHome, restoreTextSelection, saveTextSelection, selectedTextForFind } from './find-focus.ts';
+import { answerFindKey, createFindOpener } from './find-open.ts';
 import {
   CLOSE_FIND_BAR_LABEL,
   FIND_IN_PAGE_LABEL,
@@ -49,11 +53,23 @@ import {
   PREVIOUS_MATCH_LABEL,
   steadyFindStatus,
 } from './find-text.ts';
+import { dropReplaceNotice, showReplaceNotice } from './replace-notice.ts';
 
-/** Whether a modal dialog or full screen is up (find stays shut). */
-function findBlocked(): boolean {
-  if (typeof document === 'undefined') return true;
-  return document.fullscreenElement != null || document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"]') !== null;
+/** Whether the board does not take the focus now (it is not shown yet). */
+function boardInert(): boolean {
+  return document.querySelector('.wb-surface')?.closest('[inert]') != null;
+}
+
+/** Puts the keyboard in a field of the bar, its text selected. A frame keeps the keys until it lets go of them itself. */
+function focusField(field: HTMLInputElement | null): boolean {
+  if (field === null) return false;
+  if (document.activeElement instanceof HTMLIFrameElement) {
+    document.activeElement.blur();
+    window.focus();
+  }
+  field.focus();
+  field.select();
+  return document.activeElement === field;
 }
 
 /** Hears when the words on the board may have changed (content, editing). */
@@ -121,16 +137,26 @@ export function FindBar() {
   const [open, setOpen] = useState(false);
   const [seed, setSeed] = useState<FindSeed | null>(null);
   const fieldRef = useRef<HTMLInputElement>(null);
+  const replacementRef = useRef<HTMLInputElement>(null);
+  const opener = useMemo(() => createFindOpener({ soon: (run) => queueMicrotask(run), frame: (run) => void requestAnimationFrame(run) }), []);
   const openedFrom = useRef<HTMLElement | null>(null);
   const backToText = useRef<(() => boolean) | null>(null);
   const cameraAtOpen = useRef(useCamera.getState().camera);
   const openRef = useRef(open);
   openRef.current = open;
 
-  useEffect(() => () => controller.dispose(), [controller]);
+  useEffect(
+    () => () => {
+      opener.cancel();
+      dropReplaceNotice();
+      controller.dispose();
+    },
+    [controller, opener],
+  );
 
-  const openBar = (replace = false): void => {
-    if (findBlocked()) return;
+  /** Shows the bar with the keyboard in its field; false (and shut again) when the field does not take it. */
+  const showBar = (replace: boolean): boolean => {
+    const wasOpen = openRef.current;
     const active = document.activeElement;
     const fromBar = active?.closest(`[${FIND_BAR_ATTR}]`) != null;
     if (!fromBar) {
@@ -140,27 +166,38 @@ export function FindBar() {
       cameraAtOpen.current = useCamera.getState().camera;
     }
     const text = fromBar ? '' : selectedTextForFind(document);
-    if (!openRef.current || replace) setExpanded(replace);
-    if (!openRef.current || text !== '') {
+    if (!wasOpen || replace || text !== '') {
       flushSync(() => {
-        setSeed(text === '' ? null : { text });
+        if (!wasOpen || replace) setExpanded(replace);
+        if (!wasOpen || text !== '') setSeed(text === '' ? null : { text });
         setOpen(true);
       });
     }
-    const focusField = (): void => {
-      fieldRef.current?.focus();
-      fieldRef.current?.select();
-    };
-    focusField();
+    const field = replace && fieldRef.current?.value !== '' ? replacementRef.current : fieldRef.current;
+    if (!focusField(field)) {
+      if (!wasOpen) {
+        controller.clear();
+        setOpen(false);
+      }
+      return false;
+    }
+    // A menu that just closed may hand the focus back a moment later.
     requestAnimationFrame(() => {
-      if (document.activeElement !== fieldRef.current) focusField();
+      if (field?.isConnected && document.activeElement !== field) focusField(field);
     });
+    return true;
   };
+  const openBar = (replace: boolean): boolean =>
+    opener.open({ taken: pageTaken, covered: popupShowing, uncover: closePopupInFront, inert: boardInert, show: () => showBarRef.current(replace) });
+  const showBarRef = useRef(showBar);
+  showBarRef.current = showBar;
   const openBarRef = useRef(openBar);
   openBarRef.current = openBar;
 
   useEffect(() => {
-    requestFindBar = (replace) => openBarRef.current(replace);
+    requestFindBar = (replace = false) => {
+      if (!boardIsEmbedded() && (!replace || canEditBoard())) openBarRef.current(replace);
+    };
     return () => {
       requestFindBar = null;
     };
@@ -170,7 +207,7 @@ export function FindBar() {
     if (!open) return;
     const onPress = (event: PointerEvent): void => {
       if (backToText.current === null) return;
-      if (event.target instanceof Element && event.target.closest(`[${FIND_BAR_ATTR}]`) !== null) return;
+      if (event.target instanceof Element && event.target.closest(`[${FIND_BAR_ATTR}], [data-toast]`) !== null) return;
       backToText.current = NO_WAY_BACK;
     };
     window.addEventListener('pointerdown', onPress, true);
@@ -199,33 +236,36 @@ export function FindBar() {
   useEffect(() => {
     const apple = isApplePlatform();
     const onKey = (event: KeyboardEvent): void => {
-      if (isComposingKey(event) || event.defaultPrevented) return;
-      const replace = isReplaceShortcut(event, apple);
-      if (replace || isFindShortcut(event, apple)) {
-        if (findBlocked()) return;
-        event.preventDefault();
-        event.stopPropagation();
-        openBarRef.current(replace);
-        return;
-      }
-      const direction = findStepDirection(event, apple);
-      if (direction === undefined || !openRef.current || findBlocked()) return;
-      const typing = isTypingTarget(event.target);
-      if (!ownsFindStepChord(event, { selected: useSelection.getState().ids.length, editable: canEditBoard(), typing })) return;
+      const step = event.defaultPrevented ? undefined : findStepDirection(event, apple);
+      const key = isFindShortcut(event, apple) ? 'find' : isReplaceShortcut(event, apple) ? 'replace' : step;
+      if (key === undefined) return;
+      const editable = canEditBoard();
+      const covered = popupShowing();
+      const answer = answerFindKey({
+        key,
+        composing: isComposingKey(event),
+        embedded: boardIsEmbedded(),
+        editable,
+        groups: !covered && !ownsFindStepChord(event, { selected: useSelection.getState().ids.length, editable, typing: isTypingTarget(event.target) }),
+        open: openRef.current,
+        taken: pageTaken() || (!covered && boardInert()),
+      });
+      if (answer === 'leave') return;
+      if ((answer === 'find' || answer === 'replace') && !openBarRef.current(answer === 'replace')) return;
       event.preventDefault();
       event.stopPropagation();
-      controller.step(direction);
+      if (answer === 'step' && step !== undefined) controller.step(step);
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [controller]);
 
   if (!open) return null;
-  return <FindBarCard expanded={expanded} toggle={() => setExpanded(!expanded)} controller={controller} fieldRef={fieldRef} seed={seed} onClose={() => closeRef.current()} />;
+  return <FindBarCard expanded={expanded} toggle={() => setExpanded(!expanded)} controller={controller} fieldRef={fieldRef} replacementRef={replacementRef} seed={seed} onClose={() => closeRef.current()} />;
 }
 
 /** The card itself: field, counter, step and close buttons. */
-function FindBarCard({ expanded, toggle, controller, fieldRef, seed, onClose }: { expanded: boolean; toggle: () => void; controller: FindController; fieldRef: RefObject<HTMLInputElement | null>; seed: FindSeed | null; onClose: () => void }) {
+function FindBarCard({ expanded, toggle, controller, fieldRef, replacementRef, seed, onClose }: { expanded: boolean; toggle: () => void; controller: FindController; fieldRef: RefObject<HTMLInputElement | null>; replacementRef: RefObject<HTMLInputElement | null>; seed: FindSeed | null; onClose: () => void }) {
   const readStatus = useMemo(() => steadyFindStatus(controller.status), [controller]);
   const status = useSyncExternalStore(controller.subscribe, readStatus, readStatus);
   const [query, setQuery] = useState(seed?.text ?? '');
@@ -237,24 +277,17 @@ function FindBarCard({ expanded, toggle, controller, fieldRef, seed, onClose }: 
   const [matchCase, setMatchCase] = useState(false);
   const [currentPage, setCurrentPage] = useState(false);
   const [replacement, setReplacement] = useState('');
-  const [report, setReport] = useState<{ message: string; saved: ReturnType<typeof useBoard.getState>['whole'] | null }>();
-  const whole = useBoard((state) => state.whole);
-  const multiple = boardPages(whole.content).length > 1;
-  const replacementField = useRef<HTMLInputElement>(null);
+  const multiple = useBoard((state) => boardPages(state.whole.content).length > 1);
   const disabled = status.searching || !status.total || !canEditBoard() || query !== status.query;
   const change = (all: boolean): void => {
     if (disabled) return;
+    if (document.activeElement?.closest(`[${FIND_BAR_ATTR}]`) == null) focusField(replacementRef.current);
     const result = controller.replace(replacement, all);
-    if (!result) return;
-    const { changed, skipped } = result;
-    const done = changed ? (changed === 1 ? uiFormat`Replaced ${changed} match.` : uiFormat`Replaced ${changed} matches.`) : '';
-    const left = skipped ? (skipped === 1 ? uiFormat`${skipped} match could not be changed.` : uiFormat`${skipped} matches could not be changed.`) : '';
-    setReport({ message: [done, left].filter(Boolean).join(' '), saved: changed ? useBoard.getState().whole : null });
+    if (result) showReplaceNotice(result, all, () => focusField(replacementRef.current ?? fieldRef.current) || focusBoardHome());
   };
   useLayoutEffect(() => {
     controller.configure({ matchCase, currentPage: currentPage && multiple });
-    setReport(undefined);
-  }, [controller, query, matchCase, currentPage, multiple]);
+  }, [controller, matchCase, currentPage, multiple]);
   const count = findCountText(status);
   const nothingFound = status.total === 0;
   const disabledTip = findStepDisabledTip(status);
@@ -266,7 +299,7 @@ function FindBarCard({ expanded, toggle, controller, fieldRef, seed, onClose }: 
     if (event.key === 'Escape') {
       event.preventDefault();
       onClose();
-    } else if (event.key === 'Enter' && event.target === replacementField.current) {
+    } else if (event.key === 'Enter' && event.target === replacementRef.current) {
       event.preventDefault();
       change(false);
     } else if (event.key === 'Enter' && event.target === fieldRef.current) {
@@ -314,7 +347,7 @@ function FindBarCard({ expanded, toggle, controller, fieldRef, seed, onClose }: 
         {expanded && (
           <>
             <div className="flex w-full flex-wrap items-center gap-1">
-              <input type="text" ref={replacementField} aria-label={uiText("Replace with")} placeholder={uiText("Replace with")} value={replacement}
+              <input type="text" ref={replacementRef} aria-label={uiText("Replace with")} placeholder={uiText("Replace with")} value={replacement}
                 onChange={(event) => setReplacement(event.target.value)} autoComplete="off" spellCheck={false} maxLength={MAX_FIND_QUERY_CHARS}
                 className="h-7 min-w-16 flex-1 rounded-[8px] bg-chrome-field px-2 text-[14px] text-chrome-fg outline-none ring-1 ring-inset ring-chrome-line placeholder:text-chrome-muted focus-visible:ring-2 focus-visible:ring-chrome-accent pointer-coarse:h-10" />
               <ChromeButton disabled={disabled} onClick={() => change(false)}>{uiText("Replace")}</ChromeButton>
@@ -331,10 +364,6 @@ function FindBarCard({ expanded, toggle, controller, fieldRef, seed, onClose }: 
                   <option value="all">{uiText("All pages")}</option>
                 </select>
               </label>}
-            </div>
-            <div className="flex w-full items-center gap-1 px-1 text-[12px] text-chrome-muted empty:hidden" role="status" aria-atomic="true">
-              {report && <span className="flex-1">{report.message}</span>}
-              {report?.saved === whole && <ChromeButton onClick={() => { undo(); setReport(undefined); fieldRef.current?.focus(); }}>{uiText("Undo")}</ChromeButton>}
             </div>
           </>
         )}

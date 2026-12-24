@@ -15,17 +15,20 @@ give its path in your reply instead. If you can't write to the board, say so and
 
 ## View another artifact in the page
 
-When the host recognises a local document, slide deck, sheet, design, data or motion project, or a plain
-page, select its link card and use **Show in page**. **Show as card** collapses it. Other boards and ordinary
-web addresses stay links. Keep a preview's `w` and `h` under `preview` when you change a title.
+When the host recognises a local document, slide deck, sheet, design, data or motion project, another board, or a
+plain page, select its link card and use **Show in page**. **Show as card** collapses it. Ordinary web addresses stay
+links, and so does a card of the board itself. On a board shown inside another artifact, every card stays a card.
+Keep a preview's `w` and `h` under `preview` when you change a title.
 
 The preview starts in view mode. **Allow edits** is for the person using the board. Leave that choice
-alone in agent writes. It still takes permission to edit the linked artifact. A pasted copy with an
-unrecognised source or a different destination needs a new choice.
+alone in agent writes. It still takes permission to edit the linked artifact. A card whose address names one part of
+an artifact (an artboard, a chart) only shows it, and so does a page or a film. A pasted copy with an unrecognised
+source or a different destination needs a new choice.
 
 A plain page shown this way can ask to read the board (the page type says how). **Connect to board**, over the
-page or on its bar, lets it read the open page and change it like an embed with `"board": "change"`; that choice
-is the person's too: never write `preview.page` yourself, and keep it when you change the link.
+page or on its bar, lets it read the open page and change it like an embed with `"board": "change"`. For a page that
+you did not make for this board that choice is the person's: write no `preview.page`, and keep the one there when you
+change the link. A page you make for the board is connected by its card from the start: `reference/live.md`.
 
 **Links on the board.** A link can point at an element of the same board: `#element=<id>`. A card
 `{"type": "link", "x", "y", "href": "#element=<id>"}` (320×56, no `kind`; `title` only as a fallback) shows that

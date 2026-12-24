@@ -29,6 +29,7 @@ import { markCoverage, markDisabledReason, type RichTextItem } from '../elements
 import {
   LINK_CHORD_EVENT,
   captureLinkTarget,
+  clearTextFormatting,
   editableRootOfRange,
   linkEditCostInRange,
   linkSelectionTo,
@@ -53,7 +54,7 @@ import { hintKeyNames } from '../lib/item-hints.ts';
 import { isApplePlatform } from '../lib/tools.ts';
 import { LINK_EDIT_MESSAGES, announce } from '../services/announce.ts';
 import { titledSections } from '../services/navigation.ts';
-import { toggleSelectionMark } from '../services/text-marks.ts';
+import { clearSelectedItemsMarks, toggleSelectionMark } from '../services/text-marks.ts';
 import { selectionEditable, typeIntoWhole } from '../services/whole-text.ts';
 import { useBoard } from '../state/board.ts';
 import { useSelection } from '../state/selection.ts';
@@ -137,6 +138,9 @@ function useBarAboveKeyboard(field: { readonly current: HTMLInputElement | null 
 /** The names of the mark buttons. */
 const MARK_LABELS: Readonly<Record<'bold' | 'italic', string>> = { bold: uiText('Bold'), italic: uiText('Italic') };
 
+/** Why Clear formatting is off while typing with no words selected. */
+const SELECT_TEXT_FIRST = uiText('Select some text first.');
+
 /** Every line's tokens of some blocks, lists included. */
 function blockLines(blocks: readonly EditorBlock[]): InlineToken[][] {
   const lines: InlineToken[][] = [];
@@ -182,7 +186,7 @@ function wholeControls(item: RichTextItem, side: ChromeSide): FormatControls {
     marks: [
       markButton('bold'),
       markButton('italic'),
-      marksOn ? <LineMarksControl key="lines" side={side} keys="both" name="whole-lines" underline={line('underline')} strike={line('strike')} /> : null,
+      marksOn ? <LineMarksControl key="lines" side={side} keys="both" name="whole-lines" underline={line('underline')} strike={line('strike')} clear={{ onClick: clearSelectedItemsMarks }} /> : null,
     ],
     link: (
       <ToolButton
@@ -472,12 +476,28 @@ export function FormatBar({ side, cell, whole, children }: FormatBarProps): Reac
       bump();
     },
   });
+  const clear = {
+    onClick: () => {
+      clearTextFormatting();
+      bump();
+    },
+    ...((selection?.toString() ?? '').trim() === '' ? { reason: SELECT_TEXT_FIRST } : {}),
+  };
   return children({
     marks: [
       markButton('bold'),
       markButton('italic'),
       editable !== null && marksOn ? (
-        <LineMarksControl key="lines" side={side} keys="both" name="text-lines" underline={line('underline')} strike={line('strike')} onMenuClosed={() => editable.focus({ preventScroll: true })} />
+        <LineMarksControl
+          key="lines"
+          side={side}
+          keys="both"
+          name="text-lines"
+          underline={line('underline')}
+          strike={line('strike')}
+          clear={clear}
+          onMenuClosed={() => editable.focus({ preventScroll: true })}
+        />
       ) : null,
     ],
     link: (

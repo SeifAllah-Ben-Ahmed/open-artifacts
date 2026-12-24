@@ -251,7 +251,7 @@ describe('embed document', () => {
   it('clips the page: no margins, nothing scrolls past the card', () => {
     assert.equal(EMBED_CLIP_STYLE, 'html,body{margin:0;padding:0;overflow:hidden}');
     const doc = buildEmbedSrcdoc('<p>x</p>', undefined);
-    assert.ok(doc.includes(`<style>${EMBED_CLIP_STYLE}${EMBED_CALM_STYLE}</style>`));
+    assert.ok(doc.includes(`<style>${EMBED_CLIP_STYLE}</style><style data-reduced-motion>${EMBED_CALM_STYLE}</style>`));
     // With motion turned down, an embed's animations play once and land on their last frame.
     assert.match(EMBED_CALM_STYLE, /^@layer\{@media \(prefers-reduced-motion: reduce\)\{.*animation-iteration-count:1!important;animation-timing-function:step-start!important/);
     // The policy still comes first, and the bootstrap before the page.

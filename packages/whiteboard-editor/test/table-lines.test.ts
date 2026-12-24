@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { createCommandHistory, createTableEditor, tableCellFill, tableColumnIds, tableFromGrid, tableRowIds, type BoardContent, type BoardElement, type TableElement } from '@openartifactsai/whiteboard-core';
 import { deletePickedLinesOrSelection, deleteSelection } from '../src/services/actions.ts';
-import { setTableEditor, tintPickedTableLines } from '../src/services/table-edits.ts';
+import { setTableEditor, tableEditorHint, tintPickedTableLines } from '../src/services/table-edits.ts';
 import { EMPTY_BOARD, setBoardSink, setBoardSnapshot, useBoard } from '../src/state/board.ts';
 import { useSelection } from '../src/state/selection.ts';
 import { useTableLines } from '../src/state/table-lines.ts';
@@ -310,5 +310,16 @@ describe('coloring picked lines', () => {
     assert.equal(table().heat?.cols?.[last!], undefined);
     history.undo();
     assert.equal(table().heat?.cols?.[last!], 'pink');
+  });
+});
+
+describe('the hint read while a cell is typed in', () => {
+  it('names the key as this keyboard does', () => {
+    assert.equal(tableEditorHint(true), 'Tab and Return move between cells. Shift+F10 opens row and column actions. Escape goes back to the table.');
+    assert.equal(tableEditorHint(false), 'Tab and Enter move between cells. Shift+F10 opens row and column actions. Escape goes back to the table.');
+  });
+
+  it('leaves the row and column actions out of the small view', () => {
+    assert.equal(tableEditorHint(true, false), 'Tab and Return move between cells. Escape goes back to the table.');
   });
 });

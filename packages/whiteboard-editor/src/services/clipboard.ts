@@ -97,10 +97,11 @@ import { copyPickedTableLines, pasteIntoPickedTableLines } from './table-edits.t
 import { pickedTableLines } from '../state/table-lines.ts';
 import { addElements, boardElements, canEditBoard, deleteIds, editContent, ensureEditable, selectedElements, selectedIds, setImageLink, viewerAuthor } from './actions.ts';
 import { NOTE_TEMPLATE_SIZE } from '../tools/place.ts';
-import { offerEditMenuCommands, type EditMenuCommand } from '../lib/edit-menu.ts';
+import { missesClipboardKeys, offerEditMenuCommands, runCommandsFromKeys, type EditMenuCommand } from '../lib/edit-menu.ts';
 import { drawnHeight } from '../lib/drawn-height.ts';
 import { BOARD_FULL_MESSAGE, CUT_MESSAGE, LOCK_MESSAGES, NOTHING_SELECTED_MESSAGE, addedMessage, announce, notify, pastedMessage, refuse } from './announce.ts';
 import { revealElements, revealIfFits, viewCenter } from './navigation.ts';
+import { modalOpen } from './overlays.ts';
 import { roomForNewItem, type RoomPlacer } from './room.ts';
 import { convertElementKind } from '../selection/kind-change.ts';
 import { isChromePopupTarget, isTypingTarget } from './keyboard.ts';
@@ -611,7 +612,7 @@ export const NOTHING_TO_PASTE_MESSAGE = uiText('That app didn\u2019t share anyth
 
 /** Whether a menu, list or modal dialog is open over the board. */
 function popupOpen(): boolean {
-  return document.querySelector('[role="menu"], [role="listbox"], [role="dialog"][aria-modal="true"], [role="alertdialog"]') !== null;
+  return modalOpen() || document.querySelector('[role="menu"], [role="listbox"]') !== null;
 }
 
 /**
@@ -744,6 +745,7 @@ export function installClipboard(): () => void {
     return !hasPageTextSelection() && selectedIds().size > 0 && (command === 'copy' || canEditBoard());
   };
   const stopOfferingEditMenu = offerEditMenuCommands(document, offers);
+  const stopKeyCommands = missesClipboardKeys(navigator) ? runCommandsFromKeys(document, offers, (command) => document.execCommand(command)) : undefined;
   // Any key or pointer forgets a menu's point; the paste key then closes the menus that offer Paste.
   const apple = isApplePlatform();
   const forgetMenuPoint = (): void => {
@@ -766,6 +768,7 @@ export function installClipboard(): () => void {
   document.addEventListener('paste', onPaste);
   return () => {
     stopOfferingEditMenu();
+    stopKeyCommands?.();
     window.removeEventListener('keydown', onKeyDownCapture, true);
     window.removeEventListener('pointermove', forgetMenuPoint, true);
     window.removeEventListener('pointerdown', forgetMenuPoint, true);

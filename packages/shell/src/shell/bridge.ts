@@ -652,6 +652,9 @@ function onPageMessage(message: PageToShell, event: MessageEvent): void {
     case 'embed_part':
       passPart(message);
       break;
+    case 'embed_escape':
+      if (onBoardCard() && !embedRelay) window.parent.postMessage({ openArtifacts: 'embed_escape' }, '*');
+      break;
     case 'embed_frame':
     case 'embed_place':
     case 'embed_drop':

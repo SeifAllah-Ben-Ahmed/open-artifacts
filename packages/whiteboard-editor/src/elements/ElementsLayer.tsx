@@ -55,6 +55,7 @@ import { ArrowView, StrokeView } from './LineViews.tsx';
 import { LinkView, TableView, TimerView } from './CardViews.tsx';
 import { NoteView, SectionView, ShapeView, TextView } from './BlockViews.tsx';
 import { useBoardRecovery } from '../services/load-recovery.ts';
+import { boardIsEmbedded } from '../services/session.ts';
 import { rotationStyle } from './style.ts';
 import { elementDomId, useItemProps } from './item.tsx';
 import { useElementView } from './view-state.ts';
@@ -129,13 +130,14 @@ function useZoomVariable(root: RefObject<HTMLDivElement | null>): void {
 }
 
 /** Every element of the board, in draw order (render inside the camera layer). */
-export function ElementsLayer() {
+export function ElementsLayer({ only }: { only?: ReadonlySet<ElementId> | undefined }) {
   const stored = useBoard(useShallow((state) => layerOrder(state.board.content.elements)));
   const additions = useShownAdditions();
   const ids = useMemo(() => {
     const present = new Set(stored);
-    return additions.length === 0 ? stored : [...stored, ...additions.filter((id) => !present.has(id))];
-  }, [stored, additions]);
+    const all = additions.length === 0 ? stored : [...stored, ...additions.filter((id) => !present.has(id))];
+    return only === undefined ? all : all.filter((id) => only.has(id));
+  }, [stored, additions, only]);
   const owns = useElementView(useShallow((state) => [...state.reading.keys()]));
   const root = useRef<HTMLDivElement>(null);
   useZoomVariable(root);
@@ -164,7 +166,7 @@ function ItemHintTexts() {
         </span>
       ))}
       <span id={TYPING_HINT_ID} hidden>
-        {typingHintText()}
+        {typingHintText(undefined, !boardIsEmbedded())}
       </span>
     </>
   );
