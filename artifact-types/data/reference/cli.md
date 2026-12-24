@@ -56,8 +56,9 @@ optional `stale` flag before deciding whether to wait for the open page. See `re
 
 ## Comments
 
-When it's done, reply in that thread with what changed and resolve it (ArtifactComments `reply` with `resolve: true`
-under a host; standalone, `open-artifacts comment-reply <root> <thread> "<what changed>" --resolve`). Whose comment you
+When it's done, reply in that thread with what changed (ArtifactComments `reply` under a host; standalone,
+`open-artifacts comment-reply <root> <thread> "<what changed>"`). The thread stays open for the person to close. Close
+it yourself, with `resolve: true` or `--resolve`, only when they ask. Whose comment you
 act on, and which threads you answer, is in `SKILL.md`, Whose words.
 
 ## Sharing
@@ -75,7 +76,7 @@ Who sees what once the dashboard is shared, and what to tell the person first, i
   working after a restart while the server gets its port back; otherwise `share` prints new ones to give out again.
 - The links and the people who joined are in `<root>/.sharing.json`: leave it, and keep it out of git.
 
-## History
+## Version history
 
 Every change to the dashboard is kept in `<root>/history/`: one version per burst of edits by one author (the person
 in the page, you, or the original files), the newest 500 (past that, the oldest without a note go first). What the page saves under `data/` (each person's own documents too), drafts and `dash/settings` aren't kept.

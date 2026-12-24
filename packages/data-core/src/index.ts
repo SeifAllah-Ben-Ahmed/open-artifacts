@@ -12,6 +12,7 @@ export * from './model.ts';
 export * from './addresses.ts';
 export * from './sql.ts';
 export * from './connectors.ts';
+export * from './sheet-calls.ts';
 export * from './rules.ts';
 export * from './fill.ts';
 export * from './limiter.ts';

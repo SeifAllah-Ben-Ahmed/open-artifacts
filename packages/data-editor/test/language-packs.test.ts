@@ -7,7 +7,7 @@ import { DASHBOARD_FORMS } from '@openartifactsai/data-core';
 import { ANNOTATE_WORDS } from '@openartifactsai/editor-kit';
 import { LIVE_MESSAGES } from '@openartifactsai/live-store';
 import { setUiLanguage } from '@openartifactsai/ui/language';
-import { languages } from '../src/i18n/locale.ts';
+import { DATA_LANGUAGES } from '../src/i18n/locale.ts';
 import { CHART_PALETTES } from '../src/page/look.ts';
 
 function editorLabels(): Set<string> {
@@ -44,9 +44,9 @@ function editorLabels(): Set<string> {
 it('provides every Data label and exactly the same argument slots in each language', () => {
   const keys = [...editorLabels()].sort();
   const directory = join(import.meta.dirname, '../public/locales');
-  assert.deepEqual(readdirSync(directory).filter((file) => file.endsWith('.json')).sort(), languages.map((lang) => `${lang}.json`).sort());
+  assert.deepEqual(readdirSync(directory).filter((file) => file.endsWith('.json')).sort(), DATA_LANGUAGES.map((lang) => `${lang}.json`).sort());
   const slots = (label: string): string[] => [...label.matchAll(/\{\d+\}/g)].map((match) => match[0]).sort();
-  for (const tag of languages) {
+  for (const tag of DATA_LANGUAGES) {
     const pack: Record<string, string> = JSON.parse(readFileSync(join(directory, `${tag}.json`), 'utf8'));
     assert.deepEqual(Object.keys(pack).sort(), keys, tag);
     // The first two palette options inherit colors or force the standard palette.

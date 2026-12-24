@@ -91,6 +91,7 @@ function greeterServer(): Promise<number> {
       if (req.url?.startsWith('/__open-artifacts/actions/open-artifacts.')) return send(...reserved(req.url.slice('/__open-artifacts/actions/'.length), body.args ?? {}));
       if (req.url === '/__open-artifacts/actions/greet') return send(200, { hello: body.args?.name });
       if (req.url === '/__open-artifacts/actions/check') return send(200, { check: { problems: 0, findings: [] } });
+      if (req.url === '/__open-artifacts/actions/fail' && body.args?.why) return send(409, { code: 'refused', message: 'Not that one.', data: { refusal: body.args.why } });
       if (req.url === '/__open-artifacts/actions/fail') return send(400, { code: 'invalid_argument', message: 'Not today.', fix: 'Try tomorrow.' });
       if (req.url === '/__open-artifacts/actions/render') return send(200, { task: `task_${String((body as { id?: string }).id)}`, pending: true, note: 'runs in the background' });
       if (req.url === '/__open-artifacts/actions/restyle') {
@@ -314,6 +315,8 @@ test('call checks the name and args against the list, and passes on fix', async 
   assert.match(String(unknown.error?.fix), /This type's actions: greet, check, fail, render, restyle\./);
   const failed = await tool('Artifact', { action: 'call', url, name: 'fail' });
   assert.deepEqual(failed.error, { code: 'invalid_argument', message: 'Not today.', fix: 'Try tomorrow.' });
+  const refused = await tool('Artifact', { action: 'call', url, name: 'fail', args: { why: 'unknownSheetName' } });
+  assert.deepEqual(refused.error, { code: 'refused', message: 'Not that one.', refusal: 'unknownSheetName' }, 'the type\u2019s own word for the refusal comes along');
   assert.equal(listed, seen, 'the action list is kept');
 });
 

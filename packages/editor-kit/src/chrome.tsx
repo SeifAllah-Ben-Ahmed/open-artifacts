@@ -32,6 +32,7 @@ import {
   spokenShortcut,
   swallowFollowUpClicks,
   useMenuShortcutPopup,
+  useFocusReturn,
   useTipClosesOnDialogEscape,
   type KeyChord,
 } from '@openartifactsai/ui';
@@ -122,9 +123,10 @@ export const ChromeButton = forwardRef<HTMLButtonElement, ChromeButtonProps>(fun
   { pressed, square, size = 'md', className, type = 'button', ...rest },
   ref,
 ) {
+  const kept = useFocusReturn(rest.disabled === true, ref);
   return (
     <button
-      ref={ref}
+      ref={kept}
       type={type}
       aria-pressed={ariaPressed(pressed, rest['aria-haspopup'])}
       className={cn(
@@ -146,7 +148,9 @@ export const TipButton = forwardRef<HTMLButtonElement, ChromeButtonProps & { tip
   { tip, shortcut, side, disabled, ...rest },
   ref,
 ) {
-  const button = <ChromeButton ref={ref} disabled={disabled} {...rest} />;
+  // The wrapper below remounts the button, so this component keeps track of its focus.
+  const kept = useFocusReturn(disabled === true, ref);
+  const button = <ChromeButton ref={kept} disabled={disabled} {...rest} />;
   // A disabled button gets no pointer events, so the tooltip hangs on a wrapper.
   return (
     <Tip label={tip} shortcut={shortcut} side={side}>

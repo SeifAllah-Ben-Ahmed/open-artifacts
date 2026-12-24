@@ -17,6 +17,19 @@ export function editingFrame(): boolean {
   return typeof document !== 'undefined' && document.documentElement.hasAttribute('data-embed-editor');
 }
 
+/** The part of the root element that says how an embedding page wants the dashboard shown. */
+type EmbedRoot = Pick<Element, 'getAttribute' | 'hasAttribute'>;
+
+/** An embedded dashboard is small unless its host says it has the full size. */
+export function smallEmbed(root: EmbedRoot): boolean {
+  return root.getAttribute('data-embed-size') !== 'full';
+}
+
+/** A host may ask for a dashboard without comments. */
+export function plainEmbed(root: EmbedRoot | null = typeof document === 'undefined' ? null : document.documentElement): boolean {
+  return root?.hasAttribute('data-embed-plain') ?? false;
+}
+
 /** A host which owns the tab title can still expose the dashboard name to assistive technology. */
 export function nameDashboard(title: string): void {
   if (document.head.querySelector('meta[name="open-artifacts:title"][content="page"]')) document.documentElement.setAttribute('aria-label', title);

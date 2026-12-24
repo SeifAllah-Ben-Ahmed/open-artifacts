@@ -47,6 +47,14 @@ test('skill: the default rendering is the SKILL.md on disk (the build writes it)
   assert.equal(renderSkill(), readFileSync(SKILL_FILE, 'utf8'));
 });
 
+test('skill: showing one artifact inside another puts the real one in, and says who can see it', () => {
+  const where = renderSkill().split('\n## ').find((part) => part.startsWith('Where the output goes'))!;
+  const [, embedding] = /- \*\*An artifact inside another\.\*\*([\s\S]*?)\n- \*\*/.exec(where)!;
+  for (const rule of ['live, rather than a drawing', 'Ask when several match', '`#slide-2`', 'Each viewer needs access', 'unless the person agrees']) {
+    assert.ok(embedding!.replace(/\s+/g, ' ').includes(rule), rule);
+  }
+});
+
 test('skill: {{command}} and the agent name reach every place', () => {
   const text = renderSkill({ command: 'artifact', agentName: 'Codex' });
   assert.ok(!/`\/open-artifacts[ `]/.test(text), 'no /open-artifacts command left (the launcher path stays)');

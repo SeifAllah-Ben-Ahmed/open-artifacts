@@ -1054,6 +1054,13 @@ when its controller is released, another replaces it or the page reloads.
   the grant's `config.info` says whether the page gets the method. Editors follow their link cards with editor-kit's
   `watchLinkedArtifacts` (up to 200 links at once, again after a minute away; a host that answers `not_granted` or
   `not_found` is not asked again).
+- **Versions have names** (runtime contract 1.10.0): `history.rename(n, name)` names a version, and `""` takes the name
+  away. The type server serves it as `POST _api/history/rename`, for the owner and editors (403 `not_writer` for anyone
+  else), and keeps the name on the version (`packages/type-server/src/history.ts`). A version with a name or a note
+  takes no later changes, and is removed for age only when every other one has either.
+- **A refused call says which rule refused it**: a type's data action can answer with a `refusal` word beside `code` and
+  `message` (a Sheet's `unknownSheetName`, `answerTooLarge`). It passes through the daemon's Artifact tool
+  (`OpenArtifactsError.refusal` in `packages/protocol/src/errors.ts`), so a page reads the word and not the sentence.
 - **`sample` on a site, with the viewer's key** (`OA_SAMPLE=viewer-key`, the default; `parseSample` in
   `packages/host/src/core/config.ts` and the Cloudflare config): the boot's `cloud.sample` (`{mode, endpoints?}`) tells
   the Shell. The Shell's `models` (`packages/shell/src/lib/models-backend.ts`, the `ModelsBackend` the dialog, the AI

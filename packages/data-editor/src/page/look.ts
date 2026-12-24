@@ -26,15 +26,15 @@ export const STYLE_TWEAK_KEYS: readonly StyleTweakKey[] = ['palette', 'page', 'c
 
 export const CHART_PALETTES: Readonly<Record<string, ChartPalette>> = {
   Clay: {
-    light: ['#d97757', '#3d3929', '#c2b280', '#788c5d', '#6a9bcc', '#8b5d7d', '#c9952b', '#5f6b73'],
+    light: ['#d97757', '#3d3929', '#7f6428', '#788c5d', '#5d8dbd', '#8b5d7d', '#b48103', '#5f6b73'],
     dark: ['#e08363', '#c9c2b3', '#b98e5a', '#93a877', '#7eaddb', '#a97a9b', '#d8a747', '#8d9aa3'],
   },
   Ocean: {
-    light: ['#1d4e89', '#2a78d6', '#1b9aaa', '#62b6e6', '#7fd1ae', '#7a4fb8', '#7a8b99', '#d9c8a0'],
+    light: ['#1d4e89', '#2a78d6', '#0c99ae', '#00344c', '#578a66', '#7a4fb8', '#7a8b99', '#998a63'],
     dark: ['#608fcc', '#2f7fe8', '#49b2c2', '#81cffe', '#9deac8', '#a58be8', '#93a3b1', '#edddb6'],
   },
   Meadow: {
-    light: ['#2d6a4f', '#52b788', '#a3b43c', '#7a5c3e', '#d99a2b', '#2b8c8c', '#8a8f85', '#a8415b'],
+    light: ['#2d6a4f', '#489c5a', '#6c7e00', '#7a5c3e', '#b78103', '#278784', '#878d84', '#a8415b'],
     dark: ['#488166', '#72d0a2', '#d8e983', '#917356', '#f1b454', '#4ea4a4', '#a3a79e', '#c05c73'],
   },
 };
@@ -52,7 +52,7 @@ export const DEFAULT_LIGHT_LOOK: Readonly<Record<string, string>> = {
   ground: '#f9f9f9',
   card: '#ffffff',
   text: '#1a1a1a',
-  muted: '#888888',
+  muted: '#646464',
   border: '#ebebeb',
 };
 
@@ -60,7 +60,7 @@ export const DEFAULT_DARK_LOOK: Readonly<Record<string, string>> = {
   ground: '#0b0b0b',
   card: '#1f1f1f',
   text: '#efefef',
-  muted: '#797979',
+  muted: '#9f9f9f',
   border: '#282828',
 };
 

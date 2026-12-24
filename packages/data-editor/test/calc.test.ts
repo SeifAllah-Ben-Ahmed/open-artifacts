@@ -62,6 +62,18 @@ describe('calculation engine', () => {
     assert.deepEqual(engine.under('total'), ['orders']);
   });
 
+  it('does not report again a result that only lists its fields in another order', () => {
+    const { engine, reports, sources, touch } = harness({ orders: { status: 'ok', rows: [{ n: 1 }] } });
+    let reversed = false;
+    engine.define('shape', { inputs: ['orders'], fn: () => (reversed ? { b: [2], a: 1 } : { a: 1, b: [2] }) });
+    engine.data('shape');
+    reversed = true;
+    sources.orders = { status: 'ok', rows: [{ n: 1 }] };
+    touch('orders');
+    engine.data('shape');
+    assert.equal(reports.length, 1);
+  });
+
   it('memoizes on its inputs’ state', () => {
     let runs = 0;
     const { engine, touch, sources } = harness({ orders: { status: 'ok', rows: [{ n: 1 }] } });

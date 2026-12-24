@@ -453,8 +453,8 @@ html.dash-no-page #dash-root {
   pointer-events: none;
 }
 
-html[data-dash-comment-layer] #dash-root,
-html[data-dash-comment-layer] #dash-root * {
+html:is([data-dash-comment-layer], [data-dash-comment-alt]) #dash-root,
+html:is([data-dash-comment-layer], [data-dash-comment-alt]) #dash-root * {
   cursor: var(--dash-comment-cursor, crosshair) !important;
 }
 
@@ -588,8 +588,9 @@ html[data-dash-comment-layer] #dash-root * {
   color: var(--dec-pressed-fg);
   background-color: var(--dec-pressed);
 }
-::highlight(open-artifacts-find) { background: #ffde55; color: #171717; }
-::highlight(open-artifacts-find-current) { background: #ff983d; color: #140d08; }
+::highlight(open-artifacts-find) { background-color: rgb(255 213 0); color: #000; -webkit-text-fill-color: currentcolor; }
+::highlight(open-artifacts-find-current) { background-color: rgb(196 86 0); color: #000; -webkit-text-fill-color: currentcolor; text-decoration: underline; text-decoration-thickness: max(2px, 0.08em); }
+svg text::highlight(open-artifacts-find-current), svg text *::highlight(open-artifacts-find-current) { background-color: rgb(255 150 50); }
 @media (max-width: 380px) {
   .dash-find { inset-inline-end: 0.375rem; max-width: calc(100vw - 0.75rem); }
   .dash-find [role="search"] { width: calc(100vw - 0.75rem); gap: 0; }

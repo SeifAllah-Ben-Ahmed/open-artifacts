@@ -194,7 +194,7 @@ function DeliveredRow({ file, downloads, onSaved, drags }: DeliveredRowProps): R
         inBrowser();
       } else {
         delivery.answered(file, answer.refusal);
-        errorToast(downloadFailedWords(answer.refusal));
+        errorToast(downloadFailedWords(answer.refusal, file.name));
       }
     } finally {
       setBusy(false);

@@ -564,11 +564,11 @@ export async function createRooms(options: RoomsOptions): Promise<HostRooms> {
       if (frames?.runs(artifact.type)) return frames.action(id, name, args);
       await rememberOwner(artifact);
       const answer = await internal(`actions/${encodeURIComponent(name)}`, { method: 'POST', body: { id, root: rootOf(id), args } });
-      const body = (await answer.json().catch(() => null)) as { code?: unknown; message?: unknown; fix?: unknown } | null;
+      const body = (await answer.json().catch(() => null)) as { code?: unknown; message?: unknown; fix?: unknown; data?: { refusal?: unknown } | null } | null;
       if (!answer.ok) {
         const code = typeof body?.code === 'string' ? body.code : 'server_failed';
         const message = typeof body?.message === 'string' ? body.message : `The action ${name} failed (HTTP ${answer.status}).`;
-        throw httpError(code as OpenArtifactsErrorCode, message, { status: answer.status, ...(typeof body?.fix === 'string' ? { fix: body.fix } : {}) });
+        throw httpError(code as OpenArtifactsErrorCode, message, { status: answer.status, ...(typeof body?.fix === 'string' ? { fix: body.fix } : {}), ...(typeof body?.data?.refusal === 'string' ? { refusal: body.data.refusal } : {}) });
       }
       return body;
     },

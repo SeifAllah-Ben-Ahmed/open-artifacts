@@ -88,9 +88,14 @@ export async function dictionaryFor<L extends string = Language>(
   return english;
 }
 
+/** ISO 15924 codes of the scripts written from right to left. */
+const rightToLeft = new Set((
+  'Adlm Arab Armi Avst Chrs Cprt Elym Gara Hatr Hebr Hung Khar Lydi Mand Mani Mend Merc Mero Narb '
+  + 'Nbat Nkoo Orkh Ougr Palm Phli Phlp Phnx Prti Rohg Samr Sarb Sidt Sogd Sogo Syrc Thaa Yezi'
+).split(' '));
+
 export function languageDirection(tag: string): 'ltr' | 'rtl' {
-  const script = new Intl.Locale(tag).maximize().script;
-  return script && ['Arab', 'Hebr', 'Thaa', 'Syrc', 'Nkoo', 'Adlm', 'Rohg'].includes(script) ? 'rtl' : 'ltr';
+  return rightToLeft.has(new Intl.Locale(tag).maximize().script ?? '') ? 'rtl' : 'ltr';
 }
 
 /** Ask the host first. Without a pack from the host, fetch just the selected built-in language. */

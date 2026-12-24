@@ -18,6 +18,7 @@ import {
 import { dedentFunctionCode } from '../data/calculations.ts';
 import { connectionFixAriaLabel, connectionFixLabel } from '../data/fixes.ts';
 import { ASK_AGENT_LABEL } from '../data/SourcesNotice.tsx';
+import { RequestAccessButton } from './RequestAccessButton.tsx';
 import { fitDatasetNotice, formatAttributedError } from '../data/status.ts';
 import { describeCalculationArguments, splitCalculationCodeArguments } from './calc-args.ts';
 import { CODE_BOX_CLASS, CollapsibleCodeBlock, CopyButton, HighlightedCode, HighlightedCodePieces, LabeledField, type PlaceRenderer } from './code.tsx';
@@ -275,7 +276,7 @@ export function SourceFailureNotice({
   onGone,
 }: SourceFailureNoticeProps): ReactElement {
   const handoff = useFocusHandoff<HTMLDivElement>(() => onGone?.());
-  const { text, why, said, fix, retry, tool } = notice;
+  const { text, why, said, fix, retry, tool, sheetUrl } = notice;
   const [busy, track] = useBusyTracker();
   const ask = (retry !== undefined || notice.ask === true) && onAskWhy !== undefined ? onAskWhy : undefined;
   const heard = fitDatasetNotice(notice, MAX_ANNOUNCEMENT_LENGTH);
@@ -293,7 +294,7 @@ export function SourceFailureNotice({
           {text}
           {why === undefined ? null : <div className="mt-1 text-fg-muted">{formatAttributedError(why)}</div>}
         </div>
-        {fix === undefined && ask === undefined ? null : (
+        {fix === undefined && sheetUrl === undefined && ask === undefined ? null : (
           <span className={cn('flex shrink-0 items-center gap-1', fix !== undefined && 'self-center')}>
             {fix === undefined ? null : (
               <Button
@@ -309,6 +310,7 @@ export function SourceFailureNotice({
                 {connectionFixLabel(fix.fix, canAskAgent)}
               </Button>
             )}
+            {sheetUrl === undefined ? null : <RequestAccessButton url={sheetUrl} />}
             {ask === undefined ? null : (
               <Button size="sm" icon={<MessageSquare className="size-3.5" aria-hidden />} onClick={() => ask([ds])}>
                 {ASK_AGENT_LABEL}

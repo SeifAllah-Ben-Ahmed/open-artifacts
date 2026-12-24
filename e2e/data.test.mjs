@@ -6,11 +6,11 @@
 // Shell, the empty dashboard's format picker and file import, and claude.ai's token names drawing as the dashboard's
 // own tokens in light, dark and under a look.
 // The sources: their count on the Sources button, a linked source's Open in its host, the CSV download's byte order
-// mark and the failure notice's link to what didn’t load. Restoring an earlier version from History. The card of a
+// mark and the failure notice's link to what didn’t load. Restoring an earlier version from version history. The card of a
 // page link that leads away, the Corners field read out at its bound, and the pencil only with a page to edit. Edit
 // file locked from the press of Save while a slow loader reads the text. Sharing a connector's access from Sources, so
 // a viewer's page loads the query.
-// The shared draft: Publish, Discard draft and its Restore in History, a viewer's See draft, and hand edits kept in
+// The shared draft: Publish, Discard draft and its Restore in version history, a viewer's See draft, and hand edits kept in
 // the draft as they are made, with Undo and Redo on their own.
 // Comment marks: drawing on the dashboard with the shared annotation tools, what is stored and sent to the agent.
 //
@@ -429,7 +429,7 @@ describe(`${TYPE} in a browser`, { skip: skip() || browserSkip }, () => {
     });
   });
 
-  it('dims nested marks once during refresh and reveals the last good reading after a failure', T, async () => {
+  it('leaves marks at full strength during a refresh, and dims nested ones once when it fails', T, async () => {
     await crossings('', async ({ page, see }) => {
       await page.evaluate(`(() => {
         const original = window.fetch;
@@ -444,7 +444,7 @@ describe(`${TYPE} in a browser`, { skip: skip() || browserSkip }, () => {
         return [el.getAttribute('aria-busy'), getComputedStyle(el).opacity, el.classList.contains('dash-skeleton')];
       })`);
       await page.evaluate(`document.getElementById('inside').classList.add('dash-skeleton')`);
-      assert.deepEqual(await paint(), [['true', '0.5', false], ['true', '1', true]]);
+      assert.deepEqual(await paint(), [['true', '1', false], ['true', '1', true]]);
       await page.evaluate(`window.failLoad()`);
       await see(`document.querySelector('#outside[data-dash-source-state="stale"]')`);
       assert.deepEqual(await paint(), [[null, '0.8', false], [null, '1', false]]);
@@ -727,7 +727,7 @@ describe(`${TYPE} in a browser`, { skip: skip() || browserSkip }, () => {
       await clickOn(page, buttonNamed('Page color'));
       await see(`document.activeElement.matches('[role="option"][aria-selected="true"]')`);
       await page.press('ArrowDown');
-      await see(`document.activeElement.matches('[role="option"]') && document.activeElement.textContent.includes('Light only')`);
+      await see(`document.activeElement.matches('[role="option"]') && document.activeElement.textContent.includes('White (light mode)')`);
       await page.press('Enter');
       await see(buttonNamed('Reset Page color'));
       await page.evaluate(`${field}.focus(); ${field}.select()`);
@@ -909,7 +909,7 @@ describe(`${TYPE} in a browser`, { skip: skip() || browserSkip }, () => {
       await clickOn(page, download);
       await see(`document.querySelector('[data-export-delivery-download]')?.disabled`);
       const note = await page.evaluate(`document.querySelector('[data-export-delivery]').innerText`);
-      assert.match(note, /save \.csv files yet/);
+      assert.match(note, /Files ending in \.csv can’t be downloaded here yet/);
       assert.doesNotMatch(note, /drag/i);
       assert.equal(await page.evaluate(`document.querySelectorAll('[data-export-delivery] [draggable="true"]').length`), 0);
       await page.press('Escape');
@@ -1026,6 +1026,112 @@ describe(`${TYPE} in a browser`, { skip: skip() || browserSkip }, () => {
       await page.press('f', mod);
       await page.press('Escape');
       await see(`!${field} && !CSS.highlights.has('open-artifacts-find-current')`);
+    });
+  });
+
+  it('closes an open menu before Find in page opens', T, async () => {
+    await crossings('', async ({ page, see, mod }) => {
+      await clickOn(page, buttonNamed('Edit the page'));
+      const { x, y } = await middleOf(page, `document.querySelector('#afternoon')`);
+      await page.rightClick(x, y);
+      const menu = `document.querySelector('[role="menu"]')`;
+      await see(menu);
+      await page.press('f', mod);
+      await see(`!${menu} && document.activeElement?.ariaLabel === 'Find in page'`);
+    });
+  });
+
+  it('stands endless SVG motion still under reduced motion, keeps finite cues, and saves the page as it was written', T, async () => {
+    const drawing = '<svg id="signal" viewBox="0 0 40 20" width="40" height="20"><rect id="lamp" width="10" height="10"><animate id="blink" attributeName="x" values="0;30;0" dur="1s" repeatCount="indefinite"></animate></rect><rect width="10" height="10" y="10"><animate id="arrive" attributeName="x" from="0" to="30" dur="1s" fill="freeze"></animate></rect></svg>';
+    await crossings('', async ({ page, see, mod, root }) => {
+      const reduce = value => page.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value }] });
+      const targets = id => `(document.getElementById('${id}').getAttribute('href') ?? '')`;
+      await see(`${targets('blink')} === ''`);
+      await reduce('reduce');
+      await see(`${targets('blink')} !== '' && ${targets('arrive')} === '' && document.getElementById('lamp').getBoundingClientRect().width > 0`);
+      await clickOn(page, buttonNamed('Edit the page'));
+      await clickOn(page, `document.querySelector('#morning i')`);
+      await see(`document.querySelector('#morning i').isContentEditable`);
+      await page.type('XYZ');
+      await page.press('s', mod);
+      const saved = () => readDoc(root, 'files/index.html').text;
+      assert.ok(await until(() => saved().includes('XYZ'), 7500), 'the edit was not saved');
+      assert.ok(saved().includes(drawing), 'saving rewrote the drawing');
+      await reduce('no-preference');
+      await see(`${targets('blink')} === ''`);
+    }, root => {
+      const page = readDoc(root, 'files/index.html');
+      writeDoc(root, 'files/index.html', { ...page, text: page.text.replace('<article id="access">', `${drawing}\n    <article id="access">`) });
+    });
+  });
+
+  it('previews earlier versions from the list with the keyboard and goes back to the current one', T, async () => {
+    await crossings('', async ({ page, see, root, serving }) => {
+      const heading = `document.querySelector('.canal h1')?.textContent`;
+      const text = readDoc(root, 'files/index.html').text;
+      await serving.json(['history', root, '--json']);
+      for (const name of ['Second survey', 'Third survey']) {
+        await serving.json(['write-db', root, JSON.stringify([{ op: 'update', path: 'files/index.html', data: { text: text.replace('Bridges by bike', name) } }])]);
+        await serving.json(['history', root, '--json']);
+        // One author's writes join one version until they pause: put this one a minute back.
+        const index = path.join(root, 'history', 'index.json');
+        const kept = JSON.parse(fs.readFileSync(index, 'utf8'));
+        const written = kept.versions.at(-1);
+        for (const key of ['first', 'at']) written[key] = new Date(Date.parse(written[key]) - 60_000).toISOString();
+        fs.writeFileSync(index, JSON.stringify(kept));
+      }
+      const [latest, middle, first] = (await serving.json(['history', root, '--json'])).versions.map(v => v.n);
+      await see(`${heading} === 'Third survey'`);
+      await clickOn(page, buttonNamed('Version history'));
+      const row = n => `document.querySelector('[data-version="${n}"]')`;
+      const bar = `[...document.querySelectorAll('[role="group"][aria-label="Version history"]')].find(group => !group.querySelector('[data-version]'))`;
+      await see(`${row(first)} && !${bar}`);
+
+      await page.evaluate(`${row(latest)}.focus()`);
+      await page.press('ArrowDown');
+      await see(`document.activeElement === ${row(middle)}`);
+      await page.press('Enter');
+      await see(`${heading} === 'Second survey' && ${row(middle)}.ariaPressed === 'true' && ${bar}`);
+      await page.press('ArrowDown');
+      await see(`document.activeElement === ${row(first)}`);
+      await page.press('Enter');
+      await see(`${heading} === 'Bridges by bike' && ${row(first)}.ariaPressed === 'true' && ${row(middle)}.ariaPressed === 'false'`);
+      await shots(page, 'data-version-preview.png');
+      // One way back in the bar, in words or as an icon, whatever the room.
+      const back = `[...${bar}.querySelectorAll('button')].filter(button => (button.ariaLabel ?? button.textContent) === 'Back to editing' && button.offsetWidth > 0)`;
+      for (const width of [1280, 860, 390]) {
+        await page.cdp('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
+        await see(`innerWidth === ${width} && ${bar} && ${back}.length === 1`);
+      }
+      await page.cdp('Emulation.clearDeviceMetricsOverride');
+      await see(`innerWidth > 1000 && ${row(first)}`);
+      await page.evaluate(`${row(first)}.focus()`);
+      await page.press('Escape');
+      await see(`${heading} === 'Third survey' && !${bar} && ${row(first)}.ariaPressed === 'false'`);
+      assert.equal((await serving.json(['history', root, '--json'])).versions.length, 3);
+      assert.ok(readDoc(root, 'files/index.html').text.includes('Third survey'));
+
+      // A name typed over the row's title stays with the version.
+      await page.evaluate(`${row(middle)}.closest('li').querySelector('[data-row-menu]').click()`);
+      const rename = `[...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent.trim() === 'Rename')`;
+      await see(rename);
+      await page.evaluate(`${rename}.click()`);
+      await see(`document.activeElement.matches('input') && document.activeElement.closest('li')`);
+      await page.type('Before the storm');
+      await page.press('Enter');
+      await see(`${row(middle)}?.textContent.includes('Before the storm') && document.activeElement === ${row(middle)}`);
+      await shots(page, 'data-version-named.png');
+
+      // Restoring a version that is not on the page is asked first, on Cancel; the menu's button gets the focus back.
+      const more = `${row(first)}.closest('li').querySelector('[data-row-menu]')`;
+      await page.evaluate(`${more}.focus()`);
+      await page.press('Enter');
+      await see(`document.activeElement.matches('[role="menuitem"]') && document.activeElement.textContent.trim() === 'Restore this version'`);
+      await page.press('Enter');
+      await see(`document.querySelector('[role="alertdialog"], [role="dialog"]') && !document.querySelector('[role="menu"]') && document.activeElement.textContent === 'Cancel'`);
+      await page.press('Enter');
+      await see(`!document.querySelector('[role="alertdialog"], [role="dialog"]') && document.activeElement === ${more}`);
+      assert.equal((await serving.json(['history', root, '--json'])).versions.length, 3);
     });
   });
 
@@ -1155,6 +1261,54 @@ describe(`${TYPE} in a browser`, { skip: skip() || browserSkip }, () => {
     });
   });
 
+  it('comments on what an Alt+click is on, with Sources open too, but not while editing by hand or on an earlier version', T, async () => {
+    await crossings('', async ({ page, see, mod, root, serving, readThreads }) => {
+      const writing = `document.activeElement?.shadowRoot?.activeElement?.matches('textarea')`;
+      const word = `document.querySelector('#morning i')`;
+      const altClick = async () => {
+        const { x, y } = await middleOf(page, word);
+        await page.click(x, y, { alt: true });
+      };
+      await see(word);
+      await altClick();
+      await see(writing);
+      await page.type('Which morning?');
+      await page.press('Enter', mod);
+      await see(`!${writing}`);
+      const threads = await readThreads();
+      assert.equal(threads.length, 1);
+      assert.ok(!(await page.evaluate(`document.documentElement.hasAttribute('data-dash-comment-layer')`)), 'one Alt+click turned comment mode on');
+
+      await clickOn(page, `document.querySelector('[data-dash-sources] button')`);
+      await see(`document.querySelector('.dash-edit-layer[data-sources]')`);
+      await altClick();
+      await see(writing);
+      await page.press('Escape');
+      await see(`!${writing}`);
+      await clickOn(page, `document.querySelector('[data-dash-sources] button')`);
+      await see(`!document.querySelector('.dash-edit-layer')`);
+
+      const text = readDoc(root, 'files/index.html').text;
+      await serving.json(['history', root, '--json']);
+      await serving.json(['write-db', root, JSON.stringify([{ op: 'update', path: 'files/index.html', data: { text: text.replace('Bridges by bike', 'Second survey') } }])]);
+      const first = (await serving.json(['history', root, '--json'])).versions.at(-1).n;
+      await see(`document.querySelector('.canal h1')?.textContent === 'Second survey'`);
+      await clickOn(page, buttonNamed('Version history'));
+      await clickOn(page, `document.querySelector('[data-version="${first}"]')`);
+      await see(`document.querySelector('.canal h1')?.textContent === 'Bridges by bike'`);
+      await altClick();
+      assert.ok(!(await page.waitFor(writing, 1000)), 'an Alt+click commented on an earlier version');
+      await clickOn(page, `[...document.querySelectorAll('button')].find(button => (button.ariaLabel ?? button.textContent) === 'Back to editing' && button.offsetWidth > 0)`);
+      await see(`document.querySelector('.canal h1')?.textContent === 'Second survey'`);
+
+      await clickOn(page, buttonNamed('Edit the page'));
+      await see(`document.querySelector('.dash-edit-layer:not([data-sources])')`);
+      await altClick();
+      await clickOn(page, word);
+      await see(`${word}.isContentEditable && !${writing}`);
+    });
+  });
+
   it('warns after repeated write failures, then clears the warning once Retry stores the change', T, async () => {
     await crossings('', async ({ page, see, root }) => {
       await page.evaluate(`(() => {
@@ -1176,7 +1330,8 @@ describe(`${TYPE} in a browser`, { skip: skip() || browserSkip }, () => {
         };
         window.reconnect = () => { window.fetch = send; };
       })()`);
-      await clickOn(page, buttonNamed('Published'));
+      await clickOn(page, buttonNamed('Version history'));
+      await clickOn(page, `document.querySelector('[data-history-menu]')`);
       const toggle = `[...document.querySelectorAll('[role="menuitemcheckbox"]')].find(i => i.textContent.trim() === 'Auto-publish')`;
       await clickOn(page, toggle);
       await see(`window.goOnline && document.body.innerText.includes('Connection lost. Keep this page open')`);
@@ -1758,6 +1913,28 @@ describe(`${TYPE} in a browser`, { skip: skip() || browserSkip }, () => {
     }
   }));
 
+  it('says in the corner of a small frame that it could not sync, and tries again when pressed', T, () => withDataShell(async (root, url) => {
+    let host, framed;
+    try {
+      writeTryingDashboard(root);
+      host = await framing(`${url}#view-inline`);
+      framed = await browser.load(host.url, { ready: writes, ignore: [/\/favicon\.ico$/, /_api\/db\/list/, /ERR_BLOCKED_BY_CLIENT/] });
+      const dot = `[...document.querySelectorAll('.dash-app > button')].find(b => b.textContent.trim() === 'Couldn\u2019t sync \u2014 click to retry')`;
+      const inPage = `document.documentElement.classList.contains('dash-inline-view')`;
+      assert.deepEqual((await framed.evaluateAll(`Boolean(${dot})`)).filter(Boolean), [], 'the corner speaks while all is well');
+
+      await framed.cdp('Network.setBlockedURLs', { urls: ['*/_api/db/list*'] });
+      await framed.evaluate('location.reload()');
+      assert.ok(await framed.waitFor(`${inPage} && Boolean(${dot})`, 60000), 'the frame does not say it could not sync');
+      await framed.cdp('Network.setBlockedURLs', { urls: [] });
+      await framed.evaluateAll(`${dot}?.click()`);
+      assert.ok(await framed.waitFor(`${inPage} && !${dot} && ${writes} !== null`, 30000), 'pressing it did not bring the page');
+    } finally {
+      await framed?.close();
+      await host?.close();
+    }
+  }));
+
   it('gives a page the token names of the dashboards on claude.ai, as its own tokens in light, dark and under a look', T, async () => {
     // A page brought over from claude.ai writes --cds-* and --font-anthropic-* (its spacing, sizes, chart and popover
     // colors, fonts). Before the aliases, most of them were set nowhere here and silently fell back to nothing.
@@ -2035,7 +2212,7 @@ describe(`${TYPE} in a browser`, { skip: skip() || browserSkip }, () => {
     }
   });
 
-  it('restores an earlier version from its row in History after asking, and offers no Restore on the current one', T, async () => {
+  it('restores an earlier version from its row in version history after asking, and offers no Restore on the current one', T, async () => {
     const { dir } = install(typePath(TYPE), 'data-restore-type');
     // The fixture's sales sources call their connector, so the test one runs.
     const home = tmpDir('data-restore-home');
@@ -2060,23 +2237,20 @@ describe(`${TYPE} in a browser`, { skip: skip() || browserSkip }, () => {
       page = await browser.load(opened.url, { ready: "document.querySelector('[data-dash-sources] button')", ignore: [/\/favicon\.ico$/] });
       const one = async expression => (await page.evaluateAll(expression)).find(value => value !== null && value !== undefined);
 
-      await page.evaluateAll(`document.querySelector('button[aria-label="History"]')?.click()`);
-      assert.ok(await page.waitFor(`document.querySelectorAll('li > [data-version]').length === ${before.length}`, 15000), 'History listed no versions');
-      const restoreIn = n => `document.querySelector('[data-version="${n}"]')?.closest('li')?.querySelector('[data-version-restore]')`;
-      assert.equal(await one(`document.querySelector('[data-version="${latest.n}"]') ? Boolean(${restoreIn(latest.n)}) : null`), false, 'the current version offers Restore');
-      assert.match(await one(`${restoreIn(earlier.n)}?.getAttribute('aria-label') ?? null`), /^Restore the version from /);
-
-      // On a precise pointer the row's Restore shows once the row is hovered, and the mouse can press it.
-      const center = selector => `(() => { const r = ${selector}?.getBoundingClientRect(); return r ? [r.x + r.width / 2, r.y + r.height / 2] : null; })()`;
-      const hovers = await one(`matchMedia('(hover: hover) and (pointer: fine)').matches`);
-      if (hovers) {
-        assert.equal(await one(`${restoreIn(earlier.n)} ? getComputedStyle(${restoreIn(earlier.n)}).opacity : null`), '0', 'Restore shows before the row is hovered');
-        const [x, y] = await one(center(`document.querySelector('[data-version="${earlier.n}"]')`));
-        await page.hover(x, y);
-        assert.ok(await page.waitFor(`getComputedStyle(${restoreIn(earlier.n)}).opacity === '1'`, 5000), 'hovering the row did not show its Restore');
-        const [bx, by] = await one(center(restoreIn(earlier.n)));
-        await page.click(bx, by);
-      } else await page.evaluateAll(`${restoreIn(earlier.n)}?.click()`);
+      await page.evaluateAll(`document.querySelector('button[aria-label="Version history"]')?.click()`);
+      assert.ok(await page.waitFor(`document.querySelectorAll('li > [data-version]').length === ${before.length}`, 15000), 'version history listed no versions');
+      const menuIn = n => `document.querySelector('[data-version="${n}"]')?.closest('li')?.querySelector('[data-row-menu]')`;
+      const restoreItem = `[...document.querySelectorAll('[role="menuitem"]')].find(i => i.textContent.trim() === 'Restore this version')`;
+      const ask = async n => {
+        await page.evaluateAll(`${menuIn(n)}?.click()`);
+        assert.ok(await page.waitFor(restoreItem, 5000), 'the row menu offers no Restore');
+        await page.evaluateAll(`${restoreItem}?.click()`);
+      };
+      await page.evaluateAll(`${menuIn(latest.n)}?.click()`);
+      assert.ok(await page.waitFor(`[...document.querySelectorAll('[role="menuitem"]')].some(i => i.textContent.trim() === 'Rename')`, 5000), 'the current row has no menu');
+      assert.equal(await one(`Boolean(${restoreItem})`), false, 'the current version offers Restore');
+      await page.press('Escape');
+      await ask(earlier.n);
 
       const dialog = `document.querySelector('[role="dialog"]')`;
       assert.ok(await page.waitFor(`${dialog}?.textContent.includes('Restore this earlier version?')`, 5000), 'Restore asked nothing first');
@@ -2086,21 +2260,19 @@ describe(`${TYPE} in a browser`, { skip: skip() || browserSkip }, () => {
       assert.ok(await page.waitFor(`(${focused}) !== null`, 5000), 'the question took no focus');
       assert.equal(await one(focused), 'Cancel', 'the question does not start on Cancel');
 
-      // Cancel puts focus back on the row's Restore and restores nothing.
+      // Cancel puts focus back on the row's menu button and restores nothing.
       await page.evaluateAll(`[...(${dialog}?.querySelectorAll('button') ?? [])].find(b => b.textContent.trim() === 'Cancel')?.click()`);
-      assert.ok(await page.waitFor(`!${dialog} && document.activeElement === ${restoreIn(earlier.n)}`, 5000), 'Cancel did not hand focus back to Restore');
+      assert.ok(await page.waitFor(`!${dialog} && document.activeElement === ${menuIn(earlier.n)}`, 5000), 'Cancel did not hand focus back to the row menu');
       assert.equal((await restoring.json(['history', root, '--json'])).versions.length, before.length);
 
-      await page.evaluateAll(`${restoreIn(earlier.n)}?.click()`);
+      await ask(earlier.n);
       assert.ok(await page.waitFor(`${dialog}?.textContent.includes('Restore this earlier version?')`, 5000));
-      await page.evaluateAll(`[...(${dialog}?.querySelectorAll('button') ?? [])].find(b => b.textContent.trim() === 'Restore')?.click()`);
-      assert.ok(await page.waitFor(`document.body.innerText.includes('Restored.')`, 15000), 'no "Restored." toast');
+      await page.evaluateAll(`[...(${dialog}?.querySelectorAll('button') ?? [])].find(b => b.textContent.trim() === 'Restore this version')?.click()`);
+      assert.ok(await page.waitFor(`document.body.innerText.includes('Restored the version from ')`, 15000), 'no "Restored" toast');
       assert.ok(await page.waitFor(`document.querySelectorAll('li > [data-version]').length === ${before.length + 1}`, 15000), 'the list shows no new current version');
       assert.equal(await one(`document.activeElement?.getAttribute('data-version') ?? null`), String(earlier.n), 'focus did not go to the restored row');
-      assert.equal(await one(`[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'All versions') ? 'detail' : 'list'`), 'list', 'restoring from the list left the list');
       const after = (await restoring.json(['history', root, '--json'])).versions;
       assert.equal(after.length, before.length + 1);
-      assert.equal(await one(`Boolean(${restoreIn(after[0].n)})`), false, 'the new current version offers Restore');
       assert.deepEqual(page.problems, []);
     } finally {
       await page?.close();
@@ -2108,7 +2280,7 @@ describe(`${TYPE} in a browser`, { skip: skip() || browserSkip }, () => {
     }
   });
 
-  it('writes a note on a version from its row in History, shows it under the row and on the version, edits it and removes it', T, async () => {
+  it('writes a note on a version from its row in version history, shows it under the row and on the version, edits it and removes it', T, async () => {
     const { dir } = install(typePath(TYPE), 'data-note-type');
     // The fixture's sales sources call their connector, so the test one runs.
     const home = tmpDir('data-note-home');
@@ -2137,13 +2309,18 @@ describe(`${TYPE} in a browser`, { skip: skip() || browserSkip }, () => {
       const button = label => `[...(${row}?.querySelectorAll('button') ?? [])].find(b => b.textContent.trim() === ${JSON.stringify(label)})`;
       const noteText = `${row}?.querySelector('[data-version-note]')?.textContent ?? null`;
 
-      await page.evaluateAll(`document.querySelector('button[aria-label="History"]')?.click()`);
-      assert.ok(await page.waitFor(`document.querySelectorAll('li > [data-version]').length === ${versions.length}`, 15000), 'History listed no versions');
-      const add = `${row}?.querySelector('[data-version-note-add]')`;
-      assert.match(await one(`${add}?.getAttribute('aria-label') ?? null`), /^Add a note to the version from /);
+      await page.evaluateAll(`document.querySelector('button[aria-label="Version history"]')?.click()`);
+      assert.ok(await page.waitFor(`document.querySelectorAll('li > [data-version]').length === ${versions.length}`, 15000), 'version history listed no versions');
+      const item = label => `[...document.querySelectorAll('[role="menuitem"]')].find(i => i.textContent.trim() === ${JSON.stringify(label)})`;
+      const fromMenu = async label => {
+        await page.evaluateAll(`${row}?.querySelector('[data-row-menu]')?.click()`);
+        assert.ok(await page.waitFor(item(label), 5000), `the row menu offers no ${label}`);
+        await page.evaluateAll(`${item(label)}?.click()`);
+      };
+      const rowFocused = `document.activeElement?.getAttribute('data-version') === '${n}'`;
 
-      // The pencil opens a field under the row with the focus in it; Enter starts a new line, Save keeps the note.
-      await page.evaluateAll(`${add}?.click()`);
+      // The menu opens a field under the row with the focus in it; Enter starts a new line, Save keeps the note.
+      await fromMenu('Add a note');
       assert.ok(await page.waitFor(`document.activeElement === ${field}`, 5000), 'the note field took no focus');
       assert.equal(await one(`${field}?.getAttribute('aria-label') ?? null`), 'Add a note');
       await page.type('Before the rename');
@@ -2153,42 +2330,40 @@ describe(`${TYPE} in a browser`, { skip: skip() || browserSkip }, () => {
       await shots(page, 'data-note-field.png');
       await page.evaluateAll(`${button('Save')}?.click()`);
       assert.ok(await page.waitFor(`(${noteText}) === 'Before the rename\\nChecked by hand'`, 10000), 'the note does not show under the row');
-      assert.equal(await one(`${add} ? 'add' : 'none'`), 'none', 'a row with a note still offers Add a note');
       assert.equal(await noteOf(), 'Before the rename\nChecked by hand');
       await shots(page, 'data-note-shown.png');
-      // The focus goes to the note's own pencil.
-      assert.ok(await page.waitFor(`/^Edit note on the version from /.test(document.activeElement?.getAttribute('aria-label') ?? '')`, 5000), 'the focus did not go back to the pencil');
+      assert.ok(await page.waitFor(rowFocused, 5000), 'the focus did not go back to the row');
 
-      // Escape closes the field with nothing saved, and leaves History open.
-      await page.evaluateAll(`document.activeElement?.click()`);
+      // Escape closes the field with nothing saved, and leaves version history open.
+      await fromMenu('Edit note');
       assert.ok(await page.waitFor(`document.activeElement === ${field}`, 5000), 'Edit note opened no field');
       assert.equal(await one(`${field}?.getAttribute('aria-label') ?? null`), 'Edit note');
       await page.type(' later');
       await page.press('Escape');
       assert.ok(await page.waitFor(`!${field} && (${noteText}) === 'Before the rename\\nChecked by hand'`, 5000), 'Escape did not close the field unchanged');
-      assert.ok(await one(`Boolean(document.querySelector('[data-version="${n}"]'))`), 'Escape closed History');
+      assert.ok(await one(`Boolean(document.querySelector('[data-version="${n}"]'))`), 'Escape closed version history');
 
-      // An edit keeps the new text, on the row and on the version's own page.
-      await page.evaluateAll(`${row}?.querySelector('[data-version-note] button')?.click()`);
+      // An edit keeps the new text, on the row whether it is selected or not.
+      await fromMenu('Edit note');
       assert.ok(await page.waitFor(`document.activeElement === ${field}`, 5000));
       await page.type(' again');
       await page.evaluateAll(`${button('Save')}?.click()`);
       assert.ok(await page.waitFor(`(${noteText}) === 'Before the rename\\nChecked by hand again'`, 10000), 'the edit does not show');
       assert.equal(await noteOf(), 'Before the rename\nChecked by hand again');
+      const pressed = `document.querySelector('[data-version="${n}"]')?.getAttribute('aria-pressed')`;
       await page.evaluateAll(`document.querySelector('[data-version="${n}"]')?.click()`);
-      assert.ok(await page.waitFor(`[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'All versions')`, 10000), 'the version did not open');
-      assert.ok(await one(`document.body.innerText.includes('Checked by hand again')`), 'the version’s page does not show its note');
-      await page.evaluateAll(`[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'All versions')?.click()`);
-      assert.ok(await page.waitFor(`Boolean(${row}?.querySelector('[data-version-note] button'))`, 10000), 'the list did not come back');
+      assert.ok(await page.waitFor(`${pressed} === 'true'`, 10000), 'the version was not selected');
+      await page.evaluateAll(`document.querySelector('[data-version="${n}"]')?.click()`);
+      assert.ok(await page.waitFor(`${pressed} === 'false'`, 10000), 'the version stayed selected');
 
       // Saving an empty field removes the note.
-      await page.evaluateAll(`${row}?.querySelector('[data-version-note] button')?.click()`);
+      await fromMenu('Edit note');
       assert.ok(await page.waitFor(`document.activeElement === ${field}`, 5000));
       const length = await one(`${field}?.value.length ?? null`);
       for (let i = 0; i < length; i++) await page.press('Backspace');
       assert.equal(await one(`${field}?.value ?? null`), '');
       await page.evaluateAll(`${button('Save')}?.click()`);
-      assert.ok(await page.waitFor(`!${field} && (${noteText}) === null && Boolean(${add})`, 10000), 'the note is still shown');
+      assert.ok(await page.waitFor(`!${field} && (${noteText}) === null`, 10000), 'the note is still shown');
       assert.equal(await noteOf(), null);
       assert.deepEqual(page.problems, []);
     } finally {
@@ -2197,7 +2372,7 @@ describe(`${TYPE} in a browser`, { skip: skip() || browserSkip }, () => {
     }
   });
 
-  it('shows the shared draft with Publish, brings a discarded one back from History, and offers a viewer See draft', T, async () => {
+  it('shows the shared draft with Publish, brings a discarded one back from version history, and offers a viewer See draft', T, async () => {
     const { createTypeServer } = await import('../packages/type-server/src/index.ts');
     const server = createTypeServer({
       secret: 'data-drafts', idleMs: 0, assetsDir: path.join(typePath(TYPE), 'scripts'),
@@ -2217,6 +2392,7 @@ describe(`${TYPE} in a browser`, { skip: skip() || browserSkip }, () => {
 
       const shown = `document.querySelector('h1#title')?.textContent ?? null`;
       const button = label => `[...document.querySelectorAll('button')].find(b => (b.getAttribute('aria-label') ?? b.textContent.trim()) === ${JSON.stringify(label)})`;
+      const published = `document.querySelector('[data-dash-published]')`;
       const has = async (p, expression) => (await p.evaluateAll(`Boolean(${expression})`)).some(Boolean);
       const title = async p => (await p.evaluateAll(shown)).find(value => value !== null);
       const showing = (p, text, ms = 15000) => p.waitFor(`(${shown}) === ${JSON.stringify(text)}`, ms);
@@ -2245,52 +2421,58 @@ describe(`${TYPE} in a browser`, { skip: skip() || browserSkip }, () => {
       page = await browser.load(opened.url, { ready: button('Publish'), ignore: [/\/favicon\.ico$/] });
       assert.ok(await showing(page, 'Draft'), 'the owner is not shown the draft');
 
-      // Discard draft asks, keeps the page, and leaves the draft in History.
+      // Discard draft asks, keeps the page, and leaves the draft in version history.
       await page.evaluateAll(`${button('Draft options')}?.click()`);
       const item = label => `[...document.querySelectorAll('[role="menuitem"]')].find(i => i.textContent.trim() === ${JSON.stringify(label)})`;
       assert.ok(await page.waitFor(item('Discard draft'), 5000), 'the draft options offer no Discard draft');
       await page.evaluateAll(`${item('Discard draft')}?.click()`);
       const dialog = `document.querySelector('[role="dialog"]')`;
       assert.ok(await page.waitFor(`${dialog}?.textContent.includes('Discard this draft?')`, 5000), 'Discard draft asked nothing');
-      assert.match((await page.evaluateAll(`${dialog}?.textContent ?? null`)).find(Boolean), /The draft can be restored from History\./);
+      assert.match((await page.evaluateAll(`${dialog}?.textContent ?? null`)).find(Boolean), /The draft can be restored from version history\./);
       await page.evaluateAll(`[...(${dialog}?.querySelectorAll('button') ?? [])].find(b => b.textContent.trim() === 'Discard')?.click()`);
       assert.ok(await showing(page, 'Live'), 'the page did not go back to the published one');
       assert.ok(await page.waitFor(`document.body.innerText.includes('Draft discarded.')`, 10000), 'no "Draft discarded." toast');
       assert.equal(readDoc(root, 'files/index.html').text, titled('Live').text);
       assert.equal(fs.existsSync(docPath(root, 'drafts/shared/files/index.html')), false, 'the discarded change is still in the draft');
-      assert.ok(await page.waitFor(button('Published'), 10000), 'no Published menu once the draft is gone');
+      assert.ok(await page.waitFor(published, 10000), 'nothing says Published once the draft is gone');
 
       assert.ok(await page.waitFor(`document.activeElement.closest('[data-dash-sources]')`, 5000), 'confirming lost the keyboard focus');
 
-      // History lists the discarded draft; its Restore puts the change back in the draft.
-      await page.evaluateAll(`${button('History')}?.click()`);
-      const restore = `document.querySelector('[data-draft] button[aria-label^="Restore the draft from "]')`;
-      assert.ok(await page.waitFor(restore, 15000), 'History lists no discarded draft');
+      // Version history lists the discarded draft; its menu puts the change back in the draft.
+      await page.evaluateAll(`${button('Version history')}?.click()`);
+      const discarded = `document.querySelector('[data-draft] button[data-row-main]')`;
+      assert.ok(await page.waitFor(discarded, 15000), 'version history lists no discarded draft');
       assert.match((await page.evaluateAll(`document.querySelector('[data-draft]')?.textContent ?? null`)).find(Boolean), /discarded a draft/);
+      const restore = `[...document.querySelectorAll('[role="menuitem"]')].find(i => i.textContent.trim().startsWith('Restore the draft from '))`;
+      await page.evaluateAll(`${discarded}?.click()`);
+      assert.ok(await page.waitFor(restore, 5000), 'the menu on the discarded draft offers no Restore');
       await page.evaluateAll(`${restore}?.click()`);
       assert.ok(await page.waitFor(button('Publish'), 15000), 'restoring brought no draft back');
       assert.ok(await showing(page, 'Draft'), 'the restored draft is not shown');
-      // The open draft's row opens its own page: what publishing it would change, against the published page.
+      // The open draft's row, selected, lists what publishing it would change against the published page.
       const draftRow = `document.querySelector('[data-open-draft] button[data-row-main]')`;
-      assert.ok(await page.waitFor(draftRow, 10000), 'History lists no open draft');
+      assert.ok(await page.waitFor(draftRow, 10000), 'version history lists no open draft');
       await page.evaluateAll(`${draftRow}?.click()`);
-      assert.ok(await page.waitFor(`${button('All versions')} && [...document.querySelectorAll('h3')].some(h => h.textContent.includes('Draft'))`, 10000), 'the open draft has no page of its own');
-      const draftPage = `[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'All versions')?.closest('div')?.parentElement?.innerText ?? ''`;
-      assert.ok(await has(page, `(${draftPage}).includes('Edited the page') && (${draftPage}).includes('index.html')`), 'the draft’s page shows no change');
-      await page.evaluateAll(`${button('All versions')}?.click()`);
-      assert.ok(await page.waitFor(draftRow, 5000), 'All versions did not go back to the list');
-      await page.evaluateAll(`${button('History')}?.click()`);
+      assert.ok(await page.waitFor(`${draftRow}?.getAttribute('aria-pressed') === 'true' && ${draftRow}.title.includes('Edited the page')`, 10000), 'the open draft was not selected');
+      assert.ok(await page.waitFor(`document.querySelector('[data-open-draft]')?.textContent.includes('index.html')`, 10000), 'the row of the draft shows no change');
+      await page.evaluateAll(`${draftRow}?.click()`);
+      assert.ok(await page.waitFor(`${draftRow}?.getAttribute('aria-pressed') === 'false'`, 5000), 'the draft stayed selected');
+      assert.ok(await showing(page, 'Draft'), 'leaving the row took the draft off the page');
+      await page.evaluateAll(`${button('Version history')}?.click()`);
 
       // Publish writes the draft into the dashboard for everyone.
       await page.evaluateAll(`${button('Publish')}?.click()`);
       assert.ok(await until(() => readDoc(root, 'files/index.html').text === titled('Draft').text, 15000), 'Publish wrote nothing');
-      assert.ok(await page.waitFor(button('Published'), 15000), 'no Published menu after publishing');
+      assert.ok(await page.waitFor(published, 15000), 'nothing says Published after publishing');
       assert.equal(fs.existsSync(docPath(root, 'drafts/shared/files/index.html')), false, 'the published change is still in the draft');
       assert.ok(await until(async () => !(await has(guest, button('See draft'))) && !(await has(guest, button('See published'))), 15000), 'the viewer still has a draft to see');
       assert.ok(await showing(guest, 'Draft'), 'the viewer does not see what was published');
 
-      // Auto-publish is a switch in the menu, which stays open as it is turned off.
-      await page.evaluateAll(`${button('Published')}?.click()`);
+      // Auto-publish is a switch in the version history menu, which stays open as it is turned off.
+      await page.evaluateAll(`${button('Version history')}?.click()`);
+      const more = `document.querySelector('[data-history-menu]')`;
+      assert.ok(await page.waitFor(more, 5000), 'version history has no menu');
+      await page.evaluateAll(`${more}?.click()`);
       const auto = `[...document.querySelectorAll('[role="menuitemcheckbox"]')].find(i => i.textContent.trim() === 'Auto-publish')`;
       assert.ok(await page.waitFor(`${auto}?.getAttribute('aria-checked') === 'true'`, 5000), 'the menu offers no Auto-publish that is on');
       await page.evaluateAll(`${auto}?.click()`);
@@ -2376,6 +2558,7 @@ describe(`${TYPE} in a browser`, { skip: skip() || browserSkip }, () => {
       page = await browser.load(opened.url, { ready: `document.querySelector('[data-dash-pencil]') && document.querySelector('h1#title')`, ignore: [/\/favicon\.ico$/] });
       const one = async expression => (await page.evaluateAll(expression)).find(value => value !== null && value !== undefined);
       const button = label => `[...document.querySelectorAll('button')].find(b => (b.getAttribute('aria-label') ?? b.textContent.trim()) === ${JSON.stringify(label)})`;
+      const published = `document.querySelector('[data-dash-published]')`;
       const draftFile = docPath(root, 'drafts/shared/files/index.html');
       const draftText = () => (fs.existsSync(draftFile) ? JSON.parse(fs.readFileSync(draftFile, 'utf8')).text ?? null : null);
 
@@ -2411,7 +2594,7 @@ describe(`${TYPE} in a browser`, { skip: skip() || browserSkip }, () => {
       assert.equal(await one(`document.querySelector('h1#title')?.textContent ?? null`), 'Live now then');
       assert.ok(await until(() => readDoc(root, 'files/index.html').text.includes('Live now then'), 15000), 'the hand edit was not published after the pencil was put down');
       assert.ok(await until(() => draftText() === null, 10000), `the published change is still in the draft: ${draftText()}`);
-      assert.ok(await page.waitFor(button('Published'), 10000), 'no Published menu once the draft went live');
+      assert.ok(await page.waitFor(published, 10000), 'nothing says Published once the draft went live');
       assert.deepEqual(page.problems, []);
     } finally {
       await page?.close();
@@ -2428,6 +2611,7 @@ describe(`${TYPE} in a browser`, { skip: skip() || browserSkip }, () => {
     });
     const titled = title => ({ text: `<main><h1 id="title">${title}</h1></main>\n` });
     const button = label => `[...document.querySelectorAll('button')].find(b => (b.getAttribute('aria-label') ?? b.textContent.trim()) === ${JSON.stringify(label)})`;
+    const published = `document.querySelector('[data-dash-published]')`;
     const said = `[...document.querySelectorAll('[role="status"][aria-live]')].map(region => region.textContent).join(' ')`;
     // A dashboard whose shared draft already holds a change, so the agent's turn writes into the draft.
     const dashboard = (name, settings) => {
@@ -2457,7 +2641,7 @@ describe(`${TYPE} in a browser`, { skip: skip() || browserSkip }, () => {
         assert.equal(readDoc(root, 'files/index.html').text, titled('Live').text, `${name}: the draft went live during the turn`);
         if (expected === 'Agent') {
           assert.ok(await until(() => readDoc(root, 'files/index.html').text === titled('Agent').text, 30000), 'the draft was not published when the turn ended');
-          assert.ok(await page.waitFor(button('Published'), 10000), 'no Published menu once the draft went live');
+          assert.ok(await page.waitFor(published, 10000), 'nothing says Published once the draft went live');
         } else {
           // The host counts the agent busy for 8 s after its write, and the page waits 2 s more before the turn ends.
           await new Promise(resolve => setTimeout(resolve, 16000));
@@ -3109,6 +3293,84 @@ dash.draw('no-filter', el => { const d = dash.data('signups_count'); el.textCont
     }
   });
 
+  it('reads a Sheet by column names, sends a reader with no access to it, and shows its cells on the source', T, async () => {
+    const { dir } = install(typePath(TYPE), 'data-sheet-type');
+    const home = tmpDir('data-sheet-home');
+    const state = path.join(home, 'sheet-state');
+    const connectors = path.join(home, 'connectors.json');
+    const answers = value => fs.writeFileSync(state, value);
+    answers('denied');
+    fs.writeFileSync(connectors, JSON.stringify({ mcpServers: { sheets: { command: process.execPath, args: [path.join(fixtures, 'data', 'sheet-mcp.mjs')], env: { SHEET_MCP_STATE: state } } } }));
+    const sheets = cli(dir, { OPEN_ARTIFACTS_TYPE_SERVER_HOME: path.join(home, 'state'), HOME: home, OPEN_ARTIFACTS_USER: 'E2E', OPEN_ARTIFACTS_CONNECTORS: connectors });
+    const root = path.join(tmpDir('data-sheet'), 'dashboard');
+    let page;
+    try {
+      writeDoc(root, 'dash/meta', { title: 'Stock' });
+      writeDoc(root, 'datasets/stock', {
+        title: 'Stock',
+        link: 'https://sheets.example/stock#shelf-a',
+        source: {
+          kind: 'call', connector: 'sheets', tool: 'Artifact',
+          args: { action: 'call', name: 'read', url: 'https://sheets.example/stock', args: { kind: 'readCells', sheet: 'Shelves', range: 'A1:C5000' } },
+        },
+      });
+      writeDoc(root, 'files/index.html', { text: '<main><h1>Stock</h1><p id="left" data-source="stock">\u2014</p></main>\n<script src="app.js"></script>\n' });
+      writeDoc(root, 'files/app.js', { text: "dash.loader('stock', { description: 'What is on the shelves', fn: ({ answer, read }) => read.sheet(answer, { columns: ['Item', 'Left'] }) });\ndash.onData(() => {\n  const stock = dash.data('stock');\n  if (stock.status === 'ok') document.getElementById('left').textContent = stock.rows.map(row => row.Item + ' ' + row.Left).join(', ');\n});\n" });
+      const opened = await sheets.json(['open', root, '--json']);
+      page = await browser.load(opened.url, { ready: "document.querySelector('[data-dash-sources] button')", ignore: [/\/favicon\.ico$/] });
+      const see = async (expression, ms = 15000) => assert.ok(await page.waitFor(expression, ms), expression);
+      // Leaving is asked about while the record of a run is still on its way.
+      const synced = () => see(`document.querySelector('header')?.innerText.includes('All changes synced')`);
+      const refusal = 'You need access to the sheet behind these numbers.';
+      await see(`document.querySelector('[data-dash-sources-notice]')?.innerText.includes(${JSON.stringify(refusal)})`);
+      await page.evaluate(`window.__opened = []; window.open = (...args) => { window.__opened.push(args); return null; }`);
+      await shots(page, 'data-sheet-no-access.png');
+      await clickOn(page, buttonNamed('Request access'));
+      await see(`window.__opened.length === 1`);
+      assert.deepEqual((await page.evaluate('window.__opened'))[0], ['https://sheets.example/stock', '_blank', 'noopener,noreferrer']);
+
+      // The source's own page says the same, with the card that names the tab and the cells.
+      await page.evaluate(`document.querySelector('[data-dash-sources] button').click()`);
+      const row = `document.querySelector('[data-source-row][aria-label^="Stock"]')`;
+      await see(row);
+      await clickOn(page, row);
+      const detail = `document.querySelector('[data-source-detail]')`;
+      await see(`${detail}?.innerText.includes(${JSON.stringify(refusal)}) && ${detail}.innerText.includes('Request access')`);
+      await see(`${detail}.innerText.includes('Cells A1:C5000')`);
+      const link = `[...${detail}.querySelectorAll('a')].find(a => a.textContent.includes('Shelves'))`;
+      assert.equal(await page.evaluate(`${link}?.href`), 'https://sheets.example/stock#shelf-a');
+      assert.ok(await page.evaluate(`${link}.textContent.includes('Open sheet')`), 'the link does not say it opens the sheet');
+      await shots(page, 'data-sheet-card.png');
+
+      // Once they have access, trying again brings the rows: under the two columns asked for, with no total.
+      answers('ok');
+      await synced();
+      await page.evaluate('location.reload()');
+      await see(`document.getElementById('left')?.textContent === 'Lamp 14, Chair 6'`);
+      assert.ok(await page.evaluate(`!document.body.innerText.includes(${JSON.stringify(refusal)})`));
+
+      // Retry is busy while the source loads again, and the notice stays: until it loads, when focus goes to Sources.
+      answers('large');
+      await synced();
+      await page.evaluate('location.reload()');
+      const notice = `document.querySelector('[data-dash-sources-notice]')`;
+      const retry = `[...${notice}?.querySelectorAll('button') ?? []].find(button => button.textContent === 'Retry')`;
+      await see(retry);
+      await page.evaluate(`window.__states = new Set(); new MutationObserver(() => window.__states.add(${retry} ? String(${retry}.ariaBusy === 'true') : 'gone')).observe(document.body, { subtree: true, childList: true, attributes: true })`);
+      const pressRetry = async () => { await page.evaluate(`${retry}.focus()`); await page.press('Enter'); };
+      await pressRetry();
+      await see(`window.__states.has('true') && ${retry}.ariaBusy !== 'true'`);
+      assert.ok(await page.evaluate(`!window.__states.has('gone') && document.activeElement === ${retry}`), 'the notice went away, or Retry lost the focus');
+      answers('ok');
+      await pressRetry();
+      await see(`${notice} === null && document.getElementById('left')?.textContent === 'Lamp 14, Chair 6' && document.activeElement?.closest('[data-dash-sources]') !== null`);
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page?.close();
+      await sheets.run(['stop']).catch(() => {});
+    }
+  });
+
   it('names its toast region, covers the window while the panel edge is dragged, and says when a retried load is in', T, async () => {
     const { dir } = install(typePath(TYPE), 'data-chrome-type');
     const chrome = cli(dir, { OPEN_ARTIFACTS_TYPE_SERVER_HOME: path.join(tmpDir('data-chrome-state'), 'state'), OPEN_ARTIFACTS_USER: 'E2E' });
@@ -3139,8 +3401,14 @@ dash.draw('no-filter', el => { const d = dash.data('signups_count'); el.textCont
       // The documents do not load: Retry, pressed once they can, says the content is in and leaves focus in it.
       await page.cdp('Network.setBlockedURLs', { urls: ['*/_api/db/list*'] });
       await page.evaluate('location.reload()');
-      const retry = `[...document.querySelectorAll('button')].find(b => /^(The latest content failed to load|Showing (your|a) saved copy)/.test(b.textContent.trim()))`;
+      const failed = `document.querySelector('[data-dash-load-failed]')`;
+      const retry = `${failed}?.querySelector('button')`;
       assert.ok(await page.waitFor(retry, 30000), 'a load that failed offers no Retry');
+      assert.equal(await page.evaluate(`${failed}.textContent.trim()`), 'The latest content failed to loadRetry');
+      // Pressed while they still can't, the same words stay: focus isn't lost and nothing blinks.
+      await page.evaluate(`(window.shownRetry = ${retry}).focus(); window.shownRetry.click()`);
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      assert.equal(await page.evaluate(`window.shownRetry.isConnected && document.activeElement === window.shownRetry`), true, 'the notice went away while it was trying again');
       await page.cdp('Network.setBlockedURLs', { urls: [] });
       const [rx, ry] = JSON.parse(await page.evaluate(`JSON.stringify((r => [r.x + 4, r.y + r.height / 2])(${retry}.getBoundingClientRect()))`));
       await page.click(rx, ry);

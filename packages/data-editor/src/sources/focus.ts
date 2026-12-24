@@ -53,6 +53,18 @@ export function watchFocusInside(container: FocusContainer, doc: Pick<FocusDocum
 }
 
 /**
+ * Where focus goes when a bar or notice over the content goes away while it held focus: the toolbar's Sources button,
+ * else the page's content. Nothing moves while the window is in the background.
+ */
+export function focusSourcesButton(): void {
+  if (!document.hasFocus()) return;
+  const sources = document.querySelector<HTMLElement>('[data-dash-sources] button');
+  sources?.focus({ preventScroll: true });
+  if (sources !== null && document.activeElement === sources) return;
+  document.querySelector<HTMLElement>('[data-dash-content]')?.focus({ preventScroll: true });
+}
+
+/**
  * A ref for an element that may go away while it holds focus. When it is removed with focus inside, and focus then
  * lands nowhere, `onGone` puts it somewhere sensible.
  */

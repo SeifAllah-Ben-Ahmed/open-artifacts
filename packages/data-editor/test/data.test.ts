@@ -213,6 +213,8 @@ describe('statuses and words', () => {
     assert.equal(getToolbarText({ loading: null, loadingNow: 0, updatedAt: null, now: NOW }), null);
     assert.equal(formatTimeAgo(NOW - 2 * 86_400_000, NOW), '2d ago');
     assert.equal(formatTimeAgo(NOW - 30_000, NOW, true), 'just now');
+    assert.equal(formatTimeAgo(NOW - 30_000, NOW), 'now');
+    assert.equal(formatTimeAgo(NOW + 5_000, NOW), 'now');
   });
 
   it('describes a source’s status', () => {

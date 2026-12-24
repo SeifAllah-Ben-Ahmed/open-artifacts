@@ -43,7 +43,7 @@ import type { SampleCapability } from './sample.ts';
 export type { AgentSessionInfo, SelectionSnapshot, SelectionSnapshotItem };
 
 /** Version of the capability contract described in this file. */
-export const CONTRACT_VERSION = '1.9.0';
+export const CONTRACT_VERSION = '1.10.0';
 
 /* -------------------------------------------------------------------------- */
 /* Errors                                                                     */
@@ -802,6 +802,8 @@ export interface HistoryVersion {
   current?: true;
   /** Changes made moments before by someone else that this version undid, at least in part. */
   overwrote?: { path: string; n: number; author: HistoryAuthor }[];
+  /** The name someone who can edit gave this version (never empty; since 1.10.0). A named version takes no later changes. */
+  name?: string;
   /** What someone who can edit wrote about this version (never empty). A version with a note takes no later changes. */
   note?: string;
 }
@@ -886,6 +888,11 @@ export interface HistoryCapability {
    * `not_writer` for readers, `not_found` for a version no longer kept.
    */
   note(n: number, text: string): Promise<void>;
+  /**
+   * Names version `n` (`""` takes its name away; since 1.10.0). Rejects
+   * `not_writer` for readers, `not_found` for a version no longer kept.
+   */
+  rename(n: number, name: string): Promise<void>;
   /** Subscribes to new versions. Returns an unsubscribe function. */
   onChange(listener: (event: HistoryChangeEvent) => void): () => void;
 }

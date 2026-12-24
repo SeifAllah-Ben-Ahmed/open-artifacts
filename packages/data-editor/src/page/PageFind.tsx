@@ -7,6 +7,7 @@ import { isComposingKey, shortcutLetter } from '@openartifactsai/ui/keys';
 import { hasOpenOverlay } from '../edit/marks.tsx';
 import { usePageRuntime } from './runtime.ts';
 import { highlightHits, searchPage, showHit, type SearchResult } from './find-page.ts';
+import { runOnceUncovered } from './uncover.ts';
 
 const focus = 'open-artifacts-data:focus-find';
 const maxLength = 200;
@@ -39,6 +40,8 @@ export function PageFind(): ReactNode {
   const previous = useRef<HTMLElement | SVGElement | null>(null);
   const elapsed = useRef(0);
   const last = useRef(initial);
+  const giveUp = useRef<() => void>(() => undefined);
+  useEffect(() => () => giveUp.current(), []);
 
   const close = useCallback(() => {
     if (bar.current?.contains(document.activeElement) || document.activeElement === document.body) {
@@ -119,18 +122,30 @@ export function PageFind(): ReactNode {
       const key = modifier ? searchKey(event) : '';
       const start = key === 'f' && !event.shiftKey;
       const repeat = key === 'g' || (!event.metaKey && !event.ctrlKey && event.key === 'F3');
-      if ((!start && !repeat) || document.activeElement?.closest('[data-link-mode]') || hasOpenOverlay()) return;
+      if ((!start && !repeat) || document.activeElement?.closest('[data-link-mode]')) return;
+      // Claimed even while an overlay is up, so the browser's own find never opens over it.
       event.preventDefault();
       event.stopPropagation();
       if (shown && repeat) return update(false, event.shiftKey ? -1 : 1);
-      if (!inside) {
-        const active = document.activeElement;
-        previous.current = (active instanceof HTMLElement || active instanceof SVGElement) && active !== document.body ? active : null;
-        const seed = selectedText(root);
-        if (seed || !shown) setQuery(seed);
-      }
-      if (shown) window.dispatchEvent(new Event(focus));
-      else show(true);
+      const open = (): void => {
+        if (!bar.current?.contains(document.activeElement)) {
+          const active = document.activeElement;
+          previous.current = (active instanceof HTMLElement || active instanceof SVGElement) && active !== document.body ? active : null;
+          const seed = selectedText(root);
+          if (seed || !shown) setQuery(seed);
+        }
+        if (shown) window.dispatchEvent(new Event(focus));
+        else show(true);
+      };
+      giveUp.current();
+      giveUp.current = runOnceUncovered({
+        covered: hasOpenOverlay,
+        escape: () => void (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })),
+        run: open,
+        soon: queueMicrotask,
+        nextFrame: (task) => window.requestAnimationFrame(task),
+        cancelFrame: (handle) => window.cancelAnimationFrame(handle),
+      });
     };
     const events = new AbortController();
     const options = { capture: true, signal: events.signal };

@@ -6,7 +6,7 @@
  */
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from 'react';
-import { DEFAULT_DASHBOARD_TITLE } from '@openartifactsai/data-core';
+import { DEFAULT_DASHBOARD_TITLE, type Dataset } from '@openartifactsai/data-core';
 import { LoaderCircle } from 'lucide-react';
 import { Announcer, ExportDeliveryDialog } from '@openartifactsai/editor-kit/react';
 import { EmptyState } from '@openartifactsai/ui';
@@ -16,6 +16,7 @@ import { announceDownload } from './export/delivery.ts';
 import { AskBox } from './ask/AskBox.tsx';
 import { SourcesNotice } from './data/SourcesNotice.tsx';
 import { maybeDataEngine } from './data/engine.ts';
+import { askAboutFailures } from './data/notice-actions.ts';
 import { DraftDialog, EditDialogs } from './drafts/EditDialogs.tsx';
 import { SharedDraftDialogs } from './drafts/PublishControl.tsx';
 import { useCanAskAgent } from './drafts/request.ts';
@@ -38,9 +39,11 @@ import { useDatasets } from './state/datasets.ts';
 import { useDocument } from './state/document.ts';
 import { useShown, useShownContent } from './state/shown.ts';
 import { openSources, useSourcesUi } from './state/sources-ui.ts';
+import { focusSourcesButton } from './sources/focus.ts';
 import { CommentLayer } from './app/CommentLayer.tsx';
 import { EmptyDashboard } from './app/EmptyDashboard.tsx';
 import { useEmptyPage } from './state/empty-page.ts';
+import { LoadFailedNotice } from './app/LoadFailedNotice.tsx';
 import { PageFixingNotice, PageNeedsFixNotice, useDashboardNotices } from './app/Notices.tsx';
 import { PageTools } from './app/PageTools.tsx';
 import { SidePanel } from './app/SidePanel.tsx';
@@ -51,7 +54,8 @@ import { ReadAloudSlot } from './app/slots.tsx';
 import { useAppPhase } from './app/start.ts';
 import { useLoadRetryFocus } from './app/useLoadRetryFocus.ts';
 import { TourNotice } from './collaboration/Participants.tsx';
-import { editingFrame, nameDashboard } from './platform/frame.ts';
+import { editingFrame, nameDashboard, smallEmbed } from './platform/frame.ts';
+import { EmbedSyncDot } from './EmbedSyncDot.tsx';
 import { useViewContext } from './app/view-context.ts';
 import { OPEN_FAILED_TITLE, OPENING_LABEL } from './app/words.ts';
 
@@ -77,6 +81,7 @@ function Dashboard(): ReactElement {
   const shown = useShownContent();
   const status = useDocument((state) => state.status);
   const save = useDocument((state) => state.save);
+  const loadFailed = useDocument((state) => state.loadFailed);
   const canWrite = useDocument((state) => state.canWrite);
   const editing = useShown((state) => state.editing);
   const commenting = useShown((state) => state.commenting);
@@ -100,8 +105,9 @@ function Dashboard(): ReactElement {
   const files = shown.content.files;
   const loading = status === 'connecting';
   // Data files alone make no page: the format picker stays until there is an `index.html`.
-  const noPage = !hasPageEntry(files) && !loading && save !== 'failed';
+  const noPage = !hasPageEntry(files) && !loading && !loadFailed && save !== 'failed';
   const empty = noPage && shown.content.datasets.length === 0;
+  const cornerSync = inline && smallEmbed(document.documentElement);
   const visibleNotice = notice !== null && files.length > 0 && notice.text !== dismissed ? notice : null;
   const editable = canWrite && (maybeSession()?.canEdit ?? false);
   const offerForms = noPage && editable && canAsk && !inline;
@@ -122,7 +128,9 @@ function Dashboard(): ReactElement {
     () => (viewingOther || stylePending === null ? shown.content : { ...shown.content, look: previewLook(shown.content.look, stylePending) }),
     [shown.content, viewingOther, stylePending],
   );
-  const askWhy = canAsk ? askWhySourcesFailed : undefined;
+  const askWhy = canAsk
+    ? (failed: Dataset[]) => askAboutFailures(askWhySourcesFailed, visibleNotice, failed, (answered) => setDismissed(answered.text))
+    : undefined;
   const above = editing ? null : versionShown ? (
     <VersionBar />
   ) : visibleNotice !== null ? (
@@ -141,6 +149,7 @@ function Dashboard(): ReactElement {
         return maybeDataEngine()?.fixConnection(connector, fix);
       }}
       onDismiss={() => setDismissed(visibleNotice.text)}
+      onGone={focusSourcesButton}
       canAskAgent={canAsk}
     />
   ) : view.notice === 'fixing' ? (
@@ -149,6 +158,7 @@ function Dashboard(): ReactElement {
     <PageNeedsFixNotice
       onAsk={canAsk && canWrite && shown.mode !== 'draft' ? () => askToFixPage(getStoppedPageFiles(snapshot?.faults ?? [])) : undefined}
       onDismiss={view.dismiss}
+      onGone={focusSourcesButton}
     />
   ) : null;
   const checkWorking = view.working && files.length > 0 && !editing && !viewingOther && view.notice !== 'fixing' && !styleShown;
@@ -156,6 +166,7 @@ function Dashboard(): ReactElement {
   return (
     <div className="dash-app" onKeyDown={typeLineBreakOnAltEnter}>
       {inline ? null : <Toolbar data={data} text={toolbarText} empty={empty} checkWorking={checkWorking} />}
+      {cornerSync ? <EmbedSyncDot /> : null}
       <div className="dash-body relative">
         {!inline && !viewingOther && !editing && !noPage ? <TourNotice canLead={editable} /> : null}
         {/* The content takes focus from script only (when a bar it replaced goes away), never from Tab. */}
@@ -169,6 +180,7 @@ function Dashboard(): ReactElement {
               {above}
             </div>
           )}
+          {loadFailed && !cornerSync ? <LoadFailedNotice /> : null}
           <DashboardPage
             content={pageContent}
             editing={editing}

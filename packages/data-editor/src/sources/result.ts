@@ -19,7 +19,7 @@ import {
   type UnknownRecord,
 } from '@openartifactsai/data-core';
 import { formatPlainValue, getCalculationTable, humanizeIdentifier } from '../data/calculations.ts';
-import { matchesPossiblyScaledNumber, parseDisplayedNumbers } from '../page/numbers.ts';
+import { countWrittenDigits, matchesPossiblyScaledNumber, parseDisplayedNumbers } from '../page/numbers.ts';
 import { getLastSuccessfulRun } from '../data/query-store.ts';
 import { describeTruncatedTable, formatTimeAgo, getDatasetUpdatedAt, isJustNow } from '../data/status.ts';
 import { JUST_NOW_LABEL, LOADING_LABEL, REFRESHING_LABEL, formatResultRowCount, plural } from './words.ts';
@@ -256,18 +256,67 @@ function groupExactNumber(text: string | undefined): string | undefined {
   return match === null ? text : (match[1] ?? '') + (match[2] ?? '').replace(/\B(?=(\d{3})+$)/g, ',') + (match[3] ?? '');
 }
 
-/** The part of the shown text that is the value (the closest match), and whether it is the whole value unscaled. */
-function findDisplayedNumberText(text: string, value: unknown, scaled: boolean): { said: string; whole: boolean; step: number } | null {
+interface NumberCandidate {
+  said: string;
+  whole: boolean;
+  step: number;
+  digits: number;
+  signed: boolean;
+}
+
+/** What makes one reading of a shown text better than another: each scores higher for the better one. */
+type ReadingScore = (reading: NumberCandidate) => number;
+
+const finerStep: ReadingScore = (reading) => -reading.step;
+
+/** A scaled mark reads several ways, so how the number is written counts before how fine it is. */
+const SCALED_SCORES: readonly ReadingScore[] = [
+  (reading) => reading.digits,
+  (reading) => (reading.whole ? 1 : 0),
+  (reading) => (reading.signed ? 0 : 1),
+  finerStep,
+];
+
+/** Whether `next` beats `best` on the first score that tells them apart; a full tie keeps `best`. */
+function isBetterReading(next: NumberCandidate, best: NumberCandidate, scaled: boolean): boolean {
+  for (const score of scaled ? SCALED_SCORES : [finerStep]) {
+    const lead = score(next) - score(best);
+    if (lead !== 0) return lead > 0;
+  }
+  return false;
+}
+
+/** The part of the shown text that is the value (the best reading), and whether it is the whole value unscaled. */
+function findDisplayedNumberText(text: string, value: unknown, scaled: boolean): NumberCandidate | null {
   const number = typeof value === 'boolean' ? null : coerceCellNumber(value);
   if (number === null) return null;
-  let best: { said: string; whole: boolean; step: number } | null = null;
+  let best: NumberCandidate | null = null;
   for (const said of [text, ...text.split(' ')])
     for (const shown of parseDisplayedNumbers(said)) {
       if (!matchesPossiblyScaledNumber(shown, number, scaled) || (!shown.signed && number < 0)) continue;
-      const step = shown.step / (shown.percent ? 100 : 1);
-      if (best === null || step < best.step) best = { said, whole: matchesPossiblyScaledNumber(shown, number), step };
+      const candidate: NumberCandidate = {
+        said,
+        whole: matchesPossiblyScaledNumber(shown, number),
+        step: shown.step / (shown.percent ? 100 : 1),
+        digits: countWrittenDigits(shown),
+        signed: shown.signed,
+      };
+      if (best === null || isBetterReading(candidate, best, scaled)) best = candidate;
     }
   return best;
+}
+
+/** Several words, or a bracketed unit, with a capital among them: someone typed this as a heading. */
+function looksTypedAsHeading(column: string): boolean {
+  if (column.toLowerCase() === column) return false;
+  return column.includes('(') || /\s/.test(column);
+}
+
+/** The column's name over a number: headings and letterless names stay as typed, identifiers are spelled out. */
+export function columnLabel(column: string): string {
+  const hasLetters = /\p{L}/u.test(column);
+  if (!hasLetters || looksTypedAsHeading(column)) return column;
+  return humanizeIdentifier(column);
 }
 
 /** The picked cell's value as the page shows it, named by its column and row, when the pick names one cell. */
@@ -281,11 +330,16 @@ export function getFocusedNumber(shown: ShownDatasetResult | null, pick: Focused
   if (!isPresentScalar(cell)) return null;
   const exact = formatExactResultValue(cell);
   if (exact === undefined) return null;
-  const name = [humanizeIdentifier(stripColumnNamespace(pick.field)), ...(pick.where ?? [])].join(', ');
+  const name = [columnLabel(stripColumnNamespace(pick.field)), ...(pick.where ?? [])].join(', ');
   const said = findDisplayedNumberText((pick.shown ?? '').replace(/\s+/g, ' ').trim(), cell, pick.scaled === true);
   if (said === null) return { name, value: exact, exact: null };
   const grouped = groupExactNumber(exact) ?? exact;
   return { name, value: said.said, exact: said.whole && normalizeNumericDigits(said.said) === normalizeNumericDigits(grouped) ? null : grouped };
+}
+
+/** A picked number stays at the exact value it was first shown with (`first`) while its data loads again. */
+export function keepFirstValue(number: FocusedNumber | null, first: string | null | undefined): FocusedNumber | null {
+  return number === null || typeof first !== 'string' || first === number.exact ? number : { ...number, value: first, exact: null };
 }
 
 /** Use the most precise displayed form of a calculation, keeping its sign, scale and currency. */

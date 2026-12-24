@@ -8,6 +8,7 @@ These cover what the person didn't specify. Most follow from two facts: readers 
 - A caveat that changes how a figure reads stands beside it or in the takeaway. If you left a source out, name it on the page and say why. Show a lift with its interval, and whether that crosses zero. Draw lines point to point, since a curve suggests values the data lacks.
 - `<select class="dash-select">` has the dashboard's look. Its arrow is a background image in the right padding, so style it with `background-color`, not `background` or `padding`.
 - Avoid relying on HTML `title` attributes or SVG `<title>` elements as tooltips: they appear sluggishly and do not work on touch devices. Print key values directly so phones and screenshots still show them.
+- Don't leave a line chart's reader to match colors. Names set at the line ends are best and need no legend. If there is a legend, it can do the matching: make each name a `<button>` in HTML beside the `svg`, the chart's only tab stops, with a focus ring you can see. While the mouse is over a name, or the keyboard is on it, draw its line thicker and drop the other lines (never their names) to about 0.2 opacity. Pressing it holds that state until the next press, even while the pointer is over another name; show it with an underline and `aria-pressed`. A finger leaves hover and focus stuck behind it, so listen for a mouse pointer and `:focus-visible` only. Keep the same buttons, and which are pressed, when the chart redraws.
 - A screen reader gets nothing from a drawn chart, so its `svg` has `role="img"` and an `aria-label` that says what it shows.
 - Numbers and dates are formatted. A date-only string parses as UTC midnight. Without `d3.utcFormat`, a reader west of UTC sees the day before.
 
@@ -52,8 +53,8 @@ The viewer handles sign-in prompts and connector diagnostics. Keep raw error mes
 The root exposes `data-dash-state` for `loading` and `error`. A source mark can carry
 `data-dash-source-state` with `loading`, `refreshing`, `stale`, `error` or `empty`. Use the result's own
 status for control flow. For instance, a source waiting for sign-in with no rows has `status: "connect"`
-and its mark can say `error`. During a refresh the viewer dims the previous values. If the refresh fails,
-they stay visible at reduced contrast as `stale`.
+and its mark can say `error`. During a refresh a mark keeps its previous values at full
+strength, and the viewer's own bar says it is loading. Only when the refresh fails does the mark fade: it is `stale`.
 
 Use `dash-skeleton` on a waiting mark. Leave an empty box for a chart and use text or a dash for a short
 placeholder. Remove the class as soon as loading ends, including on failure and empty results. After the

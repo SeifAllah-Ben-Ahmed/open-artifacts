@@ -18,22 +18,18 @@ import {
 } from '@openartifactsai/data-core';
 
 export const VERSIONS_LABEL = uiText('Versions');
-export const NO_VERSIONS_TITLE = uiText('No versions yet');
 export const NO_VERSIONS_MESSAGE = uiText('Versions are saved automatically as the artifact is edited.');
-export const HISTORY_UNREADABLE_MESSAGE = uiText('History can\u2019t be read right now. Try again.');
+export const HISTORY_UNREADABLE_MESSAGE = uiText('Couldn\u2019t load version history');
 export const CURRENT_VERSION_LABEL = uiText('Current');
 export const AGENT_VERSION_LABEL = uiText('Agent');
 export const SOMEONE_LABEL = uiText('Someone');
 export const IS_NOW_MESSAGE = uiText('This is the artifact as it is now.');
-export const RESTORE_LABEL = uiText('Restore');
 export const RESTORING_LABEL = uiText('Restoring\u2026');
-export const RESTORED_MESSAGE = uiText('Restored.');
 export const RESTORE_FAILED_MESSAGE = uiText('Couldn\u2019t restore this version. Try again.');
 export const RESTORE_NOT_ALLOWED_MESSAGE = uiText('You can\u2019t restore versions of this artifact.');
 export const RESTORE_GONE_MESSAGE = uiText('This version is no longer kept.');
 export const RESTORE_EARLIER_TITLE = uiText('Restore this earlier version?');
-export const BACK_TO_VERSIONS_LABEL = uiText('All versions');
-export const BACK_TO_LATEST_LABEL = uiText('Back to latest');
+export const BACK_TO_LATEST_LABEL = uiText('Back to editing');
 export const TOO_MUCH_CHANGED_MESSAGE = uiText('Too much changed to show line by line.');
 export const NO_HISTORY_BEFORE_MESSAGE = uiText('No version history before this one');
 export const DRAFT_UNCHANGED_TITLE = uiText('No changes from the published artifact');
@@ -45,6 +41,19 @@ export const CANCEL_NOTE_LABEL = uiText('Cancel');
 export const NOTE_SAVED_MESSAGE = uiText('Note saved.');
 export const NOTE_REMOVED_MESSAGE = uiText('Note removed.');
 export const NOTE_FAILED_MESSAGE = uiText('Couldn\u2019t save the note. Try again.');
+export const VERSION_HISTORY_LABEL = uiText('Version history');
+export const LOADING_VERSIONS_LABEL = uiText('Loading version history\u2026');
+export const TRY_AGAIN_LABEL = uiText('Try again');
+export const MORE_ACTIONS_LABEL = uiText('More actions');
+export const SHOW_CHANGES_LABEL = uiText('Show changes');
+export const RESTORE_THIS_LABEL = uiText('Restore this version');
+export const RENAME_LABEL = uiText('Rename');
+export const VERSION_NAME_LABEL = uiText('Version name');
+export const NAME_FAILED_MESSAGE = uiText('Couldn\u2019t name this version. Try again.');
+export const OPENING_VERSION_MESSAGE = uiText('Opening this version\u2026');
+export const TODAYS_DATA_LABEL = uiText('With today\u2019s data');
+export const SHOWING_CURRENT_MESSAGE = uiText('Showing the current version');
+export const CHANGED_SINCE_MESSAGE = uiText('The artifact has changed since. Pick a version in version history instead.');
 export const VERSIONS_REMOVED_MESSAGE = uiText('Older versions were removed, starting with ones without a note.');
 export const VERSION_CHANGE_LABELS: Readonly<Record<VersionChangeKind, string>> = { added: uiText('Added'), removed: uiText('Removed'), edited: uiText('Edited') };
 export const VERSION_MARK_LABELS: Readonly<Record<'+' | '-', string>> = { '+': uiText('Added:'), '-': uiText('Removed:') };
@@ -87,7 +96,7 @@ export function isPageFilePath(path: string): boolean {
   return getCollectionPath(path) === FILES_COLLECTION;
 }
 
-function isDashboardPath(path: string): boolean {
+export function isDashboardPath(path: string): boolean {
   const collection = getCollectionPath(path);
   return collection === DATASETS_COLLECTION || collection === FILES_COLLECTION || collection === 'dash';
 }
@@ -173,9 +182,14 @@ export function formatShortDateTime(at: number, now: number = Date.now()): strin
   return new Date(at).toLocaleString(uiLocale(globalThis.navigator?.language), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', ...(sameYear ? {} : { year: 'numeric' }) });
 }
 
-/** The version bar's words while an earlier version is on the page. */
+/** Read out once an earlier version is on the page. */
 export function viewingVersionMessage(at: number, now: number = Date.now()): string {
-  return uiFormat`You\u2019re viewing an earlier version (${formatShortDateTime(at, now)}) with today\u2019s data.`;
+  return uiFormat`${formatVersionDay(at, now)}, earlier version, view only \u00b7 ${TODAYS_DATA_LABEL}`;
+}
+
+/** The toast after a restore. */
+export function restoredVersionMessage(at: number, now: number = Date.now()): string {
+  return uiFormat`Restored the version from ${formatVersionDay(at, now)}`;
 }
 
 /**

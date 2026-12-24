@@ -37,10 +37,10 @@ type Choice = readonly [value: string, label: string];
 
 const PALETTE_OPTIONS: readonly Choice[] = Object.keys(CHART_PALETTES).map((name) => [name, uiText(name)] as const);
 const STANDARD_PALETTE_OPTION: Choice = ['own', uiText('Standard')];
-const PAGE_COLOR_OPTIONS: readonly Choice[] = [['white', uiText('White')]];
+const PAGE_COLOR_OPTIONS: readonly Choice[] = [['white', uiText('White (light mode)')]];
 const FONT_OPTIONS: readonly Choice[] = [
   ['Serif', uiText('Serif')],
-  ['Monospace', uiText('Mono')],
+  ['Monospace', uiText('Monospace')],
 ];
 const TEXT_SIZE_OPTIONS: readonly Choice[] = [
   ['small', uiText('Smaller')],
@@ -68,7 +68,7 @@ function option(key: SelectKey, [value, name]: Choice, base: DashboardLook | nul
       {key === 'palette' ? sample((['chart-1', 'chart-2', 'chart-3', 'chart-4'] as const).map(slot => swatchColor(pick, theme, slot))) : null}
       {key === 'page' ? sample([value === 'white' ? '#fff' : swatchColor(pick, theme, 'ground')]) : null}
       <span className="min-w-0 truncate" title={title} style={{ fontFamily: family }}>{title}</span>
-      {hint && <span className="ms-auto text-[11px] text-fg-muted">{hint}</span>}
+      {hint && <span className="ms-auto shrink-0 text-[11px] text-fg-muted">{hint}</span>}
     </span>
   );
   return { value, label, title: hint ? `${title}, ${hint}` : title };

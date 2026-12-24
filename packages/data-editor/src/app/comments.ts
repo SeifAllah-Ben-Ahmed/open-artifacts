@@ -11,6 +11,10 @@
  *   filtering, a press with a drawing tool draws), the pointer is a crosshair
  *   over the page and what a click would pick has a dashed outline. Edit,
  *   Design and Sources are off meanwhile (`setCommenting`).
+ * - Outside comment mode, a click with Alt alone (the mouse, not in a field, not
+ *   while the page is edited by hand or shows an earlier version) comments on
+ *   what it is on, once; what it would pick is outlined while Alt is down. It
+ *   comes before the Sources tool's click.
  * - The annotation tools take presses on the page first: a drawing tool draws,
  *   and with the comment tool a press on a mark not yet posted selects it.
  *   Their keys (the tool letters, undo, the arrows, Delete, Esc) come before
@@ -27,10 +31,10 @@ import { canSendComment, createComments, openMessageCount, type AnnotatePress } 
 import { maybeSession } from '../services/session.ts';
 import { onShellCommand, setShellReport } from '../services/shell.ts';
 import { opensPanel, showPanelOf } from '../page/tabs.ts';
-import { setCommenting } from '../state/shown.ts';
+import { getShownInputs, isAltCommentFree, setCommenting } from '../state/shown.ts';
 import { useAgentActivity } from '../platform/agent-activity.ts';
 import { dashboardAnnotate, dashboardPlace } from './annotate.ts';
-import { describeTarget, findTarget, inField, PAGE_FILE, pickElement, readTarget } from './comment-targets.ts';
+import { altAlone, describeTarget, findTarget, inField, PAGE_FILE, pickElement, readTarget } from './comment-targets.ts';
 
 export { PAGE_FILE };
 export const MAX_THREADS = 500;
@@ -38,6 +42,8 @@ export const MAX_THREADS = 500;
 export const WHOLE_ARTIFACT_LABEL = 'Whole artifact';
 const MODE_ATTR = 'data-dash-comment-layer';
 const HOST_MODE_ATTR = 'data-comment-mode';
+/** Alt is down over the page: a click would comment. */
+const ALT_ATTR = 'data-dash-comment-alt';
 const HOVER_ATTR = 'data-dash-comment-hover';
 const PICKED_ATTR = 'data-dash-comment-picked';
 /** The pointer the annotation tools want over the page (a CSS property on the root, read by styles.css). */
@@ -168,6 +174,22 @@ function setCursor(cursor: string | null): void {
   else document.documentElement.style.setProperty(CURSOR_PROPERTY, cursor);
 }
 
+/** A mouse event that comments outside comment mode: Alt alone, on the page, with nothing else in hand. */
+function commentsWithAlt(event: PointerEvent): boolean {
+  const { on, available } = useComments.getState();
+  return (
+    !on &&
+    available &&
+    pageComments.canComment() &&
+    event.pointerType === 'mouse' &&
+    altAlone(event) &&
+    document.pointerLockElement === null &&
+    isAltCommentFree(getShownInputs()) &&
+    !inField(event.composedPath()[0] ?? event.target) &&
+    onContent(event)
+  );
+}
+
 /** Comment mode's presses on the page, its hover outline and its keys. */
 function watchPage(): () => void {
   const annotate = pageComments.annotate;
@@ -175,6 +197,12 @@ function watchPage(): () => void {
   let marking: { pointerId: number; mouse: boolean; last: AnnotatePress } | null = null;
   /** The tools took the last press: its mouse events and click are theirs too. */
   let tookPress = false;
+  /** The last press began with Alt outside comment mode: it comments, down to its click. */
+  let altPress = false;
+  const showAlt = (shown: boolean): void => {
+    document.documentElement.toggleAttribute(ALT_ATTR, shown);
+    if (!shown && !useComments.getState().on) hover(null);
+  };
   const giveUp = (): void => {
     if (marking === null) return;
     // A stroke or shape is kept as far as it got; a mark being moved goes back.
@@ -184,8 +212,14 @@ function watchPage(): () => void {
   };
   const press = (event: MouseEvent): void => {
     const { on } = useComments.getState();
-    if (!on || event.button !== 0 || opensPanel(event)) return;
     if (event.type === 'pointerdown') {
+      altPress = commentsWithAlt(event as PointerEvent);
+      if (altPress) tookPress = false;
+    }
+    // A key's click (Return on a button) is not the press's.
+    const alt = altPress && !(event.type === 'click' && event.detail === 0);
+    if (!(on || alt) || event.button !== 0 || opensPanel(event)) return;
+    if (event.type === 'pointerdown' && on) {
       tookPress = false;
       const pointer = event as PointerEvent;
       if (marking !== null && pointer.pointerId !== marking.pointerId) return giveUp();
@@ -217,7 +251,7 @@ function watchPage(): () => void {
       if (event.type === 'click') tookPress = false;
       return;
     }
-    if (event.type === 'dblclick' && annotate && onContent(event) && annotate.doubleClick(pressOf(event))) {
+    if (event.type === 'dblclick' && on && annotate && onContent(event) && annotate.doubleClick(pressOf(event))) {
       event.preventDefault();
       event.stopPropagation();
       event.stopImmediatePropagation();
@@ -229,6 +263,8 @@ function watchPage(): () => void {
     event.stopPropagation();
     event.stopImmediatePropagation();
     if (event.type !== 'click') return;
+    altPress = false;
+    showAlt(false);
     composeAt(target);
   };
   let frame = 0;
@@ -251,10 +287,12 @@ function watchPage(): () => void {
       return;
     }
     const { on, draft } = useComments.getState();
+    const alt = event.buttons === 0 && commentsWithAlt(event);
+    showAlt(alt);
     const cursor = on && annotate && onContent(event) ? annotate.cursorAt(pressOf(event)) : null;
     setCursor(cursor);
     // Over a mark, or with a drawing tool in hand, nothing is outlined.
-    if (!on || draft !== null || event.buttons !== 0 || cursor !== null || (annotate && annotate.store.getState().tool !== 'pick')) return hover(null);
+    if (!alt && (!on || draft !== null || event.buttons !== 0 || cursor !== null || (annotate && annotate.store.getState().tool !== 'pick'))) return hover(null);
     const { clientX, clientY, target } = event;
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => hover(pickElement(target, window, { x: clientX, y: clientY })));
@@ -295,6 +333,13 @@ function watchPage(): () => void {
     } else return;
     event.preventDefault();
   };
+  const away = (): void => {
+    cancelAnimationFrame(frame);
+    showAlt(false);
+  };
+  const letGo = (event: KeyboardEvent): void => {
+    if (event.key === 'Alt') away();
+  };
   // The release of a press the tools took goes to them before the page's press handling swallows it.
   window.addEventListener('pointerup', up, true);
   window.addEventListener('pointercancel', cancel, true);
@@ -302,6 +347,8 @@ function watchPage(): () => void {
   window.addEventListener('pointermove', move, { capture: true, passive: true });
   window.addEventListener('keydown', toolKey, true);
   window.addEventListener('keydown', key);
+  window.addEventListener('keyup', letGo, true);
+  window.addEventListener('blur', away);
   return () => {
     cancelAnimationFrame(frame);
     setCursor(null);
@@ -311,6 +358,9 @@ function watchPage(): () => void {
     window.removeEventListener('pointercancel', cancel, true);
     window.removeEventListener('keydown', toolKey, true);
     window.removeEventListener('keydown', key);
+    window.removeEventListener('keyup', letGo, true);
+    window.removeEventListener('blur', away);
+    showAlt(false);
   };
 }
 

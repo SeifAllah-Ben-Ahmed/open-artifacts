@@ -588,6 +588,16 @@ describe('rooms', () => {
     assert.equal(health.status, 200);
   });
 
+  it('says why a Sheet refused a call in its own word', async () => {
+    const sheet = await catalog.createArtifact({ type: 'sheets', title: 'Numbers', ownerUser: ada.id });
+    await mkdir(join(rooms.rootOf(sheet.id), 'sheet'), { recursive: true });
+    await writeFile(join(rooms.rootOf(sheet.id), 'sheet', 'sheet.json'), JSON.stringify({ id: '3eed6cf3-9aec-4b54-afb6-9f7f92b6ab01', createdAt: '2026-11-21T03:05:30.647Z', title: 'Numbers' }));
+    await assert.rejects(rooms.action(sheet.id, 'read', { payload: { kind: 'readCells', sheet: 'Nowhere', range: 'A1:B2' } }), (error: Error & { refusal?: string }) => {
+      assert.equal(error.refusal, 'unknownSheetName', error.message);
+      return true;
+    });
+  });
+
   it('lets the owner, editors and commenters export a doc, and a viewer only while the owner allows it', async () => {
     const vic = await catalog.createUser({ name: 'Vic' });
     const plan = await catalog.createArtifact({ type: 'docs', title: 'Plan', ownerUser: ada.id });

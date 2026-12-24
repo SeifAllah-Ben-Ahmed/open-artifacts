@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import { formatLabel } from '@openartifactsai/ui/language';
-import { dictionaryFor, formatLanguage, languages, matchLanguage } from '../src/i18n/locale.ts';
+import { DATA_LANGUAGES, dictionaryFor, formatLanguage, matchLanguage } from '../src/i18n/locale.ts';
 
 it('selects only matching built-in languages and scripts', () => {
-  for (const tag of languages) assert.equal(matchLanguage(tag), tag);
+  for (const tag of DATA_LANGUAGES) assert.equal(matchLanguage(tag, DATA_LANGUAGES), tag);
   assert.equal(matchLanguage('fr-CA'), 'fr-FR');
   assert.equal(matchLanguage('de'), 'de-DE');
   assert.equal(matchLanguage('es'), 'es-419');

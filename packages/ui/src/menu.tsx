@@ -336,8 +336,8 @@ export function MenuRadioItem({ children, value, disabled, disabledReason, wrap 
 }
 
 /**
- * An on/off row: its label, then a switch that shows the state (the row itself is the checkbox, so the switch is
- * only drawn). The menu stays open unless `closeOnClick`.
+ * An on/off row: its label (a `description` under it), then a switch that shows the state (the row itself is the
+ * checkbox, so the switch is only drawn). The menu stays open unless `closeOnClick`.
  */
 export function MenuSwitchItem({
   children,
@@ -345,6 +345,7 @@ export function MenuSwitchItem({
   onCheckedChange,
   icon,
   disabled,
+  description,
   closeOnClick = false,
 }: {
   children: ReactNode;
@@ -352,12 +353,14 @@ export function MenuSwitchItem({
   onCheckedChange: (checked: boolean) => void;
   icon?: ReactNode;
   disabled?: boolean;
+  /** Why the row is off, or what it does, in smaller type under the label. */
+  description?: ReactNode;
   /** Close the menu on click (when the click asks something rather than flips the switch). */
   closeOnClick?: boolean;
 }) {
   return (
     <BaseMenu.CheckboxItem
-      className={MENU_ITEM_CLASS}
+      className={description === undefined ? MENU_ITEM_CLASS : cn(MENU_ITEM_CLASS, 'h-auto min-h-7 py-1')}
       checked={checked}
       disabled={disabled}
       closeOnClick={closeOnClick}
@@ -365,7 +368,10 @@ export function MenuSwitchItem({
       onKeyDown={preventRepeatedActivation}
     >
       <span className="flex size-4 items-center justify-center text-fg-muted">{icon}</span>
-      <span className="flex-1">{children}</span>
+      <span className="flex-1">
+        {children}
+        {description === undefined ? null : <span className="block text-[11px] leading-4 text-fg-muted">{description}</span>}
+      </span>
       <span
         aria-hidden="true"
         data-checked={checked ? '' : undefined}

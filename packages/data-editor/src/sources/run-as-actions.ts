@@ -11,6 +11,7 @@ import { useDocument } from '../state/document.ts';
 import { useShown } from '../state/shown.ts';
 import { SETTING_NOT_SAVED_MESSAGE } from './refresh.ts';
 import { writeSettings } from '../sync/index.ts';
+import { describeSavedWithShareNote } from './share-note.ts';
 import { SETTINGS_ECHO_MS, shareFailedMessage, sharedAsWrittenMessage, track, unshareFailedMessage, waitForDocumentEcho } from './run-as.ts';
 
 /** Writes `dash/settings` and resolves once the document read it back (or after a while). */
@@ -122,20 +123,19 @@ export async function reshareAfterSave(connector: string, approval: ServerShare 
   const viewer = maybeSession()?.viewer;
   const access = engine?.sharedAccess;
   if (!engine || !access || !viewer || !useDocument.getState().content.shared?.[connector]) return;
-  const review = (reason = ''): void => {
-    const note = uiFormat`Review ${connector} in Sources. Choose Share to approve the saved queries or Their access to stop sharing.`;
-    toast.add({ title: [uiText('Saved.'), reason, note].filter(Boolean).join(' '), timeout: 15_000 });
+  const say = (title: string): void => {
+    toast.add({ title, timeout: 15_000 });
   };
   const calls = approval && callsAfterEdit(previous, edited, liveDatasets(), approval.keys);
   if (!approval || !calls || approvalForEdit(connector)?.at !== approval.at) {
-    review(uiText('The updated query hasn\u2019t been shared.'));
+    say(describeSavedWithShareNote(connector, uiText('The updated query hasn\u2019t been shared.')));
     return;
   }
   await track(connector, (async () => {
     try {
       await access.share(connector, calls, approval.at);
     } catch (error) {
-      review(shareErrorMessage(connector, error, true));
+      say(describeSavedWithShareNote(connector, shareErrorMessage(connector, error, true)));
       await loadServerShares(access);
       return;
     }
@@ -143,7 +143,8 @@ export async function reshareAfterSave(connector: string, approval: ServerShare 
     try {
       await writeSettingsRead({ shared: { [connector]: { id: viewer.id, name: viewer.name, at: Date.now() } } });
     } catch {
-      review(SETTING_NOT_SAVED_MESSAGE);
+      const note = uiFormat`Review ${connector} in Sources. Choose Share to approve the saved queries or Their access to stop sharing.`;
+      say([uiText('Saved.'), SETTING_NOT_SAVED_MESSAGE, note].join(' '));
       await loadServerShares(access);
     }
   })());

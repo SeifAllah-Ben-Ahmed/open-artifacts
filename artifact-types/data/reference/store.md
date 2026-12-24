@@ -19,7 +19,7 @@ page names. In `args` it is sent, and inside `rules` it makes all the rules unre
 how old a result may be when someone opens the page, which the page's Refresh data menu also writes: `update` it,
 and use `set` only to create it. It also holds `autoPublish`: `false` keeps changes in the shared draft until someone
 presses Publish (see `reference/remix.md`). `edit` on a dataset or file is the page's own record of the person who last changed
-it there. Don't write it yourself: History tells your changes apart without it.
+it there. Don't write it yourself: Version history tells your changes apart without it.
 
 You may also write `db/<path>.json` with your file tool: an open page picks the change up within a moment. Prefer
 `write-db` or ArtifactData: they check paths and sizes and are all or nothing.

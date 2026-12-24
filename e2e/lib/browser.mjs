@@ -689,8 +689,8 @@ export async function launch({ chrome = findChrome(), width = 1440, height = 900
      * Click with the real mouse at (x, y) in the page's viewport: Chrome finds the frame there, out-of-process ones too.
      * `{meta: true}` holds Command (Control on other systems' shortcuts: `{ctrl: true}`), as ⌘-click on a link does.
      */
-    async function click(x, y, { ctrl = false, meta = false, shift = false } = {}) {
-      const modifiers = (ctrl ? 2 : 0) | (meta ? 4 : 0) | (shift ? 8 : 0);
+    async function click(x, y, { alt = false, ctrl = false, meta = false, shift = false } = {}) {
+      const modifiers = (alt ? 1 : 0) | (ctrl ? 2 : 0) | (meta ? 4 : 0) | (shift ? 8 : 0);
       [x, y] = await drawn(x, y);
       await onTop('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, modifiers });
       for (const type of ['mousePressed', 'mouseReleased']) await onTop('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1, modifiers });

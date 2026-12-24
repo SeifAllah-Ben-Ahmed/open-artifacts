@@ -234,6 +234,7 @@ export type LoadWording =
         | 'unasked'
         | 'heldBack'
         | 'couldnt'
+        | 'stillApart'
         | 'unchosen'
         | 'stillUnchosen'
         | 'toolUnavailable'
@@ -268,9 +269,13 @@ export type LoadWording =
         | 'noJob'
         | 'noStatement'
         | 'sqlOpenQuote'
+        | 'columnGone'
+        | 'sheetNoAccess'
+        | 'sheetTooBig'
         | 'calcTakesSpec';
     }
   | { code: 'fileStatus'; status: string }
+  | { code: 'sheetTabGone'; name: string }
   | {
       code: 'quotedFilter' | 'unreadableRules' | 'ruledOut' | 'ruledOutUnset' | 'noneChosen' | 'hiddenChar' | 'oneValue';
       filter: string;

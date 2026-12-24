@@ -14,7 +14,8 @@ If a number on the page comes out different after your change, say which, from w
 asked for something else: nothing on the page keeps the number it showed before.
 
 Read fresh, write only what changes: people may be editing the page's words, or Sources, as you write. Read
-`reference/sources.md` before you write a query, make a saved file live, keep one current or remove a source. Before
+`reference/sources.md` before you write a query, and `reference/files.md` for anything about an attached file (a new
+copy, new numbers, a query in its place) or to remove a source. Before
 you change a page that opens with `<meta name="dash-one-writer">`, however small the change, read
 `reference/one-writer.md`: there a script's write outside a drawing is a fault, and an older copy of a file undoes
 what a person has saved since. Read any file in its folder that a message from the page names. No other stored page

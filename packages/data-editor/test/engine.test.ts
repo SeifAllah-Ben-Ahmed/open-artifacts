@@ -82,6 +82,19 @@ function engineWith(mcp: McpCapability, options: DataEngineOptions = {}): DataEn
 /* ------------------------------------------------------------------ tests */
 
 describe('data engine', () => {
+  it('gives each reader of a calculation its own copy of the rows', async () => {
+    const engine = engineWith(createFakeMcp(() => rowsAnswer([])).mcp);
+    engine.setContent(content({}));
+    engine.registerCalculation('labels', { inputs: [], fn: () => [{ name: 'oak' }, ['elm']] });
+    const first = engine.read('labels').data as [{ name: string }, string[]];
+    first[0].name = 'changed';
+    first[1].push('changed');
+    (first as unknown[]).length = 0;
+    assert.deepEqual(engine.read('labels').data, [{ name: 'oak' }, ['elm']]);
+    assert.deepEqual(engine.read('labels').value, [{ name: 'oak' }, ['elm']]);
+    engine.dispose();
+  });
+
   it('keeps the published page\u2019s choices when visiting drafts and history without lending them to either', () => {
     const engine = engineWith(createFakeMcp(() => rowsAnswer([])).mcp);
     const page = content({}, { params: { season: 'all' } });

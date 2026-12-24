@@ -406,7 +406,7 @@ export function Toaster({ children }: { children?: ReactNode }) {
             if (from instanceof HTMLElement && !event.currentTarget.contains(from)) before.current = from;
           }}
           aria-label={uiText('Notifications')}
-          className="pointer-events-none fixed bottom-[var(--toast-foot,1rem)] right-4 z-[1100] flex flex-col gap-2">
+          className="pointer-events-none fixed bottom-[var(--toast-foot,1rem)] end-4 z-[1100] flex flex-col gap-2">
           <ToastList viewport={viewport} returnTo={returnTo} />
         </Toast.Viewport>
       </Toast.Portal>

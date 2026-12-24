@@ -6,6 +6,7 @@ import { ALL_COMMENTS_RIGHT, useNoticeCorner } from '@openartifactsai/editor-kit
 import { Button, IconButton } from '@openartifactsai/ui';
 import { ASK_AGENT_LABEL, PAGE_FIXING_TEXT, PAGE_NEEDS_FIX_TEXT } from '../page/check.ts';
 import { setShellReport } from '../services/shell.ts';
+import { useFocusHandoff } from '../sources/focus.ts';
 import { useComments } from './comments.ts';
 import { useDismissFocusLanding } from './dismiss-focus.ts';
 
@@ -28,18 +29,28 @@ export function useDashboardNotices(): void {
   useEffect(() => () => setShellReport({ toastPlace: undefined }), []);
 }
 
+export interface PageNeedsFixNoticeProps {
+  onAsk?: () => void;
+  onDismiss?: () => void;
+  /** Ask the agent went away with focus on it: put focus somewhere. */
+  onGone: () => void;
+}
+
 /** "Something on this page stopped working.", with Ask the agent and Dismiss. */
-export function PageNeedsFixNotice({ onAsk, onDismiss }: { onAsk?: () => void; onDismiss?: () => void }): ReactElement {
+export function PageNeedsFixNotice({ onAsk, onDismiss, onGone }: PageNeedsFixNoticeProps): ReactElement {
   const banner = useRef<HTMLDivElement | null>(null);
   const dismiss = useDismissFocusLanding(banner, onDismiss);
+  const handoff = useFocusHandoff<HTMLSpanElement>(onGone);
   return (
     <div ref={banner} role="status" className="flex items-center gap-2 rounded-control border border-warning/40 bg-warning/10 px-3 py-2 text-[13px] text-fg">
       <TriangleAlert className="size-4 shrink-0 text-warning" aria-hidden />
       <span className="min-w-0 flex-1">{PAGE_NEEDS_FIX_TEXT}</span>
       {onAsk === undefined ? null : (
-        <Button size="sm" icon={<MessageSquare className="size-3.5" aria-hidden />} onClick={onAsk}>
-          {ASK_AGENT_LABEL}
-        </Button>
+        <span ref={handoff} className="shrink-0">
+          <Button size="sm" icon={<MessageSquare className="size-3.5" aria-hidden />} onClick={onAsk}>
+            {ASK_AGENT_LABEL}
+          </Button>
+        </span>
       )}
       {dismiss === undefined ? null : <IconButton size="sm" label={uiText('Dismiss')} icon={<X className="size-3.5" />} onClick={dismiss} />}
     </div>

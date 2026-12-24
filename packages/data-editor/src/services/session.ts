@@ -21,7 +21,7 @@ import type {
   Viewer,
 } from '@openartifactsai/runtime';
 import { connectHost, sessionSlot, type RoleAbilities } from '@openartifactsai/editor-kit';
-import { editingFrame } from '../platform/frame.ts';
+import { editingFrame, plainEmbed } from '../platform/frame.ts';
 import { inlineAbilities, isInlineView, readOnlyDb } from '../platform/inline-view.ts';
 
 /** Everything the page talks to. Missing capabilities are `null`. */
@@ -66,14 +66,14 @@ async function startInlineSession(): Promise<Session> {
 /** Connects to the host. Rejects when the document store is unavailable. */
 export async function startSession(): Promise<Session> {
   if (isInlineView()) return startInlineSession();
-  const framed = editingFrame();
-  const { caps, viewer, abilities, shell } = await connectHost(['db', 'mcp', 'assets', 'agent', 'room', 'downloads', 'history', ...(framed ? [] : ['comments' as const])]);
+  const withoutComments = editingFrame() || plainEmbed();
+  const { caps, viewer, abilities, shell } = await connectHost(['db', 'mcp', 'assets', 'agent', 'room', 'downloads', 'history', ...(withoutComments ? [] : ['comments' as const])]);
   const { db, mcp, assets, agent, room, downloads, history } = caps;
-  const comments = framed ? null : caps.comments;
+  const comments = withoutComments ? null : caps.comments;
   if (!db) throw new Error(NO_STORE_MESSAGE);
   const peerId = (await room?.self().catch(() => null)) ?? viewer.id;
   return slot.set({
     db, mcp, comments, assets, agent, room, downloads: abilities.canSaveToHost ? downloads : null, history, viewer, peerId, ...abilities, shell,
-    canComment: !framed && abilities.canComment, canRemoveComments: !framed && abilities.canRemoveComments,
+    canComment: !withoutComments && abilities.canComment, canRemoveComments: !withoutComments && abilities.canRemoveComments,
   });
 }

@@ -62,6 +62,7 @@ import {
   type HistoryDiffResponse,
   type HistoryDismissRequest,
   type HistoryNoteRequest,
+  type HistoryRenameRequest,
   type HistoryFilesResponse,
   type HistoryResponse,
   type HistoryRestoreRequest,
@@ -517,6 +518,9 @@ export function createLocalProvider(options: LocalProviderOptions = {}): Capabil
         },
         note: async (n, text) => {
           await post<{ ok: true }>(API.historyNote, { n, note: text } satisfies HistoryNoteRequest);
+        },
+        rename: async (n, name) => {
+          await post<{ ok: true }>(API.historyRename, { n, name } satisfies HistoryRenameRequest);
         },
         onChange: (listener: (event: HistoryChangeEvent) => void) => subscribe('history', listener),
       };

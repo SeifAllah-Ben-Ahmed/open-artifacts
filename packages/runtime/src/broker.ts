@@ -80,7 +80,7 @@ export const BROKERED_METHODS: { readonly [K in CapabilityName]: readonly string
   downloads: ['save', 'check'],
   db: ['get', 'list', 'listing', 'write'],
   comments: ['list', 'create', 'reply', 'edit', 'react', 'setResolved', 'move', 'remove', 'sendToAgent', 'asset'],
-  history: ['list', 'files', 'read', 'readBytes', 'diff', 'restore', 'dismissNotice', 'note'],
+  history: ['list', 'files', 'read', 'readBytes', 'diff', 'restore', 'dismissNotice', 'note', 'rename'],
   doc: ['session', 'read', 'call', 'history', 'version', 'restore', 'importFile', 'exportFile'],
   mcp: ['callTool', 'listTools'],
   sheet: ['read', 'send', 'widget', 'importFile'],
@@ -446,6 +446,7 @@ export function createShellProvider(options: ShellProviderOptions = {}): Capabil
           restore: (n, paths) => c('restore', paths ? [n, paths] : [n]),
           dismissNotice: (id) => c('dismissNotice', [id]),
           note: (n, text) => c('note', [n, text]),
+          rename: (n, name) => c('rename', [n, name]),
           onChange: (listener) => listen('history', BROKERED_EVENTS.history.onChange, listener),
         };
         return ns;

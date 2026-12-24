@@ -44,6 +44,7 @@ import {
   type HistoryDismissRequest,
   type HistoryFilesResponse,
   type HistoryNoteRequest,
+  type HistoryRenameRequest,
   type HistoryResponse,
   type HistoryRestoreRequest,
   type HistoryRestoreResponse,
@@ -177,6 +178,7 @@ export function versionView(version: StoredVersion, files: HistoryVersion['files
     ...(version.restoredFrom !== undefined ? { restoredFrom: version.restoredFrom } : {}),
     ...(current ? { current: true as const } : {}),
     ...(version.overwrote?.length ? { overwrote: version.overwrote.map((o) => ({ path: o.path, n: o.n, author: { ...o.author } })) } : {}),
+    ...(version.name !== undefined ? { name: version.name } : {}),
     ...(version.note !== undefined ? { note: version.note } : {}),
   };
 }
@@ -400,6 +402,17 @@ export class HistoryHost {
         if (typeof body.n !== 'number' || !Number.isInteger(body.n)) throw new HttpError(400, 'invalid', 'n (a version number) is required.');
         if (typeof body.note !== 'string') throw new HttpError(400, 'invalid', 'note is required ("" removes it).');
         if (!this.history.setNote(body.n, body.note)) throw new HttpError(404, 'not_found', `There is no version ${body.n} (it may be too old to keep).`);
+        this.options.notify({ n: this.history.versions().at(-1)?.n ?? null });
+        sendJson(res, 200, { ok: true });
+        return true;
+      }
+      case API.historyRename: {
+        postOnly();
+        if (!canEdit(viewer.role)) throw new HttpError(403, 'not_writer', 'Only the owner and editors can name a version.');
+        const body = await readJson<Partial<HistoryRenameRequest>>(req, 64 * 1024);
+        if (typeof body.n !== 'number' || !Number.isInteger(body.n)) throw new HttpError(400, 'invalid', 'n (a version number) is required.');
+        if (typeof body.name !== 'string') throw new HttpError(400, 'invalid', 'name is required ("" takes it away).');
+        if (!this.history.rename(body.n, body.name)) throw new HttpError(404, 'not_found', `There is no version ${body.n} (it may be too old to keep).`);
         this.options.notify({ n: this.history.versions().at(-1)?.n ?? null });
         sendJson(res, 200, { ok: true });
         return true;

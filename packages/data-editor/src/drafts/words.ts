@@ -184,20 +184,16 @@ export const PUBLISHED_LABEL = uiText('Published');
 export const PUBLISHING_LABEL = uiText('Publishing\u2026');
 export const SEE_PUBLISHED_LABEL = uiText('See published');
 export const SEE_DRAFT_LABEL = uiText('See draft');
-export const SEE_HISTORY_LABEL = uiText('See history');
+export const SEE_HISTORY_LABEL = uiText('See version history');
 export const AUTO_PUBLISH_LABEL = uiText('Auto-publish');
 export const DISCARD_DRAFT_LABEL = uiText('Discard draft');
-export const REVERT_LABEL = uiText('Revert');
-export const VERSION_OPTIONS_LABEL = uiText('Version options');
 export const DRAFT_OPTIONS_LABEL = uiText('Draft options');
 export const DRAFT_SEEN_BY_ALL_LABEL = uiText('Everyone with access can see this draft');
-export const REVERT_TITLE = uiText('Revert to the previous version?');
 export const AUTO_PUBLISH_TITLE = uiText('Turn on auto-publish?');
 export const AUTO_PUBLISH_DESCRIPTION = uiText('Unpublished changes go live now. After that, edits go live automatically.');
 export const TURN_ON_LABEL = uiText('Turn on');
+export const SEE_DRAFT_FIRST_LABEL = uiText('See the draft to turn this on');
 export const AUTO_PUBLISH_FAILED_MESSAGE = uiText('Couldn\u2019t change auto-publish.');
-export const YOU_LABEL = 'you';
-export const AGENT_LABEL = uiText('the agent');
 export const SOMEONE_ELSE_LABEL = uiText('someone else');
 export const SOMEONE_LABEL = uiText('Someone');
 
@@ -221,27 +217,15 @@ export const CHANGE_UNDONE_LABEL = uiText('Change undone');
 export const CHANGE_REDONE_LABEL = uiText('Change redone');
 export const DRAFT_DISCARDED_TOAST = uiText('Draft discarded.');
 export const DRAFT_RESTORED_MESSAGE = uiText('Draft restored.');
-export const DRAFT_RESTORE_FAILED_MESSAGE = uiText('Couldn\u2019t restore the draft. Try again from History.');
+export const DRAFT_RESTORE_FAILED_MESSAGE = uiText('Couldn\u2019t restore the draft. Try again from version history.');
 export const DRAFT_RESTORE_GONE_MESSAGE = uiText('This draft was already restored, or is too old to restore.');
 export const REPLACE_NEWER_TITLE = uiText('Replace newer changes in the draft?');
 export const REPLACE_NEWER_DESCRIPTION = uiText('The draft has changes to the same parts. Restoring replaces them, and they can\u2019t be brought back.');
 export const KEEP_NEWER_LABEL = uiText('Keep newer changes');
 export const RESTORE_DRAFT_LABEL = uiText('Restore');
 export const UNDO_TOAST_LABEL = uiText('Undo');
-export const REVERTED_LABEL = uiText('Restored.');
-export const REVERT_MOVED_MESSAGE = uiText('This artifact just changed, so nothing was reverted. Try again.');
 export const OPEN_DRAFT_LABEL = uiText('Draft');
 export const PAGE_CHANGED_ELSEWHERE_MESSAGE = uiText('Someone else changed this page. Your edits are still here, unsaved. Copy what you need before discarding them.');
-
-/** "{when} by {name}" for the version menu's heading. */
-export function versionMadeBy(when: string, name: string): string {
-  return name === '' ? when : uiFormat`${when} by ${name}`;
-}
-
-/** What the question before reverting says under its title. */
-export function revertDescription(version: string): string {
-  return uiFormat`${version}. Everyone will see it.`;
-}
 
 /** The toast when someone else settles the shared draft. */
 export function sharedSettledMessage(what: 'saved' | 'discarded', left: boolean, name: string): string {
@@ -254,10 +238,10 @@ export function sharedQuestionDescription(what: DraftQuestion, names: string | n
   if (what === 'save') {
     return names ? uiFormat`It holds changes by ${names}. Everyone with access will see them.` : uiText('It holds other people\u2019s changes. Everyone with access will see them.');
   }
-  if (names === null) return uiText('The artifact stays as it is. The draft can be restored from History.');
+  if (names === null) return uiText('The artifact stays as it is. The draft can be restored from version history.');
   return names === ''
-    ? uiText('It holds other people\u2019s changes. The artifact stays as it is, and the draft can be restored from History.')
-    : uiFormat`It holds changes by ${names}. The artifact stays as it is, and the draft can be restored from History.`;
+    ? uiText('It holds other people\u2019s changes. The artifact stays as it is, and the draft can be restored from version history.')
+    : uiFormat`It holds changes by ${names}. The artifact stays as it is, and the draft can be restored from version history.`;
 }
 
 /** A discarded draft's row in History. */

@@ -32,9 +32,8 @@ import { useShellDraws } from '../services/shell.ts';
 import { useDatasets } from '../state/datasets.ts';
 import { useDocument } from '../state/document.ts';
 import { areDraftsFree, useShown } from '../state/shown.ts';
-import { retrySync } from '../sync/index.ts';
 import { pageComments } from './comments.ts';
-import { noteLoadRetry } from './load-retry.ts';
+import { useSyncRetry } from './useSyncRetry.ts';
 import type { DashboardData } from './data-view.ts';
 import { PANEL_BUTTON_ATTRIBUTE, togglePanel, usePanel } from './panels.ts';
 import { EditModeSlot } from './slots.tsx';
@@ -79,20 +78,15 @@ function SaveStatus(): ReactElement | null {
   const message = useDocument((state) => state.saveMessage);
   const hint = useDocument((state) => state.saveHint);
   const retryable = useDocument((state) => state.retryable);
-  if (status === 'connecting') return null;
+  const loadFailed = useDocument((state) => state.loadFailed);
+  const { press } = useSyncRetry();
+  // Content that didn't load says so in its own place.
+  if (status === 'connecting' || loadFailed) return null;
   if (!canWrite) return <span className="shrink-0 rounded-[6px] bg-chrome-hover px-1.5 py-0.5 text-[12px] text-chrome-muted">{READ_ONLY_LABEL}</span>;
   if (message === '') return null;
   if (retryable)
     return (
-      <button
-        type="button"
-        className="min-w-0 truncate text-[13px] text-chrome-muted underline-offset-2 hover:underline"
-        title={hint ?? undefined}
-        onClick={(event) => {
-          if (status !== 'ready') noteLoadRetry(event.currentTarget === document.activeElement);
-          retrySync();
-        }}
-      >
+      <button type="button" className="min-w-0 truncate text-[13px] text-chrome-muted underline-offset-2 hover:underline" title={hint ?? undefined} onClick={press}>
         {message}
       </button>
     );

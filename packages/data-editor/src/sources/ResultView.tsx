@@ -326,7 +326,7 @@ export function DatasetResult({ ds, run, shown, caption, target, edit }: Dataset
     </div>
   );
   return (
-    <section aria-label={resultOfLabel(name)} data-refreshing={refreshing ? '' : undefined} className={cn('flex min-w-0 flex-col gap-1', refreshing && 'opacity-70')}>
+    <section aria-label={resultOfLabel(name)} data-refreshing={refreshing ? '' : undefined} className="flex min-w-0 flex-col gap-1">
       {strip(
         false,
         <>

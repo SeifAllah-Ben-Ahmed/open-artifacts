@@ -3,6 +3,9 @@ import { cn } from './cn.ts';
 import { Tooltip } from './tooltip.tsx';
 import { withRepeatGuard } from './keys.ts';
 import { ariaPressed } from './pressed.ts';
+import { useFocusReturn } from './focus-return.ts';
+
+export { useFocusReturn };
 
 /** Visual weight of a button. `soft`: a light grey fill and no border, a pill beside a row. */
 export type ButtonVariant = 'primary' | 'secondary' | 'soft' | 'ghost' | 'danger';
@@ -47,9 +50,10 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   { variant = 'secondary', size = 'md', tone, icon, className, children, type = 'button', onKeyDown, ...rest },
   ref,
 ) {
+  const kept = useFocusReturn(rest.disabled === true, ref);
   return (
     <button
-      ref={ref}
+      ref={kept}
       type={type}
       className={cn(
         'inline-flex shrink-0 select-none items-center justify-center whitespace-nowrap rounded-control font-medium transition-[background,filter]',
@@ -91,9 +95,10 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
   { label, icon, shortcut, active, size = 'md', noTooltip, className, type = 'button', onKeyDown, ...rest },
   ref,
 ) {
+  const kept = useFocusReturn(rest.disabled === true, ref);
   const button = (
     <button
-      ref={ref}
+      ref={kept}
       type={type}
       aria-label={label}
       aria-pressed={ariaPressed(active, rest['aria-haspopup'])}

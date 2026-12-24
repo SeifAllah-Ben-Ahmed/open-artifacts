@@ -15,6 +15,7 @@
     "./numbers": "./src/numbers.ts",
     "./number-entry": "./src/number-entry.ts",
     "./number-limits": "./src/number-limits.ts",
+    "./svg-motion": "./src/svg-motion.ts",
     "./tab-strip": "./src/tab-strip.tsx",
     "./text-area": "./src/text-area.ts",
     "./textarea-arrows": "./src/textarea-arrows.ts",

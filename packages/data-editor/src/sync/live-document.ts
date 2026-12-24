@@ -212,6 +212,7 @@ export interface DocumentView {
   saveMessage: string;
   saveHint: string | null;
   retryable: boolean;
+  loadFailed: boolean;
   pending: number;
   refusal: string | null;
 }
@@ -271,6 +272,7 @@ export function createDocumentViewer(viewerId: string, roleCanEdit: boolean): (s
   let lastValue: DataDocuments | undefined;
   let previousError: LiveSnapshot<DataDocuments>['lastError'];
   let repeated = false;
+  let loadFailure: string | null = null;
   let shared: ReadonlyMap<string, UnknownRecord> = new Map();
   let own: ReadonlyMap<string, UnknownRecord> = new Map();
   let title = '';
@@ -290,6 +292,7 @@ export function createDocumentViewer(viewerId: string, roleCanEdit: boolean): (s
     const stopped = roleCanEdit && snapshot.readOnly;
     const status = documentStatus(snapshot);
     const save = saveState(snapshot);
+    if (snapshot.loadState !== 'loading') loadFailure = snapshot.loadState === 'failed' && snapshot.retryable ? snapshot.message : null;
     const failing = snapshot.status === 'error' || snapshot.status === 'offline';
     // A retry in flight can emit multiple snapshots for the same failure.
     const offline = snapshot.status === 'offline' && snapshot.pending > 0 && snapshot.lastError?.code === 'unavailable';
@@ -310,9 +313,10 @@ export function createDocumentViewer(viewerId: string, roleCanEdit: boolean): (s
       readOnlyReason: !roleCanEdit ? READ_ONLY_REASON : stopped ? syncMessages.accessEnded : null,
       save,
       saveError: failing && snapshot.loadState !== 'failed' ? snapshot.message : null,
-      saveMessage: snapshot.message,
+      saveMessage: loadFailure ?? snapshot.message,
       saveHint: repeated ? WRITE_RETRY_NOTICE : snapshot.hint ?? null,
       retryable: snapshot.retryable,
+      loadFailed: loadFailure !== null,
       pending: snapshot.pending,
       refusal: snapshot.refusal ?? null,
     };

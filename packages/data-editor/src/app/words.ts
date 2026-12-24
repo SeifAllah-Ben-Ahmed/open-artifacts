@@ -4,7 +4,7 @@ import { uiFormat, uiLocale, uiText } from '../i18n/locale.ts';
 
 export const SOURCES_PANEL_NAME = uiText('Sources');
 export const DESIGN_PANEL_NAME = uiText('Properties');
-export const HISTORY_PANEL_NAME = uiText('History');
+export const HISTORY_PANEL_NAME = uiText('Version history');
 
 export const SOURCES_TIP = uiText('Sources: see where numbers come from');
 /** The Sources tooltip with the count: "Sources (12): see where numbers come from". */
@@ -13,16 +13,14 @@ export const HIDE_SOURCES_TIP = uiText('Hide sources');
 export const SOURCES_DISABLED_BY_COMMENTS = uiText('Leave comment mode to see sources.');
 export const DESIGN_DISABLED_BY_COMMENTS = uiText('Leave comment mode to change the design.');
 export const DESIGN_DISABLED_BY_EDITING = uiText('Finish editing to change the design');
-export const HISTORY_DISABLED_BY_COMMENTS = uiText('Leave comment mode to see history.');
+export const HISTORY_DISABLED_BY_COMMENTS = uiText('Leave comment mode to see version history.');
 
 export const SOURCES_OPEN_MESSAGE = uiText('Sources open. Click a number or a chart to see its source.');
 export const SOURCES_CLOSED_MESSAGE = uiText('Sources closed.');
 export const DESIGN_OPEN_MESSAGE = uiText('Properties open.');
 export const DESIGN_CLOSED_MESSAGE = uiText('Properties closed.');
-export const HISTORY_OPEN_MESSAGE = uiText('History open.');
-export const HISTORY_CLOSED_MESSAGE = uiText('History closed.');
-export const VERSION_SHOWN_MESSAGE = uiText('Showing an earlier version with today\u2019s data.');
-export const LATEST_SHOWN_MESSAGE = uiText('Back on the latest version.');
+export const HISTORY_OPEN_MESSAGE = uiText('Version history open.');
+export const HISTORY_CLOSED_MESSAGE = uiText('Version history closed.');
 export const showingSourceMessage = (name: string): string => uiFormat`Showing ${name} in Sources.`;
 export const sourceStopDescription = (source: string): string => uiFormat`${source}. Press Enter to see it in Sources.`;
 
@@ -39,6 +37,8 @@ export const SAVED_AUTOMATICALLY_LABEL = uiText('Saved automatically');
 export const AUTO_SAVE_TIP = uiText('Every change saves automatically');
 export const SYNCING_LABEL = uiText('Syncing\u2026');
 export const SYNC_FAILED_LABEL = uiText('Couldn\u2019t sync \u2014 click to retry');
+/** Pressed to try again, and trying. */
+export const RETRYING_LABEL = uiText('Loading');
 export const SYNCED_LABEL = uiText('All changes synced');
 export const SAVE_FAILED_LABEL = uiText('Couldn\u2019t save');
 export const LOADING_LATEST_LABEL = uiText('Loading the latest content\u2026');

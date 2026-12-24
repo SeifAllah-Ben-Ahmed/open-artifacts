@@ -82,6 +82,7 @@ export const API = {
   historyRestore: '_api/history/restore',
   historyDismiss: '_api/history/dismiss',
   historyNote: '_api/history/note',
+  historyRename: '_api/history/rename',
   systemCopy: '_api/design/system-copy',
   /** `POST` {@link ArtifactInfoRequest} → {@link ArtifactInfoResponse}: the artifacts links on this one point at. */
   artifactInfo: '_api/artifact-info',
@@ -442,6 +443,12 @@ export interface HistoryDismissRequest {
 export interface HistoryNoteRequest {
   n: number;
   note: string;
+}
+
+/** `POST _api/history/rename` request body: the name of version `n` (`""` takes it away). The 200 body is `{ok: true}`. */
+export interface HistoryRenameRequest {
+  n: number;
+  name: string;
 }
 
 /** `GET _api/mcp/tools[?server=]` 200 body (the owner only; others get `not_granted`). */

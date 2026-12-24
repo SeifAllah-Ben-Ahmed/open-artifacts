@@ -4,6 +4,7 @@ import {
   SYSTEM_CLOCK,
   createAdaptiveLimiter,
   getSourceConnectorSpec,
+  readSheetCall,
   type AdaptiveLimiter,
   type ConnectionFix,
   type Dataset,
@@ -22,6 +23,7 @@ import {
 } from '@openartifactsai/data-core';
 import { loadDatasetFile, type FileEnvironment } from './files.ts';
 import { executeDatasetQuery, type QueryEnvironment } from './queries.ts';
+import { countToolCalls, createRereadAllowance } from './sheet-rereads.ts';
 import { FLAKY_RETRY_DELAY_MS, QUIET_RETRY_DELAY_MS, getRetryWait, isFlakyLoad, jitterDelay } from './retry.ts';
 
 export const IDLE_DATASET_RUN: IdleRun = Object.freeze({ status: 'idle' }) as IdleRun;
@@ -64,7 +66,14 @@ export interface LiveDatasetStore {
   resetAccess(connector: string): void;
   refreshAll(): void;
   retryFailed(): void;
-  retry(connector?: string, dataset?: Dataset): void;
+  /** `asks`: the reader asked for this, so a connection still missing afterwards says more about it. */
+  retry(connector?: string, dataset?: Dataset, asks?: boolean): void;
+  /**
+   * Reads again the Sheet queries whose answer is `maxAge` old or whose failure may pass, the failure staying shown
+   * meanwhile; none of them when together they would pass the hour's allowance of calls, or while a draft or an
+   * earlier version is shown.
+   */
+  rereadSheets(maxAge: number): void;
   nudge(now?: number): void;
   /** Whether a source failed and waits to be tried again by itself. */
   retrying(id: string): boolean;
@@ -229,6 +238,9 @@ function isReusedLoad(result: LoadResult): result is LoadSuccess & { at: number 
 const isBusyLoad = (result: LoadResult): boolean => !result.ok && result.busy === true;
 const isCrowdedLoad = (result: LoadResult): boolean => !result.ok && result.crowded === true;
 const isBusyOrCrowdedLoad = (result: LoadResult): boolean => isBusyLoad(result) || isCrowdedLoad(result);
+/** A failure likely to pass by itself: nothing is wrong with the source. */
+const isPassingLoad = (result: LoadResult): boolean =>
+  isBusyOrCrowdedLoad(result) || (!result.ok && (result.unanswered === true || result.timedOut === true));
 const isSameFailure = (first: LoadResult, second: LoadResult): boolean =>
   !first.ok && !second.ok && first.kind === second.kind && first.message === second.message;
 const isConnectionLoadFailure = (result: LoadResult): boolean => !result.ok && (result.kind === 'reauth' || result.kind === 'absent');
@@ -294,6 +306,12 @@ export function createLiveDatasetStore({
   const limiters = new Map<string, AdaptiveLimiter>();
   const calledTools = new Set<string>();
   const connectorFailures = new Map<string, LoadResult>();
+  /** Sources the reader asked to load and whose load hasn't gone out yet, with their connector. */
+  const asked = new Map<string, string>();
+  const ask = (targets: readonly Dataset[]): void => {
+    for (const dataset of targets) asked.set(dataset.id, getLiveDatasetConnector(dataset));
+  };
+  const allowReread = createRereadAllowance();
   const connectorNudgeTimes = new Map<string, number>();
   const nudgedConnectors = new Set<string>();
   /** Each source's loaded versions, the latest last: a version shown again shows its result at once. */
@@ -339,6 +357,7 @@ export function createLiveDatasetStore({
     const connector = getLiveDatasetConnector(dataset);
     const shared = connectorFailures.get(connector);
     if (shared !== undefined) return shared;
+    const asks = asked.delete(dataset.id);
     const result = await load(dataset, isStale, context, (run) => run()).catch(
       (): LoadResult => ({ ok: false, kind: 'failed', message: uiText('Couldn\u2019t load this data.'), wording: { code: 'loadThrew' } }),
     );
@@ -348,12 +367,15 @@ export function createLiveDatasetStore({
       nudgedConnectors.delete(connector);
     }
     if (result.ok || !isConnectionLoadFailure(result)) return result;
+    // The reader is asked once per connector: its other sources don't go round again.
+    if (asks) for (const [id, origin] of asked) if (origin === connector) asked.delete(id);
     if (shouldShareConnectorFailure(result, dataset))
       connectorFailures.set(connector, {
         ok: false,
         kind: result.kind,
         message: result.message,
         ...(result.wording === undefined ? {} : { wording: result.wording }),
+        ...(result.again === undefined ? {} : { again: result.again }),
       });
     if (!nudgedConnectors.has(connector)) connectorNudgeTimes.set(connector, now());
     return result;
@@ -508,10 +530,69 @@ export function createLiveDatasetStore({
         if (holding) releaseLimiter(connector, outcome);
       }
     })().finally(() => {
-      if (pendingLoads.get(dataset.id) === task) pendingLoads.delete(dataset.id);
+      if (pendingLoads.get(dataset.id) !== task) return;
+      pendingLoads.delete(dataset.id);
+      // Asked for while it was loading, and the connection is still missing: load once more.
+      const run = runs.get(dataset.id) ?? IDLE_DATASET_RUN;
+      if (asked.has(dataset.id) && isConnectionFailureStatus(run.status)) refreshDataset(dataset);
+      else asked.delete(dataset.id);
     });
     pendingLoads.set(dataset.id, task);
     return task;
+  };
+
+  /**
+   * Loads a shown source again: over a good answer it shows as running, over a failure it doesn't. A failure that will
+   * pass gives back the good answer and its time; the same failure as before leaves the run as it is; nothing is
+   * tried again by itself.
+   */
+  const rereadDataset = (dataset: Dataset): void => {
+    const key = getDatasetLoadKey(dataset);
+    const before = runs.get(dataset.id);
+    if (key === '' || loadKeys.get(dataset.id) !== key || pendingLoads.has(dataset.id)) return;
+    if (before === undefined || (before.status !== 'ok' && !isFailedDatasetRun(before))) return;
+    const token = ++loadCount;
+    loadTokens.set(dataset.id, token);
+    quietLoads.set(dataset.id, token);
+    if (before.status === 'ok') setRun(dataset.id, { status: 'running', startedAt: now(), prev: before });
+    const pin = !aside();
+    const isStale = (): boolean => loadKeys.get(dataset.id) !== key || loadTokens.get(dataset.id) !== token;
+    const task = (async (): Promise<void> => {
+      const reuseMs = reuse === undefined ? 0 : await reuse().catch(() => 0);
+      const connector = getLiveDatasetConnector(dataset);
+      await getLimiter(connector).acquire();
+      let outcome: LimiterOutcome = 'other';
+      try {
+        if (isStale()) return;
+        const result = await loadWithConnectorFailureCache(dataset, isStale, reuseMs > 0 ? { reuse: { ms: reuseMs, refresh: true } } : {});
+        outcome = isBusyOrCrowdedLoad(result) ? 'busy' : result.ok && !isReusedLoad(result) ? 'ok' : 'other';
+        if (isStale()) return;
+        if (!result.ok) {
+          const unchanged =
+            before.status === 'ok'
+              ? isPassingLoad(result)
+              : before.status === result.kind && (before.message === result.message || before.message === result.again?.message);
+          if (unchanged) {
+            if (before.status === 'ok') setRun(dataset.id, before);
+            return;
+          }
+        }
+        const run = toRunState(
+          result,
+          (isReusedLoad(result) ? result.at : undefined) ?? now(),
+          getLastSuccessfulRun(before),
+          !result.ok && before.status === result.kind,
+        );
+        keepRun(dataset, key, run, pin);
+        setRun(dataset.id, run);
+      } finally {
+        if (quietLoads.get(dataset.id) === token) quietLoads.delete(dataset.id);
+        releaseLimiter(connector, outcome);
+      }
+    })().finally(() => {
+      if (pendingLoads.get(dataset.id) === task) pendingLoads.delete(dataset.id);
+    });
+    pendingLoads.set(dataset.id, task);
   };
 
   const refreshDataset = (dataset: Dataset): void => {
@@ -522,7 +603,14 @@ export function createLiveDatasetStore({
   const shouldRetryDataset = (dataset: Dataset, connector?: string): boolean => {
     const run = runs.get(dataset.id) ?? IDLE_DATASET_RUN;
     if (!isFailedDatasetRun(run)) return false;
-    return connector === undefined ? isConnectionFailureStatus(run.status) : getLiveDatasetConnector(dataset) === connector;
+    if (connector !== undefined) return getLiveDatasetConnector(dataset) === connector;
+    // Access to a Sheet is granted elsewhere: coming back tries it again.
+    return isConnectionFailureStatus(run.status) || run.wording?.code === 'sheetNoAccess';
+  };
+  /** The failure a source is loading again over, if that is what it is doing. */
+  const failureUnderLoad = (dataset: Dataset): FailedRun | null => {
+    const run = runs.get(dataset.id);
+    return run?.status === 'running' && run.prev !== null && isFailedDatasetRun(run.prev) ? run.prev : null;
   };
   const failedBeforeConnectorRetry = (dataset: Dataset): boolean => {
     if (dataset.source.kind !== 'query' || pendingLoads.has(dataset.id)) return false;
@@ -585,6 +673,7 @@ export function createLiveDatasetStore({
         retryingLoads.delete(id);
         quietLoads.delete(id);
         rerunRequested.delete(id);
+        asked.delete(id);
         runs.delete(id);
       }
       if (changed) notify();
@@ -594,13 +683,32 @@ export function createLiveDatasetStore({
       datasets
         .filter((dataset) => getDatasetLoadKey(dataset) !== '' && isRetryableDatasetFailure(runs.get(dataset.id) ?? IDLE_DATASET_RUN))
         .forEach(refreshDataset),
-    retry(connector, selected) {
-      const targets = liveQueryDatasets().filter((dataset) => shouldRetryDataset(dataset, connector));
+    rereadSheets(maxAge) {
+      if (aside()) return;
+      const time = now();
+      let calls = 0;
+      const targets = liveQueryDatasets().filter((dataset) => {
+        if (dataset.source.kind !== 'query' || pendingLoads.has(dataset.id) || readSheetCall(dataset.source) === null) return false;
+        const run = runs.get(dataset.id) ?? IDLE_DATASET_RUN;
+        const due = run.status === 'ok' ? time - run.at >= maxAge : isRetryableDatasetFailure(run);
+        if (due) calls += countToolCalls(getLastSuccessfulRun(run)?.calls);
+        return due;
+      });
+      if (targets.length === 0 || !allowReread(calls, time)) return;
+      targets.forEach(rereadDataset);
+    },
+    retry(connector, selected, asks = false) {
+      const targets = liveQueryDatasets().filter(
+        (dataset) =>
+          shouldRetryDataset(dataset, connector) ||
+          (asks && connector !== undefined && getLiveDatasetConnector(dataset) === connector && failureUnderLoad(dataset) !== null),
+      );
       if (selected !== undefined && shouldRetrySelectedDataset(selected, connector) && !targets.some((dataset) => dataset.id === selected.id))
         targets.push(selected);
       const at = now();
       if (connector !== undefined) connectorRetriedAt.set(connector, at);
       for (const dataset of targets) connectorRetriedAt.set(getLiveDatasetConnector(dataset), at);
+      if (asks) ask(targets);
       targets.forEach(refreshDataset);
     },
     nudge(at = now()) {
@@ -626,7 +734,9 @@ export function createLiveDatasetStore({
       if (pending === undefined) show();
       else void pending.then(show);
     },
-    retrying: (id) => retryingLoads.has(id),
+    retrying: (id) =>
+      retryingLoads.has(id) ||
+      (quietLoads.has(id) && quietLoads.get(id) === loadTokens.get(id) && isFailedDatasetRun(runs.get(id) ?? IDLE_DATASET_RUN)),
     pending: () => pendingLoads.size,
     async settled() {
       while (pendingLoads.size > 0) await Promise.allSettled([...pendingLoads.values()]);

@@ -1,6 +1,7 @@
 import { uiFormat, uiLocale, uiText } from '../i18n/locale.ts';
 import {
   getKnownConnector,
+  readSheetCall,
   sanitizeSingleLine,
   type AttributedError,
   type CalculationSource,
@@ -47,6 +48,8 @@ const decimal = new Intl.NumberFormat(uiLocale('en-US'));
 /** The dashboard's notice, with the sources that failed when it is about them (its count links to them). */
 export interface SourcesFailureNotice extends DashboardNotice {
   failed?: Dataset[];
+  /** The sheet whose access the reader can ask for. */
+  sheetUrl?: string;
 }
 
 /** What the toolbar's words are made of, with how many sources wait to be tried again. */
@@ -87,6 +90,8 @@ export function describeLoadFailure(failure: { message: string; wording?: LoadWo
       return uiFormat`${wording.connector} still needs your permission. If no dialog opened, reload the whole page to be asked again.`;
     case 'couldnt':
       return describeConnectorLoadFailure(wording.connector);
+    case 'stillApart':
+      return uiFormat`Couldn\u2019t load from ${wording.connector}. If no dialog opened, ask the agent to use it and connect it when asked.`;
     case 'turnedOff':
       return uiFormat`${wording.connector} is turned off for this dashboard.`;
     case 'unchosen':
@@ -167,6 +172,14 @@ export function describeLoadFailure(failure: { message: string; wording?: LoadWo
       return uiText('The query is still running and gave no statement to wait on.');
     case 'sqlOpenQuote':
       return uiText('This query can\u2019t run here: it has a quote that never closes.');
+    case 'columnGone':
+      return uiText('Can\u2019t find a column in the sheet. It may have been renamed or deleted.');
+    case 'sheetNoAccess':
+      return uiText('You need access to the sheet behind these numbers.');
+    case 'sheetTabGone':
+      return uiFormat`Can\u2019t find the tab \u201c${wording.name}\u201d in the sheet. It may have been renamed or deleted.`;
+    case 'sheetTooBig':
+      return uiText('This range is too large to load at once. Narrow it or load it in parts.');
     case 'calcGone':
       return uiFormat`Nothing in this dashboard is called ${formatDisjunctionList(wording.ids)}, so this didn\u2019t run.`;
     case 'calcLoop':
@@ -213,6 +226,15 @@ function getMissingToolHint(source: QuerySource, run: DatasetRun): { tool?: stri
   return run.status === 'absent' && getKnownConnector(source.connector) === null ? { tool: source.tool } : {};
 }
 
+/** The address of the sheet a query reads, when the reader can open it in a browser. */
+function getSheetPageUrl(source: Dataset['source']): string | undefined {
+  const url = source.kind === 'query' ? readSheetCall(source)?.url : undefined;
+  return url !== undefined && /^https?:\/\//i.test(url) && URL.canParse(url) ? url : undefined;
+}
+
+/** Failures whose own sentence is all there is to say; asking again is the one thing to do. */
+const PLAIN_SENTENCE_CODES: ReadonlySet<LoadWording['code']> = new Set(['columnGone', 'toolUnavailable', 'sheetTabGone', 'sheetTooBig']);
+
 /** What a source's notice says about its run, with the one fix that helps; `null` when nothing is wrong. */
 export function getDatasetNotice(dataset: Dataset, run: DatasetRun): DatasetNotice | null {
   const source = dataset.source;
@@ -230,6 +252,11 @@ export function getDatasetNotice(dataset: Dataset, run: DatasetRun): DatasetNoti
   if (source.kind === 'file') return { text: describeLoadFailure(run), retry: 'refresh' };
   if (run.status !== 'failed') return { text: describeLoadFailure(run) };
   if (source.kind === 'store') return { text: describeLoadFailure(run), retry: 'refresh' };
+  if (run.wording?.code === 'sheetNoAccess') {
+    const sheetUrl = getSheetPageUrl(source);
+    return { text: describeLoadFailure(run), ...(sheetUrl === undefined ? { retry: 'refresh' } : { sheetUrl }) };
+  }
+  if (run.wording !== undefined && PLAIN_SENTENCE_CODES.has(run.wording.code)) return { text: describeLoadFailure(run), retry: 'refresh' };
   if (source.kind === 'calc' && run.quoted !== true && run.wording?.code !== 'calcTakesSpec') return { text: describeLoadFailure(run), ask: true };
   const retry: Pick<DatasetNotice, 'retry'> = isLiveQueryFailure(dataset, run) ? { retry: 'refresh' } : {};
   const ask: Pick<DatasetNotice, 'ask'> = source.kind === 'calc' ? { ask: true } : {};
@@ -243,7 +270,6 @@ export function getDatasetNotice(dataset: Dataset, run: DatasetRun): DatasetNoti
   if (isTimedOutFailure(run)) return { text: QUERY_SLOW_MESSAGE, ...said, ...retry };
   if (isUnansweredFailure(run)) return { text: joinSentences(lead, describeConnectorUnresponsive(source.connector)), ...said, ...retry };
   if (run.wording?.code === 'missingQueryTool') return { text: describeLoadFailure(run), ask: true, ...retry };
-  if (run.wording?.code === 'toolUnavailable') return { text: describeLoadFailure(run), ...retry };
   return { text: SOURCE_FAILED_MESSAGE, ...said, ...retry };
 }
 
@@ -260,14 +286,10 @@ function isWaitingOnPerson(item: FailedDataset): boolean {
 function describeConnectionFailures(failed: FailedDataset[]): string {
   const connectors = [...new Set(failed.map((item) => getLiveDatasetConnector(item.ds)))];
   const waiting = failed.find(isWaitingOnPerson);
-  const first = waiting ?? failed[0];
+  const first = waiting ?? failed.find((item) => item.run.wording?.code === 'stillApart') ?? failed[0];
   if (connectors.length < 2 && first !== undefined) return describeLoadFailure(first.run);
   const listed = describeConnectorLoadFailure(formatConjunctionList(connectors));
   return waiting === undefined ? listed : joinSentences(listed, describeLoadFailure(waiting.run));
-}
-
-export function getFailedLiveQueries(datasets: Dataset[], getRun: GetRun): Dataset[] {
-  return datasets.filter((dataset) => isLiveQueryFailure(dataset, getRun(dataset.id)));
 }
 
 /**
@@ -276,9 +298,11 @@ export function getFailedLiveQueries(datasets: Dataset[], getRun: GetRun): Datas
  * a declined one.
  */
 export function getDashboardNotice(datasets: Dataset[], getRun: GetRun): SourcesFailureNotice | null {
+  // A source loading again keeps its place among the failures until it succeeds or fails anew.
   const failed: FailedDataset[] = datasets.flatMap((dataset) => {
-    const run = getRun(dataset.id);
-    return dataset.source.kind !== 'calc' && isFailedDatasetRun(run) ? [{ ds: dataset, run }] : [];
+    const now = getRun(dataset.id);
+    const run = now.status === 'running' && now.prev !== null ? now.prev : now;
+    return dataset.source.kind === 'calc' || !isFailedDatasetRun(run) ? [] : [{ ds: dataset, run }];
   });
   const unconnected = failed.filter((item) => item.ds.source.kind === 'query' && getConnectionFix(item.run) !== null);
   const first = unconnected[0];
@@ -291,13 +315,19 @@ export function getDashboardNotice(datasets: Dataset[], getRun: GetRun): Sources
     };
   }
   const retryable = failed.filter((item) => isRetryableDatasetFailure(item.run)).map((item) => item.ds);
-  const queries = getFailedLiveQueries(datasets, getRun);
-  if (retryable.length > 0)
-    return {
-      text: describeFailedSources(retryable.length),
-      failed: retryable,
-      ...(queries.length > 0 ? { ask: queries } : {}),
-    };
+  if (retryable.length > 0) {
+    const noAccess = failed.filter(
+      ({ ds, run }) => ds.source.kind === 'query' && readSheetCall(ds.source) !== null && run.wording?.code === 'sheetNoAccess',
+    );
+    const [blocked] = noAccess;
+    // Only access is missing: the sentence says so, and the sheet to ask for takes the place of the list of sources.
+    if (blocked !== undefined && noAccess.length === retryable.length) {
+      const sheetUrl = getSheetPageUrl(blocked.ds.source);
+      return { text: describeLoadFailure(blocked.run), ...(sheetUrl === undefined ? {} : { quiet: true, sheetUrl }) };
+    }
+    const queries = failed.filter((item) => isLiveQueryFailure(item.ds, item.run)).map((item) => item.ds);
+    return { text: describeFailedSources(retryable.length), failed: retryable, ...(queries.length > 0 ? { ask: queries } : {}) };
+  }
   const declined = failed.find((item) => getTurnedOffConnector(item.run) !== null) ?? failed[0];
   if (declined === undefined) return null;
   const turnedOff = getTurnedOffConnector(declined.run);
@@ -351,14 +381,28 @@ const RELATIVE_TIME_UNITS: readonly [Intl.RelativeTimeFormatUnit, number][] = [
   ['hour', 3_600],
   ['minute', 60],
 ];
-const narrowRelative = new Intl.RelativeTimeFormat(uiLocale('en'), { numeric: 'always', style: 'narrow' });
-const longRelative = new Intl.RelativeTimeFormat(uiLocale('en'), { numeric: 'always', style: 'long' });
+/** The signs a language's narrow form may put in front of a past time: "-5 min" reads as a negative number. */
+const LEADING_SIGNS: ReadonlySet<string> = new Set(['-', '+', '\u2212', '\u2010', '\u2011', '\u2013']);
 
-/** How long ago `from` was: "5m ago", or long: "5 minutes ago". */
+/** The locale's narrow form, or its short one where a past time would start with a sign. */
+function pickBriefStyle(locale: string | undefined): Intl.RelativeTimeFormatStyle {
+  const narrow = new Intl.RelativeTimeFormat(locale, { numeric: 'always', style: 'narrow' });
+  const signed = RELATIVE_TIME_UNITS.some(([unit]) => LEADING_SIGNS.has(narrow.format(-5, unit).trim().charAt(0)));
+  return signed ? 'short' : 'narrow';
+}
+
+const timeLocale = uiLocale('en');
+const briefStyle = pickBriefStyle(timeLocale);
+const briefRelative = new Intl.RelativeTimeFormat(timeLocale, { numeric: 'always', style: briefStyle });
+const longRelative = new Intl.RelativeTimeFormat(timeLocale, { numeric: 'always', style: 'long' });
+/** The locale's word for this moment: "now". */
+const briefNow = new Intl.RelativeTimeFormat(timeLocale, { numeric: 'auto', style: briefStyle }).format(0, 'second');
+
+/** How long ago `from` was: "5m ago", or long: "5 minutes ago"; under a minute, "now" or "just now". */
 export function formatTimeAgo(from: number, now: number, long = false): string {
   const seconds = Math.round((Math.min(from, now) - now) / 1000);
   const distance = Math.abs(seconds);
-  if (distance < 60) return long ? uiText('just now') : narrowRelative.format(0, 'second');
+  if (distance < 60) return long ? uiText('just now') : briefNow;
   let unit: Intl.RelativeTimeFormatUnit = 'minute';
   let unitSeconds = 60;
   for (const [stepUnit, stepSeconds] of RELATIVE_TIME_UNITS)
@@ -367,7 +411,7 @@ export function formatTimeAgo(from: number, now: number, long = false): string {
       unitSeconds = stepSeconds;
       break;
     }
-  return (long ? longRelative : narrowRelative).format(Math.round(seconds / unitSeconds), unit);
+  return (long ? longRelative : briefRelative).format(Math.round(seconds / unitSeconds), unit);
 }
 
 export function getFileDatasetStatus(dataset: Dataset, now: number): DatasetStatus {

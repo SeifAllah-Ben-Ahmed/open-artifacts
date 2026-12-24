@@ -1,4 +1,5 @@
 import { LEGACY_RUNTIME_GLOBAL } from '@openartifactsai/runtime';
+import { respectMotion } from '@openartifactsai/ui/svg-motion';
 import { create } from 'zustand';
 import { readMentionedNames, readTopLevelNames, type CalculationReport, type DashboardFile, type Dataset, type DatasetRun, type SourceAddress, type Table } from '@openartifactsai/data-core';
 import {
@@ -11,11 +12,11 @@ import {
   readSourceAddress,
 } from '@openartifactsai/data-core';
 import { notLoadedPageDataResult, type DataEngine, type PageDataResult } from '../data/engine.ts';
-import { getDatasetLoadKey } from '../data/query-store.ts';
+import { getDatasetLoadKey, IDLE_DATASET_RUN } from '../data/query-store.ts';
 import { applyPageLanguage } from '../platform/color-scheme.ts';
 import { measureLoadingSpace, type LoadingSpace } from './loading-space.ts';
 import { reportPlace } from './anchors.ts';
-import { isInlineViewLink, showPageLink } from '../platform/inline-view.ts';
+import { isInlineView, isInlineViewLink, showPageLink } from '../platform/inline-view.ts';
 import { sessionPageCapabilities, type PageCapabilities } from './capabilities.ts';
 import { createMutableD3Namespace, type DashboardD3 } from './d3.ts';
 import { createPageDrawings, toDrawSpec, type PageDrawings } from './draw.ts';
@@ -111,7 +112,9 @@ export interface DashboardReadyState {
   pages: number;
   reads: { page: number; datasets: ReadonlySet<string> } | null;
   datasets: readonly Dataset[];
-  status(id: string): DatasetRun['status'];
+  run(id: string): DatasetRun;
+  /** An embedded view is pictured once, so it waits for the new answer. */
+  waitsForFresh: boolean;
 }
 
 /** A one-shot gate: later `begin` calls share the first promise. */
@@ -121,14 +124,19 @@ export interface DashboardReadyGate {
   stop(): void;
 }
 
+/** Whether a source has something on the page: an answer, a failure, or the kept answer shown while the first one loads. */
+export function isRunDrawn(run: DatasetRun, waitsForFresh: boolean): boolean {
+  if (run.status === 'running') return !waitsForFresh && run.cached !== undefined;
+  return run.status !== 'idle';
+}
+
 const AWAITED_KINDS: ReadonlySet<Dataset['source']['kind']> = new Set(['query', 'file', 'store']);
 
 /** The query, file and saved-row sources among the page's reads have all finished. */
 export function areRequestedSourcesSettled(state: DashboardReadyState, reads: ReadonlySet<string>): boolean {
   return state.datasets.every((dataset) => {
     if (!reads.has(dataset.id) || !AWAITED_KINDS.has(dataset.source.kind)) return true;
-    const status = state.status(dataset.id);
-    return status !== 'idle' && status !== 'running';
+    return isRunDrawn(state.run(dataset.id), state.waitsForFresh);
   });
 }
 
@@ -595,7 +603,7 @@ export function mountDashboardPage(root: HTMLElement, options: PageMountOptions)
     const current = new Set<Element>();
     const filled: Element[] = [];
     const sources = new Map<string, { state?: PageSourceState; busy: boolean; available: boolean }>();
-    const dimmed = `[${SOURCE_STATE_ATTRIBUTE}=refreshing],[${SOURCE_STATE_ATTRIBUTE}=stale]`;
+    const dimmed = `[${SOURCE_STATE_ATTRIBUTE}=stale]`;
     for (const element of sourceStateElements) {
       if (!element.hasAttribute(MARK_SOURCE_ATTRIBUTE)) element.removeAttribute(SOURCE_STATE_ATTRIBUTE);
     }
@@ -618,7 +626,7 @@ export function mountDashboardPage(root: HTMLElement, options: PageMountOptions)
       const empty = emptyReading(text);
       readings.remember(element, text);
       const state = summary.state ?? (empty ? 'empty' : undefined);
-      const dimmedAbove = (state === 'refreshing' || state === 'stale') && element.parentElement?.closest(dimmed);
+      const dimmedAbove = state === 'stale' && element.parentElement?.closest(dimmed);
       writeOptionalAttribute(element, SOURCE_STATE_ATTRIBUTE, dimmedAbove ? undefined : state);
       writeOptionalAttribute(element, 'aria-busy', summary.busy ? 'true' : undefined);
       if (element.classList.contains(PLACEHOLDER_CLASS) && summary.available && !empty && (text || element.firstElementChild))
@@ -746,7 +754,8 @@ export function mountDashboardPage(root: HTMLElement, options: PageMountOptions)
       pages: mounted.n,
       reads,
       datasets: engine.datasets(),
-      status: (id) => (hasOtherLoader(engine, mounted, id) ? 'idle' : engine.getRun(id).status),
+      run: (id) => (hasOtherLoader(engine, mounted, id) ? IDLE_DATASET_RUN : engine.getRun(id)),
+      waitsForFresh: isInlineView(),
     });
     if (redrawFrame !== null || checkedVersion === version) return;
     checkedVersion = version;
@@ -1026,6 +1035,8 @@ export function mountDashboardPage(root: HTMLElement, options: PageMountOptions)
   const onFontsLoaded = (): void => scheduleRedraw();
   fonts?.addEventListener('loadingdone', onFontsLoaded);
 
+  const stopMotionFollowing = respectMotion(root.ownerDocument);
+
   // A mark shown or hidden changes what the page reads first, and on one-writer pages what it holds back. Setting
   // `hidden` to what it already was (as a draw may on every run) changes neither.
   const holdsMark = ({ target, oldValue }: MutationRecord): boolean =>
@@ -1171,6 +1182,7 @@ export function mountDashboardPage(root: HTMLElement, options: PageMountOptions)
       root.removeEventListener('submit', onSubmit, true);
       resizeObserver.disconnect();
       fonts?.removeEventListener('loadingdone', onFontsLoaded);
+      stopMotionFollowing();
       hiddenObserver.disconnect();
       readings.dispose();
       stopData();

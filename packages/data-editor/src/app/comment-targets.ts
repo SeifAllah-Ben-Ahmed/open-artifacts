@@ -309,6 +309,10 @@ export function pinPoint(el: Element, win: Window): { x: number; y: number } | n
   return { x: Math.min(rect.right, win.innerWidth - 12), y: Math.max(rect.top, 0) };
 }
 
+export function altAlone(event: Pick<MouseEvent, 'altKey' | 'ctrlKey' | 'metaKey'>): boolean {
+  return event.altKey && !event.ctrlKey && !event.metaKey;
+}
+
 /** A keyboard event in a field, an editable area, a dialog or a menu (their C and Esc are theirs). */
 export function inField(target: EventTarget | null): boolean {
   if (!isElement(target)) return false;

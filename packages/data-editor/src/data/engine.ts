@@ -9,6 +9,7 @@ import {
   getEffectiveParameters,
   getFilteredDatasets,
   getUpdatesIntervalMs,
+  isPlainObject,
   isValidDatasetId,
   parseParameters,
   parseStoredQueryArgs,
@@ -157,8 +158,10 @@ export interface DataEngine {
   /** The page's `data-fetchpriority` lists, and the sources it marks only under `[hidden]` (loaded last). */
   setFetchPriority(high: readonly string[], low: readonly string[], hidden?: readonly string[]): void;
   retryFailed(): void;
-  /** Tries again the queries of a connector (or those that failed to connect). */
-  retry(connector?: string): void;
+  /** Tries again the queries of a connector (or those that failed to connect); `asks` when the reader asked. */
+  retry(connector?: string, asks?: boolean): void;
+  /** The reader came back: Sheet queries older than the update interval, or failed in passing, are read again. */
+  rereadSheets(): void;
   /** The routes that share connector access. */
   readonly sharedAccess: SharedAccessTransport | null;
   /** The viewer moved: queries whose connector failed to connect a while ago try again. */
@@ -198,6 +201,12 @@ function copyCachedRows(table: Table): Row[] {
     tableRowCopies.set(table, rows);
   }
   return rows.map((row) => ({ ...row }));
+}
+
+/** A calculation's value for one reader: its rows are the reader's own, so writing to them changes nobody else's. */
+function copyCalculationRows(value: unknown): unknown {
+  if (!Array.isArray(value)) return value;
+  return value.map((row: unknown) => (Array.isArray(row) ? [...row] : isPlainObject(row) ? { ...row } : row));
 }
 
 function successfulPageDataResult(table: Table, value: unknown, refreshing: boolean): PageDataResult {
@@ -521,15 +530,16 @@ export function createDataEngine(options: DataEngineOptions = {}): DataEngine {
       markRequested([id, ...under]);
       const data = calculations.data(id);
       const state = data.status === 'ok' ? calculationState(under) : { refreshing: false, truncated: false };
+      const value = copyCalculationRows(data.value);
       return {
         status: data.status,
-        data: data.value,
+        data: value,
         columns: [],
         rows: [],
         message: data.message,
         ...state,
         meta: [],
-        value: data.value,
+        value,
       };
     },
     subscribe(listener) {
@@ -623,10 +633,11 @@ export function createDataEngine(options: DataEngineOptions = {}): DataEngine {
       scheduleSync();
     },
     retryFailed: () => live.retryFailed(),
-    retry(connector) {
+    retry(connector, asks) {
       const chosen = selected === null ? undefined : baseById.get(selected);
-      live.retry(connector, chosen);
+      live.retry(connector, chosen, asks);
     },
+    rereadSheets: () => live.rereadSheets(getUpdatesIntervalMs(content.updates)),
     nudge: () => live.nudge(now()),
     canAskAgent: () => agent() !== null,
     async fixConnection(connector, fix) {
@@ -635,7 +646,7 @@ export function createDataEngine(options: DataEngineOptions = {}): DataEngine {
         const sent = await helper.send(connectorSetupRequest(connector, fix)).catch(() => null);
         if (sent !== null && sent.status !== 'failed') return 'agent';
       }
-      engine.retry(connector);
+      engine.retry(connector, true);
       return 'retry';
     },
     listTools: (server) => client.listTools(server),
@@ -744,7 +755,13 @@ export function startDataEngine(options: DataEngineOptions = {}): DataEngine {
     };
     listen(target, 'focus', retry);
     listen(target, 'pageshow', retry);
-    if (globalThis.document !== undefined) listen(globalThis.document, 'visibilitychange', retry);
+    if (globalThis.document !== undefined) {
+      listen(globalThis.document, 'visibilitychange', retry);
+      // After the retry, so a source already loading again isn't read twice.
+      listen(globalThis.document, 'visibilitychange', () => {
+        if (globalThis.document.visibilityState !== 'hidden') engine.rereadSheets();
+      });
+    }
     for (const type of ['pointermove', 'pointerdown', 'keydown']) listen(target, type, nudge);
     const timer = setInterval(() => engine.tick(), STATUS_TICK_MS);
     stops.push(() => clearInterval(timer));

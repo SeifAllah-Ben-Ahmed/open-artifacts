@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { createShellProvider } from '../src/broker.ts';
-import { validByteLimit, type ArtifactCapability, type AssetsCapability, type McpCapability, type RoomCapability } from '../src/capabilities.ts';
+import { validByteLimit, type ArtifactCapability, type AssetsCapability, type HistoryCapability, type McpCapability, type RoomCapability } from '../src/capabilities.ts';
 import { createRuntime, type CapabilityProvider } from '../src/client.ts';
 
 function withFakeWindow<T>(fn: (env: {
@@ -293,6 +293,19 @@ test('artifact compares a design system copy when the Shell grants it, as a call
     const pending = provider.get('artifact') as Promise<ArtifactCapability | null>;
     answer({ openArtifacts: 'cap_grant', cap: 'artifact', ok: true, gen: 0, config: { id: 'art_canvas0001' } });
     assert.equal((await pending)?.systemCopy, undefined);
+  });
+});
+
+test('history carries a version\u2019s name and note to the Shell', async () => {
+  await withFakeWindow(async ({ posted, answer, provider }) => {
+    const pending = provider.get('history') as Promise<HistoryCapability | null>;
+    answer({ openArtifacts: 'cap_grant', cap: 'history', ok: true, gen: 0 });
+    const history = (await pending)!;
+    const done = [history.rename(3, 'Board review'), history.note(3, 'Shown on Monday')];
+    const calls = posted.filter((m) => m.openArtifacts === 'cap');
+    assert.deepEqual(calls.map(({ method, args }) => [method, args]), [['rename', [3, 'Board review']], ['note', [3, 'Shown on Monday']]]);
+    for (const { id } of calls) answer({ openArtifacts: 'cap_r', id, result: undefined });
+    await Promise.all(done);
   });
 });
 

@@ -417,12 +417,13 @@ export class TypeServers {
       /* not JSON */
     }
     if (!response.ok) {
-      const e = (json ?? {}) as { code?: unknown; message?: unknown; fix?: unknown; current?: unknown };
+      const e = (json ?? {}) as { code?: unknown; message?: unknown; fix?: unknown; current?: unknown; data?: { refusal?: unknown } | null };
       throw new OpenArtifactsError(typeof e.code === 'string' ? e.code : 'server_failed', typeof e.message === 'string' ? e.message : `${type.id}: ${where(type, url)} answered ${response.status}.`, {
         status: response.status,
         ...(typeof e.fix === 'string' && e.fix.trim() ? { fix: e.fix.trim().slice(0, 1000) } : {}),
         // A conflict's current state is data the caller merges with: it travels in its own field.
         ...(e.code === 'conflict' && e.current !== undefined ? { current: e.current } : {}),
+        ...(typeof e.data?.refusal === 'string' ? { refusal: e.data.refusal } : {}),
       });
     }
     return json as T;

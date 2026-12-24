@@ -56,7 +56,7 @@ describe('what the Export ready dialog says', () => {
   it('names the size a host would not save, rounded up to a tenth of a MB', () => {
     const big = file('Plan.png', 'too_large', 1_048_576 * 2 + 1);
     assert.deepEqual(deliveryNote(big, false), {
-      lead: 'This host wouldn\u2019t save Plan.png at 2.1 MB.',
+      lead: 'Plan.png (2.1 MB) is too large to download here.',
       hint: 'Drag the file out of this window onto your desktop or a folder instead (Chrome or Edge; may not work in the desktop app).',
     });
   });
@@ -80,9 +80,37 @@ describe('what the Export ready dialog says', () => {
   });
 
   it('says why a Download from the dialog failed', () => {
-    assert.equal(downloadFailedWords('too_large'), 'This file is too large to download here');
-    assert.equal(downloadFailedWords('not_saved'), 'The save didn\u2019t go through. Try Download again');
+    assert.equal(downloadFailedWords('too_large', 'Plan.png'), 'This file is too large to download here');
+    assert.equal(downloadFailedWords('not_saved', 'Plan.png'), 'The save didn\u2019t go through. Try Download again');
+    assert.equal(downloadFailedWords('host_unavailable', 'Plan.png'), 'This app can\u2019t save files.');
     assert.equal(DELIVERY_WORDS.noDownloadStarted, 'If no download started: Drag the file out of this window onto your desktop or a folder instead (Chrome or Edge; may not work in the desktop app).');
+  });
+
+  it('names the extension a host does not take, in the list and in the toast', () => {
+    assert.equal(deliveryNote(file('Plan.v2.SVG', 'rejected_extension'), true)?.lead, 'Files ending in .SVG can\u2019t be downloaded here.');
+    assert.equal(deliveryNote(file('Plan.gif', 'extension_not_enabled'), true)?.lead, 'Files ending in .gif can\u2019t be downloaded here yet.');
+    assert.equal(deliveryNote(file('Plan', 'rejected_extension'), true)?.lead, 'Files with no extension can\u2019t be downloaded here');
+    assert.equal(deliveryNote(file('Plan', 'extension_not_enabled'), true)?.lead, 'Files with no extension can\u2019t be downloaded here yet');
+    assert.equal(downloadFailedWords('rejected_extension', 'Plan.v2.SVG'), 'Files ending in .svg can\u2019t be downloaded here');
+    assert.equal(downloadFailedWords('extension_not_enabled', 'Plan.gif'), 'Files ending in .gif can\u2019t be downloaded here yet');
+  });
+
+  it('treats a leading or trailing dot as no extension in the toast, and does not spell out a long one', () => {
+    for (const name of ['Plan', '.env', 'Plan.']) {
+      assert.equal(downloadFailedWords('rejected_extension', name), 'Files with no extension can\u2019t be downloaded here', name);
+      assert.equal(downloadFailedWords('extension_not_enabled', name), 'Files with no extension can\u2019t be downloaded here yet', name);
+    }
+    assert.equal(downloadFailedWords('rejected_extension', 'a.abcdefghijk'), 'Files ending in .abcdefghijk can\u2019t be downloaded here');
+    assert.equal(downloadFailedWords('rejected_extension', 'a.abcdefghijkl'), 'Files of this kind can\u2019t be downloaded here');
+    assert.equal(downloadFailedWords('extension_not_enabled', 'a.abcdefghijkl'), 'Files of this kind can\u2019t be downloaded here yet');
+  });
+
+  it('asks to wait a minute when the host is busy, and keeps Download on', () => {
+    const lead = 'The save didn\u2019t go through. Try Download again now or in a minute';
+    assert.equal(saveRefusal({ code: 'rate_limited' }), 'rate_limited');
+    assert.equal(deliveryNote(file('Plan.png', 'rate_limited'), true)?.lead, lead);
+    assert.equal(downloadFailedWords('rate_limited', 'Plan.png'), lead);
+    assert.equal(downloadBlocked(file('Plan.png', 'rate_limited'), true), undefined);
   });
 
   it('drags a file out as type, name and address', () => {
@@ -261,7 +289,7 @@ describe('files left for the person', () => {
       assert.doesNotMatch(deliveryNote(entry, true)?.lead ?? '', /drag/i);
       assert.equal(deliveryNote(entry, true)?.hint, undefined);
       assert.equal(canDragOut(entry, false), code !== 'host_unavailable');
-      if (code.endsWith('extension') || code === 'extension_not_enabled') assert.match(deliveryNote(entry, false)?.lead ?? '', /\.csv files/);
+      if (code.endsWith('extension') || code === 'extension_not_enabled') assert.match(deliveryNote(entry, false)?.lead ?? '', /ending in \.csv /);
     }
   });
 });

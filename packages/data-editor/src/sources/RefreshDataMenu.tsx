@@ -92,6 +92,7 @@ export function AboutSourcesDialog({ open, onOpenChange, queries }: AboutSources
       {queries && sharing ? (
         <Section title={uiText('Live sharing')} defaultOpen={false}>
           <ul className="m-0 flex list-disc flex-col gap-1 ps-4 text-[13px] text-fg-muted">
+            <li>{uiText('This artifact runs the queries you approved, using your access, so viewers don\u2019t need their own connectors.')}</li>
             <li>{uiText('By default only the owner can run queries on this computer.')}</li>
             <li>{uiText('Viewers can see everything a shared query returns, even if it\u2019s not on the page.')}</li>
             <li>{uiText('Viewers can change filter values within the query\u2019s rules. The owner\u2019s connection runs the query.')}</li>

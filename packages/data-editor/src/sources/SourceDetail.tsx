@@ -1,6 +1,6 @@
 import { uiText } from '../i18n/locale.ts';
 import { useMemo, useState, type ReactElement } from 'react';
-import { BadgeCheck, Clock, Pencil, SquareArrowOutUpRight } from 'lucide-react';
+import { ArrowUpRight, BadgeCheck, Clock, FileSpreadsheet, Pencil, SquareArrowOutUpRight } from 'lucide-react';
 import { IconButton, Tooltip } from '@openartifactsai/ui';
 import { getDatasetQuery, getLinkHost, getUnquotedQueryParameters, type Dataset, type DatasetRun, type GetRun, type Parameters } from '@openartifactsai/data-core';
 import { getCalculationWaits } from '../data/calculations.ts';
@@ -10,6 +10,7 @@ import type { SourcePick } from '../state/sources-ui.ts';
 import { OPEN_CERTIFICATION_TEXT, getCertificationWords, type CertificationWords } from './certified.ts';
 import { FilterCount, FilterScope, QueryFilters, useSharedQuery } from './QueryFilters.tsx';
 import { ExpandableDescription } from './code.tsx';
+import { describeSheetCells, getSheetCard, OPEN_SHEET_LABEL, type SheetCard } from './sheet-card.ts';
 import { getSettledRun, getShownCalls, getSourceRowStatus, isDatasetLoading, type ConnectionStates } from './grouping.ts';
 import {
   CalculationFormula,
@@ -23,7 +24,7 @@ import {
   ToolCallsDetails,
   type DetailSection,
 } from './parts.tsx';
-import { describeDatasetResult, getFocusedNumber, getResultFreshness, getResultHighlightTarget, getShownDatasetResult } from './result.ts';
+import { describeDatasetResult, getFocusedNumber, getResultFreshness, getResultHighlightTarget, getShownDatasetResult, keepFirstValue } from './result.ts';
 import { DatasetResult, RecordView, ResultMetadata } from './ResultView.tsx';
 import { SourceStatusReason, type ConnectSource } from './SourceRow.tsx';
 import {
@@ -76,6 +77,31 @@ function CertifiedLine({ certified }: { certified: CertificationWords }): ReactE
         </span>
       )}
     </p>
+  );
+}
+
+function SheetSourceCard({ card }: { card: SheetCard }): ReactElement {
+  const { href, tab, range } = card;
+  return (
+    <div className="flex items-center gap-3 rounded-control border border-line bg-surface-2 px-3 py-2 text-[13px] text-fg" data-source-sheet="">
+      <FileSpreadsheet className="size-4 shrink-0 text-fg-muted" aria-hidden />
+      <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+        {href === undefined && tab === '' ? null : (
+          <div className="font-medium">
+            {href === undefined ? (
+              tab
+            ) : (
+              <a href={href} target="_blank" rel="noopener noreferrer" className="text-fg underline underline-offset-2 hover:text-accent">
+                {tab || OPEN_SHEET_LABEL}
+                {tab === '' ? null : <span className="sr-only"> {OPEN_SHEET_LABEL}</span>}
+              </a>
+            )}
+          </div>
+        )}
+        {range === '' ? null : <span className="block text-xs text-fg-muted">{describeSheetCells(range)}</span>}
+      </div>
+      {href === undefined ? null : <ArrowUpRight className="size-3.5 shrink-0 text-fg-muted" aria-hidden />}
+    </div>
   );
 }
 
@@ -143,11 +169,17 @@ export function SourceDetail({
   const failed = isFailedDatasetRun(settled);
   const calls = getShownCalls(settled);
   const certified = getCertificationWords(ds, settled, now);
-  const linkHost = ds.link === undefined ? '' : getLinkHost(ds.link);
+  const sheet = getSheetCard(ds);
+  // The sheet's card carries the link, so the header doesn't repeat it.
+  const linkHost = sheet !== null || ds.link === undefined ? '' : getLinkHost(ds.link);
   const waits = source.kind === 'calc' ? getCalculationWaits(source, lookup, runOf) : [];
   const cell = pick !== null && pick.id === ds.id && (pick.row !== undefined || pick.field !== undefined) ? pick : null;
   const target = useMemo(() => (shown === null || cell === null ? null : getResultHighlightTarget(shown, cell)), [shown, cell]);
-  const focusedNumber = useMemo(() => (cell === null ? null : getFocusedNumber(shown, cell)), [shown, cell]);
+  const number = useMemo(() => (cell === null ? null : getFocusedNumber(shown, cell)), [shown, cell]);
+  const exact = shown === null ? undefined : (number?.exact ?? null);
+  const [first, setFirst] = useState({ cell, exact });
+  if (first.cell !== cell || (first.exact === undefined && exact !== undefined)) setFirst({ cell, exact });
+  const focusedNumber = keepFirstValue(number, first.exact);
   const lastUpdate = getDatasetUpdatedAt(ds, run);
   const awaitingFirst = shown === null && notice === null && isDatasetLoading(ds, settled);
   const age = !running && isDatasetLoading(ds, run) ? { text: LOADING_LABEL, heard: LOADING_LABEL, title: undefined } : getResultFreshness(ds, run, now);
@@ -265,6 +297,7 @@ export function SourceDetail({
           </p>
         )}
       </div>
+      {sheet === null ? null : <SheetSourceCard card={sheet} />}
       {focusedNumber === null ? null : <FocusedSourceNumber number={focusedNumber} />}
       {notice === null ? null : (
         <SourceFailureNotice

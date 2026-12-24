@@ -204,7 +204,8 @@ export function parseDelimitedTable(text: string, separator: string): Table | nu
   const header = parsed[0];
   if (header === undefined) return null;
   const columns = normalizeColumnNames(header);
-  const rows = parsed.slice(1).map((cells) => {
+  const end = parsed.findLastIndex((cells) => cells.some((cell) => cell.trim() !== '')) + 1;
+  const rows = parsed.slice(1, Math.max(end, 1)).map((cells) => {
     const row: Row = Object.create(null);
     columns.forEach((column, index) => {
       row[column] = normalizeCellValue((cells[index] ?? '').trim()) || null;

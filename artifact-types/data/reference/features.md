@@ -89,7 +89,7 @@ document.getElementById('add-note').addEventListener('submit', async (event) => 
 });
 ```
 
-After a save the dataset's rows change by themselves, and whatever reads them is drawn again, so keep a field people type in outside a drawing. History doesn't keep saved rows, and deleting their dataset leaves them in the store.
+After a save the dataset's rows change by themselves, and whatever reads them is drawn again, so keep a field people type in outside a drawing. Version history doesn't keep saved rows, and deleting their dataset leaves them in the store.
 
 In a form, choose field names that leave the form's DOM properties intact. A control named `id`,
 `children` or `attributes` can hide what the editor needs to read, even if the form submits correctly.

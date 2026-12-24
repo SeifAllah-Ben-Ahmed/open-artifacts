@@ -8,7 +8,7 @@ import type { MouseEvent, ReactNode } from 'react';
 import { Card, ChromeDivider, Tip, TipButton, type ChromeSide } from '@openartifactsai/editor-kit/react';
 import { MOD, SHIFT } from '@openartifactsai/editor-kit';
 import { Button, cn } from '@openartifactsai/ui';
-import { useFocusHandoff } from '../sources/focus.ts';
+import { focusSourcesButton, useFocusHandoff } from '../sources/focus.ts';
 import { useShown, areDraftsFree } from '../state/shown.ts';
 import { isDraftBarShown, isDraftWorkingShown } from './draft-state.ts';
 import { cancelPageEdits, redoPageEdit, saveFromKeyboard, savePageEdits, undoPageEdit, useEditFlow } from './edit-flow.ts';
@@ -59,26 +59,14 @@ function keepEditFocus(event: MouseEvent): void {
 }
 
 /**
- * Where focus goes when the bar goes away while it held focus (Save or Cancel pressed from the keyboard): the toolbar's
- * Sources button, else the page's content. Nothing moves while the window is in the background.
- */
-export function focusAfterEditBar(): void {
-  if (!document.hasFocus()) return;
-  const sources = document.querySelector<HTMLElement>('[data-dash-sources] button');
-  sources?.focus({ preventScroll: true });
-  if (sources !== null && document.activeElement === sources) return;
-  document.querySelector<HTMLElement>('[data-dash-content]')?.focus({ preventScroll: true });
-}
-
-/**
  * The bar; `words` replaces the hand-edit words (a draft, a remix request). When it goes away with focus inside and
- * focus lands nowhere, `onGone` puts it somewhere ({@link focusAfterEditBar} by default).
+ * focus lands nowhere, `onGone` puts it somewhere ({@link focusSourcesButton} by default).
  */
 export function EditBar({
   edit,
   words,
   tipSide = 'bottom',
-  onGone = focusAfterEditBar,
+  onGone = focusSourcesButton,
 }: {
   edit: EditBarModel;
   words?: EditBarWords;

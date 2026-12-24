@@ -154,6 +154,21 @@ describe('History store', () => {
     assert.equal(history.setNote(99, 'x'), false);
   });
 
+  it('names a version, which then takes no later changes and goes after the others', () => {
+    const root = join(dir, 'names');
+    const history = new History(root, { maxVersions: 3 });
+    history.record(files({ 'project/a': 'a1' }), ADA, {}, at(0));
+    assert.equal(history.rename(1, '  First cut '), true);
+    assert.equal(new History(root).version(1)?.name, 'First cut');
+    assert.equal(history.record(files({ 'project/a': 'a2' }), ADA, {}, at(5))?.n, 2);
+    history.record(files({ 'project/a': 'a3' }), ADA, {}, at(200));
+    history.record(files({ 'project/a': 'a4' }), ADA, {}, at(400));
+    assert.deepEqual(history.versions().map((v) => v.n), [1, 3, 4]);
+    assert.equal(history.rename(1, ' '), true);
+    assert.equal(history.version(1)?.name, undefined);
+    assert.equal(history.rename(99, 'x'), false);
+  });
+
   it('removes the oldest versions without a note first, and merges one from the middle into the next', () => {
     const root = join(dir, 'retention-notes');
     const history = new History(root, { maxVersions: 3 });

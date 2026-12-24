@@ -10,7 +10,7 @@ import { Switch as BaseSwitch } from '@base-ui/react/switch';
 import { ToggleGroup } from '@base-ui/react/toggle-group';
 import { Toggle } from '@base-ui/react/toggle';
 import { Check, ChevronDown } from 'lucide-react';
-import { forwardRef, useEffect, useMemo, useRef, useState, type FocusEvent, type InputHTMLAttributes, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { forwardRef, useEffect, useId, useMemo, useRef, useState, type FocusEvent, type InputHTMLAttributes, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { cn } from './cn.ts';
 import { blurredWithWindow } from './focusables.ts';
 import { isComposingKey, preventRepeatedActivation, shortcutLetter } from './keys.ts';
@@ -208,6 +208,7 @@ function retype(field: HTMLInputElement, text: string): boolean {
 export function NumberInput({ value, onChange, onCommit, emptyStepFrom, label, unit, min, max, step = 1, placeholder, className, onLimit, caret, ...aria }: NumberInputProps) {
   const input = useRef<HTMLInputElement>(null);
   const labels = useControlLabels();
+  const unitId = useId();
   /** The text in the field was typed or pasted and not committed yet. */
   const typed = useRef(false);
   const decimal = useMemo(localeDecimal, []);
@@ -259,6 +260,7 @@ export function NumberInput({ value, onChange, onCommit, emptyStepFrom, label, u
         ref={input}
         placeholder={placeholder}
         aria-label={aria['aria-label']}
+        aria-describedby={unit ? unitId : undefined}
         onFocus={(event) => prepareFieldAnnounce<HTMLSpanElement>(event.currentTarget)}
         onInput={() => {
           typed.current = true;
@@ -302,7 +304,7 @@ export function NumberInput({ value, onChange, onCommit, emptyStepFrom, label, u
         }}
         className={cn('h-full w-full min-w-0 bg-transparent text-[13px] text-fg outline-none', label === undefined && 'pl-2')}
       />
-      {unit ? <span className={cn('text-[11px] text-fg-subtle', caret === undefined ? 'pr-2' : 'pr-0.5')}>{unit}</span> : null}
+      {unit ? <span id={unitId} className={cn('text-[11px] text-fg-subtle', caret === undefined ? 'pr-2' : 'pr-0.5')}>{unit}</span> : null}
       {caret}
     </BaseNumberField.Root>
   );

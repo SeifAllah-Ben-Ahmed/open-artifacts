@@ -14,7 +14,7 @@ import {
   type LoadWording,
   type Parameters,
 } from '@openartifactsai/data-core';
-import { cloneJsonData, errorToMessage, joinConjunction } from './util.ts';
+import { cloneJsonData, errorToMessage, joinConjunction, stableStringify } from './util.ts';
 
 export const CALC_SPEC_MESSAGE = 'dash.calc takes an id and {inputs, fn, description}, with each source that fn reads in inputs, once.';
 
@@ -173,7 +173,8 @@ export function createCalculationEngine(context: CalculationContext): Calculatio
       error: data.message,
       cantRun,
     };
-    const key = JSON.stringify(report);
+    // Keys sorted: a result that only lists its fields in another order says nothing new.
+    const key = stableStringify(report) ?? '';
     if (reportedKeys.get(id) === key) return;
     reportedKeys.set(id, key);
     context.post({ ...report, at: now() });

@@ -12,6 +12,8 @@ import { SOURCE_ATTRIBUTE } from '@openartifactsai/data-core';
 import { isApplePlatform } from '@openartifactsai/editor-kit';
 import { isComposingKey } from '@openartifactsai/ui/keys';
 import { shortcutLetter } from '@openartifactsai/ui/keys';
+import { inSafari } from '@openartifactsai/ui/textarea-arrows';
+import { autoDirectionBlock, oneLine } from './auto-direction.ts';
 import { followAddress, lastAddress, wrapAddress } from './typed-address.ts';
 import type { DraftEnded, DraftVisit, PageDraft } from './draft.ts';
 import {
@@ -352,10 +354,13 @@ function openWordsSession(words: HTMLElement, selection: Selection, start: Words
   const unseenPlaces = unseen.map((element): WordsUnseenPlace => ({ u: element, parent: element.parentNode, before: element.previousSibling, after: element.nextSibling }));
   const context: WordsAtoms = { words, atoms, unseen };
   const kept = [...atoms, ...unseen];
+  const view = doc.defaultView;
+  const directed = view !== null && inSafari(view) ? autoDirectionBlock<Element>(words, (element) => view.getComputedStyle(element)) : null;
   const editableAttributes = [words, ...kept]
     .map((element): [Element, string, string] => [element, 'contenteditable', String(element === words)])
     .concat([...words.querySelectorAll('a')].map((link): [Element, string, string] => [link, 'draggable', 'false']))
     .concat(words.matches('button') ? [[words, 'tabindex', '0']] : [])
+    .concat(directed !== null ? [[directed, 'dir', 'auto']] : [])
     .filter(([element, name]) => !element.hasAttribute(name));
   const inButton = words.closest('button, summary') !== null;
   const controller = new AbortController();
@@ -894,7 +899,7 @@ function openWordsSession(words: HTMLElement, selection: Selection, start: Words
     event.preventDefault();
     selectByClicks(event.target, event.detail);
   });
-  const transferredText = (data: DataTransfer | null): string => (data?.getData('text/plain') ?? '').replace(/\s*[\r\n]+\s*/g, ' ');
+  const transferredText = (data: DataTransfer | null): string => oneLine(data?.getData('text/plain') ?? '');
   listen('paste', (event) => {
     event.preventDefault();
     const text = transferredText(event.clipboardData);

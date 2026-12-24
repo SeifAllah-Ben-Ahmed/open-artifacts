@@ -727,7 +727,9 @@ export class DbHost {
       }
       case API.dbWrite: {
         postOnly();
-        const body = await readJson<Partial<DbWriteRequest>>(req, MAX_WRITE_BODY);
+        const parsed = await readJson<unknown>(req, MAX_WRITE_BODY);
+        if (!isPlain(parsed)) throw new HttpError(400, 'invalid_argument', 'The write must be a JSON object.');
+        const body = parsed as Partial<DbWriteRequest>;
         if (as?.role === 'commenter') this.assertCommenterWrites(body.writes, as.id ?? '');
         const client = typeof body.client === 'string' ? body.client : '';
         const { changed, receipt } = this.commit(body.writes, client || as?.client || 'owner', client || undefined);

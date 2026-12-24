@@ -126,6 +126,8 @@ export interface OpenArtifactsErrorBody {
   fix?: string;
   /** For a conflict: what the conflicting thing is now. */
   current?: unknown;
+  /** The type's own word for why it refused the call (`data.refusal` of a Sheet's or a doc's answer). */
+  refusal?: string;
 }
 
 /** A thrown error that carries a protocol code. */
@@ -136,19 +138,28 @@ export class OpenArtifactsError extends Error {
   readonly status?: number;
   /** For a conflict: what the conflicting thing is now. */
   readonly current?: unknown;
+  /** The type's own word for why it refused the call. */
+  readonly refusal?: string;
 
-  constructor(code: OpenArtifactsErrorCode, message: string, options: { fix?: string; status?: number; current?: unknown } = {}) {
+  constructor(code: OpenArtifactsErrorCode, message: string, options: { fix?: string; status?: number; current?: unknown; refusal?: string } = {}) {
     super(message);
     this.name = 'OpenArtifactsError';
     this.code = code;
     if (options.fix !== undefined) this.fix = options.fix;
     if (options.status !== undefined) this.status = options.status;
     if (options.current !== undefined) this.current = options.current;
+    if (options.refusal !== undefined) this.refusal = options.refusal;
   }
 
   /** The wire form. */
   toJSON(): OpenArtifactsErrorBody {
-    return { code: this.code, message: this.message, ...(this.fix ? { fix: this.fix } : {}), ...(this.current !== undefined ? { current: this.current } : {}) };
+    return {
+      code: this.code,
+      message: this.message,
+      ...(this.fix ? { fix: this.fix } : {}),
+      ...(this.current !== undefined ? { current: this.current } : {}),
+      ...(this.refusal !== undefined ? { refusal: this.refusal } : {}),
+    };
   }
 }
 

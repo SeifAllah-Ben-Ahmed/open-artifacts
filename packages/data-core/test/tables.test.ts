@@ -23,6 +23,18 @@ import {
 const plain = (rows: object[]): object[] => rows.map((row) => ({ ...row }));
 
 describe('delimited text', () => {
+  it('drops the rows of blank cells at the end and keeps those in the middle', () => {
+    const table = parseDelimitedTable('a,b\n1,2\n,\n3,\n,\n , \n\n', ',');
+    assert.deepEqual(plain(table?.rows ?? []), [
+      { a: '1', b: '2' },
+      { a: null, b: null },
+      { a: '3', b: null },
+    ]);
+    assert.deepEqual(parseDelimitedTable('a\tb\n\t\n\t\n', '\t')?.rows, []);
+    assert.deepEqual(parseDelimitedTable(',\n,\n', ',')?.rows, []);
+    assert.equal(parseDelimitedTable('\n \n', ','), null);
+  });
+
   it('reads quoted fields with commas, doubled quotes and line breaks', () => {
     assert.deepEqual(parseDelimitedRows('a,b\n1,"x, ""y"""\n2,"two\nlines"\n', ','), [
       ['a', 'b'],

@@ -23,6 +23,7 @@ import {
   normalizeMcpError,
   normalizeTable,
   parseStoredQueryArgs,
+  readSheetCall,
   queryFailure,
   quotedQueryFailure,
   recordToolCall,
@@ -43,6 +44,7 @@ import {
   type LoadWording,
   type LoaderOutputEnvelope,
   type LoaderResultReaders,
+  type SheetReadOptions,
   type LoaderToolCaller,
   type McpToolResult,
   type PollClock,
@@ -119,12 +121,20 @@ export function connectorLoadFailureMessage(connector: string): WordedMessage {
   return { message: uiFormat`Couldn\u2019t load from ${connector}.`, wording: { code: 'couldnt', connector } };
 }
 
+/** A connection that is still missing when tried again says who can connect it. */
+function connectionFailureRepeated(connector: string): WordedMessage {
+  return {
+    message: uiFormat`Couldn\u2019t load from ${connector}. If no dialog opened, ask the agent to use it and connect it when asked.`,
+    wording: { code: 'stillApart', connector },
+  };
+}
+
 export function connectorReauthenticationRequired(connector: string): LoadFailure {
-  return { ok: false, kind: 'reauth', ...connectorLoadFailureMessage(connector) };
+  return { ok: false, kind: 'reauth', ...connectorLoadFailureMessage(connector), again: connectionFailureRepeated(connector) };
 }
 
 export function connectorMissing(connector: string): LoadFailure {
-  return { ok: false, kind: 'absent', ...connectorLoadFailureMessage(connector) };
+  return { ok: false, kind: 'absent', ...connectorLoadFailureMessage(connector), again: connectionFailureRepeated(connector) };
 }
 
 export function connectorUnchosen(connector: string): LoadFailure {
@@ -261,6 +271,24 @@ function toolFailureResult(result: McpToolResult): LoadResult {
     { ...quotedQueryFailure(typeof text === 'string' ? text : ''), ...(isRetryableToolResult(result) ? { busy: true } : {}) },
     0,
   );
+}
+
+/** The words for a Sheet read the tool turned down, or `null` when the answer is some other error. */
+function getSheetRefusal(tab: string, result: McpToolResult): { message: string; wording: LoadWording } | null {
+  const text = result.content?.find((item) => typeof item?.text === 'string')?.text;
+  const body = typeof text === 'string' ? parseJsonOrText(text) : null;
+  if (!isPlainObject(body) || !isPlainObject(body.error)) return null;
+  const { code, refusal } = body.error;
+  if (code === 'not_granted' || code === 'forbidden')
+    return { message: uiText('You need access to the sheet behind these numbers.'), wording: { code: 'sheetNoAccess' } };
+  if (refusal === 'unknownSheetName')
+    return {
+      message: uiFormat`Can\u2019t find the tab \u201c${tab}\u201d in the sheet. It may have been renamed or deleted.`,
+      wording: { code: 'sheetTabGone', name: tab },
+    };
+  if (refusal === 'answerTooLarge' || refusal === 'tooManyCellsInARead')
+    return { message: uiText('This range is too large to load at once. Narrow it or load it in parts.'), wording: { code: 'sheetTooBig' } };
+  return null;
 }
 
 /** A load that succeeded on an answer of several text items beside a payload says how many items there were. */
@@ -630,7 +658,11 @@ export async function executeDatasetQuery(
   const startedAt = clock.now();
 
   const processAnswer = async (input: McpToolResult, loaderCaller: ToolCaller, calls: ToolCall[]): Promise<LoadResult> => {
-    if (input.isError === true) return toolFailureResult(input);
+    if (input.isError === true) {
+      const sheet = readSheetCall(query);
+      const refused = sheet === null ? null : getSheetRefusal(sheet.tab, input);
+      return refused === null ? toolFailureResult(input) : { ok: false, kind: 'failed', ...refused };
+    }
     let lastPolled: unknown;
     const pollCall: ReaderContext['call'] = async (pollTool, pollArgs) => {
       const polled = await loaderCaller.call(pollTool, pollArgs, undefined, true);
@@ -656,7 +688,7 @@ export async function executeDatasetQuery(
         governed: (value: unknown) => hold(readers.governed(value)),
         snowflake: (value: unknown) => hold(readers.snowflake(value)),
         databricks: (value: unknown) => hold(readers.databricks(value)),
-        sheet: (value: unknown) => hold(readers.sheet(value)),
+        sheet: (value: unknown, options?: SheetReadOptions) => hold(readers.sheet(value, options)),
       });
       let readItems = false;
       const loaded = await runDatasetLoader(

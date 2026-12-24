@@ -33,8 +33,21 @@ export const DELIVERY_WORDS = {
   /** After a browser download from the dialog, which cannot tell whether it started. */
   noDownloadStarted: uiFormat`If no download started: ${DRAG_INSTEAD}`,
   /** The host would not take a file this large; `bytes` are shown in MB, rounded up to a tenth. */
-  hostTooLarge: (name: string, bytes: number): string => uiFormat`This host wouldn\u2019t save ${name} at ${(Math.ceil((bytes / 1_048_576) * 10) / 10).toLocaleString(uiLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false })} MB.`,
+  hostTooLarge: (name: string, bytes: number): string => uiFormat`${name} (${(Math.ceil((bytes / 1_048_576) * 10) / 10).toLocaleString(uiLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false })} MB) is too large to download here.`,
+  busy: uiText('The save didn\u2019t go through. Try Download again now or in a minute'),
 } as const;
+
+/** An extension longer than this, its dot counted, is not spelled out in a toast. */
+const MAX_NAMED_EXTENSION = 12;
+
+/** The toast for a file type the host does not take, `notYet` for one it may take later. */
+function refusedTypeWords(name: string, notYet: boolean): string {
+  const dot = name.lastIndexOf('.');
+  const extension = dot <= 0 || dot === name.length - 1 ? '' : name.slice(dot).toLowerCase();
+  if (!extension) return notYet ? uiText('Files with no extension can\u2019t be downloaded here yet') : uiText('Files with no extension can\u2019t be downloaded here');
+  if (extension.length > MAX_NAMED_EXTENSION) return notYet ? uiText('Files of this kind can\u2019t be downloaded here yet') : uiText('Files of this kind can\u2019t be downloaded here');
+  return notYet ? uiFormat`Files ending in ${extension} can\u2019t be downloaded here yet` : uiFormat`Files ending in ${extension} can\u2019t be downloaded here`;
+}
 
 /** Why the host did not save a file. */
 export type SaveRefusal =
@@ -47,6 +60,8 @@ export type SaveRefusal =
   | 'rejected_extension'
   | 'extension_not_enabled'
   | 'host_unavailable'
+  /** The host is saving too often: asking again shortly may work. */
+  | 'rate_limited'
   /** The save did not go through; asking again may work. */
   | 'not_saved';
 
@@ -69,6 +84,7 @@ export function saveRefusal(error: unknown): SaveRefusal {
     case 'invalid':
       return 'too_large';
     case 'host_unavailable':
+    case 'rate_limited':
     case 'rejected_extension':
     case 'extension_not_enabled':
     case 'too_large':
@@ -105,12 +121,15 @@ export function deliveryNote(file: DeliveredFile | null, touch: boolean): Delive
     case 'no_host_save': return { lead: DELIVERY_WORDS.saveFromHere };
     case 'host_unavailable': return { lead: uiText('This app can\u2019t save files. Open this page in a web browser or on a computer, then try again.') };
     case 'not_saved': return advice(DELIVERY_WORDS.notSaved);
+    case 'rate_limited': return advice(DELIVERY_WORDS.busy);
     case 'too_large': return advice(DELIVERY_WORDS.hostTooLarge(file.name, file.data.size));
     case 'rejected_extension':
     case 'extension_not_enabled': {
-      const suffix = /\.[^.\\/]+$/.exec(file.name)?.[0];
-      const kind = suffix ? uiFormat`${suffix} files` : uiText('this file type');
-      return advice(file.refusal === 'rejected_extension' ? uiFormat`This host can\u2019t save ${kind}.` : uiFormat`This host can\u2019t save ${kind} yet.`);
+      const dot = file.name.lastIndexOf('.');
+      const notYet = file.refusal === 'extension_not_enabled';
+      if (dot < 0) return advice(refusedTypeWords(file.name, notYet));
+      const extension = file.name.slice(dot);
+      return advice(notYet ? uiFormat`Files ending in ${extension} can\u2019t be downloaded here yet.` : uiFormat`Files ending in ${extension} can\u2019t be downloaded here.`);
     }
   }
 }
@@ -118,7 +137,7 @@ export function deliveryNote(file: DeliveredFile | null, touch: boolean): Delive
 /** Why a row's Download is off, if a repeat request would fail. */
 export function downloadBlocked(file: DeliveredFile, hostSaves: boolean): string | undefined {
   if (file.refusal === 'withheld') return DOWNLOADS_WITHHELD_MESSAGE;
-  if (!hostSaves || file.refusal === 'not_saved' || file.refusal === 'no_host_save') return undefined;
+  if (!hostSaves || file.refusal === 'not_saved' || file.refusal === 'rate_limited' || file.refusal === 'no_host_save') return undefined;
   return deliveryNote(file, true)?.lead;
 }
 
@@ -126,12 +145,14 @@ export function canDragOut(file: DeliveredFile, hostRefused: boolean): boolean {
   return !hostRefused && file.refusal !== 'withheld' && file.refusal !== 'host_unavailable';
 }
 
-export function downloadFailedWords(refusal: Exclude<SaveRefusal, 'withheld' | 'no_host_save'>): string {
+export function downloadFailedWords(refusal: Exclude<SaveRefusal, 'withheld' | 'no_host_save'>, name: string): string {
   switch (refusal) {
     case 'too_large': return DELIVERY_WORDS.tooLargeHere;
     case 'not_saved': return DELIVERY_WORDS.notSaved;
+    case 'rate_limited': return DELIVERY_WORDS.busy;
     case 'host_unavailable': return uiText('This app can\u2019t save files.');
-    default: return uiText('This host can\u2019t save this file type.');
+    case 'rejected_extension': return refusedTypeWords(name, false);
+    case 'extension_not_enabled': return refusedTypeWords(name, true);
   }
 }
 

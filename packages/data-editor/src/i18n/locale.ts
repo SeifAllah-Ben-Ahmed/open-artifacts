@@ -1,8 +1,11 @@
 /** Editor language is independent of the dashboard's text, code and data. */
 import { nameDashboard } from '../platform/frame.ts';
 import { setKitLanguage } from '@openartifactsai/editor-kit/language';
-import { readEditorLanguage, setUiLanguage, uiText, uiFormat, uiLocale, type HostLanguage } from '@openartifactsai/ui/language';
-export { dictionaryFor, languages, matchLanguage, uiText, uiFormat, uiLocale, type HostLanguage } from '@openartifactsai/ui/language';
+import { languages, readEditorLanguage, setUiLanguage, uiText, uiFormat, uiLocale, type HostLanguage } from '@openartifactsai/ui/language';
+export { dictionaryFor, matchLanguage, uiText, uiFormat, uiLocale, type HostLanguage } from '@openartifactsai/ui/language';
+
+/** The 35 interface languages bundled by Data (shared 34 plus Yoruba). */
+export const DATA_LANGUAGES = [...languages, 'yo'] as const;
 
 /** Some runtimes offer a message language without the corresponding date or list formats. */
 export function formatLanguage(tag: string): string {
@@ -18,7 +21,7 @@ export function formatLanguage(tag: string): string {
 
 export async function loadLanguage(): Promise<void> {
   const host = (window as Window & { openArtifactsDataLanguage?: HostLanguage }).openArtifactsDataLanguage;
-  const active = await readEditorLanguage(host);
+  const active = await readEditorLanguage(host, DATA_LANGUAGES);
   if (active.lang !== 'en' || Object.keys(active.messages).length) setUiLanguage({ ...active, lang: formatLanguage(active.lang) });
   setKitLanguage({ uiText, uiFormat, uiLocale });
   document.documentElement.lang = active.lang;

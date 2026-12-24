@@ -32,6 +32,8 @@ describe('roleMay', () => {
     assert.equal(roleMay('editor', DOC_API.restore), true);
     assert.equal(roleMay('editor', API.historyNote), true);
     assert.equal(roleMay('commenter', API.historyNote), false);
+    assert.equal(roleMay('editor', API.historyRename), true);
+    assert.equal(roleMay('commenter', API.historyRename), false);
   });
   it('lets a commenter write the db only when the type allows it', () => {
     assert.equal(roleMay('commenter', API.dbWrite), false);

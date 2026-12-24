@@ -28,6 +28,7 @@ import { getShownInputs, isPencilFree, setEditingShown } from '../state/shown.ts
 import { holdLeaveLosesWork, writeFile } from '../sync/index.ts';
 import { EDIT_OFF, changedElsewhere, reduceEditState, type EditAnswer, type EditDialogKind, type EditEvent, type EditState } from './edit-state.ts';
 import { sendPageRequest } from './request.ts';
+import { saveFailureMessage } from './save-failure.ts';
 import { STATUS_MS } from './draft-state.ts';
 import { SHARED_KEEP_MS, beginJointEdits, discardShared, endJointEdits, isJointEditing, keepJointPage, prepareJointEdits, publishJointEdit, publishShared, useSharedDraft } from './shared-flow.ts';
 import { getShownContent } from '../state/shown.ts';
@@ -35,7 +36,6 @@ import { SHARED_AGENT_WORKING_MESSAGE } from './words.ts';
 import {
   CANCEL_AND_ASK_MESSAGE,
   CHANGES_DISCARDED_LABEL,
-  EDIT_ACCESS_LOST_MESSAGE,
   EDIT_BEHIND_MESSAGE,
   EDIT_WAITING_MESSAGE,
   MAKE_EDITABLE_REQUEST,
@@ -477,13 +477,7 @@ export async function saveEditedPage(html: string, options: { beforeAsk?: boolea
     const code = errorCode(error);
     if (code === 'conflict' && !mayReplace) return stopBehind(html);
     dispatch({ type: 'failed' });
-    failToast(
-      code === 'not_writer' || code === 'not_granted' || code === 'readonly'
-        ? EDIT_ACCESS_LOST_MESSAGE
-        : code === 'unavailable' || code === 'resource_exhausted' || code === 'conflict'
-          ? TRY_AGAIN_LABEL
-          : CANCEL_AND_ASK_MESSAGE,
-    );
+    failToast(saveFailureMessage(code, useDocument.getState().canWrite));
     return 'failed';
   }
 }
