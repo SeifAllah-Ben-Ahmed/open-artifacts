@@ -1,5 +1,5 @@
 /**
- * Where a space is missing between Chinese (or kana) and Latin letters or digits. Pure (no DOM).
+ * Where a space is missing between Chinese or Japanese and Latin letters or digits. Pure (no DOM).
  *
  * Only spaces are added: no other character changes, and text that has its spaces gets none, so a second run adds
  * nothing. Code, addresses, file paths and Korean (whose words carry their own spaces) stay as they are, and so does
@@ -45,7 +45,7 @@ const KEPT = new RegExp(
 /** Stands for something a space is never put beside. */
 const HELD = '\ufffc';
 
-/** Whether the text has any Chinese or kana to space. */
+/** Whether the text has any Chinese or Japanese to space. */
 export const hasCjk = (text: string): boolean => HAS_CJK.test(text);
 
 /** The offsets in `text` that a space is missing at, in order. */

@@ -1,4 +1,4 @@
-/** Spaces between Chinese and Latin letters or digits: where they are missing, and how they are written in a doc. */
+/** Spaces between Chinese or Japanese and Latin letters or digits: where they are missing, and how they are written in a doc. */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { Mark, Node as PMNode } from 'prosemirror-model';
@@ -30,7 +30,7 @@ function spacedDoc(doc: PMNode): PMNode {
   return after;
 }
 
-describe('spaces between Chinese and English', () => {
+describe('spaces around Latin text', () => {
   it('adds the missing ones, and none the second time', () => {
     const cases: Array<[string, string]> = [
       ['用AI智能体', '用 AI 智能体'],
@@ -41,6 +41,7 @@ describe('spaces between Chinese and English', () => {
       ['去café坐坐', '去 café 坐坐'],
       ['支持iOS/安卓App和Web', '支持 iOS/安卓 App 和 Web'],
       ['新しいAIの機能', '新しい AI の機能'],
+      ['12月にサーバーAPIをテスト', '12 月にサーバー API をテスト'],
       ['𠮷野家A套餐', '𠮷野家 A 套餐'],
       ['已经 OK 了', '已经 OK 了'],
       ['你好，AI。好的（API）！', '你好，AI。好的（API）！'],
@@ -115,7 +116,7 @@ describe('spaces between Chinese and English', () => {
     assert.equal(after.textBetween(0, after.content.size, '\n'), '第 1 项\n共 3 行\n用AI写B 稿\n用AI');
   });
 
-  it('is offered for text with Chinese or kana only', () => {
+  it('is offered for text with Chinese or Japanese only', () => {
     assert.deepEqual(['plain', '한국어', '中', 'か', '，'].map(hasCjk), [false, false, true, true, false]);
   });
 });

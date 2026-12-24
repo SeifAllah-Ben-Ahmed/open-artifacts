@@ -500,9 +500,9 @@ line has them). `lib/fake-agent-bin.mjs` runs it as a program and appends its ar
 
 - Every icon in the More menu starts at the same left edge. Before, Show all comments and Version history drew an empty check column before their icons, so those two stood a column to the right of the others.
 
-**Docs: Chinese–English spacing** (`docs.test.mjs`, the "More adds the spaces missing between Chinese and English" case, Chrome only)
+**Docs: spaces around Latin text** (`docs.test.mjs`, the "More adds the spaces missing around Latin text" case, Chrome only)
 
-- More → Add Chinese–English spacing, right below Check spelling and grammar, spaces a title, bold words, a list item and the text beside inline code, and leaves an address, the code's own words and a code block alone; the notice says how many and the doc on disk has them. A second press adds none. ⌘/Ctrl+Z right after it, and Undo on the notice, each give back the very text there was. An edit after it takes the notice away, and in Suggesting the item is off. `OA_E2E_SHOTS=<folder>` saves the menu and the result.
+- More → Add spaces around Latin text, right below Check spelling and grammar, spaces a title, bold words, a Chinese and a Japanese list item and the text beside inline code, and leaves an address, a Korean list item, the code's own words and a code block alone; the notice says how many and the doc on disk has them. A second press adds none. ⌘/Ctrl+Z right after it, and Undo on the notice, each give back the very text there was. An edit after it takes the notice away, and in Suggesting the item is off. `OA_E2E_SHOTS=<folder>` saves the menu and the result.
 
 **Docs: a dropdown template in Insert dropdown** (`docs.test.mjs`, the last case of the first group, Chrome only)
 

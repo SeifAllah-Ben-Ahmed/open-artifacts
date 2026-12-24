@@ -1,4 +1,4 @@
-/** "Add Chinese–English spacing" under More: one press spaces the open tab, and Undo takes it back whole. */
+/** "Add spaces around Latin text" under More: one press spaces the open tab, and Undo takes it back whole. */
 import { ChromeMenuItem } from '@openartifactsai/editor-kit/react';
 import { toast } from '@openartifactsai/ui';
 import { uiFormat, uiText } from '@openartifactsai/ui/language';
@@ -55,7 +55,7 @@ export function addSpaces(view: EditorView): number {
   return places.length;
 }
 
-/** Shown when the tab has Chinese in it. */
+/** Shown when the tab has Chinese or Japanese in it. */
 export function SpacingMenuItem(): ReactNode {
   const suggesting = useProposedEdits();
   const [shown] = useState(() => {
@@ -80,7 +80,7 @@ export function SpacingMenuItem(): ReactNode {
         }, 0)
       }
     >
-      {uiText('Add Chinese\u2013English spacing')}
+      {uiText('Add spaces around Latin text')}
     </ChromeMenuItem>
   );
 }

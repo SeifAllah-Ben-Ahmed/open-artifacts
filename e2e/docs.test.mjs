@@ -7209,19 +7209,19 @@ describe(`${TYPE} in Chrome: the cards over the page and the toolbar at its foot
     }
   });
 
-  it('More adds the spaces missing between Chinese and English in the open tab, as one step to undo', T, async () => {
+  it('More adds the spaces missing around Latin text in the open tab, as one step to undo', T, async () => {
     const root = path.join(tmpDir('docs-spacing'), 'spacing');
     const source = path.join(tmpDir('docs-spacing-src'), 'spacing.md');
-    fs.writeFileSync(source, ['# 用AI智能体', '', '第1步：**Claude写**初稿，见 https://a.com/页a 和`npm装`。', '', '- 共3项', '', '```', '用AI', '```', ''].join('\n'));
+    fs.writeFileSync(source, ['# 用AI智能体', '', '第1步：**Claude写**初稿，见 https://a.com/页a 和`npm装`。', '', '- 共3项', '- 新しいAIの機能', '- AI는 10월에', '', '```', '用AI', '```', ''].join('\n'));
     const tab = (await ctx.cli.json(['create', root, '--markdown', source, '--name', '空格'])).lids.f;
     const { url } = await ctx.cli.json(['open', root, '--json']);
     const mod = process.platform === 'darwin' ? { meta: true } : { ctrl: true };
-    const ITEM = 'Add Chinese\u2013English spacing';
+    const ITEM = 'Add spaces around Latin text';
     const row = word => `[...document.querySelectorAll('[role^="menuitem"]')].find(item => item.textContent.trim().startsWith(${JSON.stringify(word)}))`;
     const toast = words => `[...document.querySelectorAll('[data-toast]')].find(toast => toast.textContent.includes(${JSON.stringify(words)}))`;
     // Less the first line, which tells the tab's rev.
     const onDisk = async () => (await ctx.cli.run(['read', root, tab, '--markdown'])).stdout.replace(/^\{.*\n/, '');
-    const spaced = text => ['# 用 AI 智能体', '第 1 步：**Claude 写**初稿，见 https://a.com/页a 和 `npm装`。', '共 3 项', '\n用AI\n'].every(part => text.includes(part));
+    const spaced = text => ['# 用 AI 智能体', '第 1 步：**Claude 写**初稿，见 https://a.com/页a 和 `npm装`。', '共 3 项', '新しい AI の機能', 'AI는 10월에', '\n用AI\n'].every(part => text.includes(part));
     const browser = await launch();
     try {
       const page = await browser.load(url, { ready: textIn('第1步'), settle: 800, ignore: [/\/favicon\.ico$/] });
@@ -7236,9 +7236,9 @@ describe(`${TYPE} in Chrome: the cards over the page and the toolbar at its foot
       assert.equal(rows.indexOf(ITEM), rows.indexOf('Check spelling and grammar') + 1, rows.join(' | '));
       if (process.env.OA_E2E_SHOTS) await screenshots()(page, 'docs-spacing-menu.png');
 
-      // One press spaces the title, the formatted words, the list; the address and the code stay. It is saved.
+      // One press spaces the title, the formatted words, the list, Japanese too; the address, the code and Korean stay. It is saved.
       await clickInEditor(page, row(ITEM));
-      assert.ok(await page.waitFor(toast('8 spaces added'), 5000), 'not told how many');
+      assert.ok(await page.waitFor(toast('10 spaces added'), 5000), 'not told how many');
       assert.ok(await until(async () => spaced(await onDisk()), 8000), await onDisk());
       if (process.env.OA_E2E_SHOTS) await screenshots()(page, 'docs-spacing-done.png');
 
@@ -7252,18 +7252,18 @@ describe(`${TYPE} in Chrome: the cards over the page and the toolbar at its foot
       assert.ok(await until(async () => (await onDisk()) === before, 8000), await onDisk());
       await more();
       await clickInEditor(page, row(ITEM));
-      assert.ok(await page.waitFor(toast('8 spaces added'), 5000), 'not added again');
-      await clickInEditor(page, `[...(${toast('8 spaces added')})?.querySelectorAll('button') ?? []].find(button => button.textContent.trim() === 'Undo')`);
+      assert.ok(await page.waitFor(toast('10 spaces added'), 5000), 'not added again');
+      await clickInEditor(page, `[...(${toast('10 spaces added')})?.querySelectorAll('button') ?? []].find(button => button.textContent.trim() === 'Undo')`);
       assert.ok(await until(async () => (await onDisk()) === before, 8000), await onDisk());
 
       // An edit after it takes the notice, and its Undo, away: Undo would take back the edit instead.
       await more();
       await clickInEditor(page, row(ITEM));
-      assert.ok(await page.waitFor(toast('8 spaces added'), 5000), 'not added a third time');
+      assert.ok(await page.waitFor(toast('10 spaces added'), 5000), 'not added a third time');
       await clickInEditor(page, `document.querySelector('.doc-text h1')`);
       await page.press('End');
       await page.type('!');
-      assert.ok(await page.waitFor(`!${toast('8 spaces added')}`, 2500), 'the notice still offers Undo after an edit');
+      assert.ok(await page.waitFor(`!${toast('10 spaces added')}`, 2500), 'the notice still offers Undo after an edit');
 
       // In Suggesting the item is off.
       await clickInEditor(page, `document.querySelector('[data-doc-page-card="view"] button[aria-label^="Mode, Editing"]')`);
