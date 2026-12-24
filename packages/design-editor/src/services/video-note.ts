@@ -7,7 +7,8 @@
 import { uiFormat, uiText } from '../i18n/locale.ts';
 import { imageFile } from './image-file.ts';
 import { toast } from '@openartifactsai/ui';
-import { cleanNoteCss, noteCssValue, type CanvasNote } from '@openartifactsai/design-core';
+import { cleanNoteCss, isLockedObject, noteCssValue, type CanvasNote } from '@openartifactsai/design-core';
+import { altFromName, cleanAlt, refitCss } from '../lib/replace-picture.ts';
 import { useDocument } from '../state/document.ts';
 import { useVideo } from '../state/video.ts';
 import { session } from './session.ts';
@@ -16,8 +17,10 @@ import { rememberPictureSize } from './picture-sizes.ts';
 import { captureCover, CoverNotStored, preparationMessage, uploadVideo, VideoRefused, type UploadedVideo } from './videos.ts';
 import { ShrinkCancelled, shrinkCancelled, shrinkFailureMessage } from '@openartifactsai/editor-kit/video-shrink';
 import { looksLikeVideo, uploadRefusal, videoRefusalMessage } from '../lib/video-files.ts';
-import { heightForVideo, MEDIA_MESSAGES, MEDIA_UNDO, videoSettingPatch, type VideoToggle } from '../lib/video-settings.ts';
+import { MEDIA_MESSAGES, MEDIA_UNDO, videoSettingPatch, type VideoToggle } from '../lib/video-settings.ts';
 import { fitPatch } from '../lib/note-look.ts';
+import { setShrinkWaiting } from '@openartifactsai/editor-kit/video-shrink';
+import { busyEditing, whenIdle } from './when-idle.ts';
 
 /** The note, when it can be changed now. */
 function editable(id: string): CanvasNote | null {
@@ -131,9 +134,9 @@ export async function resetCoverImage(id: string): Promise<void> {
 
 /**
  * Replaces a video note's video with a video file: it is read, its cover
- * taken and both uploaded; the width stays, the height follows the new
- * video, and the crop and a custom cover go. Any other file is refused:
- * the cover image has its own row.
+ * taken and both uploaded; the frame stays as it is with a fit that suits
+ * it, and the crop and a custom cover go. Any other file is refused: the
+ * cover image has its own row.
  */
 export async function replaceVideo(id: string, file: File): Promise<void> {
   const note = editable(id);
@@ -145,18 +148,26 @@ export async function replaceVideo(id: string, file: File): Promise<void> {
   let uploaded: UploadedVideo | undefined;
   try {
     uploaded = await uploadVideo(file);
-    if (uploaded.shrink && shrinkCancelled(uploaded.shrink.id)) return;
+    const shrink = uploaded.shrink;
+    const givenUp = () => Boolean(shrink && shrinkCancelled(shrink.id));
+    if (busyEditing() && !givenUp()) {
+      if (shrink) setShrinkWaiting(shrink.id, true);
+      await whenIdle(givenUp);
+      if (shrink) setShrinkWaiting(shrink.id, false);
+    }
+    if (givenUp()) return;
     const current = editable(id);
     // The note may have gone, or had its video changed, while this one was being shrunk and uploaded.
-    if (!current || current.video !== note.video) {
+    if (!current || current.video !== note.video || isLockedObject(current) !== isLockedObject(note)) {
       toast.add({ title: MEDIA_MESSAGES.replaceFailed });
       return;
     }
     useVideo.getState().release(id);
     useVideo.getState().choose(id, null);
     useVideo.getState().setFailed(id, false);
-    const h = heightForVideo(current.w ?? 320, uploaded, current.h ?? 180);
-    patchNote(id, { src: uploaded.src, video: uploaded.video, alt: uploaded.alt, h, crop: undefined, videoCover: undefined }, MEDIA_UNDO.video);
+    // A video showing its cover is drawn covering its frame unless a fit is written.
+    const written = current.videoCover && current.css?.['object-fit'] === undefined ? { ...current, css: { ...current.css, 'object-fit': 'cover' } } : current;
+    patchNote(id, { src: uploaded.src, video: uploaded.video, alt: uploaded.alt, css: refitCss(written), crop: undefined, videoCover: undefined }, MEDIA_UNDO.video);
     announce(MEDIA_MESSAGES.videoReplaced);
   } catch (error) {
     const prepared = preparationMessage(error);
@@ -186,12 +197,13 @@ export async function replacePicture(id: string, file: File): Promise<void> {
   const picture = await uploadPicture(file, (why) => uiFormat`The image was not replaced \u2014 ${why}.`);
   if (!picture) return;
   const current = editable(id);
-  if (!current || current.kind !== 'image' || current.video || current.src !== note.src) {
+  if (!current || current.kind !== 'image' || current.video || current.src !== note.src || isLockedObject(current) !== isLockedObject(note)) {
     toast.add({ title: uiText('The image changed while the file uploaded. Try replacing it again.') });
     return;
   }
   // A new picture drops an outline the agent wrote for the old one.
-  patchNote(id, { src: picture.url, alt: current.alt ?? file.name, crop: undefined, cutout: undefined }, MEDIA_UNDO.picture);
+  const alt = cleanAlt(current.alt) ?? altFromName(file.name);
+  patchNote(id, { src: picture.url, alt, css: refitCss(current), crop: undefined, cutout: undefined }, MEDIA_UNDO.picture);
   announce(MEDIA_MESSAGES.pictureReplaced);
 }
 

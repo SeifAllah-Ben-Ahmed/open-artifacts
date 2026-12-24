@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { partCovers, partFragment, partFrame, partOf, partPlays, readPartView } from '../src/lib/part-view.ts';
+import { partCovers, partFragment, partFrame, partOf, partPlays, placeThere, readPartView } from '../src/lib/part-view.ts';
 
 // #196: a canvas framed by another page at one artboard shows that artboard alone.
 
@@ -87,5 +87,16 @@ describe('the part view', () => {
     assert.equal(covers(phone, { width: 440, height: 800 }), false, 'the canvas shows at the sides');
     assert.equal(covers(phone, { width: 1280, height: 800 }), false, 'a computer');
     assert.equal(covers({ width: 390, height: 844 }, phone), false, 'a smaller artboard, never enlarged');
+  });
+});
+
+describe('the place a link names', () => {
+  it('is there, is not, or is no place of the canvas', () => {
+    assert.equal(placeThere('#artboard-phone', index), true);
+    assert.equal(placeThere('#play-sign-in', index), true);
+    assert.equal(placeThere('#artboard-gone', index), false);
+    assert.equal(placeThere('#page-flows', index), true);
+    assert.equal(placeThere('#page-gone', index), false);
+    for (const hash of ['', '#', '#totals']) assert.equal(placeThere(hash, index), null, hash);
   });
 });

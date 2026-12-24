@@ -23,6 +23,7 @@ import { uiFormat, uiText } from '../i18n/locale.ts';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { contains, elementPath, isTextEditable, resolveElement } from '@openartifactsai/dc';
 import {
+  boardRadiusCss,
   enterNoteGroup,
   expandNotesToGroups,
   groupItems,
@@ -38,6 +39,7 @@ import {
   type Rect,
 } from '@openartifactsai/design-core';
 import { imageLook, shapeLook } from '../lib/note-look.ts';
+import { SpacingMarks } from './SpacingMarks.tsx';
 import { StartCard } from './StartCard.tsx';
 import { cn, toast } from '@openartifactsai/ui';
 import { useDocument } from '../state/document.ts';
@@ -48,6 +50,8 @@ import { addBoard, addNote, copyMixed, copyObjects, copySelectedElements, edit, 
 import { combineSelection, flowDropAt, freezeInherited, marqueeCandidates, marqueeHits, rootAddress, templateRoot, type FlowDrop, type MarqueeCandidate } from '../services/gestures.ts';
 import { pickDepth, type PickMode } from '../lib/pick-depth.ts';
 import { staysTap, TOUCH_TAP_SLOP } from '../lib/touch.ts';
+import { resizeRect, type Handle } from '../lib/resize-rect.ts';
+import { dragKeepsRatio, shapeRatioLocked } from '../lib/keep-ratio.ts';
 import { drawSpan, drawStart, drewShape, hoverGuides, snapTargets, spanBox, type DrawStart, type DrawTool, type SnapTargets } from '../lib/draw-snap.ts';
 import type { Guide } from '@openartifactsai/canvas-engine';
 import { shiftDragDelta } from '../lib/drag-axis.ts';
@@ -55,13 +59,15 @@ import { isElementLocked, lockedTids } from '../lib/locks.ts';
 import { boardPassesThrough, refuseLocked, selectionHasLock } from '../services/locks.ts';
 import type { Address } from '../lib/ops.ts';
 import { placeImages } from '../services/images.ts';
+import { resizeSet, startResize, type ResizeDrag } from '../services/element-resize.ts';
 import { fillSlot, slotAt } from '../services/picture-slots.ts';
 import { boardDrawTargets, drawInBoard, drawPenInBoard, drawsInside, editingInside } from '../services/board-draw.ts';
 import { TABLE_MIN_WIDTH, TABLE_OUTSIDE, type PlaceTool } from '../lib/board-draw.ts';
 import { session } from '../services/session.ts';
 import { templateOf, useAgent } from '../services/agent.ts';
 import { pendingFit, viewportSize, visibleRect, zoomAt, zoomToBoards, zoomToFit } from '../services/viewport.ts';
-import { followScreenLink, shownBoards, shownNotes } from '../services/prototype.ts';
+import { fitScreen, followScreenLink, shownBoards, shownNotes } from '../services/prototype.ts';
+import { useEditorHidden } from '../state/full-screen.ts';
 import { shownOnCanvas } from '../lib/prototype-screens.ts';
 import { dashArray, noteBounds, noteColor, noteFontSize, noteTouches } from '../lib/notes.ts';
 import { covers, sectionAt } from '../lib/sections.ts';
@@ -110,7 +116,7 @@ import { TableHandles } from './TableHandles.tsx';
 import { TweakHandles } from './TweakHandles.tsx';
 
 /** Resize handle directions. */
-export type Handle = 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'nw';
+export type { Handle };
 
 /** A running pointer gesture. */
 type Drag =
@@ -129,6 +135,8 @@ type Drag =
    */
   | { kind: 'create'; tool: DrawTool | 'pen' | 'title'; startX: number; startY: number; points?: [number, number][]; start: DrawStart; targets: SnapTargets; board?: string; place?: PlaceTool | 'pen' }
   | { kind: 'resize'; handle: Handle; target: ResizeTarget; startX: number; startY: number; base: CanvasModel; rect: Rect }
+  /** A handle of the box around several objects, or around elements in an artboard. */
+  | { kind: 'resizeSet'; startX: number; startY: number; moved: boolean; resize: ResizeDrag }
   /** A box dragged inside an artboard selects elements. `click` runs when it stays a click. */
   | { kind: 'elementMarquee'; board: string; startX: number; startY: number; deep: boolean; toggle: boolean; candidates: MarqueeCandidate[] | null; container: Address | null; initial: ElementSelection[]; base: Selection; click: () => void; moved: boolean }
   /** Dragging a selection that spans files: artboards, notes and positioned elements move together, live. */
@@ -299,7 +307,8 @@ export function pickImages(at: { x: number; y: number }): void {
 
 /** What a press landed on. */
 type Hit =
-  | { kind: 'handle'; handle: Handle; target: ResizeTarget }
+  /** `selection`: a handle around the selected elements or several objects. */
+  | { kind: 'handle'; handle: Handle; target: ResizeTarget | 'selection' }
   | { kind: 'title'; board: string }
   | { kind: 'note'; note: string }
   | { kind: 'board'; board: string }
@@ -316,6 +325,7 @@ function domHit(target: HTMLElement): Hit {
   const handle = target.closest<HTMLElement>('[data-handle]');
   const handleBoard = handle?.dataset.handleBoard;
   const handleNote = handle?.dataset.handleNote;
+  if (handle && (handle.dataset.handleElement !== undefined || handle.dataset.handleGroup !== undefined)) return { kind: 'handle', handle: handle.dataset.handle as Handle, target: 'selection' };
   if (handle && (handleBoard || handleNote)) return { kind: 'handle', handle: handle.dataset.handle as Handle, target: handleBoard ? { board: handleBoard } : { note: handleNote! } };
   const title = target.closest<HTMLElement>('[data-board-title]')?.dataset.boardTitle;
   if (title) return { kind: 'title', board: title };
@@ -478,24 +488,6 @@ const spanRect = (a: { x: number; y: number }, b: { x: number; y: number }): Rec
   h: Math.abs(a.y - b.y),
 });
 
-/** Applies a handle drag to a rect. */
-function resizeRect(rect: Rect, handle: Handle, dx: number, dy: number, min: number): Rect {
-  let { x, y, w, h } = rect;
-  if (handle.includes('e')) w = Math.max(min, w + dx);
-  if (handle.includes('s')) h = Math.max(min, h + dy);
-  if (handle.includes('w')) {
-    const next = Math.max(min, w - dx);
-    x += w - next;
-    w = next;
-  }
-  if (handle.includes('n')) {
-    const next = Math.max(min, h - dy);
-    y += h - next;
-    h = next;
-  }
-  return { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) };
-}
-
 /** Ends a note text edit unless the press is on that note. */
 function endNoteEdit(hit: Hit): void {
   const { noteEdit } = useView.getState();
@@ -548,6 +540,7 @@ export function Canvas() {
 
   const page = useView((s) => s.page);
   const screen = useView((s) => s.screen?.file ?? null);
+  const editorHidden = useEditorHidden();
   const tool = useView((s) => s.tool);
   const agentStatus = useAgent(s => s.status);
   // The start card offers a first artboard only while the whole canvas (every page) is empty.
@@ -613,6 +606,9 @@ export function Canvas() {
       viewportSize.width = element.clientWidth;
       viewportSize.height = element.clientHeight;
       useView.getState().tick();
+      // A playing screen keeps to the window; one being edited stays where it was put.
+      const { screen: shown, playing: file } = useView.getState();
+      if (shown && file === shown.file) fitScreen();
     });
     observer.observe(element);
     viewportSize.width = element.clientWidth;
@@ -703,11 +699,11 @@ export function Canvas() {
     return engine && target === engine.canvas ? engineHit(local(event)) : domHit(target as HTMLElement);
   };
 
-  const selectObject = (hit: Extract<Hit, { kind: 'note' | 'title' }>): void => {
+  const selectObject = (hit: Extract<Hit, { kind: 'note' | 'title' }>, keepsPlaying = false): void => {
     const view = useView.getState();
     const objects = selectedObjects(view);
     if (hit.kind === 'title') {
-      if (!objects.boards.includes(hit.board)) view.select({ kind: 'objects', boards: [hit.board], notes: [] });
+      if (!objects.boards.includes(hit.board)) view.select({ kind: 'objects', boards: [hit.board], notes: [] }, keepsPlaying);
     } else if (!objects.notes.includes(hit.note)) {
       const notes = expandNotesToGroups(groupItems(useDocument.getState().canvas), [hit.note], objects.notes);
       view.select({ kind: 'objects', boards: [], notes });
@@ -721,7 +717,8 @@ export function Canvas() {
     const objects = selectedObjects(view);
     setMenuPoint(null);
     if (hit.kind === 'note' || hit.kind === 'title') {
-      selectObject(hit);
+      // The menu of the artboard that plays offers Stop.
+      selectObject(hit, hit.kind === 'title' && hit.board === view.playing);
       return;
     }
     const board = hit.kind === 'board' ? hit.board : undefined;
@@ -748,7 +745,7 @@ export function Canvas() {
     const hit = hitOf(target, event);
     if (!fingers.current.size) {
       if (view.tool !== 'select' && view.tool !== 'hand') return false;
-      if (target.closest('button, a, input, textarea, [contenteditable="true"], [role="button"]')) return false;
+      if (target.closest('button, a, input, textarea, select, [contenteditable="true"], [role="button"]')) return false;
       if (drag.current || view.crop || view.playing || view.noteEdit) return false;
       if (view.tool === 'select') {
         const objects = selectedObjects(view);
@@ -973,6 +970,11 @@ export function Canvas() {
     // Resize handles drawn by the overlay (the DOM canvas; the engine draws its own).
     if (hit.kind === 'handle' && !doc.readOnly) {
       const { target } = hit;
+      if (target === 'selection') {
+        const set = resizeSet(view.selection);
+        drag.current = set ? { kind: 'resizeSet', startX: world.x, startY: world.y, moved: false, resize: startResize(set, hit.handle) } : null;
+        return;
+      }
       const note = 'note' in target ? doc.canvas.notes[target.note] : undefined;
       const rect = 'board' in target ? doc.canvas.boards[target.board] : note ? noteBounds(note) : undefined;
       if ('board' in target ? isLockedObject(rect as BoardEntry | undefined) : isLockedObject(note)) {
@@ -1118,12 +1120,20 @@ export function Canvas() {
    * turning them into copies that land where the ghosts are), and drawing.
    * Pointer moves run it, and so do the keys that change it.
    */
-  const dragStep = (current: Extract<Drag, { kind: 'move' | 'mixedMove' | 'elementMove' | 'create' }>, world: Offset, keys: DragKeys): void => {
+  const dragStep = (current: Extract<Drag, { kind: 'move' | 'mixedMove' | 'elementMove' | 'create' | 'resizeSet' }>, world: Offset, keys: DragKeys): void => {
     const view = useView.getState();
     const doc = useDocument.getState();
     const camera = liveCamera();
     const far = (dx: number, dy: number) => Math.hypot(dx, dy) * camera.zoom >= DRAG_THRESHOLD;
     switch (current.kind) {
+      case 'resizeSet': {
+        const dx = world.x - current.startX;
+        const dy = world.y - current.startY;
+        if (!current.moved && !far(dx, dy)) return;
+        current.moved = true;
+        showGuides(current.resize.step(dx, dy, keys, snapReach(keys)));
+        break;
+      }
       case 'move': {
         let dx = world.x - current.startX;
         let dy = world.y - current.startY;
@@ -1264,12 +1274,14 @@ export function Canvas() {
       useView.getState().select(current.initial);
       return true;
     }
-    if (!current || (current.kind !== 'move' && current.kind !== 'mixedMove' && current.kind !== 'elementMove' && current.kind !== 'create')) return false;
+    if (!current || (current.kind !== 'move' && current.kind !== 'mixedMove' && current.kind !== 'elementMove' && current.kind !== 'create' && current.kind !== 'resizeSet')) return false;
     drag.current = null;
     lastWorld.current = null;
     const doc = useDocument.getState();
     const { selection } = useView.getState();
-    if (current.kind === 'move' && current.moved) {
+    if (current.kind === 'resizeSet') {
+      current.resize.cancel();
+    } else if (current.kind === 'move' && current.moved) {
       endJoinHover();
       doc.updateCanvas(() => current.base);
       doc.endGesture();
@@ -1300,7 +1312,7 @@ export function Canvas() {
         return;
       }
       if (!['Alt', 'Shift', 'Meta', 'Control'].includes(event.key) || !lastWorld.current) return;
-      if (current.kind === 'move' || current.kind === 'mixedMove' || current.kind === 'elementMove' || current.kind === 'create') {
+      if (current.kind === 'move' || current.kind === 'mixedMove' || current.kind === 'elementMove' || current.kind === 'create' || current.kind === 'resizeSet') {
         if (event.key === 'Alt') event.preventDefault();
         dragKeys.current.step(current, lastWorld.current, keysOf(event));
       }
@@ -1383,6 +1395,7 @@ export function Canvas() {
       case 'mixedMove':
       case 'elementMove':
       case 'create':
+      case 'resizeSet':
         lastWorld.current = world;
         dragStep(current, world, keysOf(event));
         break;
@@ -1390,7 +1403,9 @@ export function Canvas() {
         const dx = world.x - current.startX;
         const dy = world.y - current.startY;
         const min = 'board' in current.target ? MIN_BOARD_SIZE : 16;
-        const next = resizeRect(current.rect, current.handle, dx, dy, min);
+        const note = 'note' in current.target ? current.base.notes[current.target.note] : undefined;
+        const keys = keysOf(event);
+        const next = resizeRect(current.rect, current.handle, dx, dy, min, dragKeepsRatio(Boolean(note && shapeRatioLocked(note)), keys));
         doc.updateCanvas(() => resizeObject(current.base, current.target, next));
         break;
       }
@@ -1519,6 +1534,15 @@ export function Canvas() {
       endJoinHover();
       doc.endGesture();
       if (current.moved && current.copy && offsetSet(current.offset)) copyObjects(current.all.boards, current.all.notes, current.offset.x, current.offset.y);
+      view.tick();
+      return;
+    }
+    if (current.kind === 'resizeSet') {
+      // The keys held at release are the ones that count.
+      dragStep(current, worldOf(event), keysOf(event));
+      current.resize.end();
+      lastWorld.current = null;
+      showGuides([]);
       view.tick();
       return;
     }
@@ -1729,10 +1753,11 @@ export function Canvas() {
         )}
       </BoardViewport.Provider>
       <CanvasFps renderer={renderer} draw={draw} />
-      <div className="pointer-events-none absolute inset-0 z-[3]">
+      <div className={cn('pointer-events-none absolute inset-0 z-[3]', editorHidden && 'hidden')}>
         <Overlay boards={boards} engine={renderer === 'engine'} renamingBoard={renamingBoard} onRenameDone={() => useView.getState().setRenamingBoard(null)} />
         {/* A comment on a title must reach the composer before it starts an artboard drag. */}
         <div className="pointer-events-auto"><CommentCapture /></div>
+        <SpacingMarks />
         <PresenceLayer />
         <CursorChat />
         <CommentPins />
@@ -1854,7 +1879,7 @@ function DomWorld({ boards, notes, draw }: { boards: string[]; notes: string[]; 
               key={path}
               data-board={path}
               className={cn('absolute overflow-hidden', !entry.frameless && BOARD_PAGE)}
-              style={{ left: entry.x, top: entry.y, width: entry.w, height: entry.h, borderRadius: entry.radius }}
+              style={{ left: entry.x, top: entry.y, width: entry.w, height: entry.h, borderRadius: boardRadiusCss(entry.radius) }}
             >
               {snapshot && !(shown && frames[path]?.booted && !rests) ? (
                 <img data-board-snapshot="" src={snapshot} alt="" draggable={false} className="pointer-events-none absolute left-0 top-0 block select-none" style={{ width: entry.w, height: entry.h }} />
@@ -1901,7 +1926,7 @@ function LiveBoard({ path, entry, interactive, playing }: { path: string; entry:
       data-board={path}
       data-live-board=""
       className={cn('absolute left-0 top-0 origin-top-left overflow-hidden', !entry.frameless && BOARD_PAGE)}
-      style={{ width: entry.w, height: entry.h, borderRadius: entry.radius, ...(interactive ? { zIndex: 2, pointerEvents: 'auto' } : {}) }}
+      style={{ width: entry.w, height: entry.h, borderRadius: boardRadiusCss(entry.radius), ...(interactive ? { zIndex: 2, pointerEvents: 'auto' } : {}) }}
     >
       <BoardFrame path={path} mode={playing ? 'play' : 'edit'} onNavigate={playTarget} width={entry.w} height={entry.h} interactive={interactive} />
     </div>

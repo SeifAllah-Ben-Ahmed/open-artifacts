@@ -10,6 +10,7 @@
  * names what it drops.
  */
 
+import { normalizeBoardRadius, type BoardRadius } from './board-radius.ts';
 import { cleanNoteCss, type NoteCss } from './note-css.ts';
 import { cleanNoteMedia, type NoteCrop } from './note-media.ts';
 
@@ -78,7 +79,9 @@ export interface BoardEntry {
   frameless?: boolean;
   guides?: BoardGuide[];
   /** Corner radius, px. */
-  radius?: number;
+  radius?: BoardRadius;
+  /** Made by hand in the editor: the artboard may have no logic script. */
+  handmade?: boolean;
   /** Locked on the canvas: it can't be moved, resized or deleted until unlocked. Unlocking removes the key. */
   locked?: boolean;
   [key: string]: unknown;
@@ -125,6 +128,8 @@ export function noteFontSize(size: unknown, kind?: NoteKind): number {
 export interface CanvasNote {
   x: number;
   y: number;
+  /** A rect or oval's proportions while resizing; unset = locked only for a circle. */
+  keepRatio?: boolean;
   text?: string;
   /** Label above a section, independent of sticky text. */
   name?: string;
@@ -261,6 +266,9 @@ export function normalizeCanvas(input: unknown): Canvas {
       if (Array.isArray(entry.guides)) {
         boards[path]!.guides = entry.guides.filter(g => isRecord(g) && ['grid', 'rows', 'columns'].includes(String(g.kind))).slice(0, MAX_GUIDES);
       } else delete boards[path]!.guides;
+      const radius = normalizeBoardRadius(entry.radius);
+      if (radius === undefined) delete boards[path]!.radius;
+      else boards[path]!.radius = radius;
     }
   }
   const seen = new Set<string>();
@@ -311,6 +319,7 @@ export function normalizeCanvas(input: unknown): Canvas {
         };
       }
       if (!isLinkKind(item.linkKind)) delete item.linkKind;
+      if (typeof item.keepRatio !== 'boolean') delete item.keepRatio;
       cleanNoteMedia(item);
       if (typeof item.text !== 'string') delete item.text;
       if (item.kind === 'section') {

@@ -13,6 +13,8 @@ import { stripMarks } from '../mounts.ts';
 import { TID_ATTRIBUTE } from '../render.ts';
 import type { BoardEvent, BoardRect, ImportTextTargetSpec, PickedText, TextEditOptions, TextEditTarget, TextFormat, TextFormats } from '../protocol.ts';
 import { focusElement } from './focus-guard.ts';
+import { isIPad, shiftHeld } from './ipad.ts';
+import { clearFormatting, markedState, toggleHighlight } from './text-marks.ts';
 
 /** Marks the element being edited (styled by {@link ensureStyle}). */
 const EDITING_ATTRIBUTE = 'data-dc-editing';
@@ -726,7 +728,13 @@ export class TextEditor {
     });
     listen(field, 'paste', (event) => this.paste(event as ClipboardEvent));
     listen(field, 'blur', () => {
-      if (this.session === session) this.report({ type: 'text-blur' });
+      if (this.session !== session) return;
+      if (!isIPad()) this.report({ type: 'text-blur' });
+      // Where focus went is only known once it has landed.
+      else
+        setTimeout(() => {
+          if (this.session === session) this.report({ type: 'text-blur', dropped: !document.activeElement || document.activeElement === document.body });
+        });
     });
     if (session.svg) {
       const svg = session.svg;
@@ -929,7 +937,8 @@ export class TextEditor {
       this.end(true);
       return true;
     }
-    if (event.key === 'Enter' && !event.shiftKey && !composing && !event.ctrlKey && !event.metaKey) {
+    const shift = shiftHeld(event, isIPad(), { empty: element.textContent === '', collapsed: getSelection()?.isCollapsed !== false });
+    if (event.key === 'Enter' && !shift && !composing && !event.ctrlKey && !event.metaKey) {
       const item = elementOf(getSelection()?.anchorNode ?? null)?.closest('li');
       if (!(item && item !== element && element.contains(item))) {
         event.preventDefault();
@@ -1008,7 +1017,8 @@ export class TextEditor {
       this.report({ type: 'text-state', active: false });
       return;
     }
-    const formats: TextFormats = { bold: false, italic: false, underline: false, strike: false, ul: false, ol: false, link: false };
+    const formats: TextFormats = { bold: false, italic: false, underline: false, strike: false, ul: false, ol: false, link: false, highlight: false };
+    let selected: 'some' | 'all' | undefined;
     const plain = session.target !== null || session.svg !== null;
     if (!plain) {
       const query = (command: string): boolean => {
@@ -1026,9 +1036,12 @@ export class TextEditor {
       const link = this.selectedLink(session);
       formats.link = link !== null;
       formats.underline = link ? (getComputedStyle(link).textDecorationLine || '').includes('underline') : query('underline');
+      const marked = markedState(session.element);
+      formats.highlight = marked.highlighted;
+      selected = marked.selected;
     }
     const words = TextEditor.pickedText(session);
-    this.report({ type: 'text-state', active: true, tid: session.tid, plain, formats, ...(words ? { words } : {}) });
+    this.report({ type: 'text-state', active: true, tid: session.tid, plain, formats, ...(words ? { words } : {}), ...(selected ? { selected } : {}) });
   }
 
   /** The words highlighted inside the element being edited, if any. */
@@ -1292,4 +1305,6 @@ const FORMATS: Record<TextFormat, (editor: TextEditor, session: Session) => void
   ul: () => document.execCommand('insertUnorderedList'),
   ol: () => document.execCommand('insertOrderedList'),
   link: (editor, session) => editor.askLink(session),
+  highlight: (_, session) => toggleHighlight(session.element),
+  clear: (_, session) => clearFormatting(session.element),
 };

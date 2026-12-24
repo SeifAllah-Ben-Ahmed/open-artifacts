@@ -12,12 +12,14 @@
  * load them itself.
  */
 
+import { markOtherCopy } from './own-copy.ts';
 import { uiFormat, uiText } from '../i18n/locale.ts';
 import { blobToDataUrl, browserDrawing, captureHtml, cleanSvg, cssUrls, documentFonts, elementOutline, elementSvg, needsBrowserPaint, outlineReach, rasterize, SVG_NS } from '@openartifactsai/export-kit';
 import { canWriteClipboard, writeClipboard } from '@openartifactsai/editor-kit';
 import { toast } from '@openartifactsai/ui';
 import { elementsFor } from '@openartifactsai/dc';
 import { useView, type ElementSelection } from '../state/view.ts';
+import { writtenDrawingHrefs } from '../lib/still-drawings.ts';
 import { frameOf } from './frames.ts';
 import { maybeSession } from './session.ts';
 
@@ -104,7 +106,7 @@ async function captureSvg(element: Element, fontCss?: string) {
     for (const node of [...root.childNodes]) if (node.nodeType === Node.COMMENT_NODE) node.remove();
     const missing = [...root.getElementsByTagNameNS(SVG_NS, 'image')].filter(image =>
       !image.getAttribute('href') && !image.getAttribute('xlink:href')).length;
-    return { svg: new XMLSerializer().serializeToString(doc), width: area.width, height: area.height, missing };
+    return { svg: writtenDrawingHrefs(new XMLSerializer().serializeToString(doc)), width: area.width, height: area.height, missing };
   });
 }
 
@@ -129,7 +131,7 @@ async function selectionPng(element: Element): Promise<Blob> {
 /** The extension paints a centred SVG mask at its intrinsic size. Give fitted
  * masks that size in the asset itself, keeping the paths and the CSS mask. */
 export async function captureFigmaHtml(element: Element): Promise<string> {
-  const html = await captureHtml(element, 'figma');
+  const html = writtenDrawingHrefs(await captureHtml(element, 'figma'));
   if (!html.includes('mask-image:')) return html;
   const template = document.createElement('template');
   template.innerHTML = html;
@@ -185,7 +187,8 @@ export async function copyAs(format: CaptureFormat): Promise<void> {
   let missing = 0;
   const content: Promise<Blob | string> = format === 'png' ? selectionPng(element)
     : format === 'svg' ? captureSvg(element).then(result => { missing = result.missing; return result.svg; })
-      : captureHtml(element, 'clipboard', count => { missing = count; }).then((html) => {
+      : captureHtml(element, 'clipboard', count => { missing = count; }).then((read) => {
+        const html = writtenDrawingHrefs(read);
         if (!html.trim()) throw new Error(uiText('The element is empty.'));
         if (html.length > MAX_HTML) throw new Error(uiText('This selection is too large to copy as HTML. Right-click a smaller element inside it and copy that instead.'));
         return html;
@@ -199,6 +202,7 @@ export async function copyAs(format: CaptureFormat): Promise<void> {
     : format === 'svg' ? { 'text/plain': as('text/plain'), ...(typeof ClipboardItem === 'undefined' || ClipboardItem.supports?.('image/svg+xml') ? { 'image/svg+xml': as('image/svg+xml') } : {}) }
       : { 'text/html': as('text/html'), 'text/plain': as('text/plain') };
   try {
+    markOtherCopy();
     await writeClipboard(items, maybeSession()?.shell);
     const title = uiFormat`Copied as ${format.toUpperCase()}`;
     const description = !missing ? undefined : format === 'svg'

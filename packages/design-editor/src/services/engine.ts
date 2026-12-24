@@ -24,7 +24,8 @@
  * also used when the engine cannot start (no WebGL2).
  */
 
-import { CanvasEngine, parseColor, type CanvasItem, type HoleRect, type Theme } from '@openartifactsai/canvas-engine';
+import { CanvasEngine, parseColor, type CanvasItem, type Gap, type HoleRect, type Theme } from '@openartifactsai/canvas-engine';
+import { create } from 'zustand';
 import { onWheelZoomsChange, wheelZooms } from '@openartifactsai/editor-kit';
 import { expandNotesToGroups, groupItems, isLockedObject } from '@openartifactsai/design-core';
 import { shownBoards, shownNotes } from './prototype.ts';
@@ -39,6 +40,8 @@ import { isLive, useLive, type MotionSource } from './live.ts';
 import { cameraDriver, viewportSize } from './viewport.ts';
 import { rememberPictureSize } from './picture-sizes.ts';
 import { elementGroupsOf, selectedBoardsOf, selectedNotesOf, selectionFrom } from '../lib/selection.ts';
+import { useCardInUse } from './card-in-use.ts';
+import { selectionRests, useEmbed } from './embed-surface.ts';
 
 /** Wheel zoom per delta unit (px): one wheel event zooms by exp(-deltaY × this), as the whiteboard and slides do. */
 export const WHEEL_ZOOM_SPEED = 0.01;
@@ -71,6 +74,16 @@ const motionListeners = new Set<(moving: boolean) => void>();
 const liveBoards = new Map<string, HTMLElement>();
 let holes = new Map<string, HoleRect>();
 let renderedCamera: Camera | null = null;
+
+/** The colour of the alignment guides and gap marks. */
+export const GUIDE_COLOR = '#f43f5e';
+
+/** The equal gaps the running move shows (components/SpacingMarks.tsx). */
+export const useSpacing = create<{ gaps: Gap[] }>(() => ({ gaps: [] }));
+
+const showSpacing = (gaps: Gap[]): void => {
+  if (gaps.length || useSpacing.getState().gaps.length) useSpacing.setState({ gaps });
+};
 
 /** The engine drawing the canvas, if one runs. */
 export const activeEngine = (): CanvasEngine | null => active?.engine ?? null;
@@ -188,7 +201,7 @@ function themeOf(element: HTMLElement): Partial<Theme> {
     grid: withAlpha(line, ((line & 0xff) / 255) * 0.6),
     selection: accent,
     marquee: withAlpha(accent, 0.1),
-    guide: '#f43f5e',
+    guide: GUIDE_COLOR,
     handle: '#ffffff',
   };
 }
@@ -200,6 +213,9 @@ const engineTool = (tool: Tool, spacePan: boolean): 'select' | 'pan' | 'none' =>
 
 /** Engine ids of the selected objects. */
 function selectionIds(selection: Selection): string[] {
+  if (selectionRests()) return [];
+  // A card in use shows its own ring in place of the selection's.
+  if (useCardInUse.getState().note !== null) return [];
   return [...selectedBoardsOf(selection).map(boardItemId), ...selectedNotesOf(selection).map(noteItemId)];
 }
 
@@ -217,6 +233,10 @@ export async function startEngine(canvas: HTMLCanvasElement, surface: HTMLElemen
     snap: true,
     // Alt held at the end of a drag copies (locked items too); see the `commit` handler.
     altCopy: true,
+    // Shift takes diagonals too, and a move snaps into equal gaps.
+    eightWayLock: true,
+    spacingSnap: true,
+    snapDistance: 8,
     // Each step of a drag is reported, so notes and pieces can show where they would join an artboard.
     dragEvents: true,
     grid: 'dots',
@@ -300,11 +320,13 @@ export async function startEngine(canvas: HTMLCanvasElement, surface: HTMLElemen
       seen.add(id);
       const size = measuredNoteSize(noteId);
       const hidden = view.noteCrop === noteId;
-      const look = `${z}|${readOnly ? 'r' : 'w'}|${size ? `${size.w}x${size.h}` : ''}|${hidden ? 'c' : ''}`;
+      // With the note tool a press on a note's corner places a new one, so no handles show there.
+      const noHandles = view.tool === 'sticky';
+      const look = `${z}|${readOnly ? 'r' : 'w'}|${size ? `${size.w}x${size.h}` : ''}|${hidden ? 'c' : ''}${noHandles ? 'n' : ''}`;
       const last = sent.get(id);
       if (last && last.source === note && last.look === look) return;
       if (note.kind === 'image' && note.src) sources.set(imageKey(note.src), { url: note.src });
-      upsert.push(remember(noteItem(noteId, note, { z, editable: !readOnly, locked: isLockedObject(note), measured: size, hidden }), note, look));
+      upsert.push(remember(noteItem(noteId, note, { z, editable: !readOnly, locked: isLockedObject(note), measured: size, hidden, noHandles }), note, look));
     });
     const remove = [...sent.keys()].filter((id) => !seen.has(id));
     for (const id of remove) sent.delete(id);
@@ -443,6 +465,7 @@ export async function startEngine(canvas: HTMLCanvasElement, surface: HTMLElemen
       }
     }),
     engine.on('dragging', (event) => {
+      showSpacing(event.gaps);
       const members = objectsOf(event.ids);
       const at = pointerWorld();
       if (event.modifiers.alt || !at || !canJoin(members)) return endJoinHover();
@@ -454,7 +477,10 @@ export async function startEngine(canvas: HTMLCanvasElement, surface: HTMLElemen
       joinHover(members, rects, at, event.modifiers.ctrl);
     }),
     engine.on('gesture', (event) => {
-      if (event.kind === 'move' && event.phase !== 'start') endJoinHover();
+      if (event.kind === 'move' && event.phase !== 'start') {
+        endJoinHover();
+        showSpacing([]);
+      }
       if (event.kind === 'marquee') marqueeing = event.phase === 'start';
       surface.toggleAttribute('data-gesture', event.phase === 'start' && event.kind !== 'pan' && event.kind !== 'pinch');
     }),
@@ -534,6 +560,7 @@ export async function startEngine(canvas: HTMLCanvasElement, surface: HTMLElemen
   const unsubscribeView = useView.subscribe((state, prev) => {
     if (state.camera !== prev.camera && !echo) engine.setCamera(toEngineCamera(state.camera));
     if (state.tool !== prev.tool || state.spacePan !== prev.spacePan) engine.setTool(engineTool(state.tool, state.spacePan));
+    if ((state.tool === 'sticky') !== (prev.tool === 'sticky')) queueSync();
     if (state.selection !== prev.selection) {
       engine.setSelection(selectionIds(state.selection));
       // Locked artboards take presses only while something is selected in them.
@@ -544,6 +571,8 @@ export async function startEngine(canvas: HTMLCanvasElement, surface: HTMLElemen
   const unsubscribeDocument = useDocument.subscribe((state, prev) => {
     if (state.canvas !== prev.canvas || state.readOnly !== prev.readOnly) queueSync();
   });
+  const unsubscribeCard = useCardInUse.subscribe(() => engine.setSelection(selectionIds(useView.getState().selection)));
+  const unsubscribeEmbed = useEmbed.subscribe(() => engine.setSelection(selectionIds(useView.getState().selection)));
   const unsubscribeLive = useLive.subscribe((state, prev) => {
     if (state.live !== prev.live || state.resting !== prev.resting) queueSync();
     if (state.snapshots !== prev.snapshots) {
@@ -614,9 +643,12 @@ export async function startEngine(canvas: HTMLCanvasElement, surface: HTMLElemen
     surface.removeEventListener('pointerdown', trackPointer, true);
     surface.removeEventListener('pointermove', trackPointer, true);
     endJoinHover();
+    showSpacing([]);
     unsubscribeView();
     unsubscribeDocument();
     unsubscribeLive();
+    unsubscribeCard();
+    unsubscribeEmbed();
     unsubscribeWheelZoom();
     scheme?.removeEventListener('change', retheme);
     themeObserver.disconnect();

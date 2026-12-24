@@ -1578,5 +1578,10 @@
   "Comment: {1} (#{2}, {3})": "አስተያየት «{1}» (#{2}፣ {3})",
   "Comment: {1} (#{2}, {3}, resolved)": "አስተያየት «{1}» (#{2}፣ {3}፣ ተፈትቷል)",
   "Comment: {1} (#{2}, {3}, new activity)": "አስተያየት «{1}» (#{2}፣ {3}፣ አዲስ እንቅስቃሴ)",
-  "New comment": "አዲስ አስተያየት"
+  "New comment": "አዲስ አስተያየት",
+  "This part can’t be found.": "ይህ ክፍል ሊገኝ አልቻለም።",
+  "Open": "ክፈት",
+  "Link card actions": "የሊንክ ካርድ እርምጃዎች",
+  "Edits change the original": "አርትዖቶች ዋናውን ይቀይራሉ",
+  "Comment on this link card": "በዚህ የሊንክ ካርድ ላይ አስተያየት ስጥ"
 }

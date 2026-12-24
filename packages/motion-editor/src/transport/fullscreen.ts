@@ -1,7 +1,7 @@
 import { toast } from '@openartifactsai/ui';
 import { useUi } from '../stores/ui.ts';
 import { FULLSCREEN_REFUSED } from './words.ts';
-import { FullscreenMoves } from './fullscreen-moves.ts';
+import { FullscreenMoves } from '@openartifactsai/editor-kit';
 
 let target: HTMLElement | null = null;
 

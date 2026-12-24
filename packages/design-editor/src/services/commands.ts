@@ -55,10 +55,13 @@ import { toast } from '@openartifactsai/ui';
 import { detachMarkup, detachRefusal, instanceProps } from '../lib/detach.ts';
 import { freeBoardName, newBoardSource } from '../lib/frame.ts';
 import { importTargets, instanceWordsMessage, instanceWordsSource, textEditOptions } from '../lib/text-edit.ts';
+import { ANNOTATION_FLIP_REFUSALS, ARTBOARD_FLIP_REFUSAL, flipAnnotations, FLIP_CHANGES_NOTHING, type AnnotationFlips, type FlipAxis } from '../lib/flip-annotation.ts';
 import { isElementLocked, LOCKED_MESSAGE, lockVerdict, withoutLocks } from '../lib/locks.ts';
+import { arrowStep, atStackEnd, isStacked, stepNeighbour, type Stacked } from '../lib/outline-layers.ts';
 import type { Address, BoardOp } from '../lib/ops.ts';
 import { flipTransform } from '../lib/transform.ts';
 import { layerOf } from '../lib/lone-shape.ts';
+import { neighborPage, pageDeletedMessage } from '../lib/page-delete.ts';
 import { pinnedAxes } from '../lib/drag-axis.ts';
 import { isImportTag } from '../lib/layout-write-back.ts';
 import { stackMessage, stacksUp, type StackOrder } from '../lib/stacking.ts';
@@ -79,6 +82,7 @@ import { artifactPath, session } from './session.ts';
 import { boardTitleRect, revealRect, visibleBoards, visibleRect, zoomToBoards, zoomToFit } from './viewport.ts';
 import { announce, boardTitle } from './announce.ts';
 import { refuseLocked } from './locks.ts';
+import { followCopies } from './copy-focus.ts';
 import { refuseWhileCropping } from './note-crop.ts';
 import { sectionDeletedSentence, sectionHolds } from '../lib/section-holds.ts';
 import { usePathEdit } from './path-edit.ts';
@@ -135,10 +139,10 @@ function selectedAddresses(): { board: string; targets: Address[] } | null {
 }
 
 /** Sets inline styles on every selected element. */
-export function styleSelection(patch: StylePatch, options: { coalesce?: string; fontFaces?: string[] } = {}): void {
+export function styleSelection(patch: StylePatch, options: { coalesce?: string; fontFaces?: string[]; attrs?: Record<string, string | null> } = {}): void {
   const selected = selectedAddresses();
-  const { fontFaces, ...rest } = options;
-  if (selected) edit(selected.board, { kind: 'style', targets: selected.targets, patch, ...(fontFaces?.length ? { fontFaces } : {}) }, rest);
+  const { fontFaces, attrs, ...rest } = options;
+  if (selected) edit(selected.board, { kind: 'style', targets: selected.targets, patch, ...(fontFaces?.length ? { fontFaces } : {}), ...(attrs ? { attrs } : {}) }, rest);
 }
 
 /** One selected element, as a patch made for it reads it. */
@@ -240,7 +244,9 @@ export function duplicateSelection(): void {
     return;
   }
   if (selection.kind !== 'objects') return;
-  view.select(doc.transact(() => duplicateObjects(doc, selection.boards, selection.notes)));
+  const copies = doc.transact(() => duplicateObjects(doc, selection.boards, selection.notes));
+  view.select(copies);
+  followCopies(withContents(doc.canvas, selection.boards, selection.notes).boards, copies.boards);
 }
 
 /**
@@ -418,6 +424,7 @@ function duplicateMixed(selection: MixedSelection): void {
   }
   if (failed) toast.add({ title: PARTLY_DUPLICATED });
   useView.getState().select(selectionFrom({ ...copies, elements: created }));
+  followCopies(withContents(doc.canvas, selection.boards, selection.notes).boards, copies.boards);
   announce(uiText('Duplicated'));
 }
 
@@ -813,8 +820,9 @@ export function reorderSelection(direction: -1 | 1, toEnd = false): 'moved' | 'e
 
 /**
  * The moves `reorderSelection` would make: `'end'` when already there, `null` when it can't. A step moves
- * each run of selected siblings past the sibling next to it (a, c of a b c d forward: b a d c), so runs apart
- * are one move each, last first: a move changes nothing before it, so the addresses of the others still hold.
+ * each run of selected siblings past the sibling next to it: a, c of a b c d go forward to b a d c. Stacked ones pass
+ * the next stacked sibling instead (see `stepNeighbour`). Runs apart are one move each, last first: a move changes
+ * nothing before it, so the addresses of the others still hold.
  */
 function reorderPlan(direction: -1 | 1, toEnd: boolean, selected: ResolvedGroup | null = selectedElements()): ReorderPlan | 'end' | null {
   if (!selected) return null;
@@ -826,6 +834,9 @@ function reorderPlan(direction: -1 | 1, toEnd: boolean, selected: ResolvedGroup 
   const siblings = siblingsOf(model, elements[0]!);
   const others = siblings.filter((el) => !elements.includes(el));
   if (!others.length) return 'end';
+  const stacked = stackedIn(selected.board, model);
+  if (atStackEnd(siblings, elements, direction, stacked)) return 'end';
+  const stackedOnly = elements.every(stacked);
   const position: InsertPosition = direction < 0 ? 'before' : 'after';
   const moveOp = (run: HtmlElement[], neighbour: HtmlElement): BoardOp => ({ kind: 'move', targets: run.map((el) => addressIn(model, el)), target: addressIn(model, neighbour), position });
   // The order the siblings end in, worked out along with the moves.
@@ -843,8 +854,6 @@ function reorderPlan(direction: -1 | 1, toEnd: boolean, selected: ResolvedGroup 
   });
   if (toEnd) {
     const neighbour = direction > 0 ? others[others.length - 1]! : others[0]!;
-    // Already at that end.
-    if (direction > 0 ? neighbour.start < elements[0]!.start : neighbour.start > elements[elements.length - 1]!.start) return 'end';
     place(elements, neighbour);
     return plan([moveOp(elements, neighbour)]);
   }
@@ -859,7 +868,7 @@ function reorderPlan(direction: -1 | 1, toEnd: boolean, selected: ResolvedGroup 
   }
   const ops: BoardOp[] = [];
   for (const run of runs) {
-    const neighbour = siblings[direction > 0 ? siblings.indexOf(run[run.length - 1]!) + 1 : siblings.indexOf(run[0]!) - 1];
+    const neighbour = stepNeighbour(siblings, run, direction, stacked, stackedOnly);
     if (neighbour) {
       ops.push(moveOp(run, neighbour));
       place(run, neighbour);
@@ -966,6 +975,42 @@ export function selectionPinnedAxes(): { x: boolean; y: boolean } {
     out.y ||= pinned.y;
   }
   return out;
+}
+
+/** Which of an artboard's elements stack on one another, by their written or computed position. */
+export function stackedIn(board: string, model: TemplateModel): Stacked {
+  const api = boardApi(board);
+  const positioned = (element: HtmlElement): boolean => {
+    const tid = model.tidOf.get(element);
+    const position = styleMap(attributeValue(element, 'style') ?? '').position || (tid === undefined ? '' : api?.inspect(tid)?.computed.position);
+    return position === 'absolute' || position === 'fixed';
+  };
+  return (element) => isStacked(element, positioned);
+}
+
+/** Whether every selected element stacks (see `lib/outline-layers.ts`), so its order is front to back. */
+export function selectionIsStacked(): boolean {
+  const selected = selectedElements();
+  if (!selected) return false;
+  return selected.elements.map(layerOf).every(stackedIn(selected.board, selected.model));
+}
+
+/** An arrow key on selected elements: positioned ones move; the others step among their siblings. */
+export function arrowSelectedElements(dx: number, dy: number, repeat: boolean): void {
+  const selected = selectedElements();
+  if (!selected) return;
+  if (elementMoveEdits(selected, dx, dy) !== 'flow') {
+    if (moveSelectedElements(dx, dy, { coalesce: 'nudge' }) && !repeat) {
+      announce(dx < 0 ? uiText('Moved left') : dx > 0 ? uiText('Moved right') : dy < 0 ? uiText('Moved up') : uiText('Moved down'));
+    }
+    return;
+  }
+  const stacked = selectionIsStacked();
+  const direction = arrowStep(dx, dy, stacked);
+  const result = reorderSelection(direction);
+  if (!result || repeat) return;
+  if (stacked) announce(stackMessage(direction > 0 ? 'forward' : 'backward', result === 'moved'));
+  else if (result === 'moved') announce(direction < 0 ? uiText('Moved up') : uiText('Moved down'));
 }
 
 /** True when every selected element is absolutely positioned. */
@@ -1434,22 +1479,33 @@ export function stepPage(id: string, direction: -1 | 1): boolean {
   return moved;
 }
 
-/** Deletes a page with its artboards and notes (undoable). */
+/** What a page holds; artboards and notes with no page belong to the first one. */
+export function pageContent(id: string): { boards: string[]; notes: string[] } {
+  const { canvas } = useDocument.getState();
+  const first = canvas.pages[0]?.id;
+  const onPage = ([, item]: [string, { page?: string }]) => (item.page ?? first) === id;
+  return { boards: Object.entries(canvas.boards).filter(onPage).map(([p]) => p), notes: Object.entries(canvas.notes).filter(onPage).map(([p]) => p) };
+}
+
+/** Deletes a page with its artboards and notes, as one undo step. */
 export function deletePage(id: string): void {
   const doc = useDocument.getState();
-  const { canvas } = doc;
-  if (canvas.pages.length <= 1) return;
-  const first = canvas.pages[0]!.id;
-  const onPage = (item: { page?: string }) => (item.page ?? first) === id;
-  const boards = Object.entries(canvas.boards).filter(([, e]) => onPage(e)).map(([p]) => p);
-  doc.updateCanvas((c) => {
-    const notes = Object.fromEntries(Object.entries(c.notes).filter(([, n]) => !onPage(n)));
-    const pages = c.pages.filter((p) => p.id !== id);
-    // Items on the old first page move to the new first page implicitly.
-    return { ...c, pages, notes };
+  const { pages } = doc.canvas;
+  const gone = pages.find((p) => p.id === id);
+  if (!gone || pages.length <= 1) return;
+  const { boards, notes } = pageContent(id);
+  const inView = (useView.getState().page ?? pages[0]!.id) === id;
+  const next = neighborPage(pages, id);
+  doc.transact(() => {
+    doc.updateCanvas((c) => ({
+      ...c,
+      pages: c.pages.filter((p) => p.id !== id),
+      notes: Object.fromEntries(Object.entries(c.notes).filter(([note]) => !notes.includes(note))),
+    }));
+    if (boards.length) doc.deleteBoards(boards);
   });
-  if (boards.length) doc.deleteBoards(boards);
-  useView.getState().setPage(useDocument.getState().canvas.pages[0]?.id ?? null);
+  if (inView) useView.getState().setPage(next);
+  announce(pageDeletedMessage(gone.name, { boards: boards.length, objects: notes.length }));
 }
 
 /* -------------------------------- history ------------------------------- */
@@ -1602,19 +1658,33 @@ export function flipSelection(axis: 'x' | 'y'): void {
     return;
   }
   const { selection } = useView.getState();
+  if (selection.kind === 'objects') {
+    flipDrawings(selection.boards, selection.notes, axis);
+    return;
+  }
   if (selection.kind === 'mixed') {
-    // Each artboard flips its own elements; artboards and notes do not flip.
+    // Each artboard flips its own elements, and drawings flip where they are; artboards do not flip.
     const plans = resolvedGroups(selection.elements).map((group) => ({ board: group.board, ...flipEdits(group, axis) }));
     const reasons = plans.flatMap((plan) => plan.reasons);
-    if (!plans.some((plan) => plan.edits.length)) {
-      toast.add({ title: uiText('Couldn\u2019t flip'), description: reasons[0] });
+    const drawings = drawingFlips(selection.notes, axis);
+    if (!drawings.notes.length && !plans.some((plan) => plan.edits.length)) {
+      const reason = reasons[0] ?? (drawings.refused ? ANNOTATION_FLIP_REFUSALS[drawings.refused].alone : drawings.unchanged ? FLIP_CHANGES_NOTHING : ARTBOARD_FLIP_REFUSAL);
+      toast.add({ title: uiText('Couldn\u2019t flip'), description: reason });
       return;
     }
     let flipped = false;
     doc.transact(() => {
       for (const plan of plans) if (plan.edits.length && tryEdit(plan.board, { kind: 'styles', edits: plan.edits }).kind === 'done') flipped = true;
+      if (drawings.notes.length) {
+        writeNotes(drawings.notes);
+        flipped = true;
+      }
     });
-    if (flipped && reasons.length) toast.add({ title: uiText('Some elements couldn\u2019t be flipped'), description: uiFormat`${reasons[0]} The rest flipped.` });
+    if (!flipped) return;
+    announceFlip(axis);
+    if (reasons.length) toast.add({ title: uiText('Some elements couldn\u2019t be flipped'), description: uiFormat`${reasons[0]} The rest flipped.` });
+    else if (drawings.refused) toast.add({ title: ANNOTATION_FLIP_REFUSALS[drawings.refused].rest });
+    else if (selection.boards.length) toast.add({ title: ARTBOARD_FLIP_REFUSAL });
     return;
   }
   const selected = selectedElements();
@@ -1625,6 +1695,41 @@ export function flipSelection(axis: 'x' | 'y'): void {
     return;
   }
   if (edit(selected.board, { kind: 'styles', edits }) && reasons.length) toast.add({ title: uiText('Some elements couldn\u2019t be flipped'), description: uiFormat`${reasons[0]} The rest flipped.` });
+}
+
+/** The selected notes mirrored; locked ones stay as they are. */
+function drawingFlips(ids: readonly string[], axis: FlipAxis): AnnotationFlips {
+  const { canvas } = useDocument.getState();
+  const free = unlockedObjects(canvas, [], ids).notes;
+  return flipAnnotations(free.map((id) => [id, canvas.notes[id]!] as const), axis);
+}
+
+function writeNotes(notes: AnnotationFlips['notes']): void {
+  useDocument.getState().updateCanvas((canvas) => ({ ...canvas, notes: { ...canvas.notes, ...Object.fromEntries(notes) } }));
+}
+
+const announceFlip = (axis: FlipAxis): void => announce(axis === 'x' ? uiText('Flipped horizontally') : uiText('Flipped vertically'));
+
+/** Mirrors the shapes, lines, strokes and pictures of a selection of canvas objects. */
+function flipDrawings(boards: readonly string[], notes: readonly string[], axis: FlipAxis): void {
+  if (!notes.length) {
+    if (boards.length) toast.add({ title: ARTBOARD_FLIP_REFUSAL });
+    return;
+  }
+  const { canvas } = useDocument.getState();
+  if (!unlockedObjects(canvas, [], notes).notes.length) {
+    refuseLocked();
+    return;
+  }
+  const flips = drawingFlips(notes, axis);
+  if (!flips.notes.length) {
+    toast.add({ title: flips.refused ? ANNOTATION_FLIP_REFUSALS[flips.refused].alone : FLIP_CHANGES_NOTHING });
+    return;
+  }
+  writeNotes(flips.notes);
+  announceFlip(axis);
+  if (flips.refused) toast.add({ title: ANNOTATION_FLIP_REFUSALS[flips.refused].rest });
+  else if (boards.length) toast.add({ title: ARTBOARD_FLIP_REFUSAL });
 }
 
 /** The style edits that flip one artboard's selected elements, and why some could not. */

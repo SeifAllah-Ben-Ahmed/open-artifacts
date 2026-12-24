@@ -27,6 +27,8 @@ export interface TextEditState {
   plain?: boolean;
   /** Formatting at the caret (for the format bar). */
   formats?: TextFormats;
+  /** How much of the element's words are selected; absent with none. */
+  selected?: 'some' | 'all';
   /** The board asks for a link address for the selection. */
   link?: { href: string; collapsed: boolean; host: boolean; rect: BoardRect } | null;
 }
@@ -144,7 +146,8 @@ export interface ViewActions {
   setCamera(camera: Camera): void;
   setPage(page: string | null): void;
   setTool(tool: Tool): void;
-  select(selection: Selection): void;
+  /** `keepsPlaying`: the artboard playing on the canvas goes on, where picking something stops it. */
+  select(selection: Selection, keepsPlaying?: boolean): void;
   setHover(hover: ViewState['hover']): void;
   setHoverObject(hover: HoverObject | null): void;
   setAltHeld(on: boolean): void;
@@ -287,14 +290,14 @@ export const useView = create<ViewState & ViewActions>()((set, get) => ({
     if (screen && !panelOpen && tool !== 'select') set({ tool, panel: 'properties', panelOpen: true, playing: null });
     else set({ tool, playing: screenPlaying(screen, panelOpen) });
   },
-  select(selection) {
+  select(selection, keepsPlaying = false) {
     const next = normalSelection(selection);
-    const { screen, panelOpen } = get();
+    const { screen, panelOpen, playing } = get();
     // Something selected on a playing screen opens the panel to edit it.
     const opens = Boolean(screen && !panelOpen && next.kind !== 'none');
     set({
       selection: next,
-      playing: opens ? null : screenPlaying(screen, panelOpen),
+      playing: opens ? null : keepsPlaying && !screen ? playing : screenPlaying(screen, panelOpen),
       noteEdit: null,
       ...(opens ? { panel: 'properties' as const, panelOpen: true } : {}),
       ...(get().crop ? { crop: null } : {}),

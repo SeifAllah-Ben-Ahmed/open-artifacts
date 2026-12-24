@@ -4,7 +4,9 @@
  * artboard backgrounds. The strip stays usable while typing or resizing.
  */
 
+import { TEXT_ALIGN_SHORTCUTS, type TextAlign } from '../lib/text-align-keys.ts';
 import { uiFormat, uiText } from '../i18n/locale.ts';
+import { wholeClearPatch } from '../lib/clear-formatting.ts';
 import { ENTER_KEY } from '../lib/shortcut-sheet.ts';
 import { linkBlock } from '../lib/link-edit.ts';
 import { Popover } from '@base-ui/react/popover';
@@ -32,6 +34,7 @@ import {
   Unlink,
   ExternalLink,
   MessageCirclePlus,
+  Highlighter,
   Italic,
   Link,
   List,
@@ -55,17 +58,21 @@ import {
   Underline,
 } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
-import { attributeValue, elementChildren, hasDynamicStyle, isTextEditable, resolveElement, styleMap, type HtmlElement, type StylePatch, type TextFormat } from '@openartifactsai/dc';
-import { cn, isComposingKey } from '@openartifactsai/ui';
+import { attributeValue, elementChildren, hasDynamicStyle, hasTextHoles, isTextHighlighted, isTextEditable, resolveElement, styleMap, type HtmlElement, type StylePatch, type TextFormat } from '@openartifactsai/dc';
+import { cn, isComposingKey, fontSizeChoices } from '@openartifactsai/ui';
 import { useDocument } from '../state/document.ts';
 import { useView, type ElementSelection } from '../state/view.ts';
 import { boardApi } from '../services/frames.ts';
 import { templateOf } from '../services/agent.ts';
 import { useCoarsePointer } from '../services/pointer.ts';
+import { useClearOfSystemToolbar } from '../services/system-toolbar.ts';
 import { alignMode, attributeSelection, deleteSelection, detachSelection, distributeSelection, duplicateSelection, edit, detachSelectionRefusal, editSelectedComponent, runAlign, selectedComponentPath, startTextEdit, styleSelection } from '../services/commands.ts';
+import { ContrastNote } from './ContrastNote.tsx';
+import { boldWeights } from '../lib/card-texts.ts';
+import { allBold, boldTexts, ownTexts, styleTexts, textsDiffer, textTargets, toggleBoldSelection, type TextTargets } from '../services/card-text.ts';
 import { ALIGN_ACTIONS, ALIGN_ITEMS, alignActionOfKey, alignItemsTip, alignShortcut, DISTRIBUTE, DISTRIBUTE_MIN, notAlignedTogetherMessage, type AlignAction, type DistributeAxis } from '../lib/align.ts';
 import { rememberRadius } from '../services/radius-memory.ts';
-import { crossFileActionLabel, paintRoles, selectionCounts, type MixedSelection, type PaintRole } from '../lib/selection.ts';
+import { crossFileActionLabel, MIXED, paintRoles, selectionCounts, type MixedSelection, type PaintRole } from '../lib/selection.ts';
 import { commitTextEdit } from '../services/text-commit.ts';
 import { KEEP_TEXT_EDIT, applyEditedTextLink, cancelEditedTextLink, formatEditedText } from '../services/text-edit.ts';
 import { cancelScale, commitScale, setScaleFactor, useScale } from '../services/scale.ts';
@@ -75,6 +82,7 @@ import { parseScaleInput } from '../lib/scale.ts';
 import { BAR_MARGIN, barLeft, barLimit } from '../lib/bar-place.ts';
 import { hasTextControls, TEXT_PRESET_TAGS } from '../lib/text-controls.ts';
 import { pageLayout } from '../services/properties.ts';
+import { isLayoutGroup } from '../lib/layout-group.ts';
 import { rootElementOf } from '../lib/page-fill.ts';
 import { FontSizes } from './FontSizes.tsx';
 import { TableMenu } from './TableMenu.tsx';
@@ -152,6 +160,10 @@ interface StripContext {
   locked: boolean;
   /** Writes to the selection; edits sharing `coalesce` are one undo step (a slider drag). */
   set(patch: StylePatch, options?: { coalesce?: string }): void;
+  /** Whether the texts written to differ in a property, so no one value shows. */
+  differs?(prop: string): boolean;
+  /** How the text color reads on what is behind it. */
+  contrast?: ReactNode;
 }
 
 /** `a b c d` shorthand → four sides (top, right, bottom, left). */
@@ -220,6 +232,8 @@ function StripPopup({
   address,
   keep,
   onClosed,
+  onOpening,
+  popupLabel,
   children,
 }: {
   tip: string;
@@ -236,11 +250,16 @@ function StripPopup({
   keep?: boolean;
   /** Called once the popup has closed. */
   onClosed?: () => void;
+  /** Called as it opens, with what was pressed. */
+  onOpening?: (from: Element | null) => void;
+  /** The popup's name, when it is not the trigger's. */
+  popupLabel?: string;
   /** The popup's content; a function gets a way to close it. */
   children: ReactNode | ((close: () => void) => ReactNode);
 }) {
   const [open, setOpen] = useState(false);
-  const toggle = (next: boolean) => {
+  const toggle = (next: boolean, details?: { event: Event }) => {
+    if (next) onOpening?.(details?.event.target instanceof Element ? details.event.target : null);
     setOpen(next);
     if (!next) onClosed?.();
   };
@@ -256,7 +275,7 @@ function StripPopup({
       <Popover.Portal>
         <Popover.Positioner side="bottom" align="start" sideOffset={8} className="z-[1000]">
           <Popover.Popup
-            aria-label={tip}
+            aria-label={popupLabel ?? tip}
             {...{ [KEEP_TEXT_EDIT]: '' }}
             onKeyDown={cardKeys}
             className={cn(
@@ -754,18 +773,24 @@ function TypographyPopup({ ctx }: { ctx: StripContext }) {
   const styles = useSystemTextStyles();
   const matched = ctx.inline['font-size'] ? matchSystemStyle(systems, ctx.inline) : undefined;
   const [tab, setTab] = useState<'styles' | 'custom'>(styles.length && (matched || !ctx.inline['font-size']) ? 'styles' : 'custom');
+  // Pressing the size on the chip opens just the size.
+  const [sizeOnly, setSizeOnly] = useState(false);
+  const familyMixed = ctx.differs?.('font-family') ?? false;
+  const sizeMixed = ctx.differs?.('font-size') ?? false;
+  const own = (prop: string) => (ctx.differs?.(prop) ? '' : (ctx.inline[prop] ?? ''));
+  const shownAs = (prop: string, otherwise: string | undefined) => (ctx.differs?.(prop) ? MIXED : otherwise);
   const fields = (
     <>
       <Hint>{uiText("Font")}</Hint>
-      <PInput aria-label={uiText("Font family")} value={ctx.inline['font-family'] ?? ''} placeholder={ctx.computed['font-family']} disabled={ctx.locked} onCommit={(v) => ctx.set({ 'font-family': v || null })} />
+      <PInput aria-label={uiText("Font family")} value={own('font-family')} placeholder={shownAs('font-family', ctx.computed['font-family'])} disabled={ctx.locked} onCommit={(v) => ctx.set({ 'font-family': v || null })} />
       <div className="grid grid-cols-2 gap-1.5">
         <span className="flex min-w-0 items-center">
-          <PInput aria-label={uiText("Font size")} prefix={uiText("Size")} value={fieldValue(ctx.inline['font-size'])} placeholder={sizeText} unit="px" disabled={ctx.locked} onCommit={(v) => ctx.set({ 'font-size': v || null })} />
-          <FontSizes current={sizeText ? Number(sizeText) : undefined} min={1} max={400} disabled={ctx.locked} onPick={(next) => ctx.set({ 'font-size': `${next}px` })} />
+          <PInput aria-label={uiText("Font size")} prefix={uiText("Size")} value={fieldValue(own('font-size'))} placeholder={shownAs('font-size', sizeText)} unit="px" disabled={ctx.locked} onCommit={(v) => ctx.set({ 'font-size': v || null })} />
+          <FontSizes current={sizeText && !sizeMixed ? Number(sizeText) : undefined} min={1} max={400} disabled={ctx.locked} onPick={(next) => ctx.set({ 'font-size': `${next}px` })} />
         </span>
-        <PInput aria-label={uiText("Font weight")} prefix="Wt" value={ctx.inline['font-weight'] ?? ''} placeholder={ctx.computed['font-weight']} disabled={ctx.locked} onCommit={(v) => ctx.set({ 'font-weight': v || null })} />
-        <PInput aria-label={uiText("Line height")} prefix="LH" value={ctx.inline['line-height'] ?? ''} placeholder={roundPx(ctx.computed['line-height']) || ctx.computed['line-height']} disabled={ctx.locked} onCommit={(v) => ctx.set({ 'line-height': v || null })} />
-        <PInput aria-label={uiText("Letter spacing")} prefix="LS" value={ctx.inline['letter-spacing'] ?? ''} placeholder={ctx.computed['letter-spacing'] === 'normal' ? '0' : roundPx(ctx.computed['letter-spacing'])} disabled={ctx.locked} onCommit={(v) => ctx.set({ 'letter-spacing': v || null })} />
+        <PInput aria-label={uiText("Font weight")} prefix="Wt" value={own('font-weight')} placeholder={shownAs('font-weight', ctx.computed['font-weight'])} disabled={ctx.locked} onCommit={(v) => ctx.set({ 'font-weight': v || null })} />
+        <PInput aria-label={uiText("Line height")} prefix="LH" value={own('line-height')} placeholder={shownAs('line-height', roundPx(ctx.computed['line-height']) || ctx.computed['line-height'])} disabled={ctx.locked} onCommit={(v) => ctx.set({ 'line-height': v || null })} />
+        <PInput aria-label={uiText("Letter spacing")} prefix="LS" value={own('letter-spacing')} placeholder={shownAs('letter-spacing', ctx.computed['letter-spacing'] === 'normal' ? '0' : roundPx(ctx.computed['letter-spacing']))} disabled={ctx.locked} onCommit={(v) => ctx.set({ 'letter-spacing': v || null })} />
       </div>
     </>
   );
@@ -775,17 +800,21 @@ function TypographyPopup({ ctx }: { ctx: StripContext }) {
       tip={uiText("Text style")}
       wide
       disabled={ctx.locked}
-      width="w-[224px]"
+      width={sizeOnly ? 'w-32 pointer-coarse:w-40' : 'w-[224px]'}
+      popupLabel={sizeOnly ? uiText("Font size") : undefined}
+      onOpening={(from) => setSizeOnly(from?.closest('[data-size-part]') != null)}
       trigger={
         <span className="flex max-w-40 items-center gap-1 text-[14px] text-chrome-fg">
-          <span className="truncate">{matched?.name ?? TEXT_PRESET_TAGS.get(ctx.element.tag) ?? firstFamily(value('font-family'))}</span>
-          {sizeText ? <span className="shrink-0 tabular-nums text-chrome-muted">{sizeText}</span> : null}
+          <span className="truncate">{familyMixed || sizeMixed ? MIXED : (matched?.name ?? TEXT_PRESET_TAGS.get(ctx.element.tag) ?? firstFamily(value('font-family')))}</span>
+          {sizeText && !sizeMixed ? <span data-size-part="" className="relative isolate shrink-0 cursor-text tabular-nums text-chrome-muted before:absolute before:-z-10 before:-inset-x-1 before:-inset-y-0.5 before:rounded-sm hover:text-chrome-fg hover:before:bg-chrome-hover pointer-coarse:before:-inset-y-2">{sizeText}</span> : null}
           <ChevronDown className="size-3 shrink-0 opacity-60" strokeWidth={1.75} />
         </span>
       }
     >
       {(close) =>
-        styles.length ? (
+        sizeOnly ? (
+          <SizePanel ctx={ctx} shown={sizeMixed ? '' : sizeText} close={close} />
+        ) : styles.length ? (
           <>
             <SourceTabs<'styles' | 'custom'> tabs={STYLE_TABS} value={tab} onChange={setTab} />
             {tab === 'styles' ? (
@@ -827,26 +856,70 @@ function TypographyPopup({ ctx }: { ctx: StripContext }) {
   );
 }
 
+/** The compact size panel: a field over the common sizes. */
+function SizePanel({ ctx, shown, close }: { ctx: StripContext; shown: string; close(): void }) {
+  const current = shown ? Number(shown) : undefined;
+  const set = (size: string | null) => ctx.set({ 'font-size': size });
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // In braces: a browser may answer a promise, which is no cleanup.
+    list.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' });
+  }, []);
+  return (
+    <div
+      className="flex max-h-[268px] flex-col gap-1"
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' && !isComposingKey(event.nativeEvent) && event.target instanceof HTMLInputElement) close();
+      }}
+    >
+      <div className="flex" title={uiText("Font size (px); clear it for the style\u2019s own")}>
+        <PInput aria-label={uiText("Font size")} value={ctx.differs?.('font-size') ? '' : fieldValue(ctx.inline['font-size'])} placeholder={ctx.differs?.('font-size') ? MIXED : shown} unit="px" min={1} max={400} disabled={ctx.locked} onCommit={(v) => set(v || null)} />
+      </div>
+      <div ref={list} role="group" aria-label={uiText("Common sizes")} className="flex min-h-0 flex-col overflow-y-auto tabular-nums">
+        {fontSizeChoices(current, 1, 400).map((size) => (
+          <button
+            key={size}
+            type="button"
+            aria-pressed={size === current}
+            disabled={ctx.locked}
+            className="flex h-7 shrink-0 items-center gap-2 rounded-[6px] px-1.5 text-left hover:bg-chrome-hover disabled:opacity-50 pointer-coarse:h-9"
+            onClick={() => {
+              if (size !== current) set(`${size}px`);
+              close();
+            }}
+          >
+            <Check aria-hidden="true" className={cn('size-3.5 shrink-0', size !== current && 'invisible')} strokeWidth={1.75} />
+            {String(size)}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 const STYLE_TABS = [['styles', uiText('Styles')], ['custom', uiText('Custom')]] as const;
 
 /** Text color. */
 function TextColorPopup({ ctx }: { ctx: StripContext }) {
-  const written = ctx.inline.color ?? '';
+  const mixed = ctx.differs?.('color') ?? false;
+  const written = mixed ? '' : (ctx.inline.color ?? '');
+  const rendered = mixed ? undefined : ctx.computed.color;
   const swatches = useBarSwatches();
   const commit = (next: string | null) => ctx.set(clipsToText(ctx.inline, ctx.computed) ? solidTextPatch(ctx.inline, next || null) : { color: next || null });
   return (
-    <StripPopup tip={uiText("Text color")} trigger={<Swatch large color={written || ctx.computed.color} />} disabled={ctx.locked}>
+    <StripPopup tip={uiText("Text color")} trigger={<Swatch large color={written || rendered} />} disabled={ctx.locked}>
       <Hint>{uiText("Text color")}</Hint>
       <ColorSource
         label={uiText("Text colors")}
         swatches={swatches}
         value={written}
-        rendered={ctx.computed.color}
+        rendered={rendered}
         defaultRow
         opaque
         onPick={commit}
-        custom={<PColor aria-label={uiText("Text color")} value={written} placeholder={toHex(ctx.computed.color) ?? ctx.computed.color} disabled={ctx.locked} onCommit={(next) => commit(next || null)} />}
+        custom={<PColor aria-label={uiText("Text color")} value={written} placeholder={mixed ? MIXED : (toHex(rendered) ?? rendered)} disabled={ctx.locked} onCommit={(next) => commit(next || null)} />}
       />
+      {ctx.contrast}
     </StripPopup>
   );
 }
@@ -1079,32 +1152,72 @@ export function decorationPatch(lines: readonly string[], line: 'underline' | 'l
 /** Said on the strikethrough row when it strikes the whole text box (no text is being edited). */
 export const STRIKE_WHOLE = uiText('Strikethrough (whole text box)');
 
+/** A menu row that changes the words themselves: highlighting and clearing. */
+interface WordMark {
+  label: string;
+  icon: typeof Highlighter;
+  pressed?: boolean;
+  /** Why it can't be used now. */
+  reason?: string;
+  onSelect(): void;
+}
+
+/** The line shown on the button when neither or both are on: the one last picked. */
+let pickedLine: 'underline' | 'strike' = 'underline';
+
 /**
- * Underline and strikethrough share one button: it shows whichever is on
- * (underline when neither or both are) and opens a menu with the two.
+ * Underline and strikethrough share one button, showing whichever is on, with a
+ * menu beside it that also highlights and clears words. On touch the button
+ * and the menu are one.
  */
-function LinesMenu({ underline, strike, whole, disabled, onToggle }: { underline: boolean; strike: boolean; whole: boolean; disabled: boolean; onToggle(line: 'underline' | 'strike'): void }) {
-  const showing = strike && !underline ? 'strike' : 'underline';
+function LinesMenu({ underline, strike, whole, disabled, marks, split, onToggle }: { underline: boolean; strike: boolean; whole: boolean; disabled: boolean; marks: readonly WordMark[]; split: boolean; onToggle(line: 'underline' | 'strike'): void }) {
+  const showing = underline === strike ? pickedLine : strike ? 'strike' : 'underline';
   const Icon = showing === 'strike' ? Strikethrough : Underline;
-  return (
+  const name = marks.length ? uiText('More formatting') : uiText('Underline or strikethrough');
+  const toggle = (line: 'underline' | 'strike') => {
+    pickedLine = line;
+    onToggle(line);
+  };
+  const off = disabled && marks.every((mark) => mark.reason !== undefined);
+  const menu = (
     <ChromeMenu
       side="bottom"
       mark={KEEP_TEXT_EDIT}
-      tip={{ label: uiText('Underline or strikethrough'), side: 'top' }}
+      tip={{ label: name, side: 'top' }}
       trigger={
-        <ChromeButton aria-label={uiText("Underline or strikethrough")} pressed={underline || strike} disabled={disabled} className="gap-0.5! px-1.5!">
-          <Icon {...ICON} />
-          <ChevronDown className="size-2.5 opacity-60" strokeWidth={1.75} />
-        </ChromeButton>
+        split ? (
+          <ChromeButton aria-label={name} disabled={off} className="w-4! min-w-0! px-0!">
+            <ChevronDown className="size-2.5 opacity-60" strokeWidth={1.75} />
+          </ChromeButton>
+        ) : (
+          <ChromeButton aria-label={name} pressed={underline || strike} disabled={off} className="gap-0.5! px-1.5!">
+            <Icon {...ICON} />
+            <ChevronDown className="size-2.5 opacity-60" strokeWidth={1.75} />
+          </ChromeButton>
+        )
       }
     >
-      <ChromeMenuItem checked={underline} shortcut="⌘U" icon={<Underline {...SMALL} />} onSelect={() => onToggle('underline')}>
+      <ChromeMenuItem checked={underline} disabled={disabled} shortcut="⌘U" icon={<Underline {...SMALL} />} onSelect={() => toggle('underline')}>
         {uiText("Underline")}
       </ChromeMenuItem>
-      <ChromeMenuItem checked={strike} shortcut={whole ? undefined : '⇧⌘X'} icon={<Strikethrough {...SMALL} />} onSelect={() => onToggle('strike')}>
+      <ChromeMenuItem checked={strike} disabled={disabled} shortcut={whole ? undefined : '⇧⌘X'} icon={<Strikethrough {...SMALL} />} onSelect={() => toggle('strike')}>
         {whole ? STRIKE_WHOLE : uiText('Strikethrough')}
       </ChromeMenuItem>
+      {marks.map(({ label, icon: MarkIcon, pressed, reason, onSelect }) => (
+        <ChromeMenuItem key={label} checked={pressed ?? false} disabled={reason !== undefined} reason={reason} title={reason} icon={<MarkIcon {...SMALL} />} onSelect={onSelect}>
+          {label}
+        </ChromeMenuItem>
+      ))}
     </ChromeMenu>
+  );
+  if (!split) return menu;
+  return (
+    <span className="inline-flex items-center">
+      <StripButton tip={showing === 'strike' ? (whole ? STRIKE_WHOLE : uiText('Strikethrough')) : uiText('Underline')} aria-label={showing === 'strike' ? uiText('Strikethrough') : uiText('Underline')} shortcut={showing === 'underline' ? '⌘U' : whole ? undefined : '⇧⌘X'} pressed={showing === 'strike' ? strike : underline} disabled={disabled} onClick={() => toggle(showing)}>
+        <Icon {...ICON} />
+      </StripButton>
+      {menu}
+    </span>
   );
 }
 
@@ -1120,11 +1233,12 @@ function AlignMenu({ ctx }: { ctx: StripContext }) {
   const raw = ctx.inline['text-align'] ?? ctx.computed['text-align'] ?? 'left';
   const align = raw === 'start' ? 'left' : raw === 'end' ? 'right' : raw;
   const current = ALIGNS.find((a) => a.value === align) ?? ALIGNS[0];
+  const mixed = ctx.differs?.('text-align') ?? false;
   const Icon = current.icon;
   return (
     <ChromeMenu
       side="bottom"
-      tip={{ label: uiFormat`Alignment: ${current.label}`, side: 'top' }}
+      tip={{ label: uiFormat`Alignment: ${mixed ? MIXED : current.label}`, side: 'top' }}
       trigger={
         <ChromeButton aria-label={uiText("Alignment")} disabled={ctx.locked} className="gap-0.5! px-1.5!">
           <Icon {...ICON} />
@@ -1133,7 +1247,7 @@ function AlignMenu({ ctx }: { ctx: StripContext }) {
       }
     >
       {ALIGNS.map(({ value, label, icon: AlignIcon }) => (
-        <ChromeMenuItem key={value} checked={value === current.value} icon={<AlignIcon {...SMALL} />} onSelect={() => ctx.set({ 'text-align': value })}>
+        <ChromeMenuItem key={value} checked={!mixed && value === current.value} icon={<AlignIcon {...SMALL} />} shortcut={TEXT_ALIGN_SHORTCUTS[value as TextAlign]} onSelect={() => ctx.set({ 'text-align': value })}>
           {label}
         </ChromeMenuItem>
       ))}
@@ -1955,7 +2069,7 @@ export function NoteTypingBar({ box, id }: { box: SelectionBarBox; id: string })
     <div
       ref={place.ref}
       className="pointer-events-auto absolute z-10 w-max"
-      style={{ left: place.left, top: barTop(box) }}
+      style={{ left: place.left, top: place.top }}
       onPointerDown={(event) => event.stopPropagation()}
       onMouseDown={keepTyping}
       onFocus={backToTyping}
@@ -2055,7 +2169,7 @@ export function NoteBar({ box, id }: { box: SelectionBarBox; id: string }) {
     <div
       ref={place.ref}
       className="pointer-events-auto absolute z-10 w-max"
-      style={{ left: place.left, top: barTop(box) }}
+      style={{ left: place.left, top: place.top }}
       onPointerDown={(event) => event.stopPropagation()}
       // A shape being typed in keeps its typing while its strip is used.
       onMouseDown={typing ? keepTyping : undefined}
@@ -2189,8 +2303,10 @@ function useBarPlace(box: SelectionBarBox) {
     observer.observe(room);
     return () => observer.disconnect();
   }, [node]);
+  const shift = useClearOfSystemToolbar(node);
   return {
     ref,
+    top: barTop(box) + shift,
     left: size ? barLeft(box, size.strip, size.room) : Math.max(BAR_MARGIN, box.left),
     limit: size ? barLimit(size.room) : undefined,
   };
@@ -2211,7 +2327,7 @@ function SelectionStrip({ box, foldKey, editing, children }: {
     <div
       ref={place.ref}
       className="pointer-events-auto absolute z-10 w-max"
-      style={{ left: place.left, top: barTop(box) }}
+      style={{ left: place.left, top: place.top }}
       onPointerDown={(event) => event.stopPropagation()}
       // Keep the text selection in the board while the strip formats it.
       onMouseDown={(event) => {
@@ -2227,16 +2343,6 @@ function SelectionStrip({ box, foldKey, editing, children }: {
       </TipGroup>
     </div>
   );
-}
-
-/** A layout group has children but no visible surface to style as a box. */
-function layoutGroup({ element, inline, computed }: StripContext): boolean {
-  return elementChildren(element).length > 1 &&
-    isClearColor(computed['background-color']) &&
-    (!computed['background-image'] || computed['background-image'] === 'none') &&
-    (!computed['box-shadow'] || computed['box-shadow'] === 'none') &&
-    !readAlignment(inline, computed).look &&
-    !SIDES.some((side) => parseFloat(computed[`border-${side}-width`] ?? '0') > 0);
 }
 
 /** The strip of elements in one artboard. */
@@ -2260,6 +2366,13 @@ function ElementsBar({ box }: { box: SelectionBarBox }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [board, first, source, layoutTick],
   );
+  const editing = textEdit !== null && textEdit.board === board && textEdit.tid === first?.tid && items.length === 1;
+  // The texts of selected boxes, or of texts whose size an inner wrapper sets.
+  const targets = useMemo(
+    () => (board && model ? textTargets(board, model, items, editing) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [board, model, selection, layoutTick, editing],
+  );
   if (!model || !element || !board || !first) return null;
 
   // A graphic of one shape is edited as that shape: one layer.
@@ -2275,7 +2388,6 @@ function ElementsBar({ box }: { box: SelectionBarBox }) {
       };
   // Remount the popups' local state (split toggles) when the selection changes.
   const key = `${board}:${items.map((item) => item.tid).join(',')}`;
-  const editing = textEdit !== null && textEdit.board === board && textEdit.tid === first.tid && items.length === 1;
   const variant = IMPORTS.has(element.tag)
     ? 'import'
     : SVG_PAINTED.has(ctx.element.tag)
@@ -2285,8 +2397,30 @@ function ElementsBar({ box }: { box: SelectionBarBox }) {
         : editing || hasTextControls(element, computed.display ?? ctx.inline.display)
           ? 'text'
           : 'box';
+  const stripOf = (own: TextTargets): StripContext => {
+    const place = own.places[0]!;
+    return {
+      element: place.element,
+      inline: place.inline,
+      computed: place.computed,
+      locked: own.boxes ? readOnly : ctx.locked,
+      // A box with no text to color takes the color itself.
+      set: (patch, options) => {
+        if (!styleTexts(own, patch, options)) ctx.set(patch, options);
+      },
+      differs: (prop) => textsDiffer(own, prop),
+    };
+  };
+  const textCtx = targets ? stripOf(targets) : ctx;
+  const colorable = targets?.places.filter((place) => !place.clipped) ?? [];
+  const judged = targets ?? (variant === 'text' ? ownTexts(board, model, items) : null);
+  const contrast = <ContrastNote targets={judged} subject={key} className="pt-1" />;
+  const colorOf = !targets ? ctx : colorable.length ? stripOf({ ...targets, places: colorable }) : null;
+  const colorCtx = colorOf ? { ...colorOf, contrast } : null;
   const value = (prop: string) => ctx.inline[prop] ?? computed[prop];
-  const bold = Number(value('font-weight') ?? 400) >= 600;
+  const several = variant === 'text' && items.length > 1 && !targets;
+  const bold = boldWeights([textCtx.inline['font-weight'] ?? textCtx.computed['font-weight'] ?? '400'])[0] === '400';
+  const textsItalic = (textCtx.inline['font-style'] ?? textCtx.computed['font-style']) === 'italic';
   const italic = value('font-style') === 'italic';
   const lines = decorationLines(value);
   const underline = lines.includes('underline');
@@ -2296,6 +2430,27 @@ function ElementsBar({ box }: { box: SelectionBarBox }) {
   const plain = editing && textEdit.plain === true;
   const canEditText = variant === 'text' && items.length === 1 && !readOnly && isTextEditable(element);
   const format = (verb: TextFormat, whole: () => void) => (editing ? formatEditedText(verb) : whole());
+  // Highlighting and clearing change the words, so they open the element's text first.
+  const markWords = (verb: 'highlight' | 'clear') => {
+    if (!editing && (!startTextEdit(board, first, 'all') || useView.getState().textEdit?.plain === true)) return;
+    const part = useView.getState().textEdit?.selected === 'some';
+    formatEditedText(verb);
+    if (verb !== 'clear' || part) return;
+    const patch = wholeClearPatch(element.tag, ctx.inline, lines);
+    if (Object.keys(patch).length) ctx.set(patch);
+  };
+  const wordMarks: WordMark[] = [];
+  if (variant === 'text' && items.length === 1 && !readOnly) {
+    const reason = editing
+      ? plain ? uiText('This text is bound to the script \u2014 formatting is off') : textEdit.selected ? undefined : uiText('Select some text first.')
+      : canEditText ? undefined : uiText('This text is not editable inline \u2014 select the text inside it');
+    // Words drawn by the logic script can't be highlighted.
+    if (editing || !hasTextHoles(element)) {
+      const pressed = formats ? formats.highlight : isTextHighlighted(element);
+      wordMarks.push({ label: uiText('Highlight'), icon: Highlighter, pressed, reason, onSelect: () => markWords('highlight') });
+    }
+    wordMarks.push({ label: uiText('Clear formatting'), icon: Eraser, reason, onSelect: () => markWords('clear') });
+  }
   const listValue = formats?.ol ? 'number' : formats?.ul ? 'bullet' : 'none';
   // One table cell: its rows and columns (\`source\` and the selection pick it again on change).
   const table = items.length === 1 && source ? selectedTable() : null;
@@ -2304,7 +2459,7 @@ function ElementsBar({ box }: { box: SelectionBarBox }) {
   // A single layout wrapper and the background of a framed board use the
   // small strip. Shift-selected siblings keep their own alignment actions.
   const container = variant === 'box' && items.length === 1 &&
-    ((framed && element === rootElementOf(model) && pageLayout(board, model).rootCovers) || layoutGroup(ctx));
+    ((framed && element === rootElementOf(model) && pageLayout(board, model).rootCovers) || isLayoutGroup(ctx));
   const lockable = items.length > 1 || isLockable(element);
   const compact = (container || besideProperties) && lockable;
   const align = items.length > 1 && !compact && !editing && !readOnly ? <AlignItemsPopup count={items.length} /> : null;
@@ -2356,13 +2511,15 @@ function ElementsBar({ box }: { box: SelectionBarBox }) {
       ) : variant === 'text' ? (
         <>
           <Group>
-            {compact ? null : <TypographyPopup ctx={ctx} />}
+            {compact ? null : <TypographyPopup ctx={textCtx} />}
             <StripButton
               tip={uiText("Bold")}
               shortcut="⌘B"
               pressed={formats ? formats.bold : bold}
               disabled={editing ? plain : ctx.locked}
-              onClick={() => format('bold', () => ctx.set({ 'font-weight': bold ? '400' : '700' }))}
+              onClick={() => format('bold', () => {
+                if (!several || !toggleBoldSelection()) textCtx.set({ 'font-weight': bold ? '400' : '700' });
+              })}
             >
               <Bold {...ICON} />
             </StripButton>
@@ -2380,13 +2537,15 @@ function ElementsBar({ box }: { box: SelectionBarBox }) {
               strike={formats ? formats.strike : strike}
               whole={!editing}
               disabled={editing ? plain : ctx.locked}
+              marks={wordMarks}
+              split={!coarse}
               onToggle={(line) =>
                 line === 'underline'
                   ? format('underline', () => ctx.set(decorationPatch(lines, 'underline', !underline)))
                   : format('strike', () => ctx.set(decorationPatch(lines, 'line-through', !strike)))
               }
             />
-            {compact ? null : <TextColorPopup ctx={ctx} />}
+            {compact || !colorCtx ? null : <TextColorPopup ctx={colorCtx} />}
           </Group>
           <StripDivider />
           <Group>
@@ -2397,7 +2556,7 @@ function ElementsBar({ box }: { box: SelectionBarBox }) {
                 onStart={() => startTextEdit(board, first, 'all') && useView.getState().textEdit?.plain !== true}
               />
             ) : null}
-            {compact ? null : <AlignMenu ctx={ctx} />}
+            {compact ? null : <AlignMenu ctx={textCtx} />}
             {table ? <TableMenu commands={table.commands} header={table.header} disabled={ctx.locked} /> : null}
             {align}
             {editing ? <EditingLinkPopup disabled={plain} reason={linkBlock(element)} /> : <LinkPopup ctx={ctx} board={board} item={first} single={items.length === 1} readOnly={readOnly} />}
@@ -2406,6 +2565,22 @@ function ElementsBar({ box }: { box: SelectionBarBox }) {
         </>
       ) : (
         <>
+          {targets?.boxes ? (
+            <>
+              <Group>
+                <TypographyPopup ctx={textCtx} />
+                <StripButton tip={uiText("Bold")} shortcut="⌘B" pressed={allBold(targets)} disabled={textCtx.locked} onClick={() => boldTexts(targets)}>
+                  <Bold {...ICON} />
+                </StripButton>
+                <StripButton tip={uiText("Italic")} shortcut="⌘I" pressed={textsItalic} disabled={textCtx.locked} onClick={() => textCtx.set({ 'font-style': textsItalic ? 'normal' : 'italic' })}>
+                  <Italic {...ICON} />
+                </StripButton>
+                {colorCtx ? <TextColorPopup ctx={colorCtx} /> : null}
+                <AlignMenu ctx={textCtx} />
+              </Group>
+              <StripDivider />
+            </>
+          ) : null}
           <Group>
             <BackgroundPopup ctx={ctx} />
             <BorderPopup ctx={ctx} />

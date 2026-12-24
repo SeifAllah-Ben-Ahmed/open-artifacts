@@ -504,3 +504,16 @@ describe('render', () => {
     assert.match(bare, /aria-label="Image" data-dc-no-alt=""/);
   });
 });
+
+describe('an artboard with no logic script', () => {
+  const source = '<!doctype html>\n<html lang="en"><head><title>A</title><script src="./support.js"></script></head>\n<body><x-dc><p>a</p></x-dc></body></html>\n';
+
+  it('passes only when it was made by hand', () => {
+    assert.ok(checkDcFile('A.dc.html', source).some((d) => d.message.startsWith('Missing the <script')));
+    assert.deepEqual(checkDcFile('A.dc.html', source, { handmade: true }).filter((d) => d.level === 'error'), []);
+  });
+
+  it('takes template edits', () => {
+    assert.ok(replaceTemplate(parseDcDocument(source), '<p>b</p>').includes('<x-dc><p>b</p></x-dc>'));
+  });
+});

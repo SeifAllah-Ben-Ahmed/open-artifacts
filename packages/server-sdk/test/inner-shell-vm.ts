@@ -68,6 +68,7 @@ export interface Shell {
   sockets: string[];
   /** The page frames the shell made, oldest first. */
   frames(): Any[];
+  anchors(): Any[];
   /** The page says something to the shell. */
   page(data: Record<string, unknown>): void;
   /** The outer Shell says something. */
@@ -182,6 +183,7 @@ export async function innerShell(routes: Record<string, Route>, opts: InnerShell
     send(): void {}
   }
   const win: Record<string, unknown> = {
+    performance,
     location,
     document,
     history: { replaceState: () => undefined, state: null },
@@ -264,6 +266,7 @@ export async function innerShell(routes: Record<string, Route>, opts: InnerShell
     fetched,
     sockets,
     frames: () => made.filter((el) => el.tagName === 'IFRAME'),
+    anchors: () => made.filter((el) => el.tagName === 'A'),
     page: (data) => emit(data, pageWin, CONTENT),
     outer: (data) => emit(data, outerWin, outerOrigin),
     frameBox,

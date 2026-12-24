@@ -155,7 +155,11 @@ function useOpenPageInView(panel: { current: HTMLElement | null }, open: string 
     }
     if (rows.length === 0) return;
     const current = rows.find((row) => row.hasAttribute('data-active'));
-    if (current !== undefined) return current.scrollIntoView({ block: 'nearest' });
+    if (current !== undefined) {
+      // Not returned: a browser may answer a promise, which is no cleanup.
+      current.scrollIntoView({ block: 'nearest' });
+      return;
+    }
     const frame = box.getBoundingClientRect();
     const top = rows[0]!.getBoundingClientRect().top - heading.getBoundingClientRect().height - frame.top - box.clientTop;
     const bottom = rows[rows.length - 1]!.getBoundingClientRect().bottom;

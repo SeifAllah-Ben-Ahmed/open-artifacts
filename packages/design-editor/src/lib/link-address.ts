@@ -31,3 +31,8 @@ export function linkAddress(typed: string): string | null {
   if (text.startsWith('//')) return `https:${text}`;
   return `https://${text}`;
 }
+
+/** Words are being typed on the canvas: a link that arrives now must not take the view away. */
+export function typingOnCanvas({ textEdit, noteEdit }: { textEdit: unknown; noteEdit: string | null }): boolean {
+  return Boolean(textEdit) || noteEdit !== null;
+}

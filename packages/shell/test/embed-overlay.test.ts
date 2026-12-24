@@ -401,6 +401,19 @@ describe('embed overlays', () => {
     ]);
   });
 
+  it('passes on the framed Shell’s word that the part is missing, and that it is back', () => {
+    const { overlays, page, win } = setup();
+    overlays.fromPage(frameMessage());
+    overlays.fromPage(placeMessage());
+    overlays.fromOverlay(win()!, APP, hello());
+    for (const found of [false, true]) overlays.fromOverlay(win()!, APP, { openArtifacts: 'embed_part', found });
+    overlays.fromOverlay(win()!, APP, { openArtifacts: 'embed_part', found: 'no' });
+    assert.deepEqual(page.slice(1), [
+      { openArtifacts: 'embed_event', key: KEY, event: 'part', found: false },
+      { openArtifacts: 'embed_event', key: KEY, event: 'part', found: true },
+    ]);
+  });
+
   it('hears nothing from a frame that went on to show another artifact', () => {
     const { overlays, page, win } = setup();
     overlays.fromPage(frameMessage());

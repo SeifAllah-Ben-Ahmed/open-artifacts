@@ -9,7 +9,8 @@
  */
 
 import { parseColor, type CameraState, type CanvasItem, type Color } from '@openartifactsai/canvas-engine';
-import { boardsOnPage, intersects, type BoardEntry, type Canvas, type CanvasNote, type Rect } from '@openartifactsai/design-core';
+import { boardRadiusCorners, boardsOnPage, intersects, type BoardEntry, type Canvas, type CanvasNote, type Rect } from '@openartifactsai/design-core';
+import { shapeRatioLocked } from './keep-ratio.ts';
 import type { Camera } from '../state/view.ts';
 import { IMAGE_PLACEHOLDER, imageLook, noteOpacity, shapeLook } from './note-look.ts';
 import { shaftData, shaftFor } from './line-route.ts';
@@ -102,7 +103,7 @@ export interface BoardLook {
 export function boardItem(path: string, entry: BoardEntry, look: BoardLook): CanvasItem {
   const fixed = look.editable && !look.locked;
   const base = {
-    id: boardItemId(path), x: entry.x, y: entry.y, w: entry.w, h: entry.h, radius: entry.radius ?? 0, layer: 0, z: look.z,
+    id: boardItemId(path), x: entry.x, y: entry.y, w: entry.w, h: entry.h, radius: boardRadiusCorners(entry.radius), layer: 0, z: look.z,
     movable: fixed, resizable: fixed, hover: false,
     ...(look.passThrough ? { hittable: false, selectable: false } : {}),
   };
@@ -132,6 +133,8 @@ export interface NoteLook {
   measured?: { w: number; h: number };
   /** Drawn elsewhere for now (a picture being cropped): only its box to hit. */
   hidden?: boolean;
+  /** No resize handles when it is selected. */
+  noHandles?: boolean;
 }
 
 /**
@@ -183,7 +186,7 @@ export function noteRect(note: CanvasNote, measured?: { w: number; h: number }):
 /** The engine item of a note: its body (text is drawn by the DOM), without a hover outline like artboards. */
 export function noteItem(id: string, note: CanvasNote, look: NoteLook): CanvasItem {
   const rect = noteRect(note, look.measured);
-  const base = { id: noteItemId(id), ...rect, ...(note.rotate ? { rotation: note.rotate * Math.PI / 180 } : {}), layer: 1, z: look.z, movable: look.editable && !look.locked, resizable: look.editable && !look.locked && !isPathNote(note), hover: false };
+  const base = { id: noteItemId(id), ...rect, ...(note.rotate ? { rotation: note.rotate * Math.PI / 180 } : {}), layer: 1, z: look.z, movable: look.editable && !look.locked, resizable: look.editable && !look.locked && !look.noHandles && !isPathNote(note), hover: false, ...(shapeRatioLocked(note) ? { lockAspect: true } : {}) };
   if (isPathNote(note)) {
     const { width, color, dash } = noteStroke(note);
     const stroke = noteFill(color, 'stroke', '#2b2b2b');

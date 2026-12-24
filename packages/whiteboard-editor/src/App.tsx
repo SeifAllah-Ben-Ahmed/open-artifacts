@@ -18,6 +18,7 @@
  * ```
  */
 
+import { useCardInUse } from './state/card-in-use.ts';
 import { uiText } from './i18n/locale.ts';
 import { useEffect, useState } from 'react';
 import { ExportDeliveryDialog, ExportNotesDialog } from '@openartifactsai/editor-kit/react';
@@ -99,6 +100,11 @@ function releaseBoard(): void {
 /** A board still opening after this long says so (screen readers hear it too). */
 const SLOW_LOAD_MS = 20_000;
 
+/** A card in use has no selection frame or handles. */
+function CardAwareOverlay() {
+  return useCardInUse((s) => s.card !== null) ? null : <SelectionOverlay />;
+}
+
 /** The editor root. */
 export function App() {
   const paused = useBoardRecovery((state) => state.paused);
@@ -155,7 +161,7 @@ export function App() {
         <BoardStop />
         <BoardContextMenu>
           <BoardSurface
-            overlay={ready ? <><SelectionOverlay /><CollabOverlay /><JumpFlash /><ZoomSheet /></> : null}
+            overlay={ready ? <><CardAwareOverlay /><CollabOverlay /><JumpFlash /><ZoomSheet /></> : null}
             elements={<ElementsLayer />}
           >
             {ready && <WetInk />}

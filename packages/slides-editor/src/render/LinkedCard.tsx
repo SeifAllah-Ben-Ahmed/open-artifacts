@@ -3,6 +3,8 @@
 import { useState, type ReactNode } from 'react';
 import { ArrowUpRight, File, Link } from 'lucide-react';
 import { samePath, type ArtifactCard, type NodePath } from '@openartifactsai/slides-core';
+import { useCardPart } from '@openartifactsai/editor-kit/react';
+import { uiText } from '../i18n/locale.ts';
 import { cardDestination } from '../lib/cards.ts';
 import { cardHost, useLinkedCards } from '../services/linked-artifacts.ts';
 import { useView } from '../state/view.ts';
@@ -22,18 +24,32 @@ export function LinkedCard({ path, card, presenting, allowFrame, children }: Pro
   const readOnly = useDeck(s => s.readOnly);
   const target = cardDestination(card, cardHost(presenting || readOnly), info);
   const [missing, failed] = useState<string>();
+  const frame = allowFrame && card.live ? target?.frame : undefined;
+  const part = useCardPart(frame ?? null);
   if (!info || !target) return children;
-  const frame = allowFrame && card.live ? target.frame : undefined;
   const usable = presenting || selected || readOnly;
   if (frame && missing !== frame) {
     return (
-      <iframe
-        data-open-artifacts-card={target.editable ? 'edit' : 'read'} title={card.call || info.title}
-        src={frame} referrerPolicy="no-referrer" tabIndex={usable ? 0 : -1}
-        onError={() => failed(frame)}
-        style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0,
-          borderRadius: 'inherit', background: 'white', pointerEvents: usable ? 'auto' : 'none' }}
-      />
+      <>
+        <iframe
+          ref={part.ref}
+          data-open-artifacts-card={target.editable ? 'edit' : 'read'} title={card.call || info.title}
+          src={frame} referrerPolicy="no-referrer" tabIndex={usable && !part.missing ? 0 : -1}
+          onError={() => failed(frame)}
+          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0,
+            borderRadius: 'inherit', background: 'white', pointerEvents: usable ? 'auto' : 'none',
+            visibility: part.missing ? 'hidden' : undefined }}
+        />
+        {part.missing ? (
+          <div data-part-missing="" style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 24, textAlign: 'center', fontSize: 30 }}>
+            <span role="status">{uiText('This part can\u2019t be found.')}</span>
+            <a href={target.href} target="_blank" rel="noopener noreferrer" style={{ pointerEvents: 'auto', color: 'inherit', fontWeight: 600 }}
+              onClick={event => event.stopPropagation()}>
+              {uiText('Open')}
+            </a>
+          </div>
+        ) : null}
+      </>
     );
   }
   if (card.live) return children;

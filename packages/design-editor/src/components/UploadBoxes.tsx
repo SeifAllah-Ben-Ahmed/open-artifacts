@@ -1,4 +1,4 @@
-/** Boxes standing in for videos being uploaded onto the canvas (services/videos.ts). */
+/** Boxes standing in for videos and images being uploaded onto the canvas. */
 
 import { uiText } from '../i18n/locale.ts';
 import { useLiveCamera } from '../services/camera-frame.ts';
@@ -17,7 +17,7 @@ export function UploadBoxes() {
           className="pointer-events-none absolute flex items-center justify-center rounded-md border border-dashed border-accent bg-accent/10 text-[12px] text-fg-subtle"
           style={{ left: box.x * camera.zoom + camera.x, top: box.y * camera.zoom + camera.y, width: box.w * camera.zoom, height: box.h * camera.zoom }}
         >
-          {uiText("Uploading\u2026")}
+          {box.preview ? <img src={box.preview} alt="" className="size-full object-contain opacity-60" /> : uiText("Uploading\u2026")}
         </div>
       ))}
     </>

@@ -4,6 +4,7 @@
  * any other is shown still, as on the canvas. Changes to its files show as they arrive. Nothing here edits.
  */
 
+import { boardRadiusCss } from '@openartifactsai/design-core';
 import { uiText } from '../i18n/locale.ts';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { cn, toast } from '@openartifactsai/ui';
@@ -54,7 +55,7 @@ export function PartView({ path, play }: { path: string; play: boolean }) {
             top: frame.top,
             transform: frame.scale === 1 ? undefined : `scale(${frame.scale})`,
             transformOrigin: '0 0',
-            borderRadius: covers ? 0 : entry.radius,
+            borderRadius: covers ? 0 : boardRadiusCss(entry.radius),
           }}
         >
           {play ? (

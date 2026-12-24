@@ -184,11 +184,14 @@ function hasOwnPlace(target: Element): boolean {
   return (PLACES[target.localName] ?? []).some((name) => attr(target, name) && !zero(attr(target, name)));
 }
 
+/** A computed color that paints nothing: its alpha, the last of `rgba()`'s four parts, is 0. */
+const clear = (color: string): boolean => color.startsWith('rgba') && parseFloat(color.slice(color.lastIndexOf(',') + 1)) === 0;
+
 /** Only an outline is painted, so a gap in its dashes shows nothing. */
 function outlineOnly(target: SVGElement): boolean {
   const { stroke, fill, fillOpacity, vectorEffect } = getComputedStyle(target);
   if (stroke === 'none' || vectorEffect === 'non-scaling-stroke') return false;
-  if (target.localName === 'line' || fill === 'none' || /^rgba\(.*, 0\)$/.test(fill) || parseFloat(fillOpacity) === 0) return true;
+  if (target.localName === 'line' || fill === 'none' || clear(fill) || parseFloat(fillOpacity) === 0) return true;
   const box = target instanceof SVGGraphicsElement ? target.getBBox() : null;
   return !!box && (box.width === 0 || box.height === 0);
 }

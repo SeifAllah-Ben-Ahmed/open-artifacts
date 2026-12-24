@@ -195,3 +195,8 @@ export function slotPictureHtml(slot: HtmlElement, picture: SlotPicture, box: Sl
   if (picture.alt !== undefined) attrs += ` alt="${escapeAttribute(picture.alt)}"`;
   return `<img${attrs}>`;
 }
+
+/** An `<img>` whose `src` is what shows: with other files to choose from, an edit to that one would not be seen. */
+export function showsItsSrc(element: HtmlElement): boolean {
+  return element.tag === 'img' && element.parent?.tag !== 'picture' && attributeValue(element, 'srcset') === undefined;
+}

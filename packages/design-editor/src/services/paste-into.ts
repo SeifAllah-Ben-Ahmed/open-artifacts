@@ -9,7 +9,7 @@ import { isLockedObject, type Rect } from '@openartifactsai/design-core';
 import { toast } from '@openartifactsai/ui';
 import type { ClipboardPayload, ElementsPayload, MixedPayload, ObjectsPayload } from '../lib/clipboard-data.ts';
 import { noteHtml } from '../lib/note-html.ts';
-import { arrangeLayers, boundsOf, dropPoint, layerPatch, staysInPlace, styledMarkup, type Layer } from '../lib/paste-layers.ts';
+import { arrangeLayers, boundsOf, dropPoint, keptRatioMarkup, layerPatch, staysInPlace, styledMarkup, type Layer } from '../lib/paste-layers.ts';
 import { writeBackPatch } from '../lib/layout-write-back.ts';
 import { withoutLocks } from '../lib/locks.ts';
 import type { Address, BoardOp } from '../lib/ops.ts';
@@ -102,7 +102,7 @@ function objectLayers(payload: ObjectsPayload, source: string): { layers: Layer[
   for (const note of payload.notes) {
     const layer = noteHtml(note, { freshId });
     if (!layer) return null;
-    layers.push({ html: layer.html, box: layer.box, groups: note.groups });
+    layers.push({ html: keptRatioMarkup(layer.html, note.keepRatio), box: layer.box, groups: note.groups });
   }
   const css: string[] = [];
   for (const { path, entry, source: boardSource } of payload.boards) {

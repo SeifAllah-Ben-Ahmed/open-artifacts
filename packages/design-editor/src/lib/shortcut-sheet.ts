@@ -97,6 +97,7 @@ export function designHelpGroups(offer: SheetOffer, apple: boolean): HelpGroup[]
     {
       name: uiText('Objects'),
       rows: [
+        row(uiText('Paste to replace'), mod('R', { shift: true })),
         row(uiText('Duplicate'), mod('D')),
         row(uiText('Group'), mod('G')),
         row(uiText('Ungroup'), mod('G', { shift: true })),

@@ -65,6 +65,9 @@ function onlyImport(source: string): string | undefined {
   }
 }
 
+const isNonNegative = (value: unknown): boolean => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+const isRadius = (value: unknown): boolean => (Array.isArray(value) ? value.length === 4 && value.every(isNonNegative) : isNonNegative(value));
+
 /** Checks a project given all of its text files (path under `project/` → content). */
 export function checkDesignProject(files: ReadonlyMap<string, string>, options: DesignCheckOptions = {}): ProjectDiagnostic[] {
   const out: ProjectDiagnostic[] = [];
@@ -131,6 +134,8 @@ export function checkDesignProject(files: ReadonlyMap<string, string>, options: 
     if (entry?.print !== undefined && entry.print !== 'flow' && entry.print !== 'fixed') add('canvas.json', 'error', `Board "${path}" print must be "flow" or "fixed".`);
     if (entry?.paper !== undefined && entry.paper !== 'letter' && entry.paper !== 'a4') add('canvas.json', 'error', `Board "${path}" paper must be "letter" or "a4".`);
     if (entry?.locked !== undefined && typeof entry.locked !== 'boolean') add('canvas.json', 'error', `Board "${path}" locked must be true or false.`);
+    if (entry?.handmade !== undefined && typeof entry.handmade !== 'boolean') add('canvas.json', 'error', `Board "${path}" handmade must be true or false.`);
+    if (entry?.radius !== undefined && !isRadius(entry.radius)) add('canvas.json', 'error', `Board "${path}" radius must be a nonnegative number of px or four such numbers, one per corner.`);
     if (Array.isArray(entry?.guides) && entry.guides.length > MAX_GUIDES) add('canvas.json', 'error', `Board "${path}" has more than ${MAX_GUIDES} guides.`);
     if (!order.includes(path)) add('canvas.json', 'error', `Board "${path}" is missing from "order".`);
   }
@@ -213,6 +218,13 @@ export function checkDesignProject(files: ReadonlyMap<string, string>, options: 
       if (over.length) add('canvas.json', 'error', `Title "${id}" sits over ${over[0]![0]}. Move it at least 223 px above its row.`);
     }
     if (note.locked !== undefined && typeof note.locked !== 'boolean') add('canvas.json', 'error', `Note "${id}" locked must be true or false.`);
+    if (note.keepRatio !== undefined && typeof note.keepRatio !== 'boolean') add('canvas.json', 'warning', `Note "${id}" keepRatio must be true or false; it is ignored.`);
+    if (note.live !== undefined) {
+      const live: unknown = note.live;
+      if (note.kind !== 'link') add('canvas.json', 'warning', `Note "${id}" live is only for link cards; it is ignored.`);
+      else if (!live || typeof live !== 'object' || Array.isArray(live)) add('canvas.json', 'warning', `Link card "${id}" live must be an object; it is ignored.`);
+      else if ('editable' in live && typeof live.editable !== 'boolean') add('canvas.json', 'warning', `Link card "${id}" live.editable must be true or false; anything else is read as false.`);
+    }
     // The reader keeps only the style a note takes; name what it would drop.
     if (note.css !== undefined) {
       if (!note.css || typeof note.css !== 'object' || Array.isArray(note.css)) add('canvas.json', 'warning', `Note "${id}" css must be an object of style keys; it is ignored.`);
@@ -289,7 +301,7 @@ export function checkDesignProject(files: ReadonlyMap<string, string>, options: 
     const entry = boards[path];
     const board = entry && typeof entry.w === 'number' && typeof entry.h === 'number' ? { w: entry.w, h: entry.h } : undefined;
     const blobExists = path.startsWith('ds/') ? undefined : options.blobExists;
-    for (const diagnostic of checkDcFile(path, source, { files: allPaths, ...(board ? { board } : {}), ...(blobExists ? { blobExists } : {}) })) {
+    for (const diagnostic of checkDcFile(path, source, { files: allPaths, ...(board ? { board } : {}), ...(blobExists ? { blobExists } : {}), ...(entry?.handmade === true ? { handmade: true } : {}) })) {
       out.push({ file: path, ...diagnostic });
     }
     if (!entry || path.startsWith('ds/')) continue;

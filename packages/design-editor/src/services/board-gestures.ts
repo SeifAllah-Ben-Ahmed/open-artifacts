@@ -5,6 +5,7 @@ import { isComposingKey } from '@openartifactsai/ui/keys';
 import { controlTakesKey, DIALOG_SELECTOR } from '../lib/dialog-keys.ts';
 import { spacePanAfter, type HeldKeyEvent } from '../lib/held-keys.ts';
 import { scrollsToward } from '../lib/swipe.ts';
+import { editorIsHidden } from '../state/full-screen.ts';
 import { useView } from '../state/view.ts';
 import { frameTouched } from './follow.ts';
 
@@ -14,7 +15,16 @@ export interface BoardGestures {
   gesture(phase: 'start' | 'change' | 'end', scale: number, x: number, y: number): void;
   /** How far the pointer moved on screen. */
   pan(dx: number, dy: number): void;
+  /** Fingers, for a view that pinches and pans one artboard on its own. */
+  touch?: {
+    zoomed(): boolean;
+    /** The middle of the fingers was at `from` and is at `to`, `factor` times as far apart. Editor client coordinates. */
+    move(from: { x: number; y: number }, to: { x: number; y: number }, factor: number): void;
+  };
 }
+
+/** A finger may wander this far and still tap. */
+const TAP_SLOP = 8;
 
 /** A list, a sideways scroller or the page itself can take the wheel in this direction. */
 function canScroll(doc: Document, event: WheelEvent): boolean {
@@ -60,16 +70,54 @@ export function watchBoardGestures(root: HTMLIFrameElement | HTMLElement, gestur
   };
 
   let pinchAt = -Infinity;
+  let fingers = 0;
   const pinch = (event: Event): void => {
     const phase = event.type === 'gesturestart' ? 'start' : event.type === 'gesturechange' ? 'change' : 'end';
     if (phase === 'start' ? !here(event) : pinchAt === -Infinity) return;
     event.preventDefault();
     pinchAt = phase === 'end' ? -Infinity : event.timeStamp;
+    // The fingers themselves say more than the gesture event that comes with them.
+    if (fingers > 1) return;
     if (frame && phase === 'start') frameTouched();
     const { scale, clientX, clientY } = event as Event & { scale?: number; clientX?: number; clientY?: number };
     gestures.gesture(phase, scale ?? 1, ...point({ clientX: clientX ?? 0, clientY: clientY ?? 0 }));
   };
   for (const type of ['gesturestart', 'gesturechange', 'gestureend']) win.addEventListener(type, pinch, capture);
+
+  const { touch } = gestures;
+  if (touch) {
+    let last: { x: number; y: number; spread: number } | null = null;
+    let offset = { x: 0, y: 0 };
+    let panning = false;
+    // Screen coordinates hold still while the frame moves under the fingers.
+    const middle = (touches: TouchList) => {
+      const a = touches[0]!, b = touches[1] ?? a;
+      return { x: (a.screenX + b.screenX) / 2 + offset.x, y: (a.screenY + b.screenY) / 2 + offset.y, spread: Math.hypot(a.screenX - b.screenX, a.screenY - b.screenY) };
+    };
+    const reset = (event: TouchEvent): void => {
+      fingers = event.touches.length;
+      const first = event.touches[0];
+      panning = false;
+      last = null;
+      if (!first || (event.type === 'touchstart' && (!here(event) || isTextField(event.target)))) return;
+      const [x, y] = point(first);
+      offset = { x: x - first.screenX, y: y - first.screenY };
+      last = middle(event.touches);
+      if (frame) frameTouched();
+    };
+    for (const type of ['touchstart', 'touchend', 'touchcancel'] as const) win.addEventListener(type, reset, { signal, capture: true, passive: true });
+    win.addEventListener('touchmove', (event) => {
+      if (!last) return;
+      const next = middle(event.touches);
+      if (event.touches.length < 2) {
+        if (!touch.zoomed() || (!panning && Math.hypot(next.x - last.x, next.y - last.y) < TAP_SLOP)) return;
+        panning = true;
+      }
+      if (event.cancelable) event.preventDefault();
+      touch.move(last, next, last.spread && next.spread ? next.spread / last.spread : 1);
+      last = next;
+    }, capture);
+  }
 
   // Let the prototype handle ordinary scrolling first. Once it takes a scroll,
   // keep the rest of that burst inside, even after a list reaches its edge.
@@ -103,6 +151,8 @@ export function watchBoardGestures(root: HTMLIFrameElement | HTMLElement, gestur
   let held = false;
   const key = (event: KeyboardEvent): void => {
     if (event.key === ' ' && event.type === 'keydown') {
+      // Full screen has no canvas to pan; there Space turns to the next artboard.
+      if (editorIsHidden()) return;
       if (event.defaultPrevented || isComposingKey(event) || keepsSpace(event.composedPath()[0])) return;
     } else if (!held) return;
     held = spacePanAfter(held, event as KeyboardEvent & HeldKeyEvent);

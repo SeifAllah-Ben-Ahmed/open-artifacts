@@ -1964,5 +1964,9 @@
   "Paused: this copy was changed here.": "Призупинено: цю копію змінили тут.",
   "Paused: the update needs files this copy does not have. Ask your agent to install the system again.": "Призупинено: для оновлення потрібні файли, яких немає в цій копії. Попросіть агента встановити систему ще раз.",
   "Paused: {1} can no longer edit this or open the system. Turn it off and on to sync with your access.": "Призупинено: {1} більше не може це редагувати або відкривати систему. Вимкніть і ввімкніть, щоб синхронізувати з вашим доступом.",
-  "Paused: this is published to a site. Turn on automatic sync there.": "Призупинено: це опубліковано на сайті. Увімкніть автоматичну синхронізацію там."
+  "Paused: this is published to a site. Turn on automatic sync there.": "Призупинено: це опубліковано на сайті. Увімкніть автоматичну синхронізацію там.",
+  "Link card actions": "Дії з карткою посилання",
+  "Edits change the original": "Правки змінюють оригінал",
+  "Comment on this link card": "Прокоментувати картку посилання",
+  "This part can’t be found.": "Не вдається знайти цю частину."
 }

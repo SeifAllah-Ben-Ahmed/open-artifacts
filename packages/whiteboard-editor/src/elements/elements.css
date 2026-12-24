@@ -1498,6 +1498,16 @@ html[data-wb-file-drag] .wb-html-frame {
   pointer-events: none;
 }
 .wb-linked-preview[data-entered] iframe { pointer-events: auto; }
+.wb-part-missing {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  text-align: center;
+  pointer-events: auto;
+}
+.wb-part-missing a { font-weight: 600; text-decoration: underline; }
 .wb-linked-preview > button {
   position: absolute;
   inset-inline-end: 12px;

@@ -105,7 +105,7 @@ const SIDES = ['top', 'right', 'bottom', 'left'] as const;
 const sideValues = (style: CSSStyleDeclaration, name: (side: (typeof SIDES)[number]) => string): string[] => SIDES.map((side) => style.getPropertyValue(name(side)));
 
 /** How the slot is drawn now: its size and the parts of its look that come from outside its own `style`. */
-function measure(board: string, tid: number, slot: HtmlElement): { box: SlotBox | null; look: SlotLook } {
+export function measureSlot(board: string, tid: number, slot: HtmlElement): { box: SlotBox | null; look: SlotLook } {
   const drawn = frameOf(board)?.contentDocument?.querySelector<HTMLElement>(`[${TID_ATTRIBUTE}="${tid}"]`) ?? null;
   const view = drawn?.ownerDocument.defaultView;
   const own = (attributeValue(slot, 'style') ?? '').toLowerCase();
@@ -150,6 +150,6 @@ export async function fillSlot(slot: SlotTarget, file: File): Promise<boolean> {
   const model = boardModel(slot.board);
   const element = model?.elements[slot.address.tid];
   if (!model || !element || elementPath(model, element).join() !== slot.address.path.join() || !isFillableSlot(element)) return false;
-  const { box, look } = measure(slot.board, slot.address.tid, element);
+  const { box, look } = measureSlot(slot.board, slot.address.tid, element);
   return edit(slot.board, { kind: 'replace', edits: [{ target: slot.address, html: slotPictureHtml(element, { src: url }, box, look) }] }, { selectCreated: true });
 }

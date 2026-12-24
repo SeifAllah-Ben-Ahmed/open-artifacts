@@ -123,6 +123,7 @@ export function PInput({ value, onCommit, onDraftChange, placeholder, unit, pref
   const width = fill(className);
   const describedBy = useId();
   const fromVariable = source ? setFromVariable(source) : undefined;
+  const unitId = useId();
   const said = name ?? aria['aria-label'];
   const [draft, setDraft] = useState(value);
   const cancelled = useRef(false);
@@ -156,6 +157,8 @@ export function PInput({ value, onCommit, onDraftChange, placeholder, unit, pref
     const next = unit && /^-?\d*\.?\d+$/.test(trimmed) ? `${trimmed}${unit}` : trimmed;
     if (next !== value && trimmed !== value) onCommit(next);
   };
+  const unitShown = Boolean(unit) && (!draft.trim() || /^-?\d*\.?\d+$/.test(draft.trim()));
+  const described = [fromVariable && !disabled ? describedBy : null, unitShown ? unitId : null].filter(Boolean).join(' ');
   return (
     <label className={cn(FIELD, width, 'flex items-center gap-1', prefix || !width ? 'px-2' : 'px-3', className)} title={fromVariable}>
       {prefix ? <span className="mr-0.5 shrink-0 text-chrome-secondary">{prefix}</span> : null}
@@ -167,7 +170,7 @@ export function PInput({ value, onCommit, onDraftChange, placeholder, unit, pref
       <input
         ref={field}
         aria-label={aria['aria-label']}
-        aria-describedby={fromVariable && !disabled ? describedBy : undefined}
+        aria-describedby={described || undefined}
         value={draft}
         placeholder={placeholder}
         disabled={disabled}
@@ -223,7 +226,11 @@ export function PInput({ value, onCommit, onDraftChange, placeholder, unit, pref
         }}
         className={cn('h-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-chrome-secondary', mono && 'font-mono text-[12px]')}
       />
-      {unit && (!draft.trim() || /^-?\d*\.?\d+$/.test(draft.trim())) ? <span className="shrink-0 text-chrome-secondary">{unit}</span> : null}
+      {unitShown ? (
+        <span id={unitId} className="shrink-0 text-chrome-secondary">
+          {unit}
+        </span>
+      ) : null}
     </label>
   );
 }
@@ -258,11 +265,17 @@ export interface POption {
 const SELECT = 'flex cursor-default items-center gap-1.5 pl-3 pr-2 text-left aria-expanded:bg-chrome-ring data-[disabled]:opacity-50';
 
 /** Plain and searchable selects share the same closed control. */
-function SelectFace({ icon, label, muted }: { icon?: ReactNode; label: ReactNode; muted: boolean }) {
+function SelectFace({ icon, label, muted, detail, detailId }: { icon?: ReactNode; label: ReactNode; muted: boolean; detail?: POption['detail']; detailId?: string }) {
   return (
     <>
       {icon ? <span aria-hidden="true" className="shrink-0 text-chrome-muted [&_svg]:size-3.5">{icon}</span> : null}
       <span className={cn('min-w-0 flex-1 truncate', muted && 'text-chrome-secondary')}>{label}</span>
+      {detail ? (
+        <span id={detailId} className="shrink-0 text-[11px] text-chrome-muted" title={detail.tip}>
+          {detail.text}
+          <span className="sr-only">. {detail.tip}</span>
+        </span>
+      ) : null}
       <ChevronDown className="size-3.5 shrink-0 text-chrome-secondary" strokeWidth={1.75} />
     </>
   );
@@ -388,6 +401,7 @@ export function PSearchSelect({
   'aria-label'?: string;
 }) {
   const [typed, setTyped] = useState('');
+  const detailId = useId();
   const query = typed.trim().toLowerCase();
   const matches = (option: POption) => (typeof option.label === 'string' ? option.label : option.value).toLowerCase().includes(query);
   const found = foundFor && query && !options.some(matches) ? foundFor(typed.trim()) : null;
@@ -415,9 +429,10 @@ export function PSearchSelect({
     >
       <BaseCombobox.Trigger
         aria-label={aria['aria-label']}
+        aria-describedby={current?.detail ? detailId : undefined}
         className={cn(FIELD, SELECT, fill(className), className)}
       >
-        <SelectFace icon={icon} label={current?.label ?? (value || placeholder)} muted={!current} />
+        <SelectFace icon={icon} label={current?.label ?? (value || placeholder)} muted={!current} detail={current?.detail} detailId={detailId} />
       </BaseCombobox.Trigger>
       <BaseCombobox.Portal>
         <BaseCombobox.Positioner sideOffset={4} className="z-[1000]">

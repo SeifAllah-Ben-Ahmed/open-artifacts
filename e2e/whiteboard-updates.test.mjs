@@ -236,7 +236,7 @@ describe('whiteboard editing across pages and layers', { skip: skipFor('whiteboa
       await shot(p, 'whiteboard-preview.png');
       await click('[data-wb-card-edit]');
       assert.ok(await until(() => saved()?.editable === true));
-      await check(`${query('.wb-linked-preview iframe')}?.src.endsWith('toolbar=0')`, 'switches to the editor');
+      await check(`${query('.wb-linked-preview iframe')}?.src.endsWith('toolbar=0&open_artifacts_card=edit')`, 'switches to the editor');
       await click('[data-wb-card-switch]');
       assert.ok(await until(() => saved() === undefined));
       await check(`${label} && !${query('.wb-linked-preview')}`, 'unmounts the editor');

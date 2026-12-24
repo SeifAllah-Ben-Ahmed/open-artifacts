@@ -1964,5 +1964,9 @@
   "Paused: this copy was changed here.": "થોભાવેલું: આ કૉપિ અહીં બદલવામાં આવી છે.",
   "Paused: the update needs files this copy does not have. Ask your agent to install the system again.": "થોભાવેલું: અપડેટને એવી ફાઇલો જોઈએ છે જે આ કૉપિમાં નથી. તમારા એજન્ટને સિસ્ટમ ફરી ઇન્સ્ટૉલ કરવા કહો.",
   "Paused: {1} can no longer edit this or open the system. Turn it off and on to sync with your access.": "થોભાવેલું: {1} હવે આમાં ફેરફાર કરી શકતા નથી અથવા સિસ્ટમ ખોલી શકતા નથી. તમારા ઍક્સેસથી સિંક કરવા તેને બંધ કરીને ચાલુ કરો.",
-  "Paused: this is published to a site. Turn on automatic sync there.": "થોભાવેલું: આ એક સાઇટ પર પ્રકાશિત છે. ત્યાં ઑટોમેટિક સિંક ચાલુ કરો."
+  "Paused: this is published to a site. Turn on automatic sync there.": "થોભાવેલું: આ એક સાઇટ પર પ્રકાશિત છે. ત્યાં ઑટોમેટિક સિંક ચાલુ કરો.",
+  "Link card actions": "લિંક કાર્ડના કાર્યો",
+  "Edits change the original": "ફેરફારો મૂળ કૃતિમાં થાય છે",
+  "Comment on this link card": "આ લિંક કાર્ડ પર ટિપ્પણી કરો",
+  "This part can’t be found.": "આ ભાગ મળતો નથી."
 }

@@ -10,6 +10,7 @@
  *   artboard's errors change.
  */
 
+import { markOtherCopy } from '../services/own-copy.ts';
 import { uiFormat, uiText } from '../i18n/locale.ts';
 import { Copy, TriangleAlert, Wand2, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, type CSSProperties, type MouseEvent, type SyntheticEvent } from 'react';
@@ -136,6 +137,7 @@ export function ErrorsList() {
 
 async function copyRequest(text: string): Promise<void> {
   try {
+    markOtherCopy();
     await writeClipboardText(text, session().shell);
     toast.add({ title: uiText('Copied the request') });
   } catch {

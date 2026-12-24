@@ -138,7 +138,7 @@ export function BoardFrame({ path, mode, width, height, interactive, onNavigate,
     };
     sent.current = initial;
     iframe.__dcBoot = boot;
-    iframe.srcdoc = frameDocument(path, initial, urls(), { canvas: mode === 'edit' });
+    iframe.srcdoc = frameDocument(path, initial, urls(), { canvas: mode === 'edit', watched: true });
     const unregister = registerFrame(path, iframe);
     return () => {
       stopSwipes?.();

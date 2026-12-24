@@ -12,6 +12,9 @@
  *   measured on a rendered page, words grouped into lines);
  * - document-measure.ts, pagination.ts and pdf-text.ts: a long document
  *   measured, cut into paper pages, and its text and links placed on each;
+ * - pdf-language.ts: the language a PDF declares for its text;
+ * - tagged-measure.ts: a rendered document's words, links and pictures with the
+ *   headings, paragraphs, lists and figures they belong to, for a tagged PDF;
  * - content-bottom.ts: where a rendered page's content ends, above any blank
  *   space its frame leaves;
  * - pictures.ts: `data:` URLs, canvas encoding, decoding and shrinking pictures;
@@ -38,6 +41,8 @@ export * from './measure.ts';
 export * from './outline.ts';
 export * from './page-image.ts';
 export * from './pagination.ts';
+export * from './pdf-language.ts';
 export * from './pdf-text.ts';
 export * from './pictures.ts';
+export * from './tagged-measure.ts';
 export * from './text-layer.ts';

@@ -5,10 +5,10 @@
  */
 
 import { contrast, solid, splitHex, writeLike } from './color.ts';
-import { decode, effective, isControl, isHidden, lookOf, ownTypeProps, textColorUse, typeUse, collectUses, walk, TYPE_PROPS, type Analysis, type ColorUse, type Shown, type Token, type TypeState } from './analyze.ts';
+import { decode, effective, isControl, isHidden, lookOf, ownTypeProps, textColorUse, textOccurrence, typeUse, collectUses, walk, TYPE_PROPS, type Analysis, type ColorUse, type Shown, type Token, type TypeState } from './analyze.ts';
 import type { Decl, El } from './scan.ts';
 import { isSlotName } from './names.ts';
-import type { LookRecord, PlanFamily, TextValue } from './look.ts';
+import { OWN_SLOT, type LookRecord, type PlanFamily, type TextValue } from './look.ts';
 import { plannedColor, plannedText, type Plan } from './plan.ts';
 import { colorSlotFor, familyKey, textSlotFor, type ReadStyle } from './read.ts';
 
@@ -141,7 +141,7 @@ function attrRange(html: string, attr: { valueStart: number; valueEnd: number; q
 const writable = (a: Analysis, el: El): boolean => el.nameEnd >= a.span[0] && el.nameEnd <= a.span[1] && el.attrs.get('style')?.quote !== '';
 
 /** The markup with the plan written in, and how many held-color texts it leaves hard to read. */
-export function writePlan(a: Analysis, plan: Plan, options: WriteOptions): { html: string; unreadable: number } {
+export function writePlan(a: Analysis, plan: Plan, options: WriteOptions): { html: string; unreadable: number; references: boolean } {
   const html = a.html;
   const { usesOf } = collectUses(a);
   const writableTokens = a.tokens.filter((token) => token.writable);
@@ -176,13 +176,15 @@ export function writePlan(a: Analysis, plan: Plan, options: WriteOptions): { htm
     }
   for (const [el, color] of textColors) {
     const decl = inherited.get(el)?.get('color');
-    const token = decl ? a.tokensOf.get(decl)?.[0]?.token : undefined;
+    const token = decl ? textOccurrence(a.tokensOf.get(decl))?.token : undefined;
     if (token?.writable) vote(token, 'text', color);
   }
   const newHex = new Map<Token, string>();
   for (const token of writableTokens) {
     const hex = winner(values.get(token)) ?? (token.effect ? effectColor(plan, options.style, token.hex) : undefined);
-    if (hex !== undefined && splitHex(hex) !== undefined && hex !== token.hex) newHex.set(token, hex);
+    // Under another look a system reference would keep following the old system, even at the same color.
+    const follows = token.system === true && plan.to !== undefined && plan.to !== plan.from && !winner(slots.get(token))?.startsWith(OWN_SLOT);
+    if (hex !== undefined && splitHex(hex) !== undefined && (hex !== token.hex || follows)) newHex.set(token, hex);
   }
 
   const typeVotes = new Map<Decl, Map<string, number>>();
@@ -232,7 +234,10 @@ export function writePlan(a: Analysis, plan: Plan, options: WriteOptions): { htm
   );
 
   const edits: Edit[] = options.cut.map(([start, end]) => ({ start, end, text: '' }));
-  for (const [token, hex] of newHex) edits.push({ start: token.start, end: token.end, text: writeLike(token.raw, hex) });
+  for (const [token, hex] of newHex) {
+    const gap = token.system && /[\w-]/.test(html[token.end] ?? '') ? ' ' : '';
+    edits.push({ start: token.start, end: token.end, text: writeLike(token.raw, hex) + gap });
+  }
   for (const token of writableTokens) {
     if (token.sheet === undefined) continue;
     const slot = winner(slots.get(token));
@@ -278,7 +283,8 @@ export function writePlan(a: Analysis, plan: Plan, options: WriteOptions): { htm
     out += html.slice(copied, edit.start) + edit.text;
     copied = edit.end;
   }
-  return { html: out + html.slice(copied), unreadable };
+  const references = a.tokens.some((token) => token.system && !newHex.has(token)) || [...a.fonts.keys()].some((decl) => !newValues.has(decl));
+  return { html: out + html.slice(copied), unreadable, references };
 }
 
 /** A shadow's color when nothing votes for it: the plan's color for the reading's most used slot of that color. */
@@ -300,12 +306,16 @@ function marksFor(
   const marks: string[] = [];
   for (const entry of a.applied.get(el) ?? []) {
     const decl = entry.decl;
-    if (entry.rule !== undefined || decl.prop === 'color') continue;
-    (a.tokensOf.get(decl) ?? []).forEach(({ token }, index) => {
+    if (entry.rule !== undefined) continue;
+    const list = a.tokensOf.get(decl) ?? [];
+    const inText = decl.prop === 'color' ? textOccurrence(list) : undefined;
+    list.forEach((occurrence, index) => {
+      const { token } = occurrence;
+      if (occurrence === inText) return;
       const use = token.start >= decl.start && token.end <= decl.end ? usesOf.get(token)?.[0] : undefined;
       const planned = use !== undefined ? plannedColor(plan, use) : undefined;
       const name = planned !== undefined ? markName(after, use!.prop, planned) : undefined;
-      if (name !== undefined) marks.push(`${decl.prop}${index > 0 ? '.' + index : ''}:${name}`);
+      if (name !== undefined) marks.push(`${decl.prop}${index > 0 || decl.prop === 'color' ? '.' + index : ''}:${name}`);
     });
   }
   const colorStated = stated?.has('color') === true || (textColor?.pinned !== true && el.inline.some((decl) => decl.prop === 'color'));

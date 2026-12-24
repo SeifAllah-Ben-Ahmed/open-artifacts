@@ -147,7 +147,7 @@ async function readFontFile(file: File, known: readonly string[]): Promise<Added
 function report(families: readonly string[], refused: readonly FontRefusal[]): void {
   if (families.length > 1) toast.add({ title: fontsAddedMessage(families.length) });
   const reason = sharedRefusal(refused);
-  if (reason) toast.add({ title: refusalMessage(reason, refused.length) });
+  if (reason) toast.add({ title: refusalMessage(reason, refused.length), ...(reason === 'failed' ? { type: 'error' } : {}) });
 }
 
 /** Adds font files; returns the families they hold. */

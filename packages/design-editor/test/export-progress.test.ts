@@ -30,3 +30,10 @@ test('cancelling a slow read leaves no late file and does not end a retry', asyn
   assert.deepEqual(saves, [2]);
   assert.equal(exportBusy(), false);
 });
+
+test('a fixed title stays while the steps go on', () => {
+  const owner = beginExport('Preparing the PNG file', { fixedTitle: true })!;
+  progress('Drawing', 1, 2);
+  assert.deepEqual([useExportProgress.getState().job!.title, useExportProgress.getState().job!.completed], ['Preparing the PNG file', 1]);
+  finishExport(owner);
+});

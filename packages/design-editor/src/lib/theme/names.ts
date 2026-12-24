@@ -13,8 +13,12 @@ export function isMarkKey(key: string): boolean {
   return dot < 0 || /^\.\d$/.test(key.slice(dot));
 }
 
-/** A family name that can be written without quoting rules: letters first, then letters, digits, spaces, `_` and `-`. */
-export const isPlainFamily = (name: string): boolean => name.length <= 40 && /^[A-Za-z][-\w ]*$/.test(name);
+/** Latin letters, accented ones included (U+00C0 to U+024F, less the two signs among them). */
+const LETTER = 'A-Za-z\\u00c0-\\u00d6\\u00d8-\\u00f6\\u00f8-\\u024f';
+const PLAIN_FAMILY = new RegExp(`^[${LETTER}][${LETTER}0-9_ -]*$`);
+
+/** A family name that can be written without quoting rules: a letter first, then letters, digits, spaces, `_` and `-`. */
+export const isPlainFamily = (name: string): boolean => name.length <= 40 && PLAIN_FAMILY.test(name);
 
 const GENERIC_NAMES = new Set(['sans-serif', 'serif', 'monospace']);
 

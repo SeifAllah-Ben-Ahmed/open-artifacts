@@ -72,11 +72,20 @@ export interface GridSpan {
   span: number | null;
 }
 
+/** Whether a line number or a `span n` is zero. */
+function isZero(part: string): boolean {
+  const words = part.toLowerCase().split(' ').filter(Boolean);
+  const count = words[0] === 'span' ? words[1] : words[0];
+  return count !== undefined && Number(count) === 0;
+}
+
 /** Reads `grid-column` / `grid-row`: `auto`, `3`, `span 2`, `3 / span 2`. */
 export function readSpan(value: string | undefined): GridSpan {
   const text = (value ?? '').trim();
   if (!text || text === 'auto') return { start: null, span: null };
   const parts = text.split('/').map((part) => part.trim());
+  // There is no line 0 and no span of nothing: a value with either says nothing.
+  if (parts.some(isZero)) return { start: null, span: null };
   const head = parts[0];
   // A computed `span 2 / auto` is `span 2`.
   const tail = parts[1] === 'auto' ? undefined : parts[1];

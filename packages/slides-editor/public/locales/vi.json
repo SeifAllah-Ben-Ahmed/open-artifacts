@@ -1964,5 +1964,9 @@
   "Paused: this copy was changed here.": "Đã tạm dừng: bản sao này đã được sửa ở đây.",
   "Paused: the update needs files this copy does not have. Ask your agent to install the system again.": "Đã tạm dừng: bản cập nhật cần các tệp mà bản sao này không có. Hãy yêu cầu tác nhân của bạn cài lại hệ thống.",
   "Paused: {1} can no longer edit this or open the system. Turn it off and on to sync with your access.": "Đã tạm dừng: {1} không còn chỉnh sửa được nội dung này hoặc mở được hệ thống. Tắt rồi bật lại để đồng bộ bằng quyền truy cập của bạn.",
-  "Paused: this is published to a site. Turn on automatic sync there.": "Đã tạm dừng: nội dung này được xuất bản lên một trang web. Hãy bật tự động đồng bộ ở đó."
+  "Paused: this is published to a site. Turn on automatic sync there.": "Đã tạm dừng: nội dung này được xuất bản lên một trang web. Hãy bật tự động đồng bộ ở đó.",
+  "Link card actions": "Thao tác thẻ liên kết",
+  "Edits change the original": "Chỉnh sửa sẽ thay đổi bản gốc",
+  "Comment on this link card": "Bình luận về thẻ liên kết này",
+  "This part can’t be found.": "Không tìm thấy phần này."
 }

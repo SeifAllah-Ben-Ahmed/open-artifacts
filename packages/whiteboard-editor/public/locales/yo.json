@@ -1578,5 +1578,10 @@
   "Comment: {1} (#{2}, {3})": "Àsọyé: {1} (#{2}, {3})",
   "Comment: {1} (#{2}, {3}, resolved)": "Àsọyé: {1} (#{2}, {3}, a ti yanjú rẹ̀)",
   "Comment: {1} (#{2}, {3}, new activity)": "Àsọyé: {1} (#{2}, {3}, ìgbòkègbodò tuntun)",
-  "New comment": "Àsọyé tuntun"
+  "New comment": "Àsọyé tuntun",
+  "This part can’t be found.": "A kò lè rí apá yìí.",
+  "Open": "Ṣí",
+  "Link card actions": "Àwọn ìṣe káàdì ìjápọ̀",
+  "Edits change the original": "Àwọn àtúnṣe máa ń yí èyí àkọ́kọ́ padà",
+  "Comment on this link card": "Ṣe àsọyé lórí káàdì ìjápọ̀ yìí"
 }

@@ -207,13 +207,15 @@ export interface FrameEmbedOverlay {
  * `inert` while the page is in comment mode), and that it is gone (`__frame_embed_drop`).
  */
 export type FrameEmbedToShell =
+  /** The person asked, on the page, to open the artifact a key stands for. */
+  | { __frame_embed_open: true; key: string }
   | { __frame_embed_show: true; key: string; scheme: 'light' | 'dark'; input: unknown }
   | { __frame_embed_place: true; key: string; rect: FrameEmbedRect; clip: FrameEmbedRect | null; inert: boolean }
   | { __frame_embed_drop: true; key: string };
 
 /**
  * Inner shell → page: what the outer Shell said of an embed it draws over the page (the protocol's `EmbedEvent`, under
- * the page's key): its Shell said hello, the embedded page's height and message, a refusal to draw it, and a wheel or
+ * the page's key): its Shell said hello, the embedded page's height and message, whether the part it was opened at is there, a refusal to draw it, and a wheel or
  * touch scroll over it for the page to scroll by.
  */
 export type FrameEmbedEvent = { __frame_embed_event: true; key: string } & (
@@ -222,6 +224,7 @@ export type FrameEmbedEvent = { __frame_embed_event: true; key: string } & (
   | { event: 'emit'; data: unknown }
   | { event: 'refused'; reason: string }
   | { event: 'scroll'; dx: number; dy: number }
+  | { event: 'part'; found: boolean }
 );
 
 

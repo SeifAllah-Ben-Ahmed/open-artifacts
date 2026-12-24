@@ -34,17 +34,18 @@ import { Fragment, useEffect, useMemo, useRef, useState, type PointerEvent as Re
 import { MAX_PAGES, boardsOnPage } from '@openartifactsai/design-core';
 import { CommitInput, ConfirmDialog, cn, isComposingKey } from '@openartifactsai/ui';
 import { duplicatePage, TOO_MANY_PAGES } from '../services/arrange.ts';
-import { useDocument, type SaveState } from '../state/document.ts';
+import { canTakeStep, useDocument, type SaveState } from '../state/document.ts';
 import { PEN_WEIGHTS, toggleCanvasFps, toggleGuides, useView, type PenStyle, type Tool } from '../state/view.ts';
 import { useAgent } from '../services/agent.ts';
 import { session } from '../services/session.ts';
-import { addBoardFromKeyboard, addPage, deletePage, movePage, redo, renamePage, stepPage, undo } from '../services/commands.ts';
+import { addBoardFromKeyboard, addPage, deletePage, movePage, redo, pageContent, renamePage, stepPage, undo } from '../services/commands.ts';
 import { addFromKeyboard, placeWithEnter } from '../services/board-draw.ts';
 import { leaveCommentMode, toggleCommentMode } from '../services/collab.ts';
 import { canComment, useComments } from '../services/comments.ts';
 import { announce } from '../services/announce.ts';
 import { useCoarsePointer } from '../services/pointer.ts';
 import { dragScrollStep, dropLine, PAGE_DRAG_THRESHOLD, pageAfterDrop, pageDropIndex } from '../lib/page-order.ts';
+import { pageDeleteWarning } from '../lib/page-delete.ts';
 import { ZOOM_PRESETS, zoomStep, zoomTo, zoomToBoards, zoomToFit } from '../services/viewport.ts';
 import { stepArtboard } from '../services/artboard-steps.ts';
 import { steppableArtboards } from '../lib/artboard-steps.ts';
@@ -55,6 +56,7 @@ import { openFind } from '../services/find.ts';
 import { isApplePlatform } from '@openartifactsai/editor-kit';
 import { Card, ChromeButton, ChromeDivider, ChromeMenu, ChromeMenuItem, ChromeMenuLabel, ChromeMenuSeparator, MOD, Tip, useShellDraw, useWheelZooms, WheelZoomMenuItem } from '@openartifactsai/editor-kit/react';
 import { ErrorsList } from './BoardErrors.tsx';
+import { FullScreenButton } from './FullScreen.tsx';
 import { ArrowIcon, CursorIcon, FrameIcon, LineIcon, NoteIcon, OvalIcon, PencilIcon, RectIcon, TableIcon, TextIcon } from './tool-icons.tsx';
 import { boardsReached } from '../lib/selection.ts';
 import { boardTitle } from './BoardErrors.tsx';
@@ -133,6 +135,7 @@ function PagePill() {
   const [renaming, setRenaming] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [deleteName, setDeleteName] = useState('');
+  const [deleteWarning, setDeleteWarning] = useState('');
   const list = pages.length ? pages : [{ id: '', name: uiText('Page 1') }];
   const current = list.find((p) => p.id === page) ?? list[0]!;
   const canvas = useDocument((s) => s.canvas);
@@ -151,12 +154,11 @@ function PagePill() {
   }, [peers, pages]);
 
   const remove = (id: string): void => {
-    const first = canvas.pages[0]?.id;
-    const hasContent =
-      Object.values(canvas.boards).some((e) => (e.page ?? first) === id) || Object.values(canvas.notes).some((n) => (n.page ?? first) === id);
-    if (hasContent) {
-      // Kept apart from the id so the title holds while the dialog closes.
+    const held = pageContent(id);
+    if (held.boards.length || held.notes.length) {
+      // Kept apart from the id so the words hold while the dialog closes.
       setDeleteName(list.find((p) => p.id === id)?.name ?? '');
+      setDeleteWarning(pageDeleteWarning({ boards: held.boards.length, objects: held.notes.length }, `${MOD}Z`));
       setConfirmDelete(id);
     }
     else deletePage(id);
@@ -296,8 +298,8 @@ function PagePill() {
         open={confirmDelete !== null}
         onOpenChange={(next) => !next && setConfirmDelete(null)}
         title={uiFormat`Delete page \u201c${deleteName}\u201d?`}
-        description={uiText("Its artboards and notes are deleted too. You can undo this.")}
-        confirmLabel={uiText("Delete")}
+        description={deleteWarning}
+        confirmLabel={uiText("Delete page")}
         danger
         guardEarlyPress
         onConfirm={() => {
@@ -453,6 +455,7 @@ export function EndCard() {
       </Tip>
       {screenFit === null ? null : <FillFit fit={screenFit} onChange={setScreenFit} />}
       {screenFit === null && <ZoomMenu />}
+      <FullScreenButton />
       <SaveStatus />
     </Card>
   );
@@ -537,8 +540,6 @@ function ZoomMenu() {
   const zoom = useView((s) => s.camera.zoom);
   const selection = useView((s) => s.selection);
   const readOnly = useDocument((s) => s.readOnly);
-  const canUndo = useDocument((s) => s.undo.length > 0);
-  const canRedo = useDocument((s) => s.redo.length > 0);
   const toolbarTop = useView((s) => s.toolbarTop);
   const guidesVisible = useView(s => s.guidesVisible);
   const canvasFps = useView(s => s.canvasFps);
@@ -607,12 +608,7 @@ function ZoomMenu() {
       {readOnly ? null : (
         <>
           <ChromeMenuSeparator />
-          <ChromeMenuItem shortcut={`${MOD}Z`} disabled={!canUndo} onSelect={undo}>
-            {uiText("Undo")}
-          </ChromeMenuItem>
-          <ChromeMenuItem shortcut={`⇧${MOD}Z`} disabled={!canRedo} onSelect={redo}>
-            {uiText("Redo")}
-          </ChromeMenuItem>
+          <HistoryRows />
         </>
       )}
       <ChromeMenuSeparator />
@@ -889,11 +885,25 @@ function CommentButton() {
   );
 }
 
+/** Undo and Redo, rows of a menu; mounted only while it is open. */
+function HistoryRows() {
+  const canUndo = useDocument((s) => canTakeStep(s, 'undo'));
+  const canRedo = useDocument((s) => canTakeStep(s, 'redo'));
+  return (
+    <>
+      <ChromeMenuItem shortcut={`${MOD}Z`} disabled={!canUndo} reason={canUndo ? undefined : uiText('Nothing to undo yet')} onSelect={undo}>
+        {uiText("Undo")}
+      </ChromeMenuItem>
+      <ChromeMenuItem shortcut={`⇧${MOD}Z`} disabled={!canRedo} reason={canRedo ? undefined : uiText('Nothing to redo yet')} onSelect={redo}>
+        {uiText("Redo")}
+      </ChromeMenuItem>
+    </>
+  );
+}
+
 /** On touch screens, which have no ⌘Z: a button with Undo and Redo. */
 function UndoRedoButton() {
   const coarse = useCoarsePointer();
-  const canUndo = useDocument((s) => s.undo.length > 0);
-  const canRedo = useDocument((s) => s.redo.length > 0);
   const tipSide = useTipSide();
   if (!coarse) return null;
   return (
@@ -906,12 +916,7 @@ function UndoRedoButton() {
         </ChromeButton>
       }
     >
-      <ChromeMenuItem shortcut={`${MOD}Z`} disabled={!canUndo} onSelect={undo}>
-        {uiText("Undo")}
-      </ChromeMenuItem>
-      <ChromeMenuItem shortcut={`⇧${MOD}Z`} disabled={!canRedo} onSelect={redo}>
-        {uiText("Redo")}
-      </ChromeMenuItem>
+      <HistoryRows />
     </ChromeMenu>
   );
 }

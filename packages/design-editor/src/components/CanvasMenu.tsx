@@ -10,6 +10,7 @@ import { cn, toast } from '@openartifactsai/ui';
 import { commitTextEdit } from '../services/text-commit.ts';
 import { KEEP_TEXT_EDIT } from '../services/text-edit.ts';
 import { boardsOnPage, notesOnPage, unlockedObjects } from '@openartifactsai/design-core';
+import { hasDrawing } from '../lib/flip-annotation.ts';
 import { announce } from '../services/announce.ts';
 import { useDocument } from '../state/document.ts';
 import { useView, type Selection } from '../state/view.ts';
@@ -24,9 +25,11 @@ import {
   noteGroupMenu,
   renameBoardOnCanvas,
   selectAllSiblings,
-  selectionIsPositioned,
+  selectionIsStacked,
   wrapSelection,
 } from '../services/commands.ts';
+import { pasteToReplace, replaceMenuRow } from '../services/paste-replace.ts';
+import { VIEW_ONLY_REASON } from './PropertiesPanel.tsx';
 import { canPasteHere, copyToSystem, menuPasteRefusal, pasteFromSystem, pasteHere, pasteIntoLocked } from '../services/clipboard.ts';
 import { toggleSelectionLock, useDeleteLockedWhy, useSelectionLock } from '../services/locks.ts';
 import { LOCKED_REASON, UNLOCKABLE_REASON } from '../lib/locks.ts';
@@ -47,6 +50,9 @@ import { templateOf } from '../services/agent.ts';
 import { describeElement } from '../lib/outline.ts';
 import { ARTBOARD_LINK_ONE, copyArtboardLink, copyPageLink, currentArtboard, linkablePage } from '../services/page-link.ts';
 import { usePathEdit } from '../services/path-edit.ts';
+import { openBoardAlone } from '../services/full-screen.ts';
+import { stopPlaying } from '../services/prototype.ts';
+import { boardMenuPlay, playsInPrototype } from '../lib/board-actions.ts';
 import { CROP_MESSAGES } from '../lib/note-crop.ts';
 
 /** Said when Cut wrote an open text box's words instead of cutting. */
@@ -157,6 +163,7 @@ function MenuItems() {
   // A text box open as the menu opened: its words are written as an item is chosen, and Cut waits for the next try.
   const typing = useView((s) => s.textEdit !== null);
   const readOnly = useDocument((s) => s.readOnly);
+  const playing = useView((s) => s.playing);
   // Other viewers here (not the agent): their cursors can be hidden.
   const othersHere = usePresence((s) => s.peers.length > 0);
   const cursorsShown = useOthersCursors((s) => s.shown);
@@ -184,6 +191,8 @@ function MenuItems() {
     useView.getState().select({ kind: 'objects', boards: free.boards, notes: free.notes });
   };
 
+  const replace = useView.getState().noteCrop || usePathEdit.getState().edit !== null ? null : replaceMenuRow(VIEW_ONLY_REASON);
+
   const paste = (
     <>
       <ChromeMenuItem shortcut={`${MOD}V`} disabled={readOnly || Boolean(pasteOff)} title={pasteOff ?? undefined} onSelect={() => void pasteFromSystem(true)}>
@@ -192,6 +201,11 @@ function MenuItems() {
       {here ? (
         <ChromeMenuItem disabled={readOnly} onSelect={() => void pasteHere()}>
           {uiText("Paste here")}
+        </ChromeMenuItem>
+      ) : null}
+      {replace ? (
+        <ChromeMenuItem shortcut={replace.shortcut ? '\u21e7\u2318R' : undefined} disabled={Boolean(replace.reason)} title={replace.reason ?? undefined} onSelect={pasteToReplace}>
+          {uiText('Paste to replace')}
         </ChromeMenuItem>
       ) : null}
     </>
@@ -281,7 +295,7 @@ function MenuItems() {
     />
   ) : null;
 
-  const positioned = elements && selectionIsPositioned();
+  const stacked = elements && selectionIsStacked();
   const detachable = elements && detachSelectionRefusal() === null;
   // Canvas notes group among themselves; the menu offers only what applies.
   const noteGroup = objects ? noteGroupMenu() : { shown: false, why: null };
@@ -295,7 +309,9 @@ function MenuItems() {
   const loneBoard = selection.kind === 'objects' && selection.boards.length === 1 && selection.notes.length === 0 ? selection.boards[0]! : null;
   // Artboards a link can go to: the selected ones, or the one the selected elements are in.
   const linkBoards = selection.kind === 'elements' ? [selection.board] : selection.kind === 'objects' ? selection.boards : [];
-  const loosePiece = loneBoard !== null && Boolean(useDocument.getState().canvas.boards[loneBoard]?.frameless);
+  const loneEntry = loneBoard ? useDocument.getState().canvas.boards[loneBoard] : undefined;
+  const loosePiece = Boolean(loneEntry?.frameless);
+  const canvasPlay = loneBoard && loneEntry ? boardMenuPlay(loneBoard, loneEntry, playing) : null;
   const isCover = loneBoard === useDocument.getState().canvas.cover;
   // With an unlocked artboard selected, restacking and moving to another page share a Move submenu.
   const movable = objects && !readOnly && canMoveToPage();
@@ -350,6 +366,14 @@ function MenuItems() {
           >
             {uiText("Set as thumbnail")}
           </ChromeMenuItem>
+          {canvasPlay ? (
+            <ChromeMenuItem onSelect={() => (canvasPlay === 'stop' ? stopPlaying(loneBoard) : useView.getState().play(loneBoard))}>
+              {canvasPlay === 'stop' ? uiText('Stop') : uiText('Play on canvas')}
+            </ChromeMenuItem>
+          ) : null}
+          <ChromeMenuItem onSelect={() => openBoardAlone(loneBoard)}>
+            {loneEntry && playsInPrototype(loneEntry, playing === loneBoard) ? uiText('Play full screen') : uiText('Open full window')}
+          </ChromeMenuItem>
         </>
       ) : null}
       {copyAsItems || elements ? <ChromeMenuSeparator /> : null}
@@ -382,6 +406,9 @@ function MenuItems() {
           <ChromeMenuItem shortcut="⇧X" disabled={readOnly} onSelect={swapSelectionPaint}>
             {uiText("Swap fill and border")}
           </ChromeMenuItem>
+          {selection.kind === 'objects' && hasDrawing(useDocument.getState().canvas.notes, selection.notes) ? (
+            <FoldedRows label={uiText("Flip")} rows={flipRows(readOnly || objectsLocked, objectsLocked ? LOCKED_REASON : undefined)} />
+          ) : null}
         </>
       ) : null}
       {objects && (canGroupNotes || canUngroupNotes) ? (
@@ -413,7 +440,7 @@ function MenuItems() {
             {uiText("Swap fill and border")}
           </ChromeMenuItem>
           <ChromeMenuSeparator />
-          <StackingItems disabled={blocked} reason={lockedWhy} flow={!positioned} />
+          <StackingItems disabled={blocked} reason={lockedWhy} flow={!stacked} />
           <ChromeMenuSeparator />
           <ChromeMenuItem shortcut="⌘G" disabled={blocked} title={lockedWhy} onSelect={groupSelection}>
             {uiText("Group")}

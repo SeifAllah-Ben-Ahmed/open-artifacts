@@ -8,6 +8,7 @@
  * opened here, and the address then names what they opened.
  */
 
+import { markOtherCopy } from './own-copy.ts';
 import { uiText } from '../i18n/locale.ts';
 import { pageOf } from '@openartifactsai/design-core';
 import { useDocument } from '../state/document.ts';
@@ -20,6 +21,7 @@ import { exitPrototype, openScreen } from './prototype.ts';
 import { playsInPrototype } from '../lib/board-actions.ts';
 import { maybeSession } from './session.ts';
 import { elementGroupsOf, selectedBoardsOf, selectedNotesOf } from '../lib/selection.ts';
+import { typingOnCanvas } from '../lib/link-address.ts';
 
 const exists = (page: string): boolean => useDocument.getState().canvas.pages.some((p) => p.id === page);
 
@@ -55,7 +57,7 @@ export function openPlace(hash: string): boolean {
   const view = useView.getState();
   const page = place.kind === 'page' ? place.page : pageOf(canvas, canvas.boards[place.path]!);
   const plays = place.kind === 'play' || place.kind === 'preview';
-  if (plays && playsInPrototype(canvas.boards[place.path]!, !useDocument.getState().readOnly)) {
+  if (plays && playsInPrototype(canvas.boards[place.path]!)) {
     openScreen(place.path);
     return true;
   }
@@ -121,10 +123,15 @@ function followAddress(): void {
 
 /**
  * A host's `goto`: a page as `#page=<id>` (leaving Prototype view or the full window), or a readable place link, when
- * it is on the canvas; anything else leaves the view as it is. Either way the address is written again, so the Shell
- * and its host hear where the canvas is. Returns whether it moved.
+ * it is on the canvas; anything else leaves the view as it is, and so does one that arrives while words are being
+ * typed. Either way the address is written again, so the Shell and its host hear where the canvas is. Returns whether
+ * it moved.
  */
 export function gotoAddress(hash: string): boolean {
+  if (typingOnCanvas(useView.getState())) {
+    writeAddress(false);
+    return false;
+  }
   const place = placeFromHash(hash, useDocument.getState().canvas);
   const named = place ? (place.kind === 'page' ? place.page : null) : pageFromHash(hash);
   let went = false;
@@ -192,6 +199,7 @@ async function copyPlaceLink(hash: string): Promise<void> {
     return;
   }
   try {
+    markOtherCopy();
     await writeClipboardText(`${location.origin}${location.pathname}${location.search}${hash}`, shell);
     toast.add({ title: PAGE_LINK_COPIED });
   } catch {

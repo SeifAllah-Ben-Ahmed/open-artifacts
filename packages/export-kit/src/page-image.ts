@@ -18,7 +18,7 @@
 import { canvasArea, SAFE_CANVAS_AREA } from './canvas-area.ts';
 import { BLANK_GIF, elementSvg, foreignObjectSvg, loadSvgImage, maxCaptureScale, SVG_NS, type CaptureLimits } from './capture.ts';
 import { embeddedFontCss, type EmbeddedFonts } from './font-embed.ts';
-import { cssUrls } from './fonts.ts';
+import { cssUrls, type SilentAddresses } from './fonts.ts';
 import { INHERITED, makeTagRules, saysInherited, type ProbeResult } from './inherited-styles.ts';
 import { blobToDataUrl } from './pictures.ts';
 
@@ -38,7 +38,8 @@ export function captureLimits(): CaptureLimits {
 const FONT_BYTES = 64 * 1024 * 1024;
 
 /** The web fonts a document's pictures carry; none when they cannot be read (the picture is still drawn, in fallback fonts). */
-export const documentFonts = (doc: Document, maxBytes = FONT_BYTES): Promise<EmbeddedFonts> => embeddedFontCss(doc, { maxBytes }).catch(() => ({ css: '', skipped: [] }));
+export const documentFonts = (doc: Document, maxBytes = FONT_BYTES, silent?: SilentAddresses): Promise<EmbeddedFonts> =>
+  embeddedFontCss(doc, { maxBytes, ...(silent ? { silent } : {}) }).catch(() => ({ css: '', skipped: [] }));
 
 /* ----------------------------------- SVG ---------------------------------- */
 
@@ -237,8 +238,13 @@ export async function pageImage(
     yieldToInput?: () => Promise<void>;
     /** A preview can reference the same picture many times while embedding its bytes only once. */
     previewImages?: { image: (src: string) => string; css: () => Promise<string> };
-    /** Called with the font families left out: over `fontBytes`, or their files could not be read. */
+    /**
+     * Called with the font families left out: over `fontBytes`, or their files could not be read.
+     * The list is empty when a stylesheet that names no family could not be read.
+     */
     onSkippedFonts?: (families: string[]) => void;
+    /** Shared by the images of one export: font addresses that timed out are not asked again. */
+    silent?: SilentAddresses;
     /**
      * Shared by the images of one unchanging document (the pages of a PDF): the document's standalone HTML is made
      * for the first image and kept here for the next ones, instead of reading every computed style again.
@@ -249,9 +255,9 @@ export async function pageImage(
   },
 ): Promise<Blob> {
   const rasterOptions = { ...options, background: options.background ?? '#ffffff' };
-  const fonts = await documentFonts(doc, options.fontBytes);
+  const fonts = await documentFonts(doc, options.fontBytes, options.silent);
   if (options.yieldToInput) await options.yieldToInput();
-  if (fonts.skipped.length) options.onSkippedFonts?.(fonts.skipped);
+  if (fonts.skipped.length || fonts.unreadSheet) options.onSkippedFonts?.(fonts.skipped);
   if (needsBrowserPaint(doc.body) || (paintReadable && !options.slice)) {
     try {
       const html = options.reuse?.html ?? (await captureHtml(doc.body, 'raster', undefined, options.yieldToInput, options.previewImages?.image));

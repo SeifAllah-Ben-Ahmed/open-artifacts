@@ -250,7 +250,7 @@ export function nudge(color: string, ground: string, target: number, measure: (c
   return tone;
 }
 
-const RGB_LEAD = /^(rgba?\(\s*)(\d+)(\s*[, ]\s*)(\d+)(\s*[, ]\s*)(\d+)/i;
+const RGB_LEAD = /^(rgba?\(\s*)(\d+)(\s*[, ]\s*)(\d+)(\s*[, ]\s*)(\d+)(?![\w.%])/i;
 
 /**
  * `hex` written the way `old` was: an `rgb()` keeps its separators and whatever follows the blue channel when the

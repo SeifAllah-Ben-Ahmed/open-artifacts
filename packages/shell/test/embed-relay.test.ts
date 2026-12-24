@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { MAX_EMBED_EMIT_BYTES } from '@openartifactsai/protocol';
-import { MAX_HELD_EMITS, createEmbedRelay, embedChannelOpen, parentOnOwnOrigin } from '../src/shell/embed-relay.ts';
+import { MAX_HELD_EMITS, createEmbedRelay, embedChannelOpen, isBoardCard, parentOnOwnOrigin } from '../src/shell/embed-relay.ts';
 
 const EMBEDDER = 'http://art-a.frame.localhost:4801';
 
@@ -63,6 +63,28 @@ describe('the embed channel', () => {
     const top: { location: { origin: string }; parent: unknown } = { location: { origin: ORIGIN }, parent: null };
     top.parent = top;
     assert.equal(parentOnOwnOrigin(top), false, 'not framed');
+  });
+
+  it('tells the live card of a board, here and on a site, from a portal that frames the artifact', () => {
+    const at = (card?: string) => `https://app.example.test/a/art_b?toolbar=0${card ? `&open_artifacts_card=${card}` : ''}`;
+    const PORTAL = 'https://portal.example';
+    assert.deepEqual(['read', 'edit', 'view', undefined].map((card) => isBoardCard(at(card), undefined)), [true, true, false, false]);
+    assert.equal(isBoardCard(at('read'), 'https://app.example.test', []), true, 'a site without portals');
+    assert.equal(isBoardCard(at('read'), 'https://app.example.test', [PORTAL]), true);
+    assert.equal(isBoardCard(at('read'), PORTAL, [PORTAL]), false);
+    assert.equal(isBoardCard(at('read'), undefined, [PORTAL]), false, 'the browser does not name the parent');
+  });
+
+  it('holds the word on a missing part until the embedding page is known', () => {
+    const { embed, parent } = relay();
+    embed.fromPage({ openArtifacts: 'embed_part', found: false });
+    assert.equal(parent.length, 0);
+    embed.input({ openArtifacts: 'embed_input', input: null }, EMBEDDER);
+    embed.fromPage({ openArtifacts: 'embed_part', found: true });
+    assert.deepEqual(parent, [
+      { message: { openArtifacts: 'embed_part', found: false }, origin: EMBEDDER },
+      { message: { openArtifacts: 'embed_part', found: true }, origin: EMBEDDER },
+    ]);
   });
 
   it('passes the input to the page frame now and after each load, and only an embed_input', () => {

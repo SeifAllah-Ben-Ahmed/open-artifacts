@@ -13,7 +13,7 @@
 import { uiFormat, uiText } from '../i18n/locale.ts';
 import { ChevronDown, ChevronLeft, Download } from 'lucide-react';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { boardsOnPage, pageOf } from '@openartifactsai/design-core';
+import { boardsOnPage, pageOf, boardRadiusCss } from '@openartifactsai/design-core';
 import { cn, toast } from '@openartifactsai/ui';
 import { useDocument } from '../state/document.ts';
 import { MAX_ZOOM, MIN_ZOOM, useView, type Camera } from '../state/view.ts';
@@ -91,7 +91,7 @@ export function FocusedView({ path }: { path: string }) {
     };
     const zoom = (value: number) => write(zoomAt(camera, value, size.width / 2, size.height / 2));
     const step = (direction: -1 | 0 | 1) => zoom(direction === 0 ? 1 : stepZoom(camera.zoom, direction));
-    const input = viewportInput(box, { read: () => camera, write });
+    const input = viewportInput(box, { read: () => camera, write, zoomed: () => camera.zoom > home.zoom });
     return { home, input, step, zoom };
   }, [fit, path, width, height, size]);
 
@@ -199,7 +199,7 @@ export function FocusedView({ path }: { path: string }) {
           ) : null}
         </header>
       </TipGroup>
-      <div ref={box} className="relative min-h-0 flex-1 overflow-hidden">
+      <div ref={box} className={cn('relative min-h-0 flex-1 overflow-hidden', preview && 'touch-none')}>
         {!entry ? (
           <div className="flex size-full items-center justify-center text-fg-muted">{uiText("This artboard is no longer on the canvas.")}</div>
         ) : size.width > 0 ? (
@@ -212,7 +212,7 @@ export function FocusedView({ path }: { path: string }) {
               top: frame.top,
               transform: frame.scale === 1 ? undefined : `scale(${frame.scale})`,
               transformOrigin: '0 0',
-              borderRadius: fit ? entry.radius : 0,
+              borderRadius: fit ? boardRadiusCss(entry.radius) : 0,
             }}
           >
             <BoardViewport.Provider value={preview?.input ?? null}>

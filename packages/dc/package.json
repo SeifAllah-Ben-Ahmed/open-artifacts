@@ -11,5 +11,8 @@
     "./protocol": "./src/protocol.ts",
     "./runtime": "./src/runtime/index.ts"
   },
+  "dependencies": {
+    "@openartifactsai/ui": "0.35.0"
+  },
   "license": "Apache-2.0"
 }

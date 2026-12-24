@@ -1964,5 +1964,9 @@
   "Paused: this copy was changed here.": "หยุดชั่วคราว: สำเนานี้ถูกแก้ไขที่นี่",
   "Paused: the update needs files this copy does not have. Ask your agent to install the system again.": "หยุดชั่วคราว: การอัปเดตต้องใช้ไฟล์ที่ไม่มีในสำเนานี้ ขอให้เอเจนต์ของคุณติดตั้งระบบอีกครั้ง",
   "Paused: {1} can no longer edit this or open the system. Turn it off and on to sync with your access.": "หยุดชั่วคราว: {1} แก้ไขสิ่งนี้หรือเปิดระบบไม่ได้แล้ว ปิดแล้วเปิดใหม่เพื่อซิงค์ด้วยสิทธิ์ของคุณ",
-  "Paused: this is published to a site. Turn on automatic sync there.": "หยุดชั่วคราว: สิ่งนี้เผยแพร่บนไซต์แล้ว เปิดการซิงค์อัตโนมัติที่นั่น"
+  "Paused: this is published to a site. Turn on automatic sync there.": "หยุดชั่วคราว: สิ่งนี้เผยแพร่บนไซต์แล้ว เปิดการซิงค์อัตโนมัติที่นั่น",
+  "Link card actions": "การทำงานกับการ์ดลิงก์",
+  "Edits change the original": "การแก้ไขจะเปลี่ยนต้นฉบับ",
+  "Comment on this link card": "แสดงความคิดเห็นในการ์ดลิงก์นี้",
+  "This part can’t be found.": "ไม่พบส่วนนี้"
 }

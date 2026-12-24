@@ -1578,5 +1578,10 @@
   "Comment: {1} (#{2}, {3})": "ટિપ્પણી — {1} (#{2}, {3})",
   "Comment: {1} (#{2}, {3}, resolved)": "ટિપ્પણી — {1} (#{2}, {3}, ઉકેલાયેલી)",
   "Comment: {1} (#{2}, {3}, new activity)": "ટિપ્પણી — {1} (#{2}, {3}, નવી પ્રવૃત્તિ)",
-  "New comment": "નવી ટિપ્પણી"
+  "New comment": "નવી ટિપ્પણી",
+  "This part can’t be found.": "આ ભાગ મળતો નથી.",
+  "Open": "ખોલો",
+  "Link card actions": "લિંક કાર્ડના કાર્યો",
+  "Edits change the original": "ફેરફારો મૂળ કૃતિમાં થાય છે",
+  "Comment on this link card": "આ લિંક કાર્ડ પર ટિપ્પણી કરો"
 }

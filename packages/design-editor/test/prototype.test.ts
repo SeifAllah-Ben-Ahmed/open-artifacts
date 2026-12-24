@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import type { BoardEntry, Canvas } from '@openartifactsai/design-core';
 import {
   anchorOnScreen,
+  playedAway,
   prototypeScreens,
   readingOrder,
   screenCamera,
@@ -107,6 +108,18 @@ describe('Prototype view screens', () => {
   });
 });
 
+describe('an artboard played on the canvas', () => {
+  it('stops once it is deleted, moved to another page or its page is left', () => {
+    const pages = [{ id: 'p1', name: 'One' }, { id: 'p2', name: 'Two' }];
+    const canvas = canvasOf({ a: board(0, 0, { page: 'p1' }), b: board(0, 0, { page: 'p2' }) }, pages);
+    assert.equal(playedAway(canvas, 'a', 'p1'), false);
+    assert.equal(playedAway(canvas, 'a', 'p2'), true);
+    assert.equal(playedAway(canvas, 'b', 'p1'), true);
+    assert.equal(playedAway(canvas, 'gone', 'p1'), true);
+    assert.equal(playedAway(canvasOf({ a: board(0, 0) }), 'a', null), false);
+  });
+});
+
 describe('Prototype view state', async () => {
   const { useView, NO_SELECTION } = await import('../src/state/view.ts');
   const reset = (): void => {
@@ -141,6 +154,17 @@ describe('Prototype view state', async () => {
     useView.getState().setScreen({ file: 'a', fit: true });
     useView.getState().select({ kind: 'objects', boards: ['a'], notes: [] });
     assert.equal(useView.getState().panelOpen, true);
+    assert.equal(useView.getState().playing, null);
+  });
+
+  it('stops an artboard playing on the canvas when something is picked, unless its own menu picks it', () => {
+    reset();
+    const playing = { kind: 'objects' as const, boards: ['a'], notes: [] };
+    useView.getState().play('a');
+    useView.getState().select(playing, true);
+    assert.equal(useView.getState().playing, 'a');
+    assert.deepEqual(useView.getState().selection, playing);
+    useView.getState().select({ kind: 'objects', boards: ['b'], notes: [] });
     assert.equal(useView.getState().playing, null);
   });
 

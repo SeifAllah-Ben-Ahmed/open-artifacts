@@ -12,6 +12,7 @@ import { SliderInput, cn, type SliderLook } from '@openartifactsai/ui';
 import { ADJUSTMENTS, ADJUST_UNREADABLE, RESET_ADJUSTMENTS, isAdjusted, readAdjustments, writeAdjustments, type Adjustment } from '../lib/photo-adjust.ts';
 import { attributeValue, resolveElement } from '@openartifactsai/dc';
 import { useDocument } from '../state/document.ts';
+import { showsItsSrc } from '../lib/picture-slot.ts';
 import { templateOf, useAgent } from '../services/agent.ts';
 import { session } from '../services/session.ts';
 import { PICTURE_WORDS, originalOf, type BrushMode } from '../lib/picture-cut.ts';
@@ -92,7 +93,7 @@ export function usePictureTools(target: { board: string; tid: number; path: numb
   const brush = usePictureEdit((s) => s.brush);
   const element = source ? resolveElement(templateOf(source), target.tid, target.path) : null;
   const src = element ? attributeValue(element, 'src') : undefined;
-  const editable = !blocked && element?.tag === 'img' && isEditablePicture(src);
+  const editable = !blocked && !!element && showsItsSrc(element) && isEditablePicture(src);
   const waiting = src !== undefined && src in asked;
   const hasAgent = session().agent !== null && session().agent !== undefined;
   return {

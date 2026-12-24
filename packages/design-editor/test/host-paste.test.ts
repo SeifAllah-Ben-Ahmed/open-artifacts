@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { htmlPictures, MAX_PLACED_IMAGES, pasteVerdict, placedFirstNotice, unopenableFormat, unopenableNotice } from '../src/lib/host-paste.ts';
+import { htmlPictures, pasteVerdict, unopenableFormat, unopenableNotice } from '../src/lib/host-paste.ts';
 
 const png = (bytes: number) => `data:image/png;base64,${Buffer.alloc(bytes, 7).toString('base64')}`;
 
@@ -22,12 +22,6 @@ describe('pastes from other apps', () => {
     // Beside words, icons and emoji are not pictures.
     assert.equal(pasteVerdict({ html: `<p>Hi</p><img width="20" src="${png(4000)}"><img src="${png(1000)}">`, text: 'Hi' }), null);
     assert.equal(htmlPictures(`<img srcset="a 1x" src="${png(400)}"><img data-src="x" src="${png(400)}">`, false).length, 0);
-  });
-
-  it('names how many images it places', () => {
-    assert.equal(MAX_PLACED_IMAGES, 6);
-    assert.equal(placedFirstNotice(6), 'Placing the first 6 images. Add the rest separately.');
-    assert.equal(placedFirstNotice(1), 'Placing only the first image. Add the rest separately.');
   });
 });
 

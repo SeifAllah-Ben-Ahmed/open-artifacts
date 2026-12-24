@@ -899,6 +899,11 @@ type Any = any;
     if (m.__frame_embed_show === true) return showOverlay(m);
     if (m.__frame_embed_place === true) return placeOverlay(m);
     if (m.__frame_embed_drop === true) return dropOverlay(m.key);
+    if (m.__frame_embed_open === true) {
+      const held = overlays.get(m.key);
+      if (held) openFromPage({ url: new URL(`/a/${encodeURIComponent(held.id)}${held.part}`, outerOrigin!).href, newTab: true });
+      return;
+    }
     // Others (__frame_size, __frame_layout, __frame_idle, analytics) need nothing here.
   }
 
@@ -1172,6 +1177,9 @@ type Any = any;
     } else if (m.event === 'scroll') {
       if (!coordinate(m.dx, -MAX_EMBED_RECT) || !coordinate(m.dy, -MAX_EMBED_RECT)) return;
       out = { ...base, event: 'scroll', dx: m.dx, dy: m.dy };
+    } else if (m.event === 'part') {
+      if (typeof m.found !== 'boolean') return;
+      out = { ...base, event: 'part', found: m.found };
     } else return;
     toPage(out);
   }

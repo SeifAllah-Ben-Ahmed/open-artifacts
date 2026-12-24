@@ -116,3 +116,31 @@
 [data-toast-viewport][style*="--toast-top"] > [data-toast][data-starting-style] {
   translate: 0 -100%;
 }
+
+/* Larger system text (iOS): popups always take it; the rest of the editor when only text grows, or when phone-wide. */
+html[data-larger-text] body > :not(#root),
+html[data-larger-text='all'] #root {
+  -webkit-text-size-adjust: var(--ui-text-size);
+  --ui-icon-zoom: var(--ui-icon-scale);
+}
+@media (max-width: 500px) {
+  html[data-larger-text='popups'] #root {
+    -webkit-text-size-adjust: var(--ui-text-size);
+    --ui-icon-zoom: var(--ui-icon-scale);
+  }
+}
+@layer components {
+  /* Strokes grow with the drawing. */
+  html[data-larger-text] svg.lucide {
+    scale: var(--ui-icon-zoom, 1);
+  }
+  html[data-larger-text] body > :not(#root) textarea,
+  html[data-larger-text='all'] #root textarea {
+    line-height: 1.375;
+  }
+  @media (max-width: 500px) {
+    html[data-larger-text='popups'] #root textarea {
+      line-height: 1.375;
+    }
+  }
+}

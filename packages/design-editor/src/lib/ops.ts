@@ -25,7 +25,10 @@ import {
   elementPath,
   formatAttribute,
   hasBlockContent,
+  highlightFor,
+  highlightInk,
   insertHtml,
+  isHighlightSource,
   isTextEditable,
   quoteScriptString,
   replaceScriptBody,
@@ -58,6 +61,23 @@ import { pageFillSplices, type PageFillEdit } from './page-fill.ts';
 import { PICTURE_SLOT_ATTRIBUTE, slotTakenBy } from './picture-slot.ts';
 import { toolSplices, type ToolsPlan } from './tweaks/apply.ts';
 
+/** {@link setStyle}, where a new text color also repaints the highlights in the element to stay readable. */
+function restyle(model: TemplateModel, element: HtmlElement, patch: StylePatch, targets: readonly HtmlElement[]): ReturnType<typeof setStyle> {
+  const { color } = patch;
+  if (typeof color !== 'string') return setStyle(model, element, patch);
+  const paint = highlightFor(highlightInk(color));
+  const splices = setStyle(model, element, isHighlightSource(element) ? { ...patch, 'background-color': paint } : patch);
+  const walk = (parent: HtmlElement): void => {
+    for (const child of elementChildren(parent.children)) {
+      if (targets.includes(child)) continue;
+      if (isHighlightSource(child)) splices.push(...setStyle(model, child, { color: highlightInk(color), 'background-color': paint }));
+      walk(child);
+    }
+  };
+  walk(element);
+  return splices;
+}
+
 /** Where an element sits in a template: both must agree for it to resolve. */
 export interface Address {
   tid: number;
@@ -79,7 +99,7 @@ export interface TextChange {
 
 /** One recorded edit. */
 export type BoardOp =
-  | { kind: 'style'; targets: Address[]; patch: StylePatch; /** `@font-face` rules the new font needs in the artboard. */ fontFaces?: string[] }
+  | { kind: 'style'; targets: Address[]; patch: StylePatch; attrs?: Record<string, string | null>; /** `@font-face` rules the new font needs in the artboard. */ fontFaces?: string[] }
   /** A different style patch per element, as one edit (nudging, pasting properties). */
   | { kind: 'styles'; edits: { target: Address; patch: StylePatch }[] }
   /**
@@ -278,13 +298,14 @@ export function applyOp(source: string, op: BoardOp): OpResult | null {
       case 'style': {
         const elements = resolveAll(model, op.targets);
         if (!elements) return null;
-        splices = elements.flatMap((element) => setStyle(model, element, op.patch));
+        const attrs = Object.entries(op.attrs ?? {});
+        splices = elements.flatMap((element) => [...restyle(model, element, op.patch, elements), ...attrs.flatMap(([name, value]) => setAttribute(model, element, name, value))]);
         break;
       }
       case 'styles': {
         const elements = resolveAll(model, op.edits.map((entry) => entry.target));
         if (!elements) return null;
-        splices = elements.flatMap((element, index) => setStyle(model, element, op.edits[index]!.patch));
+        splices = elements.flatMap((element, index) => restyle(model, element, op.edits[index]!.patch, elements));
         break;
       }
       case 'attr': {

@@ -104,3 +104,11 @@ describe('several elements of one artboard', () => {
     assert.equal(readingsDiffer([], ['width']), false);
   });
 });
+
+describe('artboards with four corner radii', () => {
+  it('change corner by corner and are not read as one value', () => {
+    assert.deepEqual(radiiAfter([[12, 0, 12, 0], 4], { by: 4 }), [[16, 4, 16, 4], 8]);
+    assert.deepEqual(radiiAfter([[12, 0, 12, 0]], { set: 6 }), [6]);
+    assert.equal(radiusSaid([[1, 0, 0, 0], [1, 0, 0, 0]]), 'Corner radius changed on 2 artboards');
+  });
+});

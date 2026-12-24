@@ -1,5 +1,8 @@
 import { uiText } from '../i18n/locale.ts';
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { watchCardInUse } from '@openartifactsai/editor-kit/card-in-use';
+import { useCardPart } from '@openartifactsai/editor-kit/react';
+import { useCardInUse } from '../state/card-in-use.ts';
 import { Cable, Maximize2, X } from 'lucide-react';
 import { isElementLocked, type LinkElement } from '@openartifactsai/whiteboard-core';
 import { connectAskScale, connectionOverlay, CONNECTED_WORDS_MIN_WIDTH } from '../lib/link-connection.ts';
@@ -33,6 +36,8 @@ export function ArtifactFrame({ item }: { item: LinkElement }) {
   const [entered, enter] = useState<string>();
   const frame = useRef<HTMLIFrameElement>(null);
   const source = cardSource(item, info, maybeSession()?.shell, canEditBoard() && !isElementLocked(item));
+  const part = useCardPart(source?.url ?? null);
+  const partRef = part.ref;
   const current = !paused && !comments && !!source && source.url === entered && selected;
   const connected = item.preview?.page === true;
   const live = useRef({ connected, current });
@@ -43,6 +48,10 @@ export function ArtifactFrame({ item }: { item: LinkElement }) {
     else frame.current?.focus({ preventScroll: true });
   }, [current]);
   const url = source?.url;
+  const shown = useCallback((node: HTMLIFrameElement | null) => {
+    frame.current = node;
+    partRef(node);
+  }, [partRef]);
   useEffect(() => {
     if (url === undefined) return;
     const listening = listenForPagePort(item.id, () => live.current.connected, {
@@ -60,6 +69,21 @@ export function ArtifactFrame({ item }: { item: LinkElement }) {
     };
   }, [item.id, url]);
   useEffect(() => port.current?.refresh(), [connected]);
+  const editing = source?.editing === true;
+  useEffect(() => {
+    if (!current || !editing) return;
+    const watch = watchCardInUse({
+      card: (node) => (node === frame.current ? frame.current : null),
+      bar: '[data-card-bar], [data-wb-enter-page]',
+      paused: () => false,
+      changed: (used) => useCardInUse.setState({ card: used ? { id: item.id, done: () => watch.done() } : null }),
+      leave: () => {
+        enter(undefined);
+        focusBoardHome();
+      },
+    });
+    return watch.stop;
+  }, [current, editing, item.id]);
   if (paused || !source || !info) return <div className="wb-linked-fallback">{paused ? uiText('Preview paused') : uiText('Open link to view this artifact')}</div>;
   const label = current ? uiText('Return to board') : source.editing ? uiText('Edit in page') : uiText('View in page');
   const overlay = connectionOverlay({ connected, asked, canEdit: canEditBoard(), locked: isElementLocked(item), declined });
@@ -68,9 +92,16 @@ export function ArtifactFrame({ item }: { item: LinkElement }) {
   return (
     <div className="wb-linked-preview" data-entered={current || undefined}>
       <iframe
-        ref={frame} key={source.url} title={info.title} src={source.url} loading="lazy" referrerPolicy="no-referrer"
-        tabIndex={current ? 0 : -1} inert={!current} aria-hidden={!current}
+        ref={shown} key={source.url} title={info.title} src={source.url} loading="lazy" referrerPolicy="no-referrer"
+        tabIndex={current ? 0 : -1} inert={!current || part.missing} aria-hidden={!current || part.missing}
+        style={part.missing ? { visibility: 'hidden' } : undefined}
       />
+      {part.missing && (
+        <div className="wb-part-missing" data-part-missing="" data-no-pan="" data-wb-chrome="" onPointerDown={event => event.stopPropagation()}>
+          <span role="status">{uiText('This part can\u2019t be found.')}</span>
+          <a href={source.page} target="_blank" rel="noopener noreferrer">{uiText('Open')}</a>
+        </div>
+      )}
       {overlay === 'ask' && (
         <div className="wb-connect-ask" data-no-pan="" data-wb-chrome="" onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>
           <div style={{ zoom: connectAskScale(item.preview?.w ?? 0, item.preview?.h ?? 0) } as CSSProperties}>

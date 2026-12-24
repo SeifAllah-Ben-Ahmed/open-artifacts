@@ -6,13 +6,14 @@
 import { uiText } from './i18n/locale.ts';
 import { isComposingKey } from '@openartifactsai/ui/keys';
 import { useDocument } from './state/document.ts';
+import { editorIsHidden } from './state/full-screen.ts';
 import { NO_SELECTION, toggleGuides, useView, type Tool } from './state/view.ts';
 import {
   deleteSelection,
   duplicateSelection,
   flipSelection,
   groupSelectedNotes,
-  moveSelectedElements,
+  arrowSelectedElements,
   nudgeSelection,
   redo,
   runAlign,
@@ -24,8 +25,10 @@ import {
   undo,
   wrapSelection,
 } from './services/commands.ts';
+import { alignSelection } from './services/card-text.ts';
 import { boardsOnPage, notesOnPage } from '@openartifactsai/design-core';
 import { copyToSystem, pasteFromSystem } from './services/clipboard.ts';
+import { touchClipboardCommand } from './lib/touch-clipboard.ts';
 import { copyProperties, pasteProperties } from './services/properties.ts';
 import { armScale, cancelScale, commitScale, useScale } from './services/scale.ts';
 import { zoomStep, zoomTo, zoomToBoards, zoomToFit } from './services/viewport.ts';
@@ -44,6 +47,8 @@ import { alignActionOfKey } from './lib/align.ts';
 import { swapSelectionPaint, unfillSelection } from './services/paint.ts';
 import { isLockKey } from './lib/locks.ts';
 import { toggleSelectionLock } from './services/locks.ts';
+import { alignKeyAction, textAlignOfKey } from './lib/text-align-keys.ts';
+import { pasteToReplace, selectionHoldsWords } from './services/paste-replace.ts';
 import { unlockedObjects } from '@openartifactsai/design-core';
 import { altHeldAfter, spacePanAfter, type HeldKeyEvent } from './lib/held-keys.ts';
 import { DIALOG_SELECTOR, controlTakesKey, dialogKeepsKey } from './lib/dialog-keys.ts';
@@ -58,10 +63,12 @@ import { tabFromText } from './services/table.ts';
 import { outlineKeepsKey } from './lib/outline-keys.ts';
 import { escapeGoesHome, regionStepOf } from './lib/focus-regions.ts';
 import { focusHome, regionAt, rememberRegionFocus, stepRegion } from './services/focus-regions.ts';
-import { boardsReached, elementGroupsOf } from './lib/selection.ts';
+import { boardsReached, selectionCounts } from './lib/selection.ts';
 import { groupSelection, ungroupSelection } from './services/structure.ts';
 import { noteCropKey } from './services/note-crop.ts';
 import { stepArtboard } from './services/artboard-steps.ts';
+import { fullScreenFrameKey, fullScreenKey, turnByKey } from './services/full-screen.ts';
+import { boldSelection } from './services/selection-bold.ts';
 import { isCharacterPress, isCommentChord, isHelpPress } from './lib/shortcut-sheet.ts';
 import { toggleShortcutSheet, useSingleKeys } from './services/single-keys.ts';
 import { copyCurrentPlaceLink, currentArtboard, linkablePage } from './services/page-link.ts';
@@ -125,7 +132,6 @@ export function runShortcut({ key, code, meta, shift, alt, repeat, ctrl }: KeyPr
   if (runCollabShortcut({ key, code, meta, shift, alt })) return true;
   const letter = code?.startsWith('Key') ? code.slice(3).toLowerCase() : lower;
   const elements = view.selection.kind === 'elements';
-  const anyElements = elementGroupsOf(view.selection).length > 0;
 
   if (key === 'Escape') {
     if (view.composer) view.setComposer(false);
@@ -192,6 +198,26 @@ export function runShortcut({ key, code, meta, shift, alt, repeat, ctrl }: KeyPr
     return true;
   }
 
+  // ⇧⌘L / E / R / J align selected words; without words ⇧⌘L locks and ⇧⌘R pastes to replace.
+  const picked = selectionCounts(view.selection);
+  const aligning = alignKeyAction({
+    align: textAlignOfKey({ key, code, meta, shift, alt }),
+    elements,
+    typing: view.textEdit !== null,
+    holdsWords: () => selectionHoldsWords(view.selection),
+    selected: picked.elements + picked.objects > 0,
+    busy: doc.gesture !== null,
+    elsewhere: () => Boolean(document.querySelector(BLOCKING_POPUP) || document.activeElement?.closest('[role="treeitem"]')),
+  });
+  if (aligning === 'replace') {
+    if (!repeat) pasteToReplace();
+    return true;
+  }
+  if (aligning) {
+    if (!repeat && !doc.readOnly) alignSelection(aligning.align);
+    return true;
+  }
+
   // ⌘L / ⇧⌘L: lock or unlock the selection. Claimed even when held down,
   // so the browser never takes it.
   if (isLockKey({ key, code, meta, alt })) {
@@ -206,16 +232,20 @@ export function runShortcut({ key, code, meta, shift, alt, repeat, ctrl }: KeyPr
     switch (lower) {
       case 'c':
       case 'x':
-        if (!fromFrame || shift || alt) return false;
+        if (shift || alt) return false;
+        if (!fromFrame) return askForClipboard(lower, ctrl, repeat);
         copyToSystem(lower === 'x');
         return true;
       case 'v':
-        if (!fromFrame || shift || alt) return false;
+        if (shift || alt) return false;
+        if (!fromFrame) return askForClipboard(lower, ctrl, repeat);
         void pasteFromSystem();
         return true;
       case 'd':
         duplicateSelection();
         return true;
+      case 'b':
+        return !shift && !alt && boldSelection(Boolean(repeat));
       case 'a': {
         if (view.selection.kind === 'elements') {
           selectAllSiblings();
@@ -257,6 +287,9 @@ export function runShortcut({ key, code, meta, shift, alt, repeat, ctrl }: KeyPr
     return true;
   }
 
+  // In Prototype view, ← → and Page Up / Page Down turn to another artboard.
+  if (!shift && !alt && !ctrl && turnByKey(key, repeat)) return true;
+
   switch (key) {
     case 'Delete':
     case 'Backspace':
@@ -279,10 +312,7 @@ export function runShortcut({ key, code, meta, shift, alt, repeat, ctrl }: KeyPr
       const dx = key === 'ArrowLeft' ? -step : key === 'ArrowRight' ? step : 0;
       const dy = key === 'ArrowUp' ? -step : key === 'ArrowDown' ? step : 0;
       if (view.selection.kind === 'elements') {
-        // Positioned elements move; elements in the flow stay put.
-        if (!doc.readOnly && moveSelectedElements(dx, dy, { coalesce: 'nudge' }) && !repeat) {
-          announce(dx < 0 ? uiText('Moved left') : dx > 0 ? uiText('Moved right') : dy < 0 ? uiText('Moved up') : uiText('Moved down'));
-        }
+        if (!doc.readOnly) arrowSelectedElements(dx, dy, Boolean(repeat));
         return true;
       }
       if (view.selection.kind === 'mixed') {
@@ -306,7 +336,7 @@ export function runShortcut({ key, code, meta, shift, alt, repeat, ctrl }: KeyPr
     return true;
   }
   if (runPaintKey({ key, code, meta, shift, alt })) return true;
-  if (view.selection.kind === 'mixed' && anyElements && !alt && shift && !doc.readOnly && (letter === 'h' || letter === 'v')) {
+  if ((view.selection.kind === 'mixed' || view.selection.kind === 'objects') && !alt && shift && !doc.readOnly && (letter === 'h' || letter === 'v')) {
     flipSelection(letter === 'h' ? 'x' : 'y');
     return true;
   }
@@ -555,6 +585,8 @@ export function installKeyboard(): () => void {
     event.preventDefault();
     event.stopPropagation();
   };
+  // Full screen comes before every other listener: the editor under it hears no key.
+  window.addEventListener('keydown', fullScreenKey, true);
   window.addEventListener('keydown', annotateKeys, true);
   // First of the canvas's capture listeners, so cropping sees its keys before Escape goes home.
   const offCrop = (() => {
@@ -568,6 +600,7 @@ export function installKeyboard(): () => void {
   window.addEventListener('blur', blur);
   window.addEventListener('pointerdown', cancelCard, true);
   return () => {
+    window.removeEventListener('keydown', fullScreenKey, true);
     window.removeEventListener('keydown', annotateKeys, true);
     offCrop();
     window.removeEventListener('pointerdown', cancelCard, true);
@@ -577,6 +610,12 @@ export function installKeyboard(): () => void {
     document.removeEventListener('focusin', rememberRegionFocus);
     window.removeEventListener('blur', blur);
   };
+}
+
+/** Where the browser raises no clipboard event of its own; a held key asks once. */
+function askForClipboard(letter: string, ctrl: boolean | undefined, repeat: boolean | undefined): boolean {
+  const command = touchClipboardCommand(letter, ctrl === true, { apple: isApplePlatform(), touchPoints: navigator.maxTouchPoints });
+  return command !== null && (repeat === true || document.execCommand(command));
 }
 
 /** ⌘S: writes an open text box and saves at once (nothing to save when read-only). */
@@ -593,6 +632,7 @@ let lastFrameRegionStep = 0;
 export function handleZoomKey(key: string, fromFrame = false): boolean {
   const step = key === '=' || key === '+' ? 1 : key === '-' ? -1 : key === '0' ? 0 : null;
   if (step === null) return false;
+  if (editorIsHidden()) return true;
   const view = useView.getState();
   if (view.mode === 'focused') view.focusedZoom?.(step);
   else if (!screenFills(view)) {
@@ -605,6 +645,7 @@ export function handleZoomKey(key: string, fromFrame = false): boolean {
 
 /** Keys forwarded by an artboard frame. */
 export function handleFrameKey(press: KeyPress): void {
+  if (fullScreenFrameKey(press)) return;
   if (press.key === 'Tab' && !press.meta && !press.alt && useView.getState().textEdit) {
     tabFromText(press.shift);
     return;

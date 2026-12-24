@@ -49,3 +49,10 @@ export function inspectBoard(board: Size, viewport: Size, fit: Placement, camera
   };
   return { zoom: camera.zoom, x: keep(camera.x, board.width * camera.zoom, viewport.width), y: keep(camera.y, board.height * camera.zoom, viewport.height) };
 }
+
+/** The camera after fingers around `from` moved to `to` and spread by `factor`: what was under them stays there. */
+export function pinchedCamera(camera: Placement, from: { x: number; y: number }, to: { x: number; y: number }, factor: number, maxZoom: number): Placement {
+  const zoom = Math.min(maxZoom, camera.zoom * factor);
+  const scale = zoom / camera.zoom;
+  return { zoom, x: to.x - (from.x - camera.x) * scale, y: to.y - (from.y - camera.y) * scale };
+}

@@ -1860,7 +1860,9 @@ when its controller is released, another replaces it or the page reloads.
   Shell's `/a/<id>?toolbar=0&ask=0&open_artifacts_embed=1` (plus `open_artifacts_card=read` for `editable: false`)
   and the runtime frames it in a closed shadow root of the element, with a footer. The framed Shell
   (`SHELL_PARAMS.embed`) takes `embed_input` from its parent window only and passes the page's `embed_size` and
-  `embed_emit` back to that origin (`docs/spec/embed.md`); it hands its page no board port. A page artifact's inner
+  `embed_emit` back to that origin (`docs/spec/embed.md`), as well as the editor's `embed_part` when the part the
+  address names is not there (`editor-kit/src/part-report.ts`; the page hides the frame under a line and Open, and a
+  canvas's live card does the same); it hands its page no board port. A page artifact's inner
   shell under `open_artifacts_card=read` adds `card=read` to every `/api/frame/*` request, and `viewerOf` serves it as
   a `view` viewer that cannot comment, so view-only holds on the server (also for a page in a board's or design's card).
   On a site the page cannot frame the app origin (the page's frame is on a content domain, and the session cookie is
@@ -1872,8 +1874,8 @@ when its controller is released, another replaces it or the page reloads.
   (`__frame_embed_show/place/drop`), which the inner shell moves into its viewport and sends up as `embed_frame`,
   `embed_place` and `embed_drop`. The Shell (`shell/embed-overlay.ts`) builds `/a/<id>?toolbar=0&ask=0&open_artifacts_embed=1`
   itself, draws it in a layer over its content frame with a footer, lets it take the pointer only at 160 × 120 px or
-  more after 500 ms in place, and sends the embedded Shell's hello, size and emit, and wheel scrolls over it, back as
-  `embed_event`. The embedded Shell opens its channel only to a parent on its own origin. `/a/<id>` with
+  more after 500 ms in place, and sends the embedded Shell's hello, size, emit and missing part, and wheel scrolls
+  over it, back as `embed_event`. The embedded Shell opens its channel only to a parent on its own origin. `/a/<id>` with
   `open_artifacts_embed=1` answers with `frame-ancestors 'self'` (plus the portals), every other answer stays `'none'`,
   and a Shell of an artifact allows `frame-src 'self'`.
 

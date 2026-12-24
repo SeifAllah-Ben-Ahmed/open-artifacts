@@ -1964,5 +1964,9 @@
   "Paused: this copy was changed here.": "Imesitishwa: nakala hii ilibadilishwa hapa.",
   "Paused: the update needs files this copy does not have. Ask your agent to install the system again.": "Imesitishwa: sasisho linahitaji faili ambazo nakala hii haina. Mwombe wakala wako asakinishe mfumo tena.",
   "Paused: {1} can no longer edit this or open the system. Turn it off and on to sync with your access.": "Imesitishwa: {1} hawezi tena kuhariri hii au kufungua mfumo. Zima kisha uwashe ili kusawazisha kwa ufikiaji wako.",
-  "Paused: this is published to a site. Turn on automatic sync there.": "Imesitishwa: hii imechapishwa kwenye tovuti. Washa usawazishaji wa kiotomatiki huko."
+  "Paused: this is published to a site. Turn on automatic sync there.": "Imesitishwa: hii imechapishwa kwenye tovuti. Washa usawazishaji wa kiotomatiki huko.",
+  "Link card actions": "Vitendo vya kadi ya kiungo",
+  "Edits change the original": "Mabadiliko hubadilisha ya asili",
+  "Comment on this link card": "Toa maoni kuhusu kadi hii ya kiungo",
+  "This part can’t be found.": "Sehemu hii haipatikani."
 }

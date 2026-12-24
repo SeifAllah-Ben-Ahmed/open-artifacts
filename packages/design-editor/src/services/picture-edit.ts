@@ -23,6 +23,7 @@ import { boardApi, frameOf } from './frames.ts';
 import { announce } from './announce.ts';
 import { currentViewContext, deliveryNotice, templateOf } from './agent.ts';
 import { isElementLocked } from '../lib/locks.ts';
+import { showsItsSrc } from '../lib/picture-slot.ts';
 import { isLockedObject } from '@openartifactsai/design-core';
 import { patchNote } from './video-note.ts';
 import {
@@ -181,7 +182,7 @@ export async function startBrush(target: Omit<PictureTarget, 'src'>, mode: Brush
   }
   const element = currentImage(target);
   const src = element ? attributeValue(element, 'src') : undefined;
-  if (!element || isElementLocked(element) || !isEditablePicture(src)) {
+  if (!element || isElementLocked(element) || !showsItsSrc(element) || !isEditablePicture(src)) {
     refuse();
     return;
   }
@@ -321,7 +322,7 @@ export async function removeBackground(target: Omit<PictureTarget, 'src'>): Prom
   const { agent } = session();
   const element = currentImage(target);
   const src = element ? attributeValue(element, 'src') : undefined;
-  if (!element || isElementLocked(element) || !isEditablePicture(src)) {
+  if (!element || isElementLocked(element) || !showsItsSrc(element) || !isEditablePicture(src)) {
     refuse();
     return;
   }

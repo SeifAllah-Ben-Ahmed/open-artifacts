@@ -10,7 +10,7 @@ import { slideTitle } from '@openartifactsai/slides-core';
 import { deckOrder, useDeck } from '../state/deck.ts';
 import { useInlineView } from '../state/inline.ts';
 import { inlineSlides } from '../lib/inline-view.ts';
-import { slideFromHash, slideHash } from './location.ts';
+import { slideFromHash, slideHash, startSlidePartReport } from './location.ts';
 import { maybeSession, startSession } from './session.ts';
 import { followCards } from './linked-artifacts.ts';
 import { loadDeck } from './sync.ts';
@@ -46,6 +46,10 @@ export async function startInlineView(): Promise<void> {
 
   const shell = maybeSession()?.shell;
   if (!shell) return;
+  startSlidePartReport(shell, (hash) => {
+    const id = slideFromHash(hash);
+    if (id && viewedSlides().includes(id)) useInlineView.getState().show(id);
+  });
   // Changes on disk arrive through the deck's sync: the Shell need not reload the page.
   shell.onFilesChanged(() => true);
   shell.onCommand((command) => {

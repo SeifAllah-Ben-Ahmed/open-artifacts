@@ -1578,5 +1578,10 @@
   "Comment: {1} (#{2}, {3})": "Kommentti {1} (#{2}, {3})",
   "Comment: {1} (#{2}, {3}, resolved)": "Kommentti {1} (#{2}, {3}, ratkaistu)",
   "Comment: {1} (#{2}, {3}, new activity)": "Kommentti {1} (#{2}, {3}, uutta toimintaa)",
-  "New comment": "Uusi kommentti"
+  "New comment": "Uusi kommentti",
+  "This part can’t be found.": "Tätä osaa ei löydy.",
+  "Open": "Avaa",
+  "Link card actions": "Linkkikortin toiminnot",
+  "Edits change the original": "Muokkaukset muuttavat alkuperäistä",
+  "Comment on this link card": "Kommentoi linkkikorttia"
 }

@@ -1,5 +1,6 @@
 /** Looks (the themes of an installed design system, read for color and type) and the slot names a reading uses. */
 
+import type { SystemVar } from './system-vars.ts';
 import type { FontFamily, TypeLook } from './analyze.ts';
 
 export type ColorRole =
@@ -83,6 +84,8 @@ export interface Look {
   style: LookStyle;
   /** Font families the system ships files for. */
   shipped?: string[];
+  /** The CSS variables its `tokens.css` declares for colors and font stacks (first theme), by name. */
+  vars?: ReadonlyMap<string, SystemVar>;
 }
 
 /** The look an artboard had before any was picked. */
@@ -103,6 +106,8 @@ export interface LookRecord {
   colors: Record<string, string>;
   text: Record<string, TextValue>;
   faces?: Record<string, PlanFamily>;
+  /** Read through design-system variables. */
+  vars?: boolean;
 }
 
 export function pickTheme(style: LookStyle, dark: boolean, id?: string): LookTheme | undefined {

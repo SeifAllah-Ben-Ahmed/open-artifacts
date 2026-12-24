@@ -1964,5 +1964,9 @@
   "Paused: this copy was changed here.": "En pause : cette copie a été modifiée ici.",
   "Paused: the update needs files this copy does not have. Ask your agent to install the system again.": "En pause : la mise à jour a besoin de fichiers absents de cette copie. Demandez à votre agent de réinstaller le système.",
   "Paused: {1} can no longer edit this or open the system. Turn it off and on to sync with your access.": "En pause : {1} ne peut plus modifier ceci ou ouvrir le système. Désactivez puis réactivez pour synchroniser avec votre accès.",
-  "Paused: this is published to a site. Turn on automatic sync there.": "En pause : ceci est publié sur un site. Activez-y la synchronisation automatique."
+  "Paused: this is published to a site. Turn on automatic sync there.": "En pause : ceci est publié sur un site. Activez-y la synchronisation automatique.",
+  "Link card actions": "Actions sur la carte de lien",
+  "Edits change the original": "Les modifications changent l’original",
+  "Comment on this link card": "Commenter cette carte de lien",
+  "This part can’t be found.": "Cette partie est introuvable."
 }

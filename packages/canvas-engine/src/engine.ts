@@ -39,6 +39,7 @@ import type {
   EngineOptions,
   EngineStats,
   GlideOptions,
+  Gap,
   Guide,
   Handle,
   HoleRect,
@@ -67,7 +68,7 @@ type CoreEvent =
   | { type: 'textureNeeded'; keys: number[] }
   | { type: 'hover'; id: number | null }
   | { type: 'gesture'; kind: CanvasEvents['gesture']['kind']; phase: CanvasEvents['gesture']['phase']; mods: number }
-  | { type: 'dragging'; ids: number[]; dx: number; dy: number; mods: number }
+  | { type: 'dragging'; ids: number[]; dx: number; dy: number; mods: number; gaps?: Gap[] }
   | { type: 'resizing'; id: number; rect: RawRect; mods: number }
   | { type: 'pointer'; kind: 'dblclick' | 'contextmenu'; id: number | null; world: [number, number]; screen: [number, number]; mods: number }
   | { type: 'contextrestored' };
@@ -236,7 +237,7 @@ export class CanvasEngine {
           this.#emit('gesture', { kind: e.kind, phase: e.phase, modifiers: modifiers(e.mods) });
           break;
         case 'dragging':
-          this.#emit('dragging', { ids: items.ids(e.ids), dx: e.dx, dy: e.dy, modifiers: modifiers(e.mods) });
+          this.#emit('dragging', { ids: items.ids(e.ids), dx: e.dx, dy: e.dy, modifiers: modifiers(e.mods), gaps: e.gaps ?? [] });
           break;
         case 'resizing': {
           const id = items.id(e.id);
@@ -401,6 +402,8 @@ export class CanvasEngine {
     if (o.fadeMs !== undefined) set(OPTION.fadeMs, o.fadeMs);
     if (o.dragEvents !== undefined) set(OPTION.dragEvents, b(o.dragEvents));
     if (o.altCopy !== undefined) set(OPTION.altCopy, b(o.altCopy));
+    if (o.eightWayLock !== undefined) set(OPTION.eightWayLock, b(o.eightWayLock));
+    if (o.spacingSnap !== undefined) set(OPTION.spacingSnap, b(o.spacingSnap));
     if (o.grid !== undefined) set(OPTION.grid, { none: 0, dots: 1, lines: 2 }[o.grid]);
     if (o.gridSpacing !== undefined) set(OPTION.gridSpacing, o.gridSpacing);
     if (o.gridMajor !== undefined) set(OPTION.gridMajor, o.gridMajor);

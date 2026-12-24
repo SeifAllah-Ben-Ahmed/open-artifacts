@@ -18,6 +18,7 @@ import type { BoardWords, DisplayRun } from '../lib/find-source.ts';
 import { searchText, wordPositions } from '../lib/find-text.ts';
 import { displayedWords, paintWords } from './find-paint.ts';
 import { templateOf } from './agent.ts';
+import { outlineMatch } from './find-outline.ts';
 import { frameOf } from './frames.ts';
 import { boardTitleRect, fitRect, revealRect, visibleRect, zoomToBoards } from './viewport.ts';
 import { noteBounds } from '../lib/notes.ts';
@@ -200,6 +201,7 @@ export function watchPendingBoards(): () => void {
 
 /** Removes the find highlights everywhere. */
 export function clearHighlights(): void {
+  outlineMatch(undefined);
   for (const { doc } of documents()) clearFindHighlights(doc);
 }
 
@@ -208,12 +210,14 @@ export function highlightMatches(query: string, current: FindMatch | undefined):
   const { matchCase, here, expanded } = useFindOptions.getState();
   const { screen, page, focused } = useView.getState();
   const { canvas } = useDocument.getState();
+  let strongest: { range: Range; board: string | null } | undefined;
   for (const { doc, board } of documents()) {
     const excluded = screen || focused ? board !== (focused ?? screen?.file) :
       board && here && (canvas.boards[board]?.page ?? pageIds()[0]) !== (page ?? pageIds()[0]);
     if (excluded) clearFindHighlights(doc);
     else {
       const range = paintWords(doc, board, query, matchCase, !expanded, current);
+      if (range) strongest = { range, board };
       if (!board || !range || current?.kind !== 'element' || current.board !== board) continue;
       const rect = range.getBoundingClientRect();
       if (!rect.width || !rect.height || !revealWords || !sameLocation(revealWords, current)) continue;
@@ -228,6 +232,7 @@ export function highlightMatches(query: string, current: FindMatch | undefined):
       }
     }
   }
+  outlineMatch(strongest);
 }
 
 /** Opens the find bar, or focuses it again. */

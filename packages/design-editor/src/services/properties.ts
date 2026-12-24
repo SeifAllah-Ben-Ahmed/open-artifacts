@@ -9,7 +9,7 @@ import { uiText } from '../i18n/locale.ts';
 import { attributeValue, elementPath, parseStyle, serializeStyle, styleMap, type HtmlElement, type TemplateModel } from '@openartifactsai/dc';
 import { DEFAULT_PAGE_COLOR, pageFillDeclarations, pageFillEdits, pageFillFromCopy, pageFillSplices, readPageFill, rootElementOf, safePageFillValue, type PageFill, type PageFillOptions } from '../lib/page-fill.ts';
 import { announce } from './announce.ts';
-import { noteCssValue, type CanvasNote } from '@openartifactsai/design-core';
+import { noteCssValue, type BoardRadius, type CanvasNote } from '@openartifactsai/design-core';
 import { toast } from '@openartifactsai/ui';
 import { useDocument } from '../state/document.ts';
 import { useView } from '../state/view.ts';
@@ -181,7 +181,7 @@ export function pasteProperties(): void {
         pasted++;
       } else refused++;
     }
-    const radii: Record<string, number | undefined> = {};
+    const radii: Record<string, BoardRadius | undefined> = {};
     const fill = groupsFor(copied, NOTE_GROUPS.board).fill;
     for (const path of framed) {
       if (!doc.canvas.boards[path]) {

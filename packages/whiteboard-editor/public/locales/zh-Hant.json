@@ -1578,5 +1578,10 @@
   "Comment: {1} (#{2}, {3})": "留言：{1}（#{2}，{3}）",
   "Comment: {1} (#{2}, {3}, resolved)": "留言：{1}（#{2}，{3}，已解決）",
   "Comment: {1} (#{2}, {3}, new activity)": "留言：{1}（#{2}，{3}，有新動態）",
-  "New comment": "新留言"
+  "New comment": "新留言",
+  "This part can’t be found.": "找不到這個部分。",
+  "Open": "開啟",
+  "Link card actions": "連結卡片操作",
+  "Edits change the original": "變更會直接套用到原始作品",
+  "Comment on this link card": "評論此連結卡片"
 }

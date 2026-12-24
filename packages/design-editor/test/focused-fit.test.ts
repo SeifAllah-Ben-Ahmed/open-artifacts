@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { fittedBoard, inspectBoard, focusedFit, storedFit, storeFit } from '../src/lib/focused-fit.ts';
+import { fittedBoard, inspectBoard, focusedFit, storedFit, storeFit, pinchedCamera } from '../src/lib/focused-fit.ts';
 
 function memoryStorage(): Storage {
   const items = new Map<string, string>();
@@ -82,4 +82,14 @@ describe('Inspecting an artboard in Fit', () => {
     assert.equal(home.zoom, 1);
     assert.deepEqual(inspectBoard(small, viewport, home, { zoom: 2, x: -300, y: 800 }), { zoom: 2, x: 0, y: 566 });
   });
+});
+
+it('a pinch keeps what was under the fingers there, and the fitted size is the floor', () => {
+  const camera = { x: 100, y: 50, zoom: 1 };
+  assert.deepEqual(pinchedCamera(camera, { x: 200, y: 150 }, { x: 210, y: 150 }, 2, 4), { x: 10, y: -50, zoom: 2 });
+  assert.equal(pinchedCamera(camera, { x: 0, y: 0 }, { x: 0, y: 0 }, 9, 4).zoom, 4);
+  const board = { width: 800, height: 600 };
+  const size = { width: 400, height: 400 };
+  const fit = fittedBoard(board, size, 0.02);
+  assert.deepEqual(inspectBoard(board, size, fit, pinchedCamera(fit, { x: 200, y: 200 }, { x: 200, y: 200 }, 0.5, 4)), fit);
 });

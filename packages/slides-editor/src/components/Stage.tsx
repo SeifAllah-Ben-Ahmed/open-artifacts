@@ -266,6 +266,8 @@ export function Stage(): ReactNode {
     const active = document.activeElement as HTMLElement | null;
     if (active && active !== document.body && !ctx.root.contains(active)) active.blur?.();
     event.preventDefault();
+    // A press this handler takes brings no focus by itself, so a deck framed by another page asks for it.
+    if (!document.hasFocus()) window.focus();
     if (view.textEdit) view.endTextEdit();
     if (view.cropping) view.setCropping(null);
 

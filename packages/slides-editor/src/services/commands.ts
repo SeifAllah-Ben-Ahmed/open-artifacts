@@ -459,9 +459,9 @@ export function copySlideLink(id: string = useView.getState().current ?? ''): vo
 /* Selection rules                                                             */
 /* -------------------------------------------------------------------------- */
 
-/** True when a box only lays out its children (no paint): clicks pass through it. */
+/** True when a box only lays out its children (no paint, not a card for another artifact): clicks pass through it. */
 export function isLayoutOnly(node: SlideNode): boolean {
-  return node.kind === 'box' && !node.group && !boxPaints(node.style);
+  return node.kind === 'box' && !node.group && !node.artifact && !boxPaints(node.style);
 }
 
 /**

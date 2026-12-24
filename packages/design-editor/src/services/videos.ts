@@ -29,7 +29,6 @@ import {
   videoNoteSize,
   videoRefusalMessage,
   videoRow,
-  VIDEOS_PER_DROP,
   videoTitle,
   type VideoRefusal,
 } from '../lib/video-files.ts';
@@ -45,6 +44,9 @@ import {
   videoLimit,
   type ShrinkTicket,
 } from '@openartifactsai/editor-kit/video-shrink';
+import { sizeInBoard, stackedSpot } from '../lib/drop-layout.ts';
+import { inMediaQueue } from './media-queue.ts';
+import { busyEditing, whenIdle } from './when-idle.ts';
 
 /** A video refused, with why. */
 export class VideoRefused extends Error {
@@ -53,8 +55,8 @@ export class VideoRefused extends Error {
   }
 }
 
-/** Boxes on the canvas standing in for videos being uploaded (world coordinates). */
-export const useVideoUploads = create<{ boxes: { id: string; x: number; y: number; w: number; h: number }[] }>(() => ({ boxes: [] }));
+/** Boxes on the canvas standing in for files being uploaded (world coordinates); `preview` shows the picture. */
+export const useVideoUploads = create<{ boxes: { id: string; x: number; y: number; w: number; h: number; preview?: string }[] }>(() => ({ boxes: [] }));
 
 /** Refuses a file that is not a video this takes: by name, then (a `.mov`) its header, then its size. */
 export async function checkVideoFile(file: File): Promise<VideoRefusal | null> {
@@ -187,7 +189,7 @@ export async function uploadVideo(original: File): Promise<UploadedVideo> {
   };
   try {
     checkActive();
-    const read = await readVideo(file);
+    const read = await inMediaQueue(() => readVideo(file));
     checkActive();
     const alt = videoTitle(original.name);
     let src: string;
@@ -215,22 +217,6 @@ export function preparationMessage(error: unknown): string | null {
   return null;
 }
 
-/** Resolves once no text box is being edited, or once every one of `shrinks` is cancelled. */
-function textEditLeft(shrinks: readonly ShrinkTicket[]): Promise<void> {
-  return new Promise((resolve) => {
-    const check = (): boolean => {
-      if (useView.getState().textEdit && !shrinks.every((shrink) => shrinkCancelled(shrink.id))) return false;
-      clearInterval(timer);
-      unsubscribe();
-      resolve();
-      return true;
-    };
-    const unsubscribe = useView.subscribe(() => void check());
-    const timer = setInterval(check, 300);
-    check();
-  });
-}
-
 /** The cover frame could not be uploaded. */
 export class CoverNotStored extends Error {}
 
@@ -250,10 +236,7 @@ const tellRefusal = (error: unknown, how: 'dropped' | 'pasted'): void => {
   else toast.add({ title: videoRefusalMessage(error instanceof VideoRefused ? error.reason : 'unreadable') });
 };
 
-/**
- * Puts dropped or pasted video files on the canvas around `at` (at most four
- * at once), or into the artboard `board` as `<video>` elements.
- */
+/** Puts dropped or pasted video files on the canvas around `at`, or into the artboard `board` as `<video>` elements. */
 export async function placeVideos(files: readonly File[], at: { x: number; y: number }, how: 'dropped' | 'pasted', board?: string): Promise<void> {
   const doc = useDocument.getState();
   if (!files.length) return;
@@ -269,16 +252,14 @@ export async function placeVideos(files: readonly File[], at: { x: number; y: nu
     refuseLocked();
     return;
   }
-  const taken = files.slice(0, VIDEOS_PER_DROP);
-  if (!board && !canAddNotes(doc.canvas, taken.length)) return;
-  if (files.length > VIDEOS_PER_DROP) toast.add({ title: VIDEO_MESSAGES.tooMany(VIDEOS_PER_DROP) });
+  if (!board && !canAddNotes(doc.canvas, files.length)) return;
   const selectionBefore = useView.getState().selection;
-  const pending = videoRow(taken.map(() => ({ w: 320, h: 180 })), at).map((place, i) => ({ id: `upload-${Date.now()}-${i}`, ...place, w: 320, h: 180 }));
+  const pending = videoRow(files.map(() => ({ w: 320, h: 180 })), at).map((place, i) => ({ id: `upload-${Date.now()}-${i}`, ...place, w: 320, h: 180 }));
   if (!board) useVideoUploads.setState({ boxes: [...useVideoUploads.getState().boxes, ...pending] });
-  announce(VIDEO_MESSAGES.uploading(taken.length));
+  announce(VIDEO_MESSAGES.uploading(files.length));
   const done: UploadedVideo[] = [];
   try {
-    for (const file of taken) {
+    for (const file of files) {
       try {
         done.push(await uploadVideo(file));
       } catch (error) {
@@ -291,9 +272,9 @@ export async function placeVideos(files: readonly File[], at: { x: number; y: nu
   }
   const shrinks = done.flatMap((video) => (video.shrink ? [video.shrink] : []));
   try {
-    if (shrinks.length && useView.getState().textEdit) {
+    if (busyEditing()) {
       for (const shrink of shrinks) setShrinkWaiting(shrink.id, true);
-      await textEditLeft(shrinks);
+      await whenIdle(() => shrinks.length === done.length && shrinks.every((shrink) => shrinkCancelled(shrink.id)));
       for (const shrink of shrinks) setShrinkWaiting(shrink.id, false);
     }
     const kept = done.filter((video) => !video.shrink || !shrinkCancelled(video.shrink.id));
@@ -316,12 +297,8 @@ function putVideos(done: readonly UploadedVideo[], at: { x: number; y: number },
   }
   if (board && entry) {
     for (const [i, video] of done.entries()) {
-      // Inside an artboard a video takes the size a dropped image does: its long side at most 480.
-      const scale = Math.min(1, 480 / Math.max(sizes[i]!.w, sizes[i]!.h));
-      const w = Math.round(sizes[i]!.w * scale);
-      const h = Math.round(sizes[i]!.h * scale);
-      const x = Math.round(at.x + i * 24 - entry.x);
-      const y = Math.round(at.y + i * 24 - entry.y);
+      const { w, h } = sizeInBoard(video, entry.w);
+      const { x, y } = stackedSpot({ x: at.x - entry.x, y: at.y - entry.y }, { w, h }, entry, i, done.length);
       const html = `<video src="${escapeAttribute(video.video)}" poster="${escapeAttribute(video.src)}" aria-label="${escapeAttribute(video.alt)}" autoplay loop muted playsinline style="position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${h}px;object-fit:contain"></video>`;
       edit(board, { kind: 'insert', target: null, position: 'last-child', html }, { selectCreated: true });
     }

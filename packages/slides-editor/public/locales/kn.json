@@ -1964,5 +1964,9 @@
   "Paused: this copy was changed here.": "ವಿರಾಮಗೊಂಡಿದೆ: ಈ ನಕಲನ್ನು ಇಲ್ಲಿ ಬದಲಾಯಿಸಲಾಗಿದೆ.",
   "Paused: the update needs files this copy does not have. Ask your agent to install the system again.": "ವಿರಾಮಗೊಂಡಿದೆ: ಅಪ್‌ಡೇಟ್‌ಗೆ ಈ ನಕಲಿನಲ್ಲಿಲ್ಲದ ಫೈಲ್‌ಗಳು ಬೇಕು. ವ್ಯವಸ್ಥೆಯನ್ನು ಮತ್ತೆ ಸ್ಥಾಪಿಸಲು ನಿಮ್ಮ ಏಜೆಂಟ್‌ಗೆ ಹೇಳಿ.",
   "Paused: {1} can no longer edit this or open the system. Turn it off and on to sync with your access.": "ವಿರಾಮಗೊಂಡಿದೆ: {1} ಇನ್ನು ಮುಂದೆ ಇದನ್ನು ಸಂಪಾದಿಸಲು ಅಥವಾ ವ್ಯವಸ್ಥೆಯನ್ನು ತೆರೆಯಲು ಸಾಧ್ಯವಿಲ್ಲ. ನಿಮ್ಮ ಪ್ರವೇಶದೊಂದಿಗೆ ಸಿಂಕ್ ಮಾಡಲು ಇದನ್ನು ಆಫ್ ಮಾಡಿ ಆನ್ ಮಾಡಿ.",
-  "Paused: this is published to a site. Turn on automatic sync there.": "ವಿರಾಮಗೊಂಡಿದೆ: ಇದನ್ನು ಸೈಟ್‌ನಲ್ಲಿ ಪ್ರಕಟಿಸಲಾಗಿದೆ. ಸ್ವಯಂಚಾಲಿತ ಸಿಂಕ್ ಅನ್ನು ಅಲ್ಲಿ ಆನ್ ಮಾಡಿ."
+  "Paused: this is published to a site. Turn on automatic sync there.": "ವಿರಾಮಗೊಂಡಿದೆ: ಇದನ್ನು ಸೈಟ್‌ನಲ್ಲಿ ಪ್ರಕಟಿಸಲಾಗಿದೆ. ಸ್ವಯಂಚಾಲಿತ ಸಿಂಕ್ ಅನ್ನು ಅಲ್ಲಿ ಆನ್ ಮಾಡಿ.",
+  "Link card actions": "ಲಿಂಕ್ ಕಾರ್ಡ್ ಕ್ರಿಯೆಗಳು",
+  "Edits change the original": "ಸಂಪಾದನೆಗಳು ಮೂಲವನ್ನು ಬದಲಾಯಿಸುತ್ತವೆ",
+  "Comment on this link card": "ಈ ಲಿಂಕ್ ಕಾರ್ಡ್ ಮೇಲೆ ಕಾಮೆಂಟ್ ಮಾಡಿ",
+  "This part can’t be found.": "ಈ ಭಾಗ ಸಿಗುತ್ತಿಲ್ಲ."
 }

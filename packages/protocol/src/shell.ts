@@ -565,7 +565,8 @@ export type EmbedEvent =
   | { openArtifacts: 'embed_event'; key: string; event: 'size'; height: number | null }
   | { openArtifacts: 'embed_event'; key: string; event: 'emit'; data: unknown }
   | { openArtifacts: 'embed_event'; key: string; event: 'refused'; reason: string }
-  | { openArtifacts: 'embed_event'; key: string; event: 'scroll'; dx: number; dy: number };
+  | { openArtifacts: 'embed_event'; key: string; event: 'scroll'; dx: number; dy: number }
+  | { openArtifacts: 'embed_event'; key: string; event: 'part'; found: boolean };
 
 /**
  * A site's inner shell, for a page that shows another artifact of the site in one of its elements: on a site the page
@@ -703,6 +704,11 @@ export type PageToShell =
   | { openArtifacts: 'embed_size'; height: number | null }
   /** An embedded page's message (JSON of at most {@link MAX_EMBED_EMIT_BYTES}) for the page that embeds it. */
   | { openArtifacts: 'embed_emit'; data: unknown }
+  /**
+   * From a page another one shows: the place its address names is not there (`found: false`), or is there again. An
+   * embedded Shell, and a Shell drawn as a live card, pass it on to the window that frames them.
+   */
+  | { openArtifacts: 'embed_part'; found: boolean }
   /** On a site: an embed for the Shell to draw over the page ({@link EmbedOverlayMessage}). */
   | EmbedOverlayMessage
   | CapToShell;
@@ -944,7 +950,9 @@ export type ShellToHost =
    * the page said them. Until an `embed_input` came, the Shell keeps the last height and the first 32 messages.
    */
   | { openArtifacts: 'embed_size'; height: number | null }
-  | { openArtifacts: 'embed_emit'; data: unknown };
+  | { openArtifacts: 'embed_emit'; data: unknown }
+  /** An embedded Shell's or a live card's: its page's `embed_part`. A card's goes to its parent window (`*`). */
+  | { openArtifacts: 'embed_part'; found: boolean };
 
 /** The save states {@link ChromeSaved} names, for checking a message's. */
 const CHROME_SAVED: readonly ChromeSaved[] = ['saved', 'saving', 'unsaved', 'reconnecting', 'readonly'];
@@ -988,8 +996,8 @@ export function embedHeightOf(value: unknown): number | null | undefined {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= MAX_EMBED_HEIGHT ? value : undefined;
 }
 
-/** An embedded page's `embed_size` or `embed_emit`, reduced to its checked fields; `null` when it is none. */
-export function pageEmbedOf(received: unknown): Extract<PageToShell, { openArtifacts: 'embed_size' | 'embed_emit' }> | null {
+/** An embedded page's `embed_size`, `embed_emit` or `embed_part`, reduced to its checked fields; `null` when it is none. */
+export function pageEmbedOf(received: unknown): Extract<PageToShell, { openArtifacts: 'embed_size' | 'embed_emit' | 'embed_part' }> | null {
   const value = adoptLegacyEnvelope(received);
   if (!isRecord(value)) return null;
   if (value.openArtifacts === 'embed_size') {
@@ -999,6 +1007,9 @@ export function pageEmbedOf(received: unknown): Extract<PageToShell, { openArtif
   if (value.openArtifacts === 'embed_emit') {
     const data = embedJsonOf(value.data, MAX_EMBED_EMIT_BYTES);
     return data === undefined ? null : { openArtifacts: 'embed_emit', data };
+  }
+  if (value.openArtifacts === 'embed_part') {
+    return typeof value.found === 'boolean' ? { openArtifacts: 'embed_part', found: value.found } : null;
   }
   return null;
 }
@@ -1074,6 +1085,8 @@ export function embedEventOf(received: unknown): EmbedEvent | null {
       const reason = hostText(value.reason, 64);
       return reason ? { openArtifacts: 'embed_event', key, event: 'refused', reason } : null;
     }
+    case 'part':
+      return typeof value.found === 'boolean' ? { openArtifacts: 'embed_event', key, event: 'part', found: value.found } : null;
     case 'scroll': {
       const dx = embedNumber(value.dx, -MAX_EMBED_RECT);
       const dy = embedNumber(value.dy, -MAX_EMBED_RECT);
@@ -1147,6 +1160,7 @@ export function shellToHostOf(received: unknown): ShellToHost | null {
         : null;
     case 'embed_size':
     case 'embed_emit':
+    case 'embed_part':
       return pageEmbedOf(value);
     default:
       return null;

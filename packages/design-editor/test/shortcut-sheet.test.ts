@@ -87,3 +87,14 @@ describe('single-key presses', () => {
     assert.equal(isHelpPress({ key: '/', meta: false, alt: false }), false);
   });
 });
+
+describe('paste to replace in the sheet', () => {
+  it('lists it before Duplicate, by platform', () => {
+    for (const [apple, keys] of [[true, '\u21e7\u2318R'], [false, 'Ctrl+Shift+R']] as const) {
+      const rows = shownGroups(all, true, apple).find((group) => group.title === 'Objects')!.rows;
+      const at = rows.findIndex((row) => row.label === 'Paste to replace');
+      assert.deepEqual(rows[at]!.keys, [keys]);
+      assert.equal(rows[at + 1]!.label, 'Duplicate');
+    }
+  });
+});

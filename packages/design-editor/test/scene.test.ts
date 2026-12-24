@@ -41,6 +41,13 @@ describe('scene ids and cameras', () => {
 });
 
 describe('scene items', () => {
+  it('leaves a note without resize handles while the note tool is out', () => {
+    const note = { x: 0, y: 0, w: 200, h: 100, text: 'n' } as CanvasNote;
+    assert.equal(noteItem('n1', note, { z: 0, editable: true }).resizable, true);
+    assert.equal(noteItem('n1', note, { z: 0, editable: true, noHandles: true }).resizable, false);
+    assert.equal(noteItem('n1', note, { z: 0, editable: true, noHandles: true }).movable, true);
+  });
+
   it('draws a live artboard as a hole, and others as a textured placeholder', () => {
     const hole = boardItem('Main.dc.html', entry, { hole: true, z: 0, editable: true });
     assert.equal(hole.kind, 'hole');
@@ -87,6 +94,13 @@ describe('scene items', () => {
     const oval = noteItem('o1', { kind: 'oval', x: 0, y: 0, w: 100, h: 60 } as CanvasNote, { z: 0, editable: true });
     assert.equal(oval.kind, 'path');
     assert.notEqual(oval.kind === 'path' && oval.fill, 'transparent');
+  });
+
+  it('tells the engine which shapes keep their proportions', () => {
+    const style = { z: 0, editable: true };
+    assert.equal(noteItem('o1', { kind: 'oval', x: 0, y: 0, w: 100, h: 100 } as CanvasNote, style).lockAspect, true);
+    assert.equal(noteItem('o2', { kind: 'oval', x: 0, y: 0, w: 100, h: 60 } as CanvasNote, style).lockAspect, undefined);
+    assert.equal(noteItem('r1', { kind: 'rect', x: 0, y: 0, w: 100, h: 60, keepRatio: true } as CanvasNote, style).lockAspect, true);
   });
 
   it('keeps locked artboards and notes in place, and lets pointers through an idle locked artboard', () => {

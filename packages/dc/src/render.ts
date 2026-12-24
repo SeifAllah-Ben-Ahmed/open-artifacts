@@ -22,7 +22,8 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { VOID_ELEMENTS, attributeValue, type HtmlAttribute, type HtmlElement, type HtmlNode } from './html.ts';
-import { evaluateHole, holeText, interpolate, splitHoles, wholeHole, type Scope } from './holes.ts';
+import { evaluateHole, holeText, interpolate, parseHole, splitHoles, wholeHole, type Scope } from './holes.ts';
+import { fillStylesheet } from './stylesheet.ts';
 import { camelCase, kebabCase, parseStyle, toReactStyle } from './style.ts';
 import { STATE_STYLE_ATTRIBUTE, stateOfAttribute, stateStyleSheet, type StateStyle } from './pseudo-style.ts';
 import type { TemplateModel } from './template.ts';
@@ -811,7 +812,7 @@ function renderPlain(element: HtmlElement, props: Record<string, unknown>, model
   if (element.tag === 'style') {
     // One string child so React does not split the stylesheet.
     const css = element.children.map((child) => (child.type === 'text' ? child.value : '')).join('');
-    return createElement(type, props, css);
+    return createElement(type, props, fillStylesheet(css, (name) => evaluateHole(parseHole(name), scopes)));
   }
   const children = renderNodes(model, element.children, element, scopes, host, helmet);
   // A form writes its style itself: one of its controls may be named `style` (see form-style.ts).

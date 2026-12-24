@@ -91,6 +91,8 @@ export interface ShellConnection {
   currentAnchor?(hash: string): void;
   copyDashboardLink?(hash: string): void;
   currentSlide(hash: string): void;
+  /** The place the page's address names is not there (`false`), or is there again; for whoever shows this page. */
+  embedPart?(found: boolean): void;
   copySlideLink(hash: string): void;
   /** Has the Shell copy the link to a whiteboard element (its address at `#element=<id>`). */
   copyElementLink(id: string): void;
@@ -303,6 +305,9 @@ export function connectShell(): ShellConnection | null {
       post({ openArtifacts: 'design_page', page, ...(hash ? { hash } : {}) });
     },
     currentDocPlace(hash) { post({ openArtifacts: 'doc_place', hash }); },
+    embedPart(found) {
+      post({ openArtifacts: 'embed_part', found });
+    },
     currentSlide(hash) {
       post({ openArtifacts: 'current_slide', hash });
     },

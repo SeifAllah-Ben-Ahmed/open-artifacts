@@ -57,6 +57,7 @@ import {
   HOST_PROTOCOL,
   SLIDE_FRAGMENT,
   pinHostTheme,
+  pageEmbedOf,
 } from '@openartifactsai/protocol';
 import type {
   ChromeCommand,
@@ -78,7 +79,7 @@ import { call as brokerCall, setSavedFileListener, want as brokerWant, type Page
 import { browserClipboard, createClipboardRelay } from './clipboard.ts';
 import { createEmbedOverlays } from './embed-overlay.ts';
 import { createOverlayView } from './embed-overlay-view.ts';
-import { createEmbedRelay, embedChannelOpen, parentOnOwnOrigin, type EmbedRelay } from './embed-relay.ts';
+import { createEmbedRelay, embedChannelOpen, isBoardCard, parentOnOwnOrigin, type EmbedRelay } from './embed-relay.ts';
 import {
   FRAME_READY_FALLBACK_MS, RENAME_TIMEOUT_MS, actionOf, browserAddress, designShownFragment, exportRequestId, frameDeniedReason,
   hostOf, hostVerdict, inlineView, normalizeReport, readyOnLoad, renameAnswer, sheetPageFragment, showsComments,
@@ -147,6 +148,8 @@ export const embedded = window.parent !== window;
 let viaView = false;
 /** The embed channel, while it is open (`embed-relay.ts`). */
 let embedRelay: EmbedRelay | null = null;
+/** The page last said the part it was opened at is not there. */
+let partMissing = false;
 /**
  * A site's Shell shown as an embed: the theme of the Shell that draws it (its `host_hello`). That Shell is no host: it
  * gives a look and the input, nothing more.
@@ -248,6 +251,8 @@ export function frameLoaded(): void {
   sendChromeHello();
   // An embedded artifact's new document gets the input the embedding page gave.
   embedRelay?.pageLoaded();
+  // A new document says nothing about a place that is there, so whoever was told it was missing hears it is back.
+  if (partMissing) passPart({ openArtifacts: 'embed_part', found: true });
   if (hasReport) return;
   const showUnreportedPage = (): void => {
     store.setReport({});
@@ -644,6 +649,9 @@ function onPageMessage(message: PageToShell, event: MessageEvent): void {
       // An embedded page's height and messages, for the page that embeds it (nothing outside an embed).
       embedRelay?.fromPage(message);
       break;
+    case 'embed_part':
+      passPart(message);
+      break;
     case 'embed_frame':
     case 'embed_place':
     case 'embed_drop':
@@ -664,6 +672,24 @@ function onPageMessage(message: PageToShell, event: MessageEvent): void {
 }
 
 /**
+ * The page's word on the part it was opened at: to the page that embeds the Shell, or to the canvas that shows it as a
+ * live card.
+ */
+function passPart(message: unknown): void {
+  const said = pageEmbedOf(message);
+  if (said?.openArtifacts !== 'embed_part') return;
+  partMissing = !said.found;
+  if (embedRelay) return void embedRelay.fromPage(said);
+  if (onBoardCard()) window.parent.postMessage(said, '*');
+}
+
+/** Whether a board shows this Shell in place of a link card. */
+function onBoardCard(): boolean {
+  const { barHidden, boot } = useShell.getState();
+  return embedded && !viaView && barHidden && isBoardCard(location.href, location.ancestorOrigins?.[0], boot?.cloud?.portals);
+}
+
+/**
  * A whiteboard that shows this Shell in place of a link card (a framed Shell without its bar) hears the page's
  * offer of a private port, the same offer an embed on the board makes, so the person can connect the page to the
  * board. Whether the board answers on that port is the board's to decide.
@@ -673,15 +699,8 @@ function relayBoardPort(event: MessageEvent): boolean {
   if (typeof data !== 'object' || data === null || (data as { boardEmbed?: unknown }).boardEmbed !== 'port') return false;
   const port = event.ports[0];
   if (!frame || event.source !== frame.contentWindow || port === undefined) return true;
-  const { barHidden, boot } = useShell.getState();
-  const card = new URLSearchParams(location.search).get('open_artifacts_card');
-  // Only a board's own card hears it, never a listed portal that frames a site's artifact (or, where the browser
-  // can't name the parent, any page on a site that lists portals).
-  const portals = boot?.cloud?.portals;
-  const parent = location.ancestorOrigins?.[0];
-  const byPortal = portals !== undefined && portals.length > 0 && (parent === undefined || portals.includes(parent));
-  // Nor a page artifact that embeds this Shell: it is no board.
-  if (!embedded || viaView || !barHidden || (card !== 'read' && card !== 'edit') || byPortal || embedRelay) {
+  // Only a board's own card hears it, never a page artifact that embeds this Shell.
+  if (!onBoardCard() || embedRelay) {
     port.close();
     return true;
   }

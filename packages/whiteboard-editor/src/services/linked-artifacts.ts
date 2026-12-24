@@ -46,7 +46,7 @@ interface HostFrame {
   artifactId?: string | null;
 }
 
-export function cardSource(item: LinkElement, info: LinkedArtifact | undefined, host: HostFrame | null | undefined, canEdit: boolean): { url: string; editing: boolean } | undefined {
+export function cardSource(item: LinkElement, info: LinkedArtifact | undefined, host: HostFrame | null | undefined, canEdit: boolean): { url: string; page: string; editing: boolean } | undefined {
   const address = artifactAddressParts(item.href);
   if (!host || !address || !info || item.look || host.artifactId === address.artifact) return;
   // Never nest one board inside another, even indirectly. Only known document
@@ -56,11 +56,13 @@ export function cardSource(item: LinkElement, info: LinkedArtifact | undefined, 
   try {
     const url = new URL('/a/' + encodeURIComponent(address.artifact), host.origin);
     if (!['http:', 'https:'].includes(url.protocol) || url.origin !== host.origin) return;
+    const page = new URL(url);
+    page.hash = address.place ?? '';
     url.searchParams.set('ask', '0');
     url.searchParams.set('toolbar', '0');
-    if (!editing) url.searchParams.set('open_artifacts_card', 'read');
+    url.searchParams.set('open_artifacts_card', editing ? 'edit' : 'read');
     url.hash = address.place || (!editing && ['slides', 'data'].includes(info.type) ? '#view-inline' : '');
-    return { url: url.href, editing };
+    return { url: url.href, page: page.href, editing };
   } catch {
     return;
   }

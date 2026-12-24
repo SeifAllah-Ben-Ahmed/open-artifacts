@@ -1578,5 +1578,10 @@
   "Comment: {1} (#{2}, {3})": "Sharhi “{1}” (#{2}, {3})",
   "Comment: {1} (#{2}, {3}, resolved)": "Sharhi “{1}” (#{2}, {3}, an warware)",
   "Comment: {1} (#{2}, {3}, new activity)": "Sharhi “{1}” (#{2}, {3}, sabon aiki)",
-  "New comment": "Sabon sharhi"
+  "New comment": "Sabon sharhi",
+  "This part can’t be found.": "Ba a iya samun wannan ɓangaren ba.",
+  "Open": "Buɗe",
+  "Link card actions": "Ayyukan katin hanyar haɗi",
+  "Edits change the original": "Gyare-gyare suna canja na asali",
+  "Comment on this link card": "Yi sharhi kan wannan katin hanyar haɗi"
 }

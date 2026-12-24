@@ -5,7 +5,7 @@
  * frame but the Shell's own), so the inner shell in the Shell's page frame tells the Shell what to draw and where
  * (`embed_frame`, `embed_place`, `embed_drop`, through `embedOverlayOf`), and the Shell frames the other artifact's
  * Shell itself, at the element's box, over the page. That framed Shell speaks the local embed protocol with this one
- * (`shell_hello`, `embed_size`, `embed_emit` in; `host_hello` and `embed_input` out, on this origin only), and what it
+ * (`shell_hello`, `embed_size`, `embed_emit`, `embed_part` in; `host_hello` and `embed_input` out, on this origin only), and what it
  * says goes back to the inner shell as `embed_event`.
  *
  * The page placing an embed is untrusted: it chooses the box, and could show a sliver of the other artifact (a
@@ -469,6 +469,7 @@ export function createEmbedOverlays(env: OverlayEnv): EmbedOverlays {
       const said = pageEmbedOf(value);
       if (said?.openArtifacts === 'embed_size') tell({ openArtifacts: 'embed_event', key: e.key, event: 'size', height: said.height });
       else if (said?.openArtifacts === 'embed_emit') tell({ openArtifacts: 'embed_event', key: e.key, event: 'emit', data: said.data });
+      else if (said?.openArtifacts === 'embed_part') tell({ openArtifacts: 'embed_event', key: e.key, event: 'part', found: said.found });
       return true;
     },
 

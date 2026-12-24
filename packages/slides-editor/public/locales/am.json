@@ -1964,5 +1964,9 @@
   "Paused: this copy was changed here.": "ባለበት ቆሟል፦ ይህ ቅጂ እዚህ ተቀይሯል።",
   "Paused: the update needs files this copy does not have. Ask your agent to install the system again.": "ባለበት ቆሟል፦ ዝማኔው ይህ ቅጂ የሌሉት ፋይሎች ያስፈልጉታል። ወኪልዎ ስርዓቱን እንደገና እንዲጭን ይጠይቁ።",
   "Paused: {1} can no longer edit this or open the system. Turn it off and on to sync with your access.": "ባለበት ቆሟል፦ {1} ከእንግዲህ ይህን ማርትዕ ወይም ስርዓቱን መክፈት አይችልም። በእርስዎ መዳረሻ ለማመሳሰል ያጥፉት እና ያብሩት።",
-  "Paused: this is published to a site. Turn on automatic sync there.": "ባለበት ቆሟል፦ ይህ በጣቢያ ላይ ታትሟል። ራስ-ሰር ማመሳሰልን እዚያ ያብሩ።"
+  "Paused: this is published to a site. Turn on automatic sync there.": "ባለበት ቆሟል፦ ይህ በጣቢያ ላይ ታትሟል። ራስ-ሰር ማመሳሰልን እዚያ ያብሩ።",
+  "Link card actions": "የሊንክ ካርድ እርምጃዎች",
+  "Edits change the original": "አርትዖቶች ዋናውን ይቀይራሉ",
+  "Comment on this link card": "በዚህ የሊንክ ካርድ ላይ አስተያየት ስጥ",
+  "This part can’t be found.": "ይህ ክፍል ሊገኝ አልቻለም።"
 }

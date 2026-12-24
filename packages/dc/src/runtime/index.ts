@@ -8,6 +8,7 @@
  * in one tree break hooks.
  */
 
+import { respectMotion } from '@openartifactsai/ui/svg-motion';
 import * as React from 'react';
 import * as ReactDOM from 'react-dom';
 import { startBoardRuntime } from './board.tsx';
@@ -23,3 +24,4 @@ window.React ??= React;
 window.ReactDOM ??= ReactDOM;
 
 startBoardRuntime();
+if (document.documentElement.hasAttribute('data-dc-watched')) respectMotion(document);

@@ -1578,5 +1578,10 @@
   "Comment: {1} (#{2}, {3})": "Kommentar, {1} (#{2}, {3})",
   "Comment: {1} (#{2}, {3}, resolved)": "Kommentar, {1} (#{2}, {3}, löst)",
   "Comment: {1} (#{2}, {3}, new activity)": "Kommentar, {1} (#{2}, {3}, ny aktivitet)",
-  "New comment": "Ny kommentar"
+  "New comment": "Ny kommentar",
+  "This part can’t be found.": "Den här delen går inte att hitta.",
+  "Open": "Öppna",
+  "Link card actions": "Åtgärder för länkkort",
+  "Edits change the original": "Ändringar görs i originalet",
+  "Comment on this link card": "Kommentera det här länkkortet"
 }

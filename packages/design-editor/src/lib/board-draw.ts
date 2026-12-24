@@ -151,7 +151,7 @@ export function radiusKey(pathname: string): string {
  * style that names `width` twice would have later edits change the first,
  * hidden one while the second goes on winning.
  */
-function appendStyle(html: string, css: string): string {
+export function appendStyle(html: string, css: string): string {
   const name = (declaration: string) => declaration.slice(0, declaration.indexOf(':')).trim().toLowerCase();
   const added = new Set(css.split(';').map(name));
   return html.replace(/style="([^"]*)"/, (_all, style: string) => {

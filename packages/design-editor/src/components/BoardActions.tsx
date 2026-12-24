@@ -1,7 +1,7 @@
 /**
  * The controls at the right of an artboard's title (see lib/board-actions.ts):
- * the error mark, Tweaks, Open full window, Export, and on a prototype Reset
- * and Play.
+ * the error mark, Tweaks, Open full window (Play full screen on a prototype),
+ * Export, and on a prototype Reset and Play.
  *
  * As the title gets narrow, they hide one by one (still there for a screen
  * reader and the keyboard, and back while one has focus or an open menu);
@@ -17,12 +17,13 @@ import { mayExportHere } from '@openartifactsai/editor-kit';
 import { useExportAllowed, ChromeMenu, ChromeMenuItem, ChromeMenuSeparator, Tip } from '@openartifactsai/editor-kit/react';
 import { useDocument } from '../state/document.ts';
 import { useView } from '../state/view.ts';
-import { openScreen } from '../services/prototype.ts';
-import { announce } from '../services/announce.ts';
+import { openBoardAlone } from '../services/full-screen.ts';
+import { stopPlaying } from '../services/prototype.ts';
 import { session } from '../services/session.ts';
 import { boardApi } from '../services/frames.ts';
-import { exportAllPdf, exportAllPng, exportCanvasZip, exportHtmlZip, exportPdf, exportPng, exportSelectedPdf, pageArtboards, pageOfBoard, pngOptions, type ExportOutcome } from '../services/export.ts';
-import { boardExportItems, boardPlay, playsInPrototype, type BoardExportItem } from '../lib/board-actions.ts';
+import { exportAllPdf, exportAllPng, exportCanvasZip, exportHtmlZip, exportPagesPdf, exportPagesPng, exportPdf, exportPng, exportSelectedPdf, pageArtboards, pageOfBoard, pngOptions, type ExportOutcome } from '../services/export.ts';
+import { otherPagesHaveArtboards } from '../lib/export-pages.ts';
+import { boardExportItems, boardPlay, type BoardExportItem } from '../lib/board-actions.ts';
 import { selectedBoardsOf } from '../lib/selection.ts';
 import { flowPaper } from '../lib/pagination.ts';
 import type { BoardProblem } from '../lib/board-errors.ts';
@@ -50,28 +51,8 @@ const stop = (event: { stopPropagation(): void }): void => event.stopPropagation
 
 function reportExport(outcome: ExportOutcome): void {
   if (outcome.state === 'busy') toast.add({ title: uiText('Still exporting\u2026') });
-  else if (outcome.state === 'failed') toast.add({ title: uiText('Couldn\u2019t export'), description: outcome.reason });
+  else if (outcome.state === 'failed') toast.add(outcome.title ? { title: outcome.title } : { title: uiText('Couldn\u2019t export'), description: outcome.reason });
 }
-
-/** Opens the artboard full window, or a prototype screen in Prototype view. */
-export function expandOrPlay(path: string): void {
-  const { canvas, readOnly } = useDocument.getState();
-  const entry = canvas.boards[path];
-  if (!entry) return;
-  if (playsInPrototype(entry, !readOnly)) {
-    openScreen(path);
-    announce(EDITOR_HIDDEN.playing);
-  } else {
-    useView.getState().focus(path);
-    announce(EDITOR_HIDDEN.stepping);
-  }
-}
-
-/** Said as the editor gives way to one artboard. */
-export const EDITOR_HIDDEN = {
-  stepping: uiText('The editor is hidden. Use the left and right arrow keys to move between artboards. To bring the editor back, press Esc or exit full screen.'),
-  playing: uiText('The editor is hidden and the prototype is playing. To bring the editor back, press Esc or exit full screen.'),
-} as const;
 
 export function BoardActions({ path, entry, title, problem, tweakable }: { path: string; entry: BoardEntry; title: string; problem: BoardProblem | null; tweakable: boolean }): ReactNode {
   const playing = useView((s) => s.playing);
@@ -79,10 +60,9 @@ export function BoardActions({ path, entry, title, problem, tweakable }: { path:
   const tweaksOpen = useView((s) => s.panel === 'tweaks' && s.panelOpen && s.selection.kind === 'objects' && s.selection.boards.length === 1 && s.selection.boards[0] === path && s.selection.notes.length === 0);
   const editable = !readOnly;
   const play = boardPlay(path, entry, playing, editable);
-  const expand = play === null || play === 'play';
   const beforeTweaks = problem ? 1 : 0;
   const beforeExpand = beforeTweaks + (tweakable ? 1 : 0);
-  const beforeDownload = beforeExpand + (expand ? 1 : 0);
+  const beforeDownload = beforeExpand + 1;
 
   // Play and Edit / Stop are different buttons: when one takes the other's place, keyboard focus moves to it.
   const box = useRef<HTMLDivElement>(null);
@@ -133,19 +113,19 @@ export function BoardActions({ path, entry, title, problem, tweakable }: { path:
           </span>
         </Tip>
       ) : null}
-      {expand && play === 'play' ? (
+      {play !== null ? (
         <Tip label={uiText("Play full screen")}>
-          <button type="button" data-board-action="expand" aria-label={uiFormat`Play ${title} full screen`} onClick={() => expandOrPlay(path)} className={cn(ICON_BUTTON, HIDE_TWEAKS)}>
+          <button type="button" data-board-action="expand" aria-label={uiFormat`Play ${title} full screen`} onClick={(event) => openBoardAlone(path, event.detail === 0)} className={cn(ICON_BUTTON, HIDE_TWEAKS)}>
             <Fullscreen className="size-3" />
           </button>
         </Tip>
-      ) : expand ? (
+      ) : (
         <Tip label={uiText("Open full window")}>
-          <button type="button" data-board-action="expand" aria-label={uiFormat`Open artboard ${title} full window`} onClick={() => expandOrPlay(path)} className={cn(ICON_BUTTON, NARROW[beforeExpand])}>
+          <button type="button" data-board-action="expand" aria-label={uiFormat`Open artboard ${title} full window`} onClick={(event) => openBoardAlone(path, event.detail === 0)} className={cn(ICON_BUTTON, NARROW[beforeExpand])}>
             <Maximize2 className="size-3" />
           </button>
         </Tip>
-      ) : null}
+      )}
       <span className={cn('flex', play !== null ? HIDE_DOWNLOAD : NARROW[beforeDownload])}>
         <ExportMenu path={path} entry={entry} title={title} />
       </span>
@@ -167,12 +147,7 @@ export function BoardActions({ path, entry, title, problem, tweakable }: { path:
           type="button"
           data-board-action="play"
           aria-label={uiFormat`Stop playing ${title}`}
-          onClick={() => {
-            // Edit and Stop both stop it and select it: a viewer inspects what an editor edits.
-            const view = useView.getState();
-            view.play(null);
-            view.select({ kind: 'objects', boards: [path], notes: [] });
-          }}
+          onClick={() => stopPlaying(path)}
           className={cn(PLAY_BUTTON, 'bg-current')}
         >
           <span className="text-canvas">{uiText("Stop")}</span>
@@ -218,10 +193,13 @@ function ExportRows({ path, entry }: { path: string; entry: BoardEntry }): React
   // The rows follow the page's artboards and the selection while the menu is open.
   const boards = useDocument((s) => s.canvas.boards);
   const selection = useView((s) => s.selection);
+  const pages = useDocument((s) => s.canvas.pages);
   const page = pageOfBoard(path);
   const selected = selectedBoardsOf(selection).filter((p) => boards[p] && !boards[p].frameless);
-  const items = boardExportItems({ png: pngOptions(entry.w, entry.h), paper: flowPaper(entry)?.paper ?? null, pageArtboards: pageArtboards(page).length, selectedArtboards: selected.length });
+  const items = boardExportItems({ png: pngOptions(entry.w, entry.h), paper: flowPaper(entry)?.paper ?? null, pageArtboards: pageArtboards(page).length, selectedArtboards: selected.length, multiPage: pages.length > 1, otherPages: otherPagesHaveArtboards(useDocument.getState().canvas, page) });
   const run = (item: BoardExportItem): void => {
+    // The open menu's button, to give the focus back to after a dialog.
+    const opener = (): HTMLElement | null => document.querySelector('[data-board-action="export"][aria-expanded="true"]');
     const job: Record<BoardExportItem['id'], () => Promise<ExportOutcome>> = {
       png1: () => exportPng(path, 1),
       png2: () => exportPng(path, 2),
@@ -229,6 +207,8 @@ function ExportRows({ path, entry }: { path: string; entry: BoardEntry }): React
       html: () => exportHtmlZip(path),
       allPdf: () => exportAllPdf(page),
       allPng: () => exportAllPng(page),
+      pagesPdf: () => exportPagesPdf(opener()),
+      pagesPng: () => exportPagesPng(opener()),
       selectedPdf: () => exportSelectedPdf(selected),
       project: () => exportCanvasZip(),
     };

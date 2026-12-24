@@ -40,3 +40,4 @@ export * from './rename-field.ts';
 export * from './font-sizes.ts';
 export * from './fonts.ts';
 export * from './font-picker.tsx';
+export * from './text-size.ts';

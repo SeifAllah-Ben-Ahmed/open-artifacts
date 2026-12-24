@@ -1578,5 +1578,10 @@
   "Comment: {1} (#{2}, {3})": "댓글: {1} (#{2}, {3})",
   "Comment: {1} (#{2}, {3}, resolved)": "댓글: {1} (#{2}, {3}, 해결됨)",
   "Comment: {1} (#{2}, {3}, new activity)": "댓글: {1} (#{2}, {3}, 새 활동)",
-  "New comment": "새 댓글"
+  "New comment": "새 댓글",
+  "This part can’t be found.": "이 부분을 찾을 수 없습니다.",
+  "Open": "열기",
+  "Link card actions": "링크 카드 작업",
+  "Edits change the original": "수정하면 원본이 변경됩니다",
+  "Comment on this link card": "이 링크 카드에 댓글 달기"
 }

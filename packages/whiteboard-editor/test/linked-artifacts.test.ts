@@ -27,7 +27,8 @@ it('only displays a frame for a different known artifact on the same host', () =
   const edit = cardSource({ ...link, href: link.href + '#results' }, info, host, true)!;
   assert.equal(edit.editing, true);
   assert.equal(new URL(edit.url).hash, '#results');
-  assert.equal(new URL(edit.url).searchParams.has('open_artifacts_card'), false);
+  assert.equal(edit.page, `${origin}/a/art_1234567890#results`);
+  assert.equal(new URL(edit.url).searchParams.get('open_artifacts_card'), 'edit');
   const page = cardSource(link, { title: 'Poll', type: 'page' }, host, false)!;
   assert.equal(new URL(page.url).pathname, '/a/art_1234567890', 'a plain page shows in place too');
   assert.equal(new URL(page.url).searchParams.get('toolbar'), '0');

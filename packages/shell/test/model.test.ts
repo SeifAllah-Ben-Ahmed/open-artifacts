@@ -133,6 +133,10 @@ describe('shell model', () => {
     const card = address + '?open_artifacts_card=read';
     assert.equal(new URL(pageAddress(boot, card, true)!).searchParams.get('open_artifacts_card'), 'read');
     assert.equal(new URL(pageAddress(boot, card, false)!).searchParams.has('open_artifacts_card'), false);
+    const canvas = { ...boot, type: 'design' };
+    const editable = address + '?open_artifacts_card=edit';
+    assert.equal(new URL(pageAddress(canvas, editable, true)!).searchParams.get('open_artifacts_card'), 'edit');
+    assert.equal(new URL(pageAddress(canvas, editable, false)!).searchParams.has('open_artifacts_card'), false);
     assert.equal(new URL(pageAddress(boot, address + '#element=a/b')!).hash, '');
     assert.equal(new URL(pageAddress({ ...boot, type: 'slides' }, address + '#element=e12')!).hash, '');
   });

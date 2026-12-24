@@ -5,14 +5,16 @@
  * (so the Shell never reloads the frame under the viewer).
  */
 
-import { uiText } from '../i18n/locale.ts';
+import { uiFormat, uiText } from '../i18n/locale.ts';
 import type { ChromeReport, ShellConnection } from '@openartifactsai/runtime';
 import { agentChrome, chromeReporter, mayExportHere } from '@openartifactsai/editor-kit';
 import { exportFormats, exportJob, selectedArtboard, type ExportScene } from '../lib/export-formats.ts';
 import { useDocument, type SaveState } from '../state/document.ts';
 import { useView } from '../state/view.ts';
 import { useAgent } from './agent.ts';
-import { exportBusy, pageArtboards, pageOfBoard, pngOptions, runJob } from './export.ts';
+import { otherPagesHaveArtboards } from '../lib/export-pages.ts';
+import { exportBusy } from '../state/export-progress.ts';
+import { pageArtboards, pageOfBoard, pngOptions, runJob } from './export.ts';
 import { useComments, canComment } from './comments.ts';
 import { session } from './session.ts';
 import { collabChromeReport, handleCollabCommand, subscribeCollab } from './collab.ts';
@@ -26,7 +28,8 @@ type ChromeAction = NonNullable<ChromeReport['actions']>[number];
 /** What the Export page (or, without a Shell, the focused view's Export menu) depends on now. */
 export function exportScene(): ExportScene {
   const view = useView.getState();
-  const { boards } = useDocument.getState().canvas;
+  const { canvas } = useDocument.getState();
+  const { boards } = canvas;
   const path = selectedArtboard(view, boards);
   const entry = path ? boards[path] : undefined;
   const page = path ? pageOfBoard(path) : view.page;
@@ -40,6 +43,8 @@ export function exportScene(): ExportScene {
     page,
     pageArtboards: pageArtboards(page).length,
     canvasArtboards: Object.keys(boards).length,
+    multiPage: canvas.pages.length > 1,
+    otherPages: otherPagesHaveArtboards(canvas, page),
   };
 }
 
@@ -69,7 +74,7 @@ async function runFormat(shell: ShellConnection, request: string, format: string
   const job = exportJob(exportScene(), format, variant);
   if (!job) return shell.exportState(request, 'unsupported');
   shell.exportState(request, 'started');
-  const outcome = await runJob(job);
+  const outcome = await runJob(job, job.kind === 'site' ? undefined : uiFormat`Preparing the ${format.toUpperCase()} file\u2026`);
   if (outcome.state === 'failed') shell.exportState(request, 'failed', outcome.reason);
   else shell.exportState(request, outcome.state);
 }

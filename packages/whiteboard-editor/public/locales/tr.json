@@ -1578,5 +1578,10 @@
   "Comment: {1} (#{2}, {3})": "Yorum, {1} (#{2}, {3})",
   "Comment: {1} (#{2}, {3}, resolved)": "Yorum, {1} (#{2}, {3}, çözüldü)",
   "Comment: {1} (#{2}, {3}, new activity)": "Yorum, {1} (#{2}, {3}, yeni etkinlik)",
-  "New comment": "Yeni yorum"
+  "New comment": "Yeni yorum",
+  "This part can’t be found.": "Bu bölüm bulunamıyor.",
+  "Open": "Aç",
+  "Link card actions": "Bağlantı kartı işlemleri",
+  "Edits change the original": "Düzenlemeler aslını değiştirir",
+  "Comment on this link card": "Bu bağlantı kartına yorum yap"
 }

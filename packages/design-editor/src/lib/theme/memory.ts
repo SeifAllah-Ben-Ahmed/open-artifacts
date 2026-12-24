@@ -48,10 +48,11 @@ interface StoredRecord {
   fonts: string;
   text: string;
   faces?: Record<string, PlanFamily>;
+  vars?: boolean;
 }
 
 function encode(records: readonly LookRecord[]): StoredRecord[] {
-  return records.map((record) => {
+  return records.map((record, at) => {
     const fonts: string[] = [];
     const text = Object.entries(record.text)
       .slice(0, MAX_ENTRIES)
@@ -66,6 +67,7 @@ function encode(records: readonly LookRecord[]): StoredRecord[] {
       fonts: fonts.join(','),
       text,
       ...(record.faces !== undefined ? { faces: record.faces } : {}),
+      ...(record.vars && at === 0 ? { vars: true } : {}),
     };
   });
 }
@@ -100,7 +102,7 @@ function decodeText(text: string, fonts: readonly string[]): TextValue | undefin
   const transform = parts[5] ?? '';
   const italic = parts[6] === undefined ? undefined : num(6);
   const within = (n: number, low: number, high: number): boolean => Number.isFinite(n) && n >= low && n <= high;
-  if (!within(size, 8, 400) || !within(weight, 100, 900) || !within(lh, 0.5, 4) || !within(ls, MIN_LETTER_SPACING, MAX_LETTER_SPACING)) return undefined;
+  if (!within(size, 2, 1000) || !within(weight, 100, 900) || !within(lh, 0.5, 4) || !within(ls, MIN_LETTER_SPACING, MAX_LETTER_SPACING)) return undefined;
   const [name, generic, backup] = fonts[index]?.split('/') ?? [];
   if (name !== undefined && name !== '' && !isPlainFamily(name)) return undefined;
   const family: PlanFamily | undefined =
@@ -140,7 +142,30 @@ export function parseThemeComment(comment: string): LookRecord[] | undefined {
         return look ? [[id, look]] : [];
       }),
     );
-    out.push({ look: record.look, colors, text });
+    out.push({ look: record.look, colors, text, ...(record.vars === true && !out.length ? { vars: true } : {}) });
   }
   return out.length ? out : undefined;
+}
+
+/**
+ * A source without the theme memory in its template, for files that leave the
+ * editor. Each comment goes with the line break before it; comments that hold
+ * no records stay.
+ */
+export function withoutThemeComments(source: string): string {
+  const start = source.indexOf('<x-dc');
+  const end = source.lastIndexOf('</x-dc>');
+  if (start < 0 || end < start) return source;
+  let kept = '';
+  let copied = 0;
+  for (let at = source.indexOf(THEME_COMMENT_PREFIX, start); at >= 0 && at < end; at = source.indexOf(THEME_COMMENT_PREFIX, at + 1)) {
+    const close = source.indexOf('-->', at);
+    if (close < 0 || !parseThemeComment(source.slice(at, close + 3))?.length) continue;
+    let from = at;
+    if (source[from - 1] === '\n') from--;
+    if (source[from - 1] === '\r') from--;
+    kept += source.slice(copied, from);
+    copied = close + 3;
+  }
+  return kept + source.slice(copied);
 }

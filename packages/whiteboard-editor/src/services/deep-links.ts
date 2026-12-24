@@ -13,8 +13,9 @@
  * only ring the element they go to: see `link-card.ts`.)
  */
 
-import { boardPageAnchorId, elementAnchorId, groupAnchorId, type ElementId, type PageId } from '@openartifactsai/whiteboard-core';
+import { boardPageAnchorId, boardPages, elementAnchorId, groupAnchorId, type ElementId, type PageId } from '@openartifactsai/whiteboard-core';
 import type { ChromeCommand } from '@openartifactsai/runtime';
+import { startPartReport } from '@openartifactsai/editor-kit/part-report';
 import { describeElement } from '../elements/describe.ts';
 import { useBoard } from '../state/board.ts';
 import { currentMeasures } from '../state/measures.ts';
@@ -22,6 +23,7 @@ import { useSelection } from '../state/selection.ts';
 import { announce, announceItem, notify } from './announce.ts';
 import { PAGE_LINK_GONE_MESSAGE, PLACE_GONE_MESSAGE } from './link-card.ts';
 import { fitBoard, goToElement, goToGroup, goToPage } from './navigation.ts';
+import { maybeSession } from './session.ts';
 import { onShellCommand } from './shell.ts';
 
 /** The element the page was opened at (`#element=<id>`), if any. */
@@ -52,6 +54,18 @@ function selectOpened(id: ElementId): void {
 function sayMissing(message: string): void {
   announce(message);
   notify(message);
+}
+
+/** Whether what a fragment names is on the board; `null` before the board shows, or when it names nothing. */
+function placeThere(hash: string): boolean | null {
+  const { revealed, whole } = useBoard.getState();
+  if (!revealed) return null;
+  const element = elementAnchorId(hash);
+  if (element !== undefined) return whole.content.elements.some((each) => each.id === element);
+  const group = groupAnchorId(hash);
+  if (group !== undefined) return whole.content.elements.some((each) => each.groups?.includes(group) === true);
+  const page = boardPageAnchorId(hash);
+  return page === undefined ? null : boardPages(whole.content).some((each) => each.id === page);
 }
 
 /** Starts following links to elements (see the module comment); returns a function that stops. */
@@ -90,14 +104,15 @@ export function startElementDeepLinks(): () => void {
   const stopBoard = useBoard.subscribe((state, previous) => {
     if (state.revealed !== previous.revealed) show();
   });
-  const onHashChange = (): void => {
-    const id = openedAtElement();
+  const follow = (hash: string): void => {
+    const id = elementAnchorId(hash);
     if (id !== undefined) return goTo('element', id);
-    const group = openedAtGroup();
+    const group = groupAnchorId(hash);
     if (group !== undefined) return goTo('group', group);
-    const page = openedAtPage();
+    const page = boardPageAnchorId(hash);
     if (page !== undefined) goTo('page', page);
   };
+  const onHashChange = (): void => follow(location.hash);
   window.addEventListener('hashchange', onHashChange);
   const stopShell = onShellCommand((command: ChromeCommand) => {
     if (command.cmd === 'goto_element' && elementAnchorId(`#element=${command.id}`) !== undefined) goTo('element', command.id);
@@ -105,7 +120,14 @@ export function startElementDeepLinks(): () => void {
     if (command.cmd === 'goto_board_page' && boardPageAnchorId(`#page-${command.page}`) !== undefined) goTo('page', command.page);
   });
   show();
+  const stopReport = startPartReport({
+    shell: maybeSession()?.shell,
+    present: placeThere,
+    subscribe: (changed) => useBoard.subscribe(changed),
+    arrive: follow,
+  });
   return () => {
+    stopReport();
     stopBoard();
     stopShell();
     window.removeEventListener('hashchange', onHashChange);

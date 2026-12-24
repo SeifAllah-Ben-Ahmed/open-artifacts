@@ -22,6 +22,7 @@
  * selected text.
  */
 
+import { useCardInUse } from '../services/card-in-use.ts';
 import { uiFormat, uiText } from '../i18n/locale.ts';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { Popover as BasePopover } from '@base-ui/react/popover';
@@ -338,6 +339,7 @@ function caretBox(): { top: number; bottom: number } | null {
 
 /** The floating strip, and the link field ⌘K opens while the strip is hidden. */
 export function FormatBar(): ReactNode {
+  if (useCardInUse((s) => s.frame !== null)) return null;
   return (
     <>
       <FormatStrip />

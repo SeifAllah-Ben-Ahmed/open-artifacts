@@ -55,6 +55,17 @@ describe('embed messages', () => {
     }
   });
 
+  it('embed_part: whether the part is there, a boolean', () => {
+    for (const found of [true, false]) {
+      assert.deepEqual(pageEmbedOf({ openArtifacts: 'embed_part', found, extra: 1 }), { openArtifacts: 'embed_part', found });
+      assert.deepEqual(shellToHostOf({ openArtifacts: 'embed_part', found }), { openArtifacts: 'embed_part', found });
+    }
+    for (const found of ['false', 0, null, undefined]) {
+      assert.equal(pageEmbedOf({ openArtifacts: 'embed_part', found }), null, String(found));
+      assert.equal(shellToHostOf({ openArtifacts: 'embed_part', found }), null, String(found));
+    }
+  });
+
   it('embed_emit: JSON data up to the limit, made plain; anything else refused', () => {
     assert.deepEqual(pageEmbedOf({ openArtifacts: 'embed_emit', data: { picked: 'row-3' } }), { openArtifacts: 'embed_emit', data: { picked: 'row-3' } });
     assert.deepEqual(shellToHostOf({ openArtifact: 'embed_emit', data: [1, 'a'] }), { openArtifacts: 'embed_emit', data: [1, 'a'] });

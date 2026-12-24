@@ -275,3 +275,14 @@ it('applies a theme to several artboards as one undo step and replays it over a 
   doc().remoteBoard('a', source.replace('Words', 'New words'), 'new');
   assert.match(doc().boards.a!.source!, /background: #101418; color: #f4f4f4; padding: 8px"><p>New words/);
 });
+
+describe('a style edit with attributes', () => {
+  const apply = (markup: string, value: string | null) =>
+    templateOf(applyOp(board(markup), { kind: 'style', targets: [{ tid: 0, path: [0] }], patch: { width: '2px' }, attrs: { 'data-keep-ratio': value } })!.source);
+
+  it('writes both at once', () => {
+    assert.equal(apply('<div style="width: 1px"></div>', 'false'), '<div style="width: 2px" data-keep-ratio="false"></div>');
+    assert.equal(apply('<div data-keep-ratio="true" style="width: 1px"></div>', 'false'), '<div data-keep-ratio="false" style="width: 2px"></div>');
+    assert.equal(apply('<div style="width: 1px" data-keep-ratio="false"></div>', null), '<div style="width: 2px"></div>');
+  });
+});

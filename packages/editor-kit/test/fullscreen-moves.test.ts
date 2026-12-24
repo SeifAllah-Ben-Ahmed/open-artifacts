@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
-import { FULLSCREEN_MOVE_SETTLE_MS, FullscreenMoves } from '../src/transport/fullscreen-moves.ts';
+import { FULLSCREEN_MOVE_SETTLE_MS, FullscreenMoves } from '../src/fullscreen-moves.ts';
 
 describe('full screen while the window moves between screens', () => {
   beforeEach(() => mock.timers.enable({ apis: ['setTimeout'] }));

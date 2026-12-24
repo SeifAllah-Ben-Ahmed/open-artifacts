@@ -73,7 +73,8 @@ The key is the artboard path under `project/`. Fields:
 | `print: "flow"`, `paper: "letter" \| "a4"` | Marks a document-like artboard for paginated printing. Share → Export → PDF in the frame shell paginates the artboard at the chosen paper width. |
 | `frameless` | Drawn without a frame, name or white page: a piece (below). Set by the page; leave it. |
 | `locked` | `true`: the person locked the frame in the editor, so it can't be moved, resized or deleted there until they unlock it (that removes the key). Leave it. |
-| `radius` | Corner radius of the frame, px: a phone or tablet screen (about 40 for a phone). Leave it off a PAGE, print or poster. |
+| `radius` | Corner radius of the frame, px: a phone or tablet screen (about 40 for a phone). One number, or four for separate corners, top-left first and clockwise: `[24, 24, 0, 0]`. Leave it off a PAGE, print or poster. |
+| `handmade` | `true`: the file is plain markup with no logic script, and `check` doesn't ask for one. |
 | `guides` | Up to 6 layout guides: `{ "kind": "columns" \| "rows" \| "grid", "count": 12, "gutter": 24, "margin": 32 }`. |
 
 Keep boards on one page apart: lay them out on a grid with 80–120 px
@@ -106,6 +107,8 @@ Keyed by id (`[A-Za-z0-9_-]{1,40}`), with a 1 MiB ceiling on the full index. The
   and Curve 35% store `0.65` and `0.35` respectively. Keep them with the endpoints. A straight line omits both.
 - `rect`, `oval`, `pen`, `line`, `arrow` and `image` are what people draw on the canvas: leave them.
   Their look can sit in `css` (below).
+- `keepRatio` on a `rect` or `oval` is the person's **Lock ratio** switch: `true` keeps its proportions while
+  it is resized, `false` doesn't; left out, only a circle keeps them.
 - Drawn inside an artboard, the same tools write into its page instead: an absolutely positioned `div`
   or `svg` with a grey placeholder fill (`#b6b0a7`) or stroke (`#8a8378`, the Pencil `#2b2b2b`), and text
   starting as *Your text here*. They are the person's too: keep where they sit; restyle them when asked.
@@ -121,8 +124,14 @@ Keyed by id (`[A-Za-z0-9_-]{1,40}`), with a 1 MiB ceiling on the full index. The
   document) from artboards, add one under what it was made from: 120 px below that artboard, left edges level, on
   bare canvas, never right of the rightmost artboard; one per artifact. No link to give: no card; say in your reply
   where it is.
-  A link can also show a live view of a supported artifact on the same host. Preserve its `live`
-  settings, including the viewer's `editable` choice and the original card dimensions.
+  To put the artifact itself on the canvas, running, add `live` to the link card and give it room:
+  `{"kind":"link","href":"<its link>","linkKind":"slides","x":0,"y":900,"w":1280,"h":760,"live":{"editable":false}}`.
+  Put it on bare canvas and write no `text`. The card keeps a 40 px title bar and the artifact gets the rest at
+  its own size (here 1280 × 720), unscaled, so size `w` and `h` for what it should show. `editable: true` lets
+  the person work in it, and what they change there is changed in that artifact; use it only when they ask.
+  `cardWidth` and `cardHeight` are the size the card returns to as a plain card; leave them out for 640 × 112.
+  It runs only for the canvas's owner, on the canvas's own page, for an artifact on the same host; elsewhere the
+  plain card shows. On a card that already has `live`, keep the person's `editable` choice and sizes.
 
 Use notes sparingly: a title per group, a sticky for a decision the person should see. Rationale and
 options go in your reply, never on the canvas.

@@ -1578,5 +1578,10 @@
   "Comment: {1} (#{2}, {3})": "Opmerking, {1} (#{2}, {3})",
   "Comment: {1} (#{2}, {3}, resolved)": "Opmerking, {1} (#{2}, {3}, opgelost)",
   "Comment: {1} (#{2}, {3}, new activity)": "Opmerking, {1} (#{2}, {3}, nieuwe activiteit)",
-  "New comment": "Nieuwe opmerking"
+  "New comment": "Nieuwe opmerking",
+  "This part can’t be found.": "Dit deel kan niet worden gevonden.",
+  "Open": "Openen",
+  "Link card actions": "Linkkaartacties",
+  "Edits change the original": "Bewerkingen wijzigen het origineel",
+  "Comment on this link card": "Opmerking bij deze linkkaart"
 }

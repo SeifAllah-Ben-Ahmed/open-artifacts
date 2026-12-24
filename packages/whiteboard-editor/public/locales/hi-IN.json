@@ -1578,5 +1578,10 @@
   "Comment: {1} (#{2}, {3})": "टिप्पणी “{1}” (#{2}, {3})",
   "Comment: {1} (#{2}, {3}, resolved)": "टिप्पणी “{1}” (#{2}, {3}, हल हो गई)",
   "Comment: {1} (#{2}, {3}, new activity)": "टिप्पणी “{1}” (#{2}, {3}, नई गतिविधि)",
-  "New comment": "नई टिप्पणी"
+  "New comment": "नई टिप्पणी",
+  "This part can’t be found.": "यह हिस्सा नहीं मिला।",
+  "Open": "खोलें",
+  "Link card actions": "लिंक कार्ड की कार्रवाइयाँ",
+  "Edits change the original": "बदलाव मूल आर्टिफ़ैक्ट में होंगे",
+  "Comment on this link card": "इस लिंक कार्ड पर टिप्पणी करें"
 }

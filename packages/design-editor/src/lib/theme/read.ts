@@ -74,7 +74,7 @@ export interface ReadStyle {
 export const MAX_COLORS = 512;
 
 export function useKey(use: ColorUse): string {
-  return `${use.mark !== undefined ? use.mark + '!' : ''}${use.keep ? '=' : ''}${use.prop}${use.small ? '-s' : ''}:${solid(use.value)}${use.on !== undefined ? '@' + use.on : ''}`;
+  return `${use.mark !== undefined ? use.mark + '!' : ''}${use.role !== undefined ? use.role + '~' : ''}${use.keep ? '=' : ''}${use.prop}${use.small ? '-s' : ''}:${solid(use.value)}${use.on !== undefined ? '@' + use.on : ''}`;
 }
 
 export const familyKey = (family: FontFamily | undefined): string => (family === undefined ? 'inherit' : family.name.toLowerCase() || family.generic);
@@ -115,6 +115,18 @@ function dominantGround(groups: readonly GroupedUse[]): string {
 /* ------------------------------- color roles ------------------------------ */
 
 const TEXTISH_CONTEXT = new Set<ColorRole>(['accent', 'inverse', 'status', 'other']);
+
+/**
+ * The role a design system gives a use's color, when it fits how the color is
+ * used: ink is no fill, a ground is no ink, and nothing on an accent or
+ * inverse ground keeps its page role.
+ */
+function declaredRole(use: ColorUse, context?: ColorRole): ColorRole | undefined {
+  const { role, prop } = use;
+  if (role === undefined || context === 'accent' || context === 'inverse' || !PROP_ROLES[prop].includes(role)) return undefined;
+  const misfit = prop === 'fill' || prop === 'ground' ? role === 'text' || role === 'muted' : role === 'background' || role === 'surface';
+  return misfit ? undefined : role;
+}
 
 /** The slot each group plays, without memory: by the look's tokens, then by how the color is used. */
 function assignRoles(groups: GroupedUse[], page: string, look: LookStyle | undefined): void {
@@ -190,7 +202,7 @@ function assignRoles(groups: GroupedUse[], page: string, look: LookStyle | undef
   const groundRole = new Map<string, ColorRole>();
   const fills = groups.filter((g) => g.prop === 'ground' || g.prop === 'fill').sort((a, b) => (a.prop === 'ground' ? 0 : 1) - (b.prop === 'ground' ? 0 : 1));
   for (const use of fills) {
-    const role = tokenRole(use) ?? (use.keep ? 'other' : fillRole(use));
+    const role = declaredRole(use) ?? tokenRole(use) ?? (use.keep ? 'other' : fillRole(use));
     use.slot = statusName(use, role);
     const hex = solid(use.value);
     if (!groundRole.has(hex) || use.prop === 'ground') groundRole.set(hex, role);
@@ -223,7 +235,7 @@ function assignRoles(groups: GroupedUse[], page: string, look: LookStyle | undef
   for (const use of groups) {
     if (use.prop === 'ground' || use.prop === 'fill') continue;
     const context = contextOf(use);
-    use.slot = statusName(use, tokenRole(use, context) ?? (use.keep ? 'other' : inkRole(use, context)));
+    use.slot = statusName(use, declaredRole(use, context) ?? tokenRole(use, context) ?? (use.keep ? 'other' : inkRole(use, context)));
   }
 
   // Name the slots: the most used of a role is the role, the next role-2, …
@@ -309,6 +321,8 @@ function readColorSlots(groups: GroupedUse[], look: LookStyle | undefined, memor
       const hex = solid(use.value);
       let slot: string | undefined;
       if (use.mark !== undefined && use.mark !== OWN_SLOT) slot = latest.colors[use.mark] !== undefined && solid(latest.colors[use.mark]!) === hex ? use.mark : undefined;
+      const role = use.mark === OWN_SLOT ? undefined : declaredRole(use);
+      if (slot === undefined && role !== undefined && latest.colors[role] !== undefined) slot = role;
       slot ??= use.mark === OWN_SLOT ? undefined : colorSlotFor(latest, use.prop, hex);
       if (slot === undefined && older && use.mark !== OWN_SLOT) {
         const was = colorSlotFor(older, use.prop, hex);

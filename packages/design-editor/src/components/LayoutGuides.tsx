@@ -1,7 +1,7 @@
 import { uiFormat, uiText } from '../i18n/locale.ts';
 import type { CSSProperties } from 'react';
 import { Eye, EyeOff, Plus, Trash2 } from 'lucide-react';
-import { MAX_GUIDES, type BoardEntry, type BoardGuide } from '@openartifactsai/design-core';
+import { MAX_GUIDES, type BoardEntry, type BoardGuide, boardRadiusCss } from '@openartifactsai/design-core';
 import { useView } from '../state/view.ts';
 import { announce } from '../services/announce.ts';
 import { PButton, PIconButton, PInput, PRow, PSection, PSelect } from './fields.tsx';
@@ -49,7 +49,7 @@ export function LayoutGuides({ entry }: { entry: BoardEntry }) {
   const visible = useView(s => s.guidesVisible);
   if (!visible || !entry.guides?.some(g => !g.hidden)) return null;
   return (
-    <div aria-hidden="true" className="pointer-events-none absolute left-0 top-0 origin-top-left overflow-hidden" style={{ width: entry.w, height: entry.h, borderRadius: entry.radius, transform: 'scale(var(--board-zoom))' }}>
+    <div aria-hidden="true" className="pointer-events-none absolute left-0 top-0 origin-top-left overflow-hidden" style={{ width: entry.w, height: entry.h, borderRadius: boardRadiusCss(entry.radius), transform: 'scale(var(--board-zoom))' }}>
       {entry.guides.map((g, i) => g.hidden ? null : <div key={i} data-layout-guide={g.kind} className="absolute" style={guideStyle(g, entry)} />)}
     </div>
   );

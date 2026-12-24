@@ -13,7 +13,7 @@ import { uiFormat, uiText } from '../i18n/locale.ts';
 import { useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { NoteStill } from './NotePicture.tsx';
 import type { BoardBoot } from '@openartifactsai/dc';
-import { boardsOnPage, notesOnPage, unionRect, type BoardEntry, type Canvas, type CanvasNote } from '@openartifactsai/design-core';
+import { boardsOnPage, notesOnPage, unionRect, type BoardEntry, type Canvas, type CanvasNote, boardRadiusCss } from '@openartifactsai/design-core';
 import { cn } from '@openartifactsai/ui';
 import { HistoryAside as SharedAside, VersionPreview } from '@openartifactsai/editor-kit/react';
 import { frameDocument } from '../lib/frame.ts';
@@ -40,7 +40,7 @@ function PreviewBoard({ path, source, entry }: { path: string; source: string; e
     if (!iframe) return;
     const boot: BoardBoot = { path, source, mode: 'static', props: {}, load: previewSource, report: () => undefined };
     iframe.__dcBoot = boot;
-    iframe.srcdoc = frameDocument(path, source, urls(), { canvas: true });
+    iframe.srcdoc = frameDocument(path, source, urls(), { canvas: true, watched: true });
   }, [path, source]);
   return <iframe ref={ref} title={uiFormat`${path} (earlier version)`} sandbox="allow-scripts allow-same-origin" className="pointer-events-none block border-0 bg-white" style={{ width: entry.w, height: entry.h }} />;
 }
@@ -118,7 +118,7 @@ export function HistoryPreview(): ReactNode {
               <div
                 key={path}
                 className="absolute overflow-hidden bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.08),0_2px_8px_rgba(0,0,0,0.06)]"
-                style={{ left: entry.x, top: entry.y, width: entry.w, height: entry.h, borderRadius: entry.radius }}
+                style={{ left: entry.x, top: entry.y, width: entry.w, height: entry.h, borderRadius: boardRadiusCss(entry.radius) }}
               >
                 {source != null ? <PreviewBoard path={path} source={source} entry={entry} /> : <div className="flex size-full items-center justify-center text-xs text-fg-subtle">{uiText("No file in this version")}</div>}
               </div>

@@ -13,6 +13,7 @@ import { parseCanvas, serializeCanvas } from '@openartifactsai/design-core';
 import { isDirty, useDocument } from '../state/document.ts';
 import { STASH_KEEP_MS, buildStash, stashDiff, stashPrompt, stashStorage, type Stash, type StashDiff } from '../lib/stash.ts';
 import { announce } from './announce.ts';
+import { delayedNotice, SAVE_NOTICE_DELAY_MS } from '../lib/delayed-notice.ts';
 
 /** Debounce of copies while editing, ms. */
 const WRITE_DELAY = 1500;
@@ -34,9 +35,16 @@ export const recoveryDays = STASH_KEEP_MS / 86_400_000;
 
 /** Run before the document becomes read-only. The ordinary debounced write may still be pending. */
 export function saveProblem(reason: SaveProblem['reason']): void {
-  const kept = writeNow(true);
-  useRecovery.setState({ problem: { reason, kept } });
+  const problem = { reason, kept: writeNow(true) };
+  // A first failure to reach the server often passes; give it a moment before saying so.
+  if (reason === 'offline' && !useRecovery.getState().problem) return offlineNotice.report(problem);
+  offlineNotice.cancel();
+  useRecovery.setState({ problem });
 }
+
+const offlineNotice = delayedNotice<SaveProblem>((problem) => {
+  if (useDocument.getState().save === 'offline') useRecovery.setState({ problem });
+}, SAVE_NOTICE_DELAY_MS);
 
 const readStored = (): Stash | null => stored().read();
 const clearStored = (): void => stored().clear();
@@ -97,6 +105,7 @@ export function startRecovery(): void {
     if (next.save === 'saved' && !isDirty(next)) {
       if (timer) clearTimeout(timer);
       timer = null;
+      offlineNotice.cancel();
       if (!useRecovery.getState().offer) clearStored();
       if (useRecovery.getState().problem) useRecovery.setState({ problem: null });
       return;

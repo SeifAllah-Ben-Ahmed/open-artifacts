@@ -24,16 +24,22 @@ import { placeVideos } from './services/videos.ts';
 import { Canvas } from './components/Canvas.tsx';
 import { FocusedView } from './components/FocusedView.tsx';
 import { PartView } from './components/PartView.tsx';
-import { isPartView, startPartView, usePart } from './services/part-view.ts';
+import { EmbedZoom } from './components/EmbedZoom.tsx';
+import { startEmbedSurface, useEmbed } from './services/embed-surface.ts';
+import { gotoPart, isPartView, startPartView, usePart } from './services/part-view.ts';
+import { placeThere } from './lib/part-view.ts';
+import { startPartReport } from '@openartifactsai/editor-kit/part-report';
 import { Thumbnail, useThumbnail } from './components/Thumbnail.tsx';
 import { ScreenFill } from './components/ScreenFill.tsx';
 import { screenFills, startPrototype } from './services/prototype.ts';
+import { startExpandReturn } from './services/expand-return.ts';
 import { EndCard, FootToolbar, StartCard } from './components/Toolbar.tsx';
 import { AnnotateToolbar, TipGroup } from '@openartifactsai/editor-kit/react';
 import { Composer } from './components/Composer.tsx';
 import { PropertiesPanel, useSheetLayout } from './components/PropertiesPanel.tsx';
 import { CrashBoundary } from './components/CrashBoundary.tsx';
 import { FollowChip, PeerFollowChip } from './components/FollowChip.tsx';
+import { FullScreenBar } from './components/FullScreen.tsx';
 import { CollabAside, CollabCard, useCollabAside } from './components/Collab.tsx';
 import { CommentList } from './components/comments/CommentList.tsx';
 import { HistoryPreview } from './components/HistoryPreview.tsx';
@@ -45,15 +51,18 @@ import { installClipboard } from './services/clipboard.ts';
 import { startDesignSystems } from './services/design-systems.ts';
 import { announce, startAnnouncer } from './services/announce.ts';
 import { startArtboardSteps } from './services/artboard-steps.ts';
-import { openPlaceInAddress, pageInAddress, startPageHistory, watchAddress } from './services/page-link.ts';
+import { startFullScreen } from './services/full-screen.ts';
+import { useEditorHidden } from './state/full-screen.ts';
+import { openPlace, openPlaceInAddress, pageInAddress, startPageHistory, watchAddress } from './services/page-link.ts';
 import { openingPage } from './lib/opening-page.ts';
 import { startRecovery } from './services/recovery.ts';
 import { guardFileDrops, lastSeen } from '@openartifactsai/editor-kit';
-import { Announcer } from '@openartifactsai/editor-kit/react';
+import { Announcer, ExportDeliveryDialog } from '@openartifactsai/editor-kit/react';
 import { FindBar } from './components/FindBar.tsx';
 import { RecoveryBanner } from './components/RecoveryBanner.tsx';
 import { ExportProgress } from './components/ExportProgress.tsx';
 import { ExportNotesDialog } from './components/ExportNotes.tsx';
+import { sayDelivered } from './services/export.ts';
 import { MissingFontDialog } from './components/MissingFont.tsx';
 import { loadAddedFonts } from './services/added-fonts.ts';
 import { FileChangedDialog } from './components/FileChanged.tsx';
@@ -93,15 +102,24 @@ async function boot(): Promise<void> {
   const pages = lastSeen('page', session().shell?.artifactId);
   await loadProject(() => {
     part = startPartView();
-    if (!part) openLaunchView(pages.read());
+    if (part) return;
+    startEmbedSurface(session().canEdit);
+    openLaunchView(pages.read());
   });
   if (useDocument.getState().status !== 'ready') return;
+  startPartReport({
+    shell: session().shell,
+    present: (hash) => placeThere(hash, useDocument.getState().canvas),
+    subscribe: (changed) => useDocument.subscribe(changed),
+    arrive: (hash) => void (isPartView() ? gotoPart(hash) : openPlace(hash)),
+  });
   if (part) {
     startShellBridge();
     document.title = useDocument.getState().title || uiText('Design');
     return;
   }
   startPrototype();
+  startExpandReturn();
   startPageHistory();
   watchAddress((page) => {
     if (page) pages.keep(page);
@@ -109,6 +127,7 @@ async function boot(): Promise<void> {
   startDesignSystems();
   startAnnouncer();
   startArtboardSteps();
+  startFullScreen();
   startFirstArtboard();
   startRecovery();
   startPresence();
@@ -137,7 +156,7 @@ function Loading() {
     return () => clearTimeout(timer);
   }, []);
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-3 bg-canvas">
+    <div data-editor-loading="" className="flex h-full flex-col items-center justify-center gap-3 bg-canvas">
       <Loader2 className="size-5 animate-spin text-fg-subtle" aria-label={uiText("Loading")} />
       <div role="status" aria-live="polite" className="sr-only">
         {slow ? uiText('Still loading.') : ''}
@@ -192,9 +211,12 @@ export function App() {
   const part = usePart((s) => s.shown);
   // In comment mode the annotation tools take the foot toolbar's seat (or the free one when the toolbar is at the top).
   const marking = designComments.store((s) => s.on && s.available) && canComment();
+  // Another page shows the canvas to read: the canvas and its zoom controls alone.
+  const reading = useEmbed((s) => s.surface === 'view');
   // The canvas tools stay over the Properties sheet of a narrow window.
-  const sheetOpen = narrow && !aside && panelOpen && mode === 'canvas';
-  const floatingPanel = !narrow && !aside && panelOpen && mode === 'canvas';
+  const sheetOpen = !reading && narrow && !aside && panelOpen && mode === 'canvas';
+  const floatingPanel = !reading && !narrow && !aside && panelOpen && mode === 'canvas';
+  const editorHidden = useEditorHidden();
   useLayoutProblemAnnouncement(status === 'ready', canvasError, readOnly);
 
   useEffect(() => {
@@ -267,54 +289,65 @@ export function App() {
         {/* Paint behind the floating inspector, keeping the tools and zoom-to-fit in the unobscured area. */}
         <main className={cn('relative min-w-0 flex-1', floatingPanel && '[&>[data-canvas-surface]]:w-screen')}>
           {mode === 'focused' && focused ? <FocusedView path={focused} /> : fills && screen ? <ScreenFill path={screen} /> : <Canvas />}
-          {mode === 'canvas' ? (
-            <TipGroup>
-              <div data-focus-region="top" className="pointer-events-none absolute left-3 top-3 flex max-w-[calc(100%-24px)] gap-2">
-                <StartCard compact={toolbarTop} />
-              </div>
-              <div data-focus-region="top" className={cn('pointer-events-none right-3 top-3 flex gap-2', floatingPanel ? 'fixed' : 'absolute')}>
-                <CollabCard />
-                <EndCard />
-              </div>
-              {/* Below the corner cards: the toolbar when it sits at the top, find, the restore offer. */}
-              <div data-canvas-tools="" className="pointer-events-none absolute inset-x-0 top-[56px] flex flex-col items-center gap-2 px-2">
-                <div data-focus-region="find" className="contents">
-                  <FindBar />
+          <div className={editorHidden ? 'hidden' : 'contents'}>
+            {reading ? (
+              <>
+                <div data-canvas-tools="" className="pointer-events-none absolute inset-x-0 top-3 flex flex-col items-center gap-2 px-2">
+                  <div data-focus-region="find" className="contents">
+                    <FindBar />
+                  </div>
                 </div>
-                <RecoveryBanner />
-              </div>
-              <div data-canvas-tools="" className={cn('pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center gap-2 px-2 pb-3', sheetOpen && 'fixed z-50')}>
-                <PeerFollowChip />
-                <FollowChip />
-                <div data-focus-region="composer" className="contents">
+                {mode === 'canvas' ? <EmbedZoom /> : null}
+              </>
+            ) : mode === 'canvas' ? (
+              <TipGroup>
+                <div data-focus-region="top" className="pointer-events-none absolute left-3 top-3 flex max-w-[calc(100%-24px)] gap-2">
+                  <StartCard compact={toolbarTop} />
+                </div>
+                <div data-focus-region="top" className={cn('pointer-events-none right-3 top-3 flex gap-2', floatingPanel ? 'fixed' : 'absolute')}>
+                  <CollabCard />
+                  <EndCard />
+                </div>
+                {/* Below the corner cards: the toolbar when it sits at the top, find, the restore offer. */}
+                <div data-canvas-tools="" className="pointer-events-none absolute inset-x-0 top-[56px] flex flex-col items-center gap-2 px-2">
+                  <div data-focus-region="find" className="contents">
+                    <FindBar />
+                  </div>
+                  <RecoveryBanner />
+                </div>
+                <div data-canvas-tools="" className={cn('pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center gap-2 px-2 pb-3', sheetOpen && 'fixed z-50')}>
+                  <PeerFollowChip />
+                  <FollowChip />
+                  <div data-focus-region="composer" className="contents">
+                    <Composer />
+                  </div>
+                  {marking && !fills ? (
+                    <AnnotateToolbar comments={designComments} className="pointer-events-none flex w-full justify-center" />
+                  ) : toolbarTop || fills ? null : (
+                    <FootToolbar />
+                  )}
+                </div>
+              </TipGroup>
+            ) : (
+              <>
+                <div data-canvas-tools="" className="pointer-events-none absolute inset-x-0 top-[56px] flex flex-col items-center gap-2 px-2">
+                  <div data-focus-region="find" className="contents">
+                    <FindBar />
+                  </div>
+                  <RecoveryBanner />
+                </div>
+                <div data-canvas-tools="" className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
                   <Composer />
                 </div>
-                {marking && !fills ? (
-                  <AnnotateToolbar comments={designComments} className="pointer-events-none flex w-full justify-center" />
-                ) : toolbarTop || fills ? null : (
-                  <FootToolbar />
-                )}
+              </>
+            )}
+            {canvasError ? (
+              <div className="absolute inset-x-0 top-16 mx-auto w-fit max-w-[90%] rounded-lg bg-danger px-3 py-2 text-[12px] text-white shadow">
+                {uiFormat`Not saved. canvas.json could not be read (${canvasError}). The editor will not change it until it is fixed.`}
+                {!readOnly && session().agent && session().viewer.role === 'owner' ? <button className="ml-2 underline" onClick={() => void askAgentToFixIndex(canvasError)}>{uiText("Ask agent to fix")}</button> : null}
               </div>
-            </TipGroup>
-          ) : (
-            <>
-              <div data-canvas-tools="" className="pointer-events-none absolute inset-x-0 top-[56px] flex flex-col items-center gap-2 px-2">
-                <div data-focus-region="find" className="contents">
-                  <FindBar />
-                </div>
-                <RecoveryBanner />
-              </div>
-              <div data-canvas-tools="" className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
-                <Composer />
-              </div>
-            </>
-          )}
-          {canvasError ? (
-            <div className="absolute inset-x-0 top-16 mx-auto w-fit max-w-[90%] rounded-lg bg-danger px-3 py-2 text-[12px] text-white shadow">
-              {uiFormat`Not saved. canvas.json could not be read (${canvasError}). The editor will not change it until it is fixed.`}
-              {!readOnly && session().agent && session().viewer.role === 'owner' ? <button className="ml-2 underline" onClick={() => void askAgentToFixIndex(canvasError)}>{uiText("Ask agent to fix")}</button> : null}
-            </div>
-          ) : null}
+            ) : null}
+          </div>
           {pendingPaste ? (
             <Dialog
               open
@@ -337,15 +370,17 @@ export function App() {
           <HistoryPreview />
           <ExportProgress />
           <ExportNotesDialog />
+          <ExportDeliveryDialog downloads={session().downloads} onSaved={sayDelivered} />
           <MissingFontDialog />
           <FileChangedDialog />
           <ShortcutSheet />
           <CommentList />
           <Announcer />
           <VideoShrinkNotice />
+          <FullScreenBar />
         </main>
-        <div data-focus-region="panel" className="contents">
-          {aside ? <CollabAside /> : panelOpen && mode === 'canvas' ? <PropertiesPanel /> : null}
+        <div data-focus-region="panel" className={editorHidden ? 'hidden' : 'contents'}>
+          {reading ? null : aside ? <CollabAside /> : panelOpen && mode === 'canvas' ? <PropertiesPanel /> : null}
         </div>
       </div>
     </CrashBoundary>

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { parseDcDocument, parseTemplate, type HtmlElement, type TemplateModel } from '@openartifactsai/dc';
-import { fillableSlotOf, isFillableSlot, slotPictureHtml, type SlotLook } from '../src/lib/picture-slot.ts';
+import { fillableSlotOf, isFillableSlot, showsItsSrc, slotPictureHtml, type SlotLook } from '../src/lib/picture-slot.ts';
 import { applyOp } from '../src/lib/ops.ts';
 
 const plain: SlotLook = { display: 'block', positioned: false, covers: false, dashed: false, classPadding: false, classBackground: false, classBorder: false };
@@ -88,5 +88,19 @@ describe('picture slots', () => {
     const beside = applyOp(source, { kind: 'insert', target: { tid: 2, path: [0, 1] }, position: 'after', html: '<p>More</p>' });
     assert.ok(beside);
     assert.match(templateOf(beside.source), /data-picture-slot/);
+  });
+});
+
+describe('a picture that shows its src', () => {
+  const shows = (html: string): boolean => {
+    const walk = (element: HtmlElement): HtmlElement | null =>
+      element.tag === 'img' ? element : element.children.reduce<HtmlElement | null>((found, child) => found ?? (child.type === 'element' ? walk(child) : null), null);
+    return showsItsSrc(walk(parseTemplate(html).elements[0]!)!);
+  };
+
+  it('is an img with no other source to choose from', () => {
+    assert.equal(shows('<div><img src="a.png"></div>'), true);
+    assert.equal(shows('<div><img src="a.png" srcset="b.png 2x"></div>'), false);
+    assert.equal(shows('<picture><source srcset="b.webp"><img src="a.png"></picture>'), false);
   });
 });

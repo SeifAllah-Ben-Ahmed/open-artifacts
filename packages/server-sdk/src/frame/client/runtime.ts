@@ -1949,6 +1949,8 @@ iframe { display: block; flex: 1 1 auto; min-height: 0; width: 100%; border: 0; 
 .open:hover { background: var(--hover); }
 .open:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .notice { margin: 0 0 8px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.missing { display: flex; align-items: center; gap: 8px; white-space: normal; }
+.box[data-away="true"] { position: absolute; visibility: hidden; left: -10000px; width: 640px; }
 .box[data-overlay] { border-color: transparent; background: transparent; min-width: 160px; min-height: 120px; }
 .spacer { display: block; flex: 1 1 auto; min-height: 0; width: 100%; }
 .foot-space { flex: none; height: 44px; }
@@ -2099,6 +2101,8 @@ iframe { display: block; flex: 1 1 auto; min-height: 0; width: 100%; border: 0; 
     scheme: 'light' | 'dark';
     /** The height the embedded page reported, px; null: none. */
     height: number | null;
+    /** While the embedded artifact says the part asked for is not there: the line shown in its place. */
+    missing: { line: HTMLElement; slot: HTMLElement } | null;
     timer: ReturnType<typeof setTimeout> | null;
     watch: IntersectionObserver | null;
     statusFns: Set<(state: PageEmbedState) => void>;
@@ -2277,11 +2281,7 @@ iframe { display: block; flex: 1 1 auto; min-height: 0; width: 100%; border: 0; 
     frame.setAttribute('referrerpolicy', 'no-referrer');
     frame.setAttribute('src', target.url);
     frame.style.height = `${frameHeight(e.height)}px`;
-    const open = embedNode('button', 'open', 'Open');
-    open.setAttribute('type', 'button');
-    open.setAttribute('aria-label', `Open ${target.title || kind} in a new tab`);
-    // In a closed shadow root the page's link handling does not see it: the inner shell opens the tab.
-    open.addEventListener('click', () => post({ __frame_nav: true, url: target.open, rawHref: target.open, newTab: true }, true));
+    const open = openButton(e);
     const foot = embedNode('div', 'foot');
     foot.append(embedNode('span', 'kind', kind), embedNode('span', 'title', target.title), open);
     box.append(frame, foot);
@@ -2453,7 +2453,10 @@ iframe { display: block; flex: 1 1 auto; min-height: 0; width: 100%; border: 0; 
     if (d.event === 'hello') {
       // Each load of the embedded Shell says hello; the Shell gives it the theme and the input itself.
       stopHelloWait(e);
+      showPart(e, true);
       setStatus(e, 'live');
+    } else if (d.event === 'part') {
+      if (typeof d.found === 'boolean') showPart(e, d.found);
     } else if (d.event === 'size') {
       if (d.height !== null && (typeof d.height !== 'number' || !Number.isFinite(d.height))) return;
       e.height = d.height;
@@ -2506,11 +2509,48 @@ iframe { display: block; flex: 1 1 auto; min-height: 0; width: 100%; border: 0; 
     e.frame = null;
     e.box = null;
     e.spacer = null;
+    e.missing = null;
     embedFrames.delete(e);
     if (!embedFrames.size && embedListening) {
       embedListening = false;
       window.removeEventListener('message', onEmbedMessage);
     }
+  }
+
+  /**
+   * The embedded artifact's word on the part asked for. While it is missing, a line and Open stand in for the frame,
+   * which stays loaded out of sight so it can say the part is back.
+   */
+  function showPart(e: Embed, found: boolean): void {
+    if (!e.root || !e.box || found === !e.missing) return;
+    if (found) {
+      e.missing!.line.remove();
+      e.missing!.slot.remove();
+      e.missing = null;
+      e.box.setAttribute('data-away', 'false');
+      setStatus(e, 'live');
+      return;
+    }
+    const line = embedNode('div', 'notice missing', 'This part can\u2019t be found.');
+    line.setAttribute('data-scheme', e.scheme);
+    line.append(openButton(e));
+    e.missing = { line, slot: document.createElement('slot') };
+    e.box.setAttribute('data-away', 'true');
+    e.root.append(line, e.missing.slot);
+    setStatus(e, 'blocked', 'part_missing');
+  }
+
+  /** Opens the embedded artifact in a new tab. In a closed shadow root the page's link handling does not see it. */
+  function openButton(e: Embed): HTMLElement {
+    const name = e.target?.title || (e.target ? kindOf(e.target.type) : 'the artifact');
+    const open = embedNode('button', 'open', 'Open');
+    open.setAttribute('type', 'button');
+    open.setAttribute('aria-label', `Open ${name} in a new tab`);
+    open.addEventListener('click', () => {
+      if (e.key) return void post({ __frame_embed_open: true, key: e.key } satisfies FrameEmbedToShell, true);
+      if (e.target) post({ __frame_nav: true, url: e.target.open, rawHref: e.target.open, newTab: true }, true);
+    });
+    return open;
   }
 
   /** The embed does not run: its frame (or the Shell's drawing) goes, its slot is free, and the element's children show. */
@@ -2551,7 +2591,10 @@ iframe { display: block; flex: 1 1 auto; min-height: 0; width: 100%; border: 0; 
         stopHelloWait(e);
         sayHello(e);
         sendInput(e);
+        showPart(e, true);
         setStatus(e, 'live');
+      } else if (kind === 'embed_part') {
+        if (typeof d.found === 'boolean') showPart(e, d.found);
       } else if (kind === 'embed_size') {
         if (d.height !== null && (typeof d.height !== 'number' || !Number.isFinite(d.height))) return;
         e.height = d.height;
@@ -2584,11 +2627,12 @@ iframe { display: block; flex: 1 1 auto; min-height: 0; width: 100%; border: 0; 
       if (scheme !== e.scheme) {
         e.scheme = scheme;
         e.box?.setAttribute('data-scheme', scheme);
-        if (e.status === 'live' && e.target) sayHello(e);
+        e.missing?.line.setAttribute('data-scheme', scheme);
+        if ((e.status === 'live' || e.missing) && e.target) sayHello(e);
       }
       // On a site the Shell keeps the newest and gives it to the embedded Shell with each hello.
       if (e.key) showOverlay(e);
-      else if (shown.inputText !== next.inputText && e.status === 'live') sendInput(e);
+      else if (shown.inputText !== next.inputText && (e.status === 'live' || e.missing)) sendInput(e);
       return;
     }
     await whenInit();
@@ -2674,7 +2718,7 @@ iframe { display: block; flex: 1 1 auto; min-height: 0; width: 100%; border: 0; 
   async function renderEmbed(el: unknown, raw: unknown): Promise<PageEmbedView> {
     const e: Embed = {
       el: null, root: null, status: 'loading', reason: undefined, gen: 0, removed: false, call: null, shown: null, target: null,
-      frame: null, box: null, key: null, spacer: null, sentShow: '', sentPlace: '', scheme: 'light', height: null, timer: null,
+      frame: null, box: null, key: null, spacer: null, sentShow: '', sentPlace: '', scheme: 'light', height: null, missing: null, timer: null,
       watch: null, statusFns: new Set(), messageFns: new Set(),
     };
     const view = viewOf(e);

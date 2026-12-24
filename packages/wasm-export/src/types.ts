@@ -27,24 +27,49 @@ export interface ZipOptions {
 /** A run of invisible text: one line of words as rendered. */
 export interface PdfTextRun {
   text: string;
-  /** Left edge, pt from the page's left. */
+  /** Left edge (of turned text, where its baseline starts), pt from the page's left. */
   x: number;
   /** Baseline, pt from the page's top. */
   baseline: number;
   /** Font size in pt. */
   size: number;
-  /** Rendered width in pt (the run is stretched to it). */
+  /** Rendered length along the reading direction, pt (the run is stretched to it). */
   width: number;
+  /** Text that reads up or down the page. */
+  turn?: 'up' | 'down';
+  /** On a tagged page: the block, list item and link the run belongs to. */
+  block?: number;
+  item?: number;
+  link?: number;
+  /** The figure the run follows inside its block. */
+  after?: number;
 }
 
 /** A clickable area that opens a web address (http, https or mailto; others are left out). */
 export interface PdfLink {
   uri: string;
+  /** On a tagged page: which link of the document this is an area of, and what it says. */
+  id?: number;
+  title?: string;
   /** Top-left corner and size, in pt from the page's top left. */
   x: number;
   y: number;
   width: number;
   height: number;
+}
+
+/** A heading, paragraph, list or figure of a tagged document, as one page shows it. */
+export interface PdfBlock {
+  /** Numbered through the document, in reading order. */
+  id: number;
+  role: 'P' | 'H1' | 'H2' | 'H3' | 'H4' | 'H5' | 'H6' | 'L' | 'Figure' | 'Artifact';
+  /** The block and list item a figure sits in. */
+  parent?: { block: number; item?: number };
+  link?: number;
+  /** A figure's alternate text. */
+  alt?: string;
+  /** A figure's box, pt from the page's top left. */
+  box?: { x: number; y: number; width: number; height: number };
 }
 
 /** One page: a JPEG filling the page, the page size in points, and what lies over it. */
@@ -59,6 +84,8 @@ export interface PdfPage {
   /** Invisible, selectable text. */
   text?: readonly PdfTextRun[];
   links?: readonly PdfLink[];
+  /** The blocks the page shows: given (even empty), the page is tagged. */
+  blocks?: readonly PdfBlock[];
   /** Title of the page's entry in the document outline. */
   bookmark?: string;
 }
@@ -68,6 +95,8 @@ export interface PdfOptions {
   title?: string;
   /** Creation time (default: now). */
   date?: Date;
+  /** The language of the text, a BCP 47 tag. */
+  lang?: string;
 }
 
 /** Options of a PNG re-compression. */
@@ -82,7 +111,7 @@ export type Progress = (done: number, total: number) => void;
 /** A job as it travels to the Worker. */
 export type Job =
   | { kind: 'zip'; entries: readonly ZipEntry[]; time: number; date: number; level: number; optimizePng: boolean }
-  | { kind: 'pdf'; pages: readonly PdfPage[]; title: string | undefined; date: number }
+  | { kind: 'pdf'; pages: readonly PdfPage[]; title: string | undefined; date: number; lang?: string }
   | { kind: 'png'; data: Uint8Array | Blob; level: number };
 
 /** Page → Worker. */

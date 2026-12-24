@@ -1578,5 +1578,10 @@
   "Comment: {1} (#{2}, {3})": "Maoni “{1}” (#{2}, {3})",
   "Comment: {1} (#{2}, {3}, resolved)": "Maoni “{1}” (#{2}, {3}, yametatuliwa)",
   "Comment: {1} (#{2}, {3}, new activity)": "Maoni “{1}” (#{2}, {3}, shughuli mpya)",
-  "New comment": "Maoni mapya"
+  "New comment": "Maoni mapya",
+  "This part can’t be found.": "Sehemu hii haipatikani.",
+  "Open": "Fungua",
+  "Link card actions": "Vitendo vya kadi ya kiungo",
+  "Edits change the original": "Mabadiliko hubadilisha ya asili",
+  "Comment on this link card": "Toa maoni kuhusu kadi hii ya kiungo"
 }

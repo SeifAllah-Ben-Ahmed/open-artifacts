@@ -24,6 +24,10 @@ export interface ExportScene {
   pageArtboards: number;
   /** How many artboards the whole canvas has. */
   canvasArtboards: number;
+  /** The canvas has more than one page. */
+  multiPage?: boolean;
+  /** Another page has artboards, so all pages can be exported. */
+  otherPages?: boolean;
 }
 
 /** One export run for an Export page entry. */
@@ -34,6 +38,7 @@ export type ExportJob =
   | { kind: 'jpeg'; path: string; scale: 1 | 2 }
   | { kind: 'pdf'; path: string }
   | { kind: 'pdfAll'; page: string | null }
+  | { kind: 'pngPages' | 'pdfPages' }
   | { kind: 'html'; path: string }
   | { kind: 'single'; path: string }
   | { kind: 'figma'; path: string }
@@ -86,7 +91,8 @@ export function exportFormats(scene: ExportScene): ChromeFormat[] {
           { id: 'preview2x', label: uiFormat`Preview width (${one.preview.width} px), 2\u00d7`, ...off(!one.preview.fits[1]) },
         ] : []),
         ...SCREEN_WIDTHS.map(([width, label]) => ({ id: `w${width}`, label: uiFormat`At ${width} px (${label}), full length`, ...off(none) })),
-        { id: 'all', label: uiText('All artboards on this page (.zip)'), ...off(all) },
+        { id: 'all', label: scene.multiPage ? uiText('This page\u2019s artboards (.zip)') : uiText('All artboards on this page (.zip)'), ...off(all) },
+        ...(scene.otherPages ? [{ id: 'pages', label: uiText('All pages (.zip)') }] : []),
       ],
     },
     {
@@ -104,7 +110,8 @@ export function exportFormats(scene: ExportScene): ChromeFormat[] {
       description: uiText('One page per artboard at its size; Flow artboards on paper pages. Text is selectable'),
       variants: [
         { id: 'current', label: uiText('Selected artboard'), ...off(none) },
-        { id: 'all', label: uiText('All artboards on this page'), ...off(all) },
+        { id: 'all', label: scene.multiPage ? uiText('This page\u2019s artboards') : uiText('All artboards on this page'), ...off(all) },
+        ...(scene.otherPages ? [{ id: 'pages', label: uiText('All pages') }] : []),
       ],
     },
     {
@@ -139,6 +146,10 @@ export function exportJob(scene: ExportScene, format: string, variant: string | 
     case 'png:preview':
     case 'png:preview2x':
       return scene.artboard?.preview ? { kind: 'png', path: scene.artboard.path, scale: variant === 'preview2x' ? 2 : 1, width: scene.artboard.preview.width } : null;
+    case 'png:pages':
+      return { kind: 'pngPages' };
+    case 'pdf:pages':
+      return { kind: 'pdfPages' };
     case 'png:all':
       return { kind: 'pngAll', page: scene.page };
     case 'jpeg:current':

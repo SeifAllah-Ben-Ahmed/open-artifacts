@@ -7,6 +7,7 @@
  * Only what the viewer typed goes in as their own words.
  */
 
+import { markOtherCopy } from './own-copy.ts';
 import { hasTranslation, uiFormat, uiText } from '../i18n/locale.ts';
 import { boardsOnPage, buildViewContext, framesInView, type DesignViewContext, type SelectedElement } from '@openartifactsai/design-core';
 import { elementKind, elementLabel, parseDcDocument, parseTemplate, resolveElement, type TemplateModel } from '@openartifactsai/dc';
@@ -211,6 +212,7 @@ function requestNow(text: string) {
 export async function copyAgentRequest(message: string): Promise<string | null> {
   const { request } = requestNow(message.trim());
   try {
+    markOtherCopy();
     await writeClipboardText(request, session().shell);
     toast.add({ title: uiText('Copied. Paste the request into your chat.') });
     return null;

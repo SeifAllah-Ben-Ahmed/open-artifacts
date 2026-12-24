@@ -7,6 +7,7 @@
  * paste event (keys pressed inside an artboard frame, the context menu).
  */
 
+import { followCopies } from './copy-focus.ts';
 import { uiFormat, uiText } from '../i18n/locale.ts';
 import {
   applySplices,
@@ -28,6 +29,7 @@ import { withContents } from './note-metrics.ts';
 import { staticBoards, systemPayload } from '../lib/board-paste.ts';
 import { clipboardData, joinedPayload, payloadFromHtml, remapBoardReferences, type ClipboardPayload, type ElementsPayload, type MixedPayload, type ObjectsPayload } from '../lib/clipboard-data.ts';
 import { toast } from '@openartifactsai/ui';
+import { markOtherCopy, ownFreshness } from './own-copy.ts';
 import { pastedFromCanvas } from '../lib/clipboard-images.ts';
 import { bringImages, fromAnotherTab, portableCopy, prepareImages } from './clipboard-images.ts';
 import { canAddNotes } from './canvas-room.ts';
@@ -36,6 +38,7 @@ import { placeVideos } from './videos.ts';
 import { looksLikeVideo, VIDEO_MESSAGES } from '../lib/video-files.ts';
 import { freeBoardName } from '../lib/frame.ts';
 import { looksLikeHtml, sanitizeHtml, textParagraphs } from '../lib/sanitize.ts';
+import { isTouchDevice, menuPasteWords } from '../lib/replace-gate.ts';
 import { pasteRoute, type PasteContext, type PasteField } from '../lib/paste-route.ts';
 import { PASTE_SAYS, pasteVerdict } from '../lib/host-paste.ts';
 import type { Address } from '../lib/ops.ts';
@@ -49,6 +52,7 @@ import { boardApi, frameOf } from './frames.ts';
 import { maybeSession } from './session.ts';
 import { localPage, useLinkedArtifacts } from './linked-artifacts.ts';
 import { liveElementOf, standaloneHtml } from './capture.ts';
+import { writtenDrawingHrefs } from '../lib/still-drawings.ts';
 import { carriedCss, dependsOnArtboard, helmetFor, renderedMarkup } from './carry.ts';
 import { isTextField, modKey, writeClipboard, writeClipboardText } from '@openartifactsai/editor-kit';
 import { refuseIfLocked, refuseLocked } from './locks.ts';
@@ -131,7 +135,7 @@ export function elementsPayload(board: string, model: TemplateModel, elements: H
     if (boxes && boxes.length === elements.length) payload.boxes = boxes.map(({ left, top, width, height, computed }) => ({ left, top, width, height, computed }));
     const shown = elements.map((el) => liveElementOf(board, itemOf(el), { descend: false })).filter((live): live is Element => live !== null);
     if (shown.length === elements.length) {
-      const standalone = shown.map((live) => standaloneHtml(live)).join('\n');
+      const standalone = shown.map((live) => writtenDrawingHrefs(standaloneHtml(live))).join('\n');
       if (standalone && standalone.length <= MAX_STANDALONE) payload.standalone = standalone;
     }
   } catch {
@@ -141,7 +145,7 @@ export function elementsPayload(board: string, model: TemplateModel, elements: H
 }
 
 /** The markup to paste into an artboard: the source in its own artboard, else what renders the same there. */
-function markupFor(payload: ElementsPayload, board: string, html = payload.html): { html: string; helmet?: string } {
+export function markupFor(payload: ElementsPayload, board: string, html = payload.html): { html: string; helmet?: string } {
   const same = payload.board === board && (payload.from ?? here()) === here();
   if (same) return { html: html.join('\n') };
   return {
@@ -150,10 +154,52 @@ function markupFor(payload: ElementsPayload, board: string, html = payload.html)
   };
 }
 
+/** What was copied here, while nothing else has been copied since. */
+export const ownCopy = (): ClipboardPayload | null => (ownFreshness.fresh() ? memory : null);
+
+/** What a system paste carries. */
+export interface PasteData {
+  files: File[];
+  html: string;
+  text: string;
+}
+
+/** Takes the next paste for itself; true when it did. */
+type PasteClaim = (data: PasteData | null) => boolean;
+let claim: PasteClaim | null = null;
+
+export function claimNextPaste(next: PasteClaim | null): void {
+  claim = next;
+}
+
+const pasteData = (data: DataTransfer | null): PasteData | null =>
+  data ? { files: [...data.files], html: data.getData('text/html'), text: data.getData('text/plain') } : null;
+
+/** The system clipboard as a paste event would give it, or `null` when the browser keeps it. */
+async function clipboardNow(): Promise<PasteData | null> {
+  try {
+    const data: PasteData = { files: [], html: '', text: '' };
+    for (const item of await navigator.clipboard.read()) {
+      for (const type of item.types) {
+        const blob = await item.getType(type);
+        if (type === 'text/html') data.html ||= await blob.text();
+        else if (type === 'text/plain') data.text ||= await blob.text();
+        else if (type.startsWith('image/')) data.files.push(new File([blob], `Pasted image.${type.slice(6).replace('jpeg', 'jpg')}`, { type }));
+      }
+    }
+    return data;
+  } catch {
+    return null;
+  }
+}
+
 /** Copies the selection into memory; returns what was copied. */
 export function copySelection(): ClipboardPayload | null {
   const payload = selectionPayload();
-  if (payload) memory = payload;
+  if (payload) {
+    memory = payload;
+    ownFreshness.copied();
+  }
   return payload;
 }
 
@@ -173,6 +219,7 @@ export function cutSelection(): ClipboardPayload | null {
     const payload = selectionPayload(selection);
     if (!payload) return null;
     memory = payload;
+    ownFreshness.copied();
     if (removeMixedElements(selection)) announce(uiText('Cut'));
     return payload;
   }
@@ -200,6 +247,7 @@ export function copyToSystem(cut = false): void {
   const shell = maybeSession()?.shell;
   void writeClipboard({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([text], { type: 'text/plain' }) }, shell)
     .catch(() => writeClipboardText(text, shell))
+    .then(() => ownFreshness.copied())
     .catch(() => undefined);
 }
 
@@ -327,6 +375,7 @@ function pasteObjects(payload: ObjectsPayload, at?: { x: number; y: number }): v
     });
   }
   view.select({ kind: 'objects', boards, notes });
+  followCopies(payload.boards.map(({ path }) => path), boards);
 }
 
 /** Where pasted elements go in one artboard: after its selected elements, else at the end of its root. */
@@ -403,7 +452,7 @@ export function finishBoardPaste(choice: 'cancel' | 'static' | 'code'): void {
   pasteAccepted(copy, pending.menuBoard);
 }
 
-async function receiveCopy(payload: ClipboardPayload): Promise<ClipboardPayload | null> {
+export async function receiveCopy(payload: ClipboardPayload): Promise<ClipboardPayload | null> {
   try {
     const copy = await bringImages(payload);
     if (copy && memory === payload) memory = copy;
@@ -539,6 +588,11 @@ function pasteTextNote(text: string): void {
  */
 export async function pasteFromSystem(fromMenu = false): Promise<void> {
   if (useDocument.getState().readOnly) return;
+  // A frame's ⌘V sends no paste event: the waiting replacement reads the clipboard itself.
+  if (claim) {
+    const data = await clipboardNow();
+    if (claim?.(data)) return;
+  }
   const menuBoard = fromMenu ? (menuPoint?.board ?? null) : null;
   try {
     const items = await navigator.clipboard.read();
@@ -578,7 +632,7 @@ export async function pasteFromSystem(fromMenu = false): Promise<void> {
     // No permission to read: fall back to what this tab copied.
   }
   if (memory) pastePayload(memory, menuBoard);
-  else if (!useDocument.getState().readOnly) toast.add({ title: pasteHint() });
+  else if (!useDocument.getState().readOnly) toast.add({ title: fromMenu ? menuRefused() : pasteHint() });
 }
 
 function pasteHint(): string {
@@ -586,13 +640,16 @@ function pasteHint(): string {
   return uiFormat`Nothing copied in this Design to paste. Press ${shortcut} to paste an image or something copied elsewhere.`;
 }
 
+const menuRefused = (): string =>
+  menuPasteWords(isTouchDevice({ matchMedia: (query) => window.matchMedia(query), maxTouchPoints: navigator.maxTouchPoints }), `${modKey()}V`);
+
 /** Why the context menu's Paste is off for the artboard it was opened on, or null. */
 export function menuPasteRefusal(): string | null {
   if (!menuPoint) return null;
   if (isLockedObject(useDocument.getState().canvas.boards[menuPoint.board])) return LOCKED_REASON;
   // The menu reads the system clipboard where the browser lets it; otherwise only what this tab copied.
   if (memory || typeof navigator.clipboard?.read === 'function') return null;
-  return pasteHint();
+  return menuRefused();
 }
 
 /** Where layers pasted into an artboard go: its freeform container, else its root. */
@@ -697,7 +754,7 @@ export async function pasteHere(): Promise<void> {
   } else if (text.trim()) {
     html = textMarkup(text);
   } else {
-    if (!useDocument.getState().readOnly) toast.add({ title: pasteHint() });
+    if (!useDocument.getState().readOnly) toast.add({ title: menuRefused() });
     return;
   }
 
@@ -777,6 +834,12 @@ export function installClipboard(onFiles: (files: File[]) => void): () => void {
   const onPaste = (event: ClipboardEvent): void => {
     const data = event.clipboardData;
     const route = pasteRoute(pasteContext(event));
+    // Any paste ends the wait; one that is not headed into a field is the replacement, whatever else is open.
+    const typing = fieldOf(document.activeElement) !== 'none' || fieldOf(event.target) !== 'none';
+    if (claim?.(route.to === 'canvas' || !typing ? pasteData(data) : null)) {
+      event.preventDefault();
+      return;
+    }
     if (route.to === 'control') return;
     if (route.to === 'none') {
       event.preventDefault();
@@ -825,10 +888,16 @@ export function installClipboard(onFiles: (files: File[]) => void): () => void {
   window.addEventListener('copy', onCopy);
   window.addEventListener('cut', onCut);
   window.addEventListener('paste', onPaste);
+  // Words typed into an artboard can be copied there, out of this page's sight.
+  const stopEditing = useView.subscribe((state, before) => {
+    if (state.textEdit && !before.textEdit) markOtherCopy();
+  });
   return () => {
     stop();
     window.removeEventListener('copy', onCopy);
     window.removeEventListener('cut', onCut);
     window.removeEventListener('paste', onPaste);
+    stopEditing();
+    claim?.(null);
   };
 }

@@ -80,9 +80,12 @@ export type PageEmbedStatus = 'loading' | 'live' | 'blocked' | 'fallback';
  * `self`, `nested` (this page is itself embedded), `too_many` (12 at once), `element`, `bad_call`, `timeout` (no answer
  * within 20 seconds), `unsupported` (a call for another tool), or another error's code. `fallback`: `unsupported` (no
  * Open Artifacts Shell around this view), `snapshot`, or `removed` after `remove()`.
+ *
+ * `blocked` with `part_missing`: the artifact is shown but has no part by the name the link gave. A line and Open stand
+ * in for it, and it goes back to `live` when the part is there.
  */
 export type PageEmbedReason =
-  | 'not_found' | 'self' | 'nested' | 'too_many' | 'element' | 'bad_call' | 'timeout' | 'unsupported' | 'snapshot' | 'removed'
+  | 'not_found' | 'self' | 'nested' | 'too_many' | 'element' | 'bad_call' | 'timeout' | 'unsupported' | 'snapshot' | 'removed' | 'part_missing'
   | (string & {});
 
 /** What `onStatus` hears; `reason` only with `blocked` and `fallback`. */

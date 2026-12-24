@@ -10887,3 +10887,72 @@ function pixelsLike(png, [r, g, b], within = 40) {
   }
   return box;
 }
+
+describe('whiteboard live cards', { skip: skipFor('whiteboard') || noBrowser }, () => {
+  let daemon, chrome, shell, previous, top;
+  const item = id => `document.querySelector('#wb-${id}')`;
+  const bar = `document.querySelector('[data-card-bar]')`;
+
+  before(async () => {
+    const overrides = {
+      OPEN_ARTIFACTS_HOME: tmpDir('whiteboard-cards-daemon'),
+      OPEN_ARTIFACTS_TYPE_SERVER_HOME: tmpDir('whiteboard-cards-state'),
+      OPEN_ARTIFACTS_USER_TYPES: tmpDir('whiteboard-cards-types'),
+      OPEN_ARTIFACTS_BROWSER: 'none',
+    };
+    previous = Object.fromEntries(Object.keys(overrides).map(key => [key, process.env[key]]));
+    Object.assign(process.env, overrides);
+    const { startDaemon } = await import('../packages/daemon/src/daemon.ts');
+    const { api, readDaemon } = await import('../packages/daemon/src/client.ts');
+    daemon = await startDaemon({ port: 0, idleMs: 0, quiet: true, builtinTypesDir: path.dirname(typePath('whiteboard')) });
+    const state = await readDaemon();
+    const make = async (type, title) => {
+      const made = await api(state, 'tools.call', {
+        name: 'Artifact', arguments: { action: 'publish', type_url: `open-artifacts://type/${type}`, title },
+        caller: { harness: 'e2e', session: 'board-live-cards', workspace: tmpDir('whiteboard-cards-workspace') },
+      });
+      assert.equal(made.error, undefined, JSON.stringify(made.error));
+      return { url: made.url, id: made.url.split('/').at(-1) };
+    };
+    const deck = await make('slides', 'Budget review');
+    const deckRoot = daemon.store.require(deck.id).root;
+    fs.mkdirSync(path.join(deckRoot, 'project/slides'), { recursive: true });
+    fs.writeFileSync(path.join(deckRoot, 'project/deck.json'), JSON.stringify({
+      v: 5, lists: 'css', title: 'Budget review', order: ['budget'], cover: 'budget', sections: {}, faces: {}, designSystems: [],
+      createdOnFiles: { v: 1, at: '2026-01-01T00:00:00Z' },
+    }));
+    fs.writeFileSync(path.join(deckRoot, 'project/slides/budget.html'), '<section id="budget"><p style="position:absolute;left:100px;top:100px;width:600px">Totals</p></section>');
+    const board = await make('whiteboard', 'Cards');
+    const boardRoot = daemon.store.require(board.id).root;
+    const card = (x, href) => ({ type: 'link', x, y: 0, href, preview: { editable: true, w: 480, h: 340 } });
+    const href = `open-artifacts://artifact/${deck.id}`;
+    const elements = { live: card(0, href), gone: card(520, `${href}#slide-~000000000000`) };
+    for (const sub of ['db/elements', 'db/board']) fs.mkdirSync(path.join(boardRoot, sub), { recursive: true });
+    fs.writeFileSync(path.join(boardRoot, 'db/board/meta.json'), JSON.stringify({ v: 1, title: 'Cards', order: Object.keys(elements) }));
+    for (const [id, el] of Object.entries(elements)) fs.writeFileSync(path.join(boardRoot, 'db/elements', id + '.json'), JSON.stringify(el));
+    chrome = await launch();
+    shell = await chrome.load(`${state.url}/a/${board.id}`, { ready: `!!${item('live')}?.querySelector('iframe')` });
+  });
+  after(async () => {
+    await shell?.close();
+    await chrome?.close();
+    await daemon?.close();
+    for (const [key, value] of Object.entries(previous ?? {})) value === undefined ? delete process.env[key] : (process.env[key] = value);
+  });
+
+  it('says a slide a card names cannot be found, and keeps the card bar while a card is worked in', async () => {
+    assert.ok(await shell.waitFor(`${item('gone')}?.querySelector('[data-part-missing]')?.textContent.includes('This part can\\u2019t be found.')`, 20000), 'the card said nothing');
+    top = await shell.evaluate(`document.querySelector('iframe[name="open-artifacts-shell"]')?.getBoundingClientRect().top ?? 0`);
+    const open = (await shell.evaluateAll(`${item('gone')}?.querySelector('[data-part-missing] a')?.href`)).find(Boolean);
+    assert.match(open, /\/a\/[^/?#]+#slide-~000000000000$/);
+    const press = async expression => {
+      const [x, y] = (await shell.evaluateAll(`(r => r && [r.left + r.width / 2, r.top + r.height / 2])((${expression})?.getBoundingClientRect())`)).find(Boolean);
+      await shell.click(x, y + top);
+    };
+    await press(`${item('live')}?.querySelector('[data-wb-enter-page]')`);
+    assert.ok(await shell.waitFor(`${bar}?.textContent.includes('Edits change the original')`, 8000), 'no bar for the card in use');
+    await press(`[...document.querySelectorAll('[data-card-bar] button')].find(b => b.textContent.trim() === 'Done')`);
+    assert.ok(await shell.waitFor(`!!${item('live')} && !${bar}`, 8000), 'Done did not take the bar away');
+    assert.deepEqual(shell.problems, []);
+  });
+});

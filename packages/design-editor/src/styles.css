@@ -113,6 +113,31 @@ body,
   opacity: 0;
 }
 
+/* The canvas shown by another page (services/embed-surface.ts). */
+html[data-embed-surface='view'] [data-design-overlays] > :not(:has(> [data-board-chrome])),
+html[data-embed-surface='edit']:not([data-embed-active]) [data-design-overlays] > :not(:has(> [data-board-chrome])) {
+  visibility: hidden;
+}
+
+/* Clipped, not hidden: the keyboard still reaches the controls, and reaching them shows them. */
+/* A touch screen has no pointer to bring them with, so it keeps them. */
+@media (hover: hover) {
+  html[data-embed-surface='view']:not([data-embed-active]) [data-embed-zoom]:not([data-moved], :focus-within) {
+    clip-path: inset(50%);
+  }
+}
+
+/* A live card still loading after half a second says so. */
+[data-card-busy] {
+  animation: dc-card-busy 0.2s 0.5s backwards;
+}
+
+@keyframes dc-card-busy {
+  from {
+    opacity: 0;
+  }
+}
+
 [data-live-board]:not([data-live-visible]) {
   visibility: hidden;
 }
@@ -152,6 +177,28 @@ body,
 }
 
 /* A picture of the canvas, for a card in chat: the artboards without the tools around them. */
-html[data-frame-capture] :is([data-focus-region="top"], [data-canvas-tools], [data-board-actions]) {
+html[data-frame-capture] :is([data-focus-region="top"], [data-canvas-tools], [data-board-actions], [data-find-outline]) {
   display: none;
+}
+
+/* What lies on the canvas is the work, not the editor: it keeps its size. */
+html[data-larger-text] [data-canvas-surface] {
+  -webkit-text-size-adjust: 100%;
+  --ui-icon-zoom: 1;
+}
+html[data-larger-text] [data-canvas-surface] :is([role='toolbar'], [data-selection-bar]) {
+  -webkit-text-size-adjust: var(--ui-text-size);
+  --ui-icon-zoom: var(--ui-icon-scale);
+}
+
+/* The canvas takes pinches itself, so one over a dialog's backdrop doesn't zoom the page instead. */
+:root:has([data-canvas-surface]) [data-base-ui-portal]:has(> [data-modal-dialog]) > :not([data-modal-dialog]) {
+  touch-action: pan-x pan-y;
+}
+
+/* iOS only: nothing to pinch while the design loads. */
+@supports (-webkit-touch-callout: none) {
+  [data-editor-loading] {
+    touch-action: pan-x pan-y;
+  }
 }

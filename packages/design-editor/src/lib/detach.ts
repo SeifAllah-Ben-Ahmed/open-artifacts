@@ -14,6 +14,7 @@ import {
   walkElements,
   type HtmlElement,
 } from '@openartifactsai/dc';
+import { fillStyleHoles } from './style-holes.ts';
 
 /** Attributes of an instance that are not props. */
 const NOT_PROPS = new Set(['name', 'style', 'class', 'key', 'data-label', 'hint-size', 'hint-placeholder-count', 'hint-placeholder-val', 'dc-slot']);
@@ -130,6 +131,15 @@ export function detachMarkup(componentSource: string, instance: HtmlElement, val
   const kept = KEPT_STYLE.filter((p) => inline[p]).map((p) => `${p}: ${inline[p]}`).join('; ');
   const label = attributeValue(instance, 'data-label') || attributeValue(instance, 'name') || 'Component';
   const open = `<div${kept ? ` style="${escape(kept)}"` : ''} data-label="${escape(label)}">`;
-  const helmetText = helmet && helmet.closeStart >= 0 ? model.text.slice(helmet.openEnd, helmet.closeStart).trim() : '';
+  let helmetText = '';
+  if (helmet && helmet.closeStart >= 0) {
+    let from = helmet.openEnd;
+    for (const sheet of elementChildren(helmet.children)) {
+      if (sheet.tag !== 'style' || sheet.closeStart < 0) continue;
+      helmetText += model.text.slice(from, sheet.openEnd) + fillStyleHoles(model.text.slice(sheet.openEnd, sheet.closeStart), values);
+      from = sheet.closeStart;
+    }
+    helmetText = (helmetText + model.text.slice(from, helmet.closeStart)).trim();
+  }
   return { ok: true, html: `${open}\n${html}\n</div>`, helmet: helmetText };
 }

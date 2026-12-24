@@ -41,6 +41,8 @@ export interface CheckOptions {
   board?: { w: number; h: number };
   /** Whether an upload exists (`/_blob/<id>`, 32 hex); without it uploads are not checked. */
   blobExists?: (id: string) => boolean;
+  /** Made by hand in the editor: the logic script may be missing. */
+  handmade?: boolean;
 }
 
 /** An upload id. */
@@ -74,7 +76,7 @@ export function checkDcFile(path: string, source: string, options: CheckOptions 
 
   // Exactly one logic block, sized like its board.
   const logicBlocks = [...source.matchAll(/<script\b[^>]*\bdata-dc-script\b[^>]*>/gi)];
-  if (!doc.script) {
+  if (!doc.script && !(options.handmade && !logicBlocks.length)) {
     out.push({ level: 'error', message: 'Missing the <script type="text/x-dc" data-dc-script data-props=\'…\'> block (class Component extends DCLogic).' });
   } else if (logicBlocks.length > 1) {
     out.push({ level: 'error', message: `Has ${logicBlocks.length} data-dc-script blocks; an artboard has exactly one.`, line: lineAt(logicBlocks[1]!.index) });

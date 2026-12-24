@@ -313,3 +313,39 @@ describe('when the run ends', () => {
     assert.equal(host.gone.length, 0);
   });
 });
+
+describe('a host that shows one item at a time', () => {
+  const box = { x: 3000, y: 0, w: 100, h: 100 };
+
+  it('is handed the newest item, and the camera stays when it takes it', () => {
+    const { host, boxes, advance } = fakeHost();
+    const taken: string[] = [];
+    host.present = ({ key }) => {
+      taken.push(key);
+      return 'shown';
+    };
+    const follower = createFollower(host);
+    follower.working(true);
+    boxes.set('a', box);
+    follower.remoteChanged();
+    advance(QUIET_MS);
+    assert.deepEqual(taken, ['a']);
+    assert.equal(host.gone.length, 0);
+    assert.equal(follower.state().unseen, 0);
+  });
+
+  it('is asked again while it cannot, and the camera frames what it passes on', () => {
+    const { host, boxes, advance } = fakeHost();
+    let answer: 'wait' | undefined = 'wait';
+    host.present = () => answer;
+    const follower = createFollower(host);
+    follower.working(true);
+    boxes.set('a', box);
+    follower.remoteChanged();
+    advance(QUIET_MS + 500);
+    assert.equal(host.gone.length, 0);
+    answer = undefined;
+    advance(500);
+    assert.equal(host.gone.length, 1);
+  });
+});

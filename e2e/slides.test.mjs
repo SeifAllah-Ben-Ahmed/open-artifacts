@@ -6808,3 +6808,69 @@ describe('slides rich features', { skip: skipFor('slides') || browserSkip }, () 
     }
   });
 });
+
+describe('slides live cards', { skip: skipFor('slides') || (browserSkip && 'no browser') }, () => {
+  let daemon, browser, shell, previous;
+  const card = sel => `document.querySelector('[data-open-artifacts-stage] ${sel}')`;
+  const bar = `document.querySelector('[data-card-bar]')`;
+
+  before(async () => {
+    const overrides = {
+      OPEN_ARTIFACTS_HOME: tmpDir('slides-cards-daemon'),
+      OPEN_ARTIFACTS_TYPE_SERVER_HOME: tmpDir('slides-cards-state'),
+      OPEN_ARTIFACTS_USER_TYPES: tmpDir('slides-cards-types'),
+      OPEN_ARTIFACTS_BROWSER: 'none',
+    };
+    previous = Object.fromEntries(Object.keys(overrides).map(key => [key, process.env[key]]));
+    Object.assign(process.env, overrides);
+    const { startDaemon } = await import('../packages/daemon/src/daemon.ts');
+    const { api, readDaemon } = await import('../packages/daemon/src/client.ts');
+    daemon = await startDaemon({ port: 0, idleMs: 0, quiet: true, builtinTypesDir: path.dirname(typePath('slides')) });
+    const state = await readDaemon();
+    const make = async (title, slides) => {
+      const made = await api(state, 'tools.call', {
+        name: 'Artifact', arguments: { action: 'publish', type_url: 'open-artifacts://type/slides', title },
+        caller: { harness: 'e2e', session: 'slide-live-cards', workspace: tmpDir('slides-cards-workspace') },
+      });
+      assert.equal(made.error, undefined, JSON.stringify(made.error));
+      const root = daemon.store.require(made.url.split('/').at(-1)).root;
+      fs.mkdirSync(path.join(root, 'project/slides'), { recursive: true });
+      fs.writeFileSync(path.join(root, 'project/deck.json'), JSON.stringify({
+        v: 5, lists: 'css', title, order: Object.keys(slides), cover: Object.keys(slides)[0], sections: {}, faces: {}, designSystems: [],
+        createdOnFiles: { v: 1, at: '2026-01-01T00:00:00Z' },
+      }));
+      for (const [id, body] of Object.entries(slides)) fs.writeFileSync(path.join(root, 'project/slides', id + '.html'), `<section id="${id}">${body}</section>`);
+      return made.url;
+    };
+    const other = await make('Budget review', { budget: '<p style="position:absolute;left:100px;top:100px;width:600px">Totals</p>' });
+    const live = (left, href) => `<div data-artifact="${href}" data-live="edit" style="position:absolute;left:${left}px;top:200px;width:800px;height:600px"><p>Budget review</p></div>`;
+    const url = await make('Cards', { cards: live(80, other) + live(1000, `${other}#slide-~000000000000`) });
+    browser = await launch();
+    shell = await browser.load(`${state.url}/a/${url.split('/').at(-1)}`, { ready: card('iframe[data-open-artifacts-card="edit"]') });
+  });
+  after(async () => {
+    await shell?.close();
+    await browser?.close();
+    await daemon?.close();
+    for (const [key, value] of Object.entries(previous ?? {})) value === undefined ? delete process.env[key] : (process.env[key] = value);
+  });
+
+  it('says a slide a card names cannot be found, and where edits made in a card go', async () => {
+    assert.ok(await shell.waitFor(`document.querySelector('[data-open-artifacts-stage]')?.textContent.includes('This part can\\u2019t be found.')`, 20000), 'the card said nothing');
+    const open = (await shell.evaluateAll(`document.querySelector('[data-open-artifacts-stage] [data-part-missing] a')?.href`)).find(Boolean);
+    assert.ok(open.endsWith('#slide-~000000000000'), open);
+    const box = `(r => r && [r.left + r.width / 2, r.top + r.height * 0.75])(${card('iframe[data-open-artifacts-card="edit"]')}?.getBoundingClientRect())`;
+    const inner = (await shell.evaluateAll(box)).find(Boolean);
+    const [top, left] = await shell.evaluate(`(r => r ? [r.top, r.left] : [0, 0])(document.querySelector('iframe[name="open-artifacts-shell"]')?.getBoundingClientRect())`);
+    // The first press selects the card; its frame takes the pointer only after that.
+    await shell.click(left + inner[0], top + inner[1]);
+    assert.ok(await shell.waitFor(`${card('iframe[data-open-artifacts-card="edit"]')}?.style.pointerEvents === 'auto'`, 8000), 'the card was not selected');
+    await new Promise(resolve => setTimeout(resolve, 700));
+    await shell.click(left + inner[0], top + inner[1]);
+    assert.ok(await shell.waitFor(`${bar}?.textContent.includes('Edits change the original')`, 8000), 'no bar for the card in use');
+    assert.ok(!(await shell.evaluateAll(`!!${bar} && !!document.querySelector('[data-open-artifacts-format-bar]')`)).includes(true), 'the format bar stayed');
+    await shell.evaluateAll(`[...document.querySelectorAll('[data-card-bar] button')].find(b => b.textContent.trim() === 'Done')?.click()`);
+    assert.ok(await shell.waitFor(`!!document.querySelector('[data-open-artifacts-stage]') && !${bar}`, 8000), 'Done did not take the bar away');
+    assert.deepEqual(shell.problems, []);
+  });
+});

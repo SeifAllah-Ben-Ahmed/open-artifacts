@@ -15,6 +15,7 @@
  */
 
 import { escapeAttribute, escapeText, isMount, VOID_ELEMENTS, type HtmlElement, type TemplateModel } from '@openartifactsai/dc';
+import { writtenDrawingHrefs } from '../lib/still-drawings.ts';
 
 const TID_ATTRIBUTE = 'data-dc-tpl';
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -72,7 +73,7 @@ export function renderedMarkup(model: TemplateModel, root: Element): string {
     if (VOID_ELEMENTS.has(tag)) return open;
     return `${open}${[...el.childNodes].map((child) => walk(child, own)).join('')}</${tag}>`;
   };
-  return walk(root, true);
+  return writtenDrawingHrefs(walk(root, true));
 }
 
 /* ---------------------------------- css ---------------------------------- */

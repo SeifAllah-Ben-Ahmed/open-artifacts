@@ -1964,5 +1964,9 @@
   "Paused: this copy was changed here.": "Ó dúró díẹ̀: a ti yí ẹ̀dà yìí padà níbí.",
   "Paused: the update needs files this copy does not have. Ask your agent to install the system again.": "Ó dúró díẹ̀: ìmúdójúìwọ̀n náà nílò àwọn fáìlì tí ẹ̀dà yìí kò ní. Sọ fún aṣojú rẹ kí ó tún ètò náà fi sí i.",
   "Paused: {1} can no longer edit this or open the system. Turn it off and on to sync with your access.": "Ó dúró díẹ̀: {1} kò lè ṣàtúnṣe èyí tàbí ṣí ètò náà mọ́. Pa á kí o sì tan án láti mú bára mu pẹ̀lú àyè tìrẹ.",
-  "Paused: this is published to a site. Turn on automatic sync there.": "Ó dúró díẹ̀: a ti tẹ èyí jáde sí ojúlé kan. Tan ìmúbáramu aláìfọwọ́ṣe níbẹ̀."
+  "Paused: this is published to a site. Turn on automatic sync there.": "Ó dúró díẹ̀: a ti tẹ èyí jáde sí ojúlé kan. Tan ìmúbáramu aláìfọwọ́ṣe níbẹ̀.",
+  "Link card actions": "Àwọn ìṣe káàdì ìjápọ̀",
+  "Edits change the original": "Àwọn àtúnṣe máa ń yí èyí àkọ́kọ́ padà",
+  "Comment on this link card": "Ṣe àsọyé lórí káàdì ìjápọ̀ yìí",
+  "This part can’t be found.": "A kò lè rí apá yìí."
 }

@@ -24,6 +24,8 @@ import { FormatBar } from './FormatBar.tsx';
 import { TextLinkCard } from './TextLinkCard.tsx';
 import { useView } from '../state/view.ts';
 import { FootToolbar } from './FootToolbar.tsx';
+import { CardBar } from './CardBar.tsx';
+import { startCardInUse } from '../services/card-in-use.ts';
 import { FollowingPill, PresenceCard } from './Presence.tsx';
 import { StartCard } from './StartCard.tsx';
 
@@ -93,6 +95,7 @@ export function StageChrome({ onStage, startCard, emptyDeck = false }: StageChro
   const editing = !readOnly && canChange();
   // Landing on the slide that holds the unsent comment says so.
   useEffect(() => (onStage ? watchDraftHere() : undefined), [onStage]);
+  useEffect(() => (onStage ? startCardInUse() : undefined), [onStage]);
   return (
     <>
       <div data-slide-header="" ref={header} className="pointer-events-none absolute inset-x-3 top-3 z-10 flex flex-wrap items-start gap-2">
@@ -112,6 +115,7 @@ export function StageChrome({ onStage, startCard, emptyDeck = false }: StageChro
         <>
           <FormatBar />
           <TextLinkCard />
+          <CardBar />
         </>
       ) : null}
     </>

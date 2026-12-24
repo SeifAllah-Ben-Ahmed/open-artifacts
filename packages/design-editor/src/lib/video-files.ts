@@ -5,11 +5,9 @@
  * one is refused.
  */
 
-import { uiFormat, uiText } from '../i18n/locale.ts';
+import { uiText } from '../i18n/locale.ts';
 import { shrinkFailureMessage } from '@openartifactsai/editor-kit/video-shrink';
 
-/** Videos one drop or paste adds. */
-export const VIDEOS_PER_DROP = 4;
 /** How long reading a video's size and length may take. */
 export const VIDEO_READ_MS = 6000;
 /** Between notes added together. */
@@ -129,7 +127,6 @@ export function uploadRefusal(error: unknown): VideoRefusal {
 
 export const VIDEO_MESSAGES = {
   readOnly: uiText('This design is view-only \u2014 videos can\u2019t be added.'),
-  tooMany: (limit: number) => limit === 1 ? uiText('Adding the first video. Add the rest separately.') : uiFormat`Adding the first ${limit} videos. Add the rest separately.`,
   uploading: (count: number) => (count === 1 ? uiText('Uploading video') : uiText('Uploading videos')),
   noCover: (how: 'dropped' | 'pasted') => how === 'dropped'
     ? uiText('Couldn\u2019t store a cover image for the dropped video, so it wasn\u2019t added. Try again.')

@@ -1964,5 +1964,9 @@
   "Paused: this copy was changed here.": "Duraklatıldı: Bu kopya burada değiştirildi.",
   "Paused: the update needs files this copy does not have. Ask your agent to install the system again.": "Duraklatıldı: Güncelleme, bu kopyada olmayan dosyalar gerektiriyor. Agent’tan sistemi yeniden yüklemesini isteyin.",
   "Paused: {1} can no longer edit this or open the system. Turn it off and on to sync with your access.": "Duraklatıldı: {1} artık bunu düzenleyemiyor veya sistemi açamıyor. Kendi erişiminizle eşitlemek için kapatıp açın.",
-  "Paused: this is published to a site. Turn on automatic sync there.": "Duraklatıldı: Bu, bir sitede yayımlandı. Otomatik eşitlemeyi orada açın."
+  "Paused: this is published to a site. Turn on automatic sync there.": "Duraklatıldı: Bu, bir sitede yayımlandı. Otomatik eşitlemeyi orada açın.",
+  "Link card actions": "Bağlantı kartı işlemleri",
+  "Edits change the original": "Düzenlemeler aslını değiştirir",
+  "Comment on this link card": "Bu bağlantı kartına yorum yap",
+  "This part can’t be found.": "Bu bölüm bulunamıyor."
 }

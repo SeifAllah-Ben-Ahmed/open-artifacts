@@ -2,9 +2,9 @@
 
 import { uiFormat, uiText } from '../i18n/locale.ts';
 import { History } from 'lucide-react';
-import { useRef } from 'react';
 import { Button } from '@openartifactsai/ui';
 import { useDocument } from '../state/document.ts';
+import { editorIsHidden } from '../state/full-screen.ts';
 import { retrySave } from '../services/sync.ts';
 import { discardRecovery, restoreRecovery, useRecovery, recoveryDays } from '../services/recovery.ts';
 import { Card } from '@openartifactsai/editor-kit/react';
@@ -12,7 +12,6 @@ import { landFocusAfterDismiss } from '../services/focus-landing.ts';
 
 export function RecoveryBanner() {
   const offer = useRecovery((s) => s.offer);
-  const card = useRef<HTMLDivElement>(null);
   const problem = useRecovery(s => s.problem);
   const blocked = useDocument(s => !!s.canvasError);
   const saving = useDocument(s => s.save === 'saving');
@@ -32,14 +31,14 @@ export function RecoveryBanner() {
     );
   }
   if (!offer) return null;
-  // The banner goes away with the button that has focus: keep the keyboard's place near it.
   const answer = (run: () => void) => () => {
-    if (card.current?.contains(document.activeElement)) landFocusAfterDismiss();
     run();
+    // Focus left on nothing goes to a named control, which says where this is.
+    if (document.hasFocus() && !editorIsHidden()) landFocusAfterDismiss();
   };
   const when = new Date(offer.stash.at);
   return (
-    <Card ref={card} role="alertdialog" aria-label={uiText("Unsaved changes found")} className="pointer-events-auto max-w-[min(36rem,calc(100vw-24px))] gap-2 py-1.5 pl-3 pr-1.5">
+    <Card role="alertdialog" aria-label={uiText("Unsaved changes found")} className="pointer-events-auto max-w-[min(36rem,calc(100vw-24px))] gap-2 py-1.5 pl-3 pr-1.5">
       <History className="size-4 shrink-0 text-chrome-muted" strokeWidth={1.5} />
       <span className="min-w-0 text-[13px] leading-5 text-chrome-fg">
         {offer.prompt}

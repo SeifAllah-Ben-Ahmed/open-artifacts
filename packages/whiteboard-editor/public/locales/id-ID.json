@@ -1578,5 +1578,10 @@
   "Comment: {1} (#{2}, {3})": "Komentar: {1} (#{2}, {3})",
   "Comment: {1} (#{2}, {3}, resolved)": "Komentar: {1} (#{2}, {3}, terselesaikan)",
   "Comment: {1} (#{2}, {3}, new activity)": "Komentar: {1} (#{2}, {3}, aktivitas baru)",
-  "New comment": "Komentar baru"
+  "New comment": "Komentar baru",
+  "This part can’t be found.": "Bagian ini tidak ditemukan.",
+  "Open": "Buka",
+  "Link card actions": "Tindakan kartu tautan",
+  "Edits change the original": "Editan mengubah aslinya",
+  "Comment on this link card": "Komentari kartu tautan ini"
 }

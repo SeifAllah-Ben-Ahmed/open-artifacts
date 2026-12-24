@@ -5,6 +5,7 @@
  */
 
 import { uiText } from '../i18n/locale.ts';
+import { writtenDrawingHrefs } from '../lib/still-drawings.ts';
 import { linkBlock } from '../lib/link-edit.ts';
 import { importTextOutcome, isTextEditable, resolveElement, type BoardEvent, type TextFormat } from '@openartifactsai/dc';
 import { toast } from '@openartifactsai/ui';
@@ -52,7 +53,7 @@ export function textEditEvent(board: string, event: BoardEvent): boolean {
     case 'text-state':
       if (view.textEdit?.board !== board) return true;
       if (event.active) {
-        view.patchTextEdit({ tid: event.tid, plain: event.plain, formats: event.formats });
+        view.patchTextEdit({ tid: event.tid, plain: event.plain, formats: event.formats, selected: event.selected });
         const words = event.words;
         view.setPickedWords(words && !words.typed ? { board, tid: event.tid, text: words.text, at: words.at } : null);
       }
@@ -73,7 +74,8 @@ export function textEditEvent(board: string, event: BoardEvent): boolean {
       setTimeout(() => {
         const current = useView.getState().textEdit;
         if (current?.board !== board) return;
-        if (document.hasFocus() && focusKeepsTextEdit(board)) return;
+        // Dropped to the page itself, only the editor's own controls keep the edit.
+        if (document.hasFocus() && (event.dropped ? focusInKeepChrome() : focusKeepsTextEdit(board))) return;
         commitTextEdit();
       }, 0);
       return true;
@@ -120,7 +122,7 @@ export function textEditEvent(board: string, event: BoardEvent): boolean {
       // Every word deleted: keep the text as it was (an empty element is lost on the canvas).
       if (empty) return finish(true);
       // Words that can't be written are handed back, with a way to copy them.
-      const outcome = item ? tryEdit(board, { kind: 'richText', target: { tid: item.tid, path: item.path }, html: event.html, words: event.text, ...(event.link != null ? { link: event.link } : {}) }) : null;
+      const outcome = item ? tryEdit(board, { kind: 'richText', target: { tid: item.tid, path: item.path }, html: writtenDrawingHrefs(event.html), words: event.text, ...(event.link != null ? { link: event.link } : {}) }) : null;
       if (outcome?.kind === 'locked') refuseLocked();
       else if (outcome?.kind !== 'done') textNotSaved([event.text]);
       // A link just set is selected next.

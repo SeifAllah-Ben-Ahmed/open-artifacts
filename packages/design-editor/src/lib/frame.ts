@@ -17,6 +17,9 @@ export interface FrameUrls {
 /** Marks a canvas frame: its viewport never scrolls. */
 const CANVAS_FRAME = '<style>html[data-dc-canvas]{overflow:hidden}</style><script>document.documentElement.setAttribute("data-dc-canvas","")</script>';
 
+/** Marks a frame someone watches: the runtime stills endless SVG animations there under Reduce Motion. */
+const WATCHED_FRAME = '<script>document.documentElement.setAttribute("data-dc-watched","")</script>';
+
 /** The folder part of a project path (`sub/A.dc.html` → `sub/`). */
 export function dirOf(path: string): string {
   const slash = path.lastIndexOf('/');
@@ -47,8 +50,8 @@ export function componentFiles(source: string): string[] {
  * instead of scrolling: the artboard is a fixed-size picture there. Play
  * frames keep scrolling.
  */
-export function frameDocument(path: string, source: string, urls: FrameUrls, options: { canvas?: boolean } = {}): string {
-  const base = `<base href="${escapeAttribute(new URL(dirOf(path), urls.project).toString())}">${options.canvas ? CANVAS_FRAME : ''}${REDUCED_MOTION_STYLE}`;
+export function frameDocument(path: string, source: string, urls: FrameUrls, options: { canvas?: boolean; watched?: boolean } = {}): string {
+  const base = `<base href="${escapeAttribute(new URL(dirOf(path), urls.project).toString())}">${options.canvas ? CANVAS_FRAME : ''}${REDUCED_MOTION_STYLE}${options.watched ? WATCHED_FRAME : ''}`;
   const runtime = `<script src="${escapeAttribute(urls.runtime)}"></script>`;
   const tag = supportScriptTag(source);
   let html = tag ? source.replace(tag, () => runtime) : source;

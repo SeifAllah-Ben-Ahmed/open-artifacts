@@ -121,11 +121,12 @@ export function LineHandles() {
   const a = applyMatrix(matrix, ...line.from), b = applyMatrix(matrix, ...line.to);
   if (line.bend || Math.hypot(b.x - a.x, b.y - a.y) * camera.zoom > 42) grips.push('bend');
   return <>
-    {active !== line && <svg className="absolute inset-0 size-full" aria-hidden>
+    <svg className={`pointer-events-none absolute inset-0 size-full${active === line ? ' hidden forced-colors:block' : ''}`} aria-hidden>
       <g transform={`translate(${camera.x} ${camera.y}) scale(${camera.zoom}) matrix(${matrix.join(' ')})`}>
-        <path d={shaftData(active)} fill="none" stroke="#257de0" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+        {/* At rest only forced colors show it: there the drawn line may not be told from the page. */}
+        <path data-line-shaft d={shaftData(active)} fill="none" stroke={active === line ? 'CanvasText' : '#257de0'} strokeWidth={active === line ? 1 : 2} vectorEffect="non-scaling-stroke" />
       </g>
-    </svg>}
+    </svg>
     {grips.map(grip => {
       const point = gripPoint(active, grip);
       const { x, y } = applyMatrix(matrix, ...point);

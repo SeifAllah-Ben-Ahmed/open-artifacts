@@ -8,6 +8,7 @@
  * handles (and the crop pan area) take them.
  */
 
+import { useCardInUse } from '../../services/card-in-use.ts';
 import { uiFormat, uiText } from '../../i18n/locale.ts';
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Check, Plus, RotateCcw, RotateCw } from 'lucide-react';
@@ -97,6 +98,7 @@ export function Overlay({ ctx, slide, children }: OverlayProps): ReactNode {
   const tick = useStageGesture((s) => s.layoutTick);
   const gesturing = useStageGesture((s) => Boolean(s.draft || s.move));
   const scaleGrips = useScale((s) => s.session?.grips ?? null);
+  const cardInUse = useCardInUse((s) => s.frame !== null);
   // Comment mode outlines what a click comments on, in the comments' color, until a card or composer opens.
   const commenting = useComments((s) => s.on);
   const commentOpen = useComments((s) => s.draft !== null || s.active !== null);
@@ -130,7 +132,7 @@ export function Overlay({ ctx, slide, children }: OverlayProps): ReactNode {
       {hoverFrame && !gesturing && !cropping && !commenting ? <FrameBox box={hoverFrame.box} scale={s} className="border border-accent/60" /> : null}
       {hoverFrame && commenting && !commentOpen ? <FrameBox box={hoverFrame.box} scale={s} className="rounded-[2px] border-2 border-warning/80" /> : null}
 
-      {!cropping && frames.map((frame) => (
+      {!cropping && !cardInUse && frames.map((frame) => (
         <FrameBox key={frame.key} box={shifted(frame)} scale={s} className={cn('border-accent', frames.length > 1 ? 'border' : 'border-[1.5px]', textEdit && 'border-dashed')}>
           {reshapes && single === frame && singleNode && singleNode.kind !== 'connector' && scaleGrips !== 'none' ? (
             <ResizeHandles ctx={ctx} path={frame.path} scaling={scaleGrips ?? undefined} />

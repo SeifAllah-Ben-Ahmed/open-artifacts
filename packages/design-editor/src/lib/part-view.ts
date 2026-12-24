@@ -6,8 +6,8 @@
  * artboard leaves the canvas as it is. Pure, so it runs under `node --test`.
  */
 
-import { DESIGN_PART_FRAGMENT } from '@openartifactsai/protocol';
-import { artboardFragment, placeFromHash, type PlaceIndex } from './place-link.ts';
+import { DESIGN_PART_FRAGMENT, DESIGN_PLACE_FRAGMENT } from '@openartifactsai/protocol';
+import { artboardFragment, namesMissingArtboard, placeFromHash, type PlaceIndex } from './place-link.ts';
 
 /** The address parameter the Shell adds for the part view. */
 export const PART_VIEW_PARAM = 'design_view';
@@ -47,6 +47,13 @@ export function partOf(hash: string, index: PlaceIndex & { boards: Readonly<Reco
   const place = placeFromHash(hash, index);
   if (!place || place.kind === 'page') return null;
   return { path: place.path, play: partPlays(index.boards[place.path]!), preview: place.kind === 'preview' };
+}
+
+/** Whether the artboard or page a fragment names is on the canvas; `null` when it names neither. */
+export function placeThere(hash: string, index: PlaceIndex): boolean | null {
+  if (!DESIGN_PLACE_FRAGMENT.test(hash)) return null;
+  if (hash.startsWith('#page-')) return placeFromHash(hash, index) !== null;
+  return !namesMissingArtboard(hash, index);
 }
 
 /**

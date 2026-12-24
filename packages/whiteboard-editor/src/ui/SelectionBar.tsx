@@ -117,6 +117,8 @@ import { useContextMenu } from '../selection/menu-store.ts';
 import { useInteraction } from '../selection/store.ts';
 import { useComments } from '../collab/comments.ts';
 import { canCommentHere, commentOnItem } from '../services/commenting.ts';
+import { useCardInUse } from '../state/card-in-use.ts';
+import { CardBar } from './CardBar.tsx';
 import {
   alignSelectionTo,
   distributeSelectionAlong,
@@ -1794,6 +1796,7 @@ export function SelectionBar(): ReactNode {
   const pinnedStyle = pinned === false ? undefined : pinned;
   const picked = useTableLines((state) => state.picked);
   const commenting = useComments((state) => state.available) && canCommentHere();
+  const cardInUse = useCardInUse((state) => state.card);
 
   const selected = useMemo(() => ids.flatMap((id) => byId.get(id) ?? []), [ids, byId]);
   const idle = selected.length > 0 && cropping === null && marquee === null && transform === null;
@@ -2055,6 +2058,10 @@ export function SelectionBar(): ReactNode {
       ],
       actions,
     ]);
+  }
+
+  if (cardInUse && selected.length === 1 && lone?.id === cardInUse.id && lone.type === 'link') {
+    return <CardBar link={lone} commenting={commenting} onDone={cardInUse.done} style={style} />;
   }
 
   return (

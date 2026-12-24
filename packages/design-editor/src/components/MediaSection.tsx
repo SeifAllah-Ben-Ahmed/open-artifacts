@@ -13,12 +13,14 @@
 import { uiFormat, uiText } from '../i18n/locale.ts';
 import { Crop, Pause, Play, RotateCcw, Upload } from 'lucide-react';
 import { useRef } from 'react';
-import { attributeValue, elementPath } from '@openartifactsai/dc';
+import { attributeValue, elementPath, resolveElement } from '@openartifactsai/dc';
 import { toast } from '@openartifactsai/ui';
 import { useView } from '../state/view.ts';
 import { useDocument } from '../state/document.ts';
 import { templateOf } from '../services/agent.ts';
 import { mediaTarget, relocateMedia } from '../lib/media-target.ts';
+import { replacedImage } from '../lib/paste-replace.ts';
+import { drawnIn } from '../services/paste-replace.ts';
 import { edit } from '../services/commands.ts';
 import { previewVideo, renderedVideo } from '../services/video-play.ts';
 import { VideoTime } from './VideoTime.tsx';
@@ -65,12 +67,18 @@ export function MediaSection({ ctx, readOnly }: { ctx: ElementContext; readOnly:
       const prepared = video ? picked : (await imageFile(picked)).file;
       const record = await assets.upload(prepared, { name: prepared.name });
       const source = useDocument.getState().boards[ctx.board]?.source;
-      const now = source ? relocateMedia(templateOf(source), before) : null;
-      if (!now) {
+      const model = source ? templateOf(source) : null;
+      const now = model ? relocateMedia(model, before) : null;
+      const element = model && now ? resolveElement(model, now.tid, now.path) : null;
+      if (!model || !now || !element) {
         toast.add({ title: video ? uiText('That video could not be placed here.') : uiText('That image could not be placed here.'), description: uiText('It changed or was removed while the file uploaded.') });
         return;
       }
-      if (!edit(ctx.board, { kind: 'attr', target: now, name: 'src', value: record.url })) return;
+      // An image is rewritten whole, so the framing made for the file before it goes in the same undo step.
+      const written = video
+        ? edit(ctx.board, { kind: 'attr', target: now, name: 'src', value: record.url })
+        : edit(ctx.board, { kind: 'replace', edits: [{ target: now, html: replacedImage(model, element, record.url, drawnIn(ctx.board, model)(element)) }] });
+      if (!written) return;
       announce(video ? uiFormat`Video replaced with ${picked.name}` : uiFormat`Image replaced with ${picked.name}`);
     } catch (error) {
       toast.add({ title: uiFormat`Could not upload ${picked.name}`, description: error instanceof Error ? error.message : String(error) });

@@ -593,6 +593,8 @@ export function pageAddress(boot: Pick<ShellBoot, 'page' | 'id'> & Partial<Pick<
     if (boot.type === 'page' && PAGE_FRAGMENT.test(shell.hash)) at.hash = shell.hash;
     if (boot.type === 'motion' && FILM_PLACE_FRAGMENT.test(shell.hash)) at.hash = shell.hash;
     if (boot.type === 'design') {
+      // A canvas in a card that may be edited is told so: it rests its selection while the person is elsewhere.
+      if (embedded && shell.searchParams.get('open_artifacts_card') === 'edit') at.searchParams.set('open_artifacts_card', 'edit');
       const hash = designPlaceFragment(shell.hash);
       if (hash) at.hash = hash;
       if (designPart(hash, embedded)) at.searchParams.set('design_view', 'part');

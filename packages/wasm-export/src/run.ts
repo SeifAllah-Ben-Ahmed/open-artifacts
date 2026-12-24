@@ -9,7 +9,7 @@
 
 import * as glue from '../generated/open_artifacts_export.js';
 import { WASM_BASE64 } from '../generated/bytes.js';
-import type { ExportBytes, Job, Progress } from './types.ts';
+import type { ExportBytes, Job, PdfBlock, Progress } from './types.ts';
 
 let ready = false;
 
@@ -56,6 +56,13 @@ function asciiUri(uri: string): string {
 
 const noNul = (text: string): string => text.replaceAll('\0', '');
 
+const ROLES = ['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'L', 'Figure', 'Artifact'];
+const TURNS = { up: 1, down: -1 };
+
+function blockNumbers({ id, role, parent, link, box }: PdfBlock): number[] {
+  return [id, ROLES.indexOf(role), parent?.block ?? -1, parent?.item ?? -1, link ?? -1, box ? 1 : 0, box?.x ?? 0, box?.y ?? 0, box?.width ?? 0, box?.height ?? 0];
+}
+
 async function runZip(job: Extract<Job, { kind: 'zip' }>, progress: Progress): Promise<Uint8Array> {
   const wasm = exportModule();
   const writer = new wasm.ZipWriter(job.time, job.date);
@@ -93,14 +100,17 @@ async function runPdf(job: Extract<Job, { kind: 'pdf' }>, progress: Progress): P
         page.width,
         page.height,
         text.map((run) => noNul(run.text)).join('\0'),
-        Float64Array.from(text.flatMap((run) => [run.x, run.baseline, run.size, run.width])),
+        Float64Array.from(text.flatMap((run) => [run.x, run.baseline, run.size, run.width, run.turn ? TURNS[run.turn] : 0, run.block ?? -1, run.item ?? -1, run.link ?? -1, run.after ?? -1])),
         links.map((link) => noNul(asciiUri(link.uri))).join('\0'),
-        Float64Array.from(links.flatMap((link) => [link.x, link.y, link.width, link.height])),
+        links.map((link) => noNul(link.title ?? '')).join('\0'),
+        Float64Array.from(links.flatMap((link) => [link.x, link.y, link.width, link.height, link.id ?? -1])),
+        page.blocks && Float64Array.from(page.blocks.flatMap(blockNumbers)),
+        (page.blocks ?? []).map((block) => noNul(block.alt ?? '')).join('\0'),
         page.bookmark || undefined,
       );
       progress(index + 1, total);
     }
-    return writer.finish(job.title || undefined, job.date);
+    return writer.finish(job.title || undefined, job.date, job.lang);
   } finally {
     writer.free();
   }

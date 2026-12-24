@@ -21,14 +21,15 @@ import { shownOnCanvas } from '../lib/prototype-screens.ts';
 import { cn, isComposingKey } from '@openartifactsai/ui';
 import { useDocument } from '../state/document.ts';
 import { useView, type ElementSelection } from '../state/view.ts';
-import { attributeValue } from '@openartifactsai/dc';
+import { attributeValue, elementPath } from '@openartifactsai/dc';
 import { templateOf } from '../services/agent.ts';
 import { boardApi } from '../services/frames.ts';
-import { edit } from '../services/commands.ts';
+import { edit, stackedIn } from '../services/commands.ts';
 import { announce } from '../services/announce.ts';
 import { refuseLocked, unlockElement, unlockObjects } from '../services/locks.ts';
 import { isElementLocked } from '../lib/locks.ts';
-import { ancestorTids, buildOutline, carryTids, climbAfter, draggedAncestorSteps, dropLevels, isHiddenLayer, loneLabelOp, renameOp, reorderOp, rowTidOf, visibilityOps, type OutlineDrop, type OutlineGlyph, type OutlineLayout, type OutlineNode } from '../lib/outline.ts';
+import { ancestorTids, buildOutline, carryTids, draggedAncestorSteps, dropLevels, isHiddenLayer, loneLabelOp, outdentOf, renameOp, reorderOp, rowTidOf, visibilityOps, type OutlineDrop, type OutlineGlyph, type OutlineLayout, type OutlineNode } from '../lib/outline.ts';
+import { noteRowOrder, rowRange, type ListRow } from '../lib/outline-layers.ts';
 import { boardsReached, elementsIn, selectedBoardsOf, selectedNotesOf } from '../lib/selection.ts';
 import { shiftBoard, shiftElement, shiftNotes } from '../services/selecting.ts';
 import { moveLayers } from '../services/structure.ts';
@@ -121,6 +122,9 @@ const GLYPHS: Record<OutlineGlyph | 'artboard', ReactNode> = {
   conditional: <GitBranch {...GLYPH_PROPS} />,
 };
 
+/** Shift-click ranges: rows say which was last clicked, and ask for the range to them. */
+const Ranges = createContext<{ anchor(rowKey: string): void; extend(rowKey: string): boolean }>({ anchor: () => {}, extend: () => false });
+
 /** One row of the tree. */
 function TreeRow({
   level,
@@ -166,7 +170,8 @@ function TreeRow({
   /** Selected rows go medium weight (artboards do not). */
   bold?: boolean;
   onToggle(): void;
-  onSelect(additive: boolean): void;
+  /** `forMenu`: a right-click picks the row for its menu. */
+  onSelect(additive: boolean, forMenu?: boolean): void;
   onHover(on: boolean): void;
   /** Marks the row as a drop target (`data-outline-row`, `data-outline-tid`). */
   row?: { board: string; tid: number };
@@ -194,6 +199,7 @@ function TreeRow({
 }) {
   const [renaming, setRenaming] = useState(false);
   const tabStop = useContext(TabStop);
+  const ranges = useContext(Ranges);
   const self = useRef<HTMLDivElement>(null);
   // A selected row can mount after its ancestors open or its artboard finishes loading.
   useLayoutEffect(() => {
@@ -251,7 +257,7 @@ function TreeRow({
         if (event.button === 2 && !renaming) {
           // A right-click opens the layer's menu: the focus stays where it is (an open text box stays open).
           event.preventDefault();
-          if (!selected) onSelect(false);
+          if (!selected) onSelect(false, true);
           return;
         }
         if (event.button !== 0 || renaming) return;
@@ -259,6 +265,8 @@ function TreeRow({
         event.preventDefault();
         tabStop.set(rowKey);
         if (event.currentTarget.ownerDocument.activeElement?.closest('[role="tree"]')) event.currentTarget.focus({ preventScroll: true });
+        if (event.shiftKey && !event.metaKey && !event.ctrlKey && ranges.extend(rowKey)) return;
+        if (!event.shiftKey) ranges.anchor(rowKey);
         onSelect(event.shiftKey || event.metaKey || event.ctrlKey);
         onPress?.(event);
       }}
@@ -465,7 +473,9 @@ function BoardTree({ path, flipped, flip, unflip, carry, autoOpen, inSection }: 
 
   const layoutOf = useLayouts(path, source, open && booted);
   const model = useMemo(() => (source && open ? templateOf(source) : null), [source, open]);
-  const nodes = useMemo(() => (model ? buildOutline(model, layoutOf) : []), [model, layoutOf]);
+  // Read again with the layouts: a stylesheet can position what the source does not.
+  const stacked = useMemo(() => (model ? stackedIn(path, model) : undefined), [path, model, layoutOf]);
+  const nodes = useMemo(() => (model ? buildOutline(model, layoutOf, stacked) : []), [model, layoutOf, stacked]);
 
   const selectedTids = useMemo(() => new Set(elementsIn(selection, path).map((item) => (model ? rowTidOf(model, item.tid) : item.tid))), [selection, path, model]);
   const hoveredTid = hover?.board === path && model ? rowTidOf(model, hover.tid) : null;
@@ -516,7 +526,7 @@ function BoardTree({ path, flipped, flip, unflip, carry, autoOpen, inSection }: 
       const box = row.getBoundingClientRect();
       const at = (e.clientY - box.top) / box.height;
       const element = model.elements[tid];
-      const inside = element && reorderOp(model, dragged(node.tid), tid, 'inside') !== null;
+      const inside = element && reorderOp(model, dragged(node.tid), tid, 'inside', stacked) !== null;
       const where: OutlineDrop = inside ? (at < 0.25 ? 'before' : at > 0.75 ? 'after' : 'inside') : at < 0.5 ? 'before' : 'after';
       target = dropTarget(dragged(node.tid), tid, where, box.left, Number(row.getAttribute('aria-level')) - 1, e.clientX, startX);
       setDrop(target);
@@ -531,7 +541,7 @@ function BoardTree({ path, flipped, flip, unflip, carry, autoOpen, inSection }: 
         return;
       }
       if (!dragging || !target) return;
-      const op = reorderOp(model, dragged(node.tid), target.tid, target.where);
+      const op = reorderOp(model, dragged(node.tid), target.tid, target.where, stacked);
       if (op?.kind === 'move' && moveLayers(path, op)) announce(target.where === 'inside' ? uiText('Moved into the layer') : target.where === 'before' ? uiText('Moved before the layer') : uiText('Moved after the layer'));
     };
     window.addEventListener('mousemove', move);
@@ -545,11 +555,11 @@ function BoardTree({ path, flipped, flip, unflip, carry, autoOpen, inSection }: 
   const dropTarget = (moving: number[], tid: number, where: OutlineDrop, rowLeft: number, level: number, pointerX: number, startX: number): { tid: number; where: OutlineDrop; at: number; shift: number } | null => {
     if (!model) return null;
     const levels = dropLevels({ indentStart: rowLeft + rowInset(level), pointerX, startX, indent: INDENT, ancestorSteps: draggedAncestorSteps(model, tid, moving) });
-    const climb = where === 'after' ? climbAfter(model, tid, levels) : [tid];
-    for (let shift = climb.length - 1; shift >= 0; shift--) {
-      if (reorderOp(model, moving, climb[shift]!, where)) return { tid: climb[shift]!, where, at: tid, shift };
+    if (where === 'after') {
+      const place = outdentOf(model, moving, tid, levels, stacked);
+      return place && { ...place, where, at: tid };
     }
-    return null;
+    return reorderOp(model, moving, tid, where, stacked) ? { tid, where, at: tid, shift: 0 } : null;
   };
   const dragged = (tid: number): number[] => {
     const items = elementsIn(useView.getState().selection, path);
@@ -585,17 +595,18 @@ function BoardTree({ path, flipped, flip, unflip, carry, autoOpen, inSection }: 
   };
 
   const view = useView.getState;
-  const selectBoard = (additive: boolean) => {
+  const selectBoard = (additive: boolean, forMenu = false) => {
     if (additive) shiftBoard(path);
-    else view().select({ kind: 'objects', boards: [path], notes: [] });
+    // The menu of the artboard that plays offers Stop.
+    else view().select({ kind: 'objects', boards: [path], notes: [] }, forMenu && view().playing === path);
   };
-  const selectNode = (node: OutlineNode, additive: boolean) => {
+  const selectNode = (node: OutlineNode, additive: boolean, forMenu = false) => {
     const item: ElementSelection = { tid: node.tid, path: node.path, instance: 0 };
     const current = view().selection;
     if (additive && current.kind !== 'none') {
       // Taking out the last element leaves its artboard selected.
       if (shiftElement(path, item).kind === 'none') view().select({ kind: 'objects', boards: [path], notes: [] });
-    } else view().select({ kind: 'elements', board: path, items: [item] });
+    } else view().select({ kind: 'elements', board: path, items: [item] }, forMenu && view().playing === path);
   };
 
   const renderNodes = (list: OutlineNode[], level: number): ReactNode =>
@@ -616,7 +627,7 @@ function BoardTree({ path, flipped, flip, unflip, carry, autoOpen, inSection }: 
             open={nodeOpen}
             hasChildren={node.children.length > 0}
             onToggle={() => flip(key)}
-            onSelect={(additive) => selectNode(node, additive)}
+            onSelect={(additive, forMenu) => selectNode(node, additive, forMenu)}
             onHover={(on) => view().setHover(on ? { board: path, tid: node.tid, instance: 0 } : null)}
             row={{ board: path, tid: node.tid }}
             label={model?.elements[node.tid] ? attributeValue(model.elements[node.tid]!, 'data-label') : undefined}
@@ -665,6 +676,18 @@ function BoardTree({ path, flipped, flip, unflip, carry, autoOpen, inSection }: 
   );
 }
 
+/** Selects elements of one artboard in document order, without the locked ones. */
+function selectElements(board: string, tids: readonly number[]): void {
+  const source = useDocument.getState().boards[board]?.source;
+  const model = source ? templateOf(source) : null;
+  if (!model) return;
+  const items = [...tids].sort((a, b) => a - b).flatMap((tid) => {
+    const element = model.elements[tid];
+    return element && !isElementLocked(element) ? [{ tid, path: elementPath(model, element), instance: 0 }] : [];
+  });
+  if (items.length) useView.getState().select({ kind: 'elements', board, items });
+}
+
 /** The layers list of the current page. */
 export function Outline() {
   const canvas = useDocument((s) => s.canvas);
@@ -675,7 +698,7 @@ export function Outline() {
   const shown = useMemo(() => shownOnCanvas(canvas, page, screen), [canvas, page, screen]);
   const boards = shown.boards;
   const units = useMemo(() => {
-    const ids = shown.notes;
+    const ids = noteRowOrder(canvas.notes, shown.notes);
     const items = ids.map(id => ({ id, groups: canvas.notes[id]!.groups }));
     return groupSelectionUnits(noteGroupIndex(items), items, new Set(ids));
   }, [canvas, shown]);
@@ -753,9 +776,34 @@ export function Outline() {
 
   const selectedNotes = selectedNotesOf(selection);
   const linked = useLinkedArtifacts((state) => state.known);
+  const clicked = useRef<string | null>(null);
+  /** Objects picked together are kept in the order of the file, however their rows read. */
+  const inFileOrder = (ids: readonly string[]): string[] => shown.notes.filter((id) => ids.includes(id));
+  const ranges = {
+    anchor: (rowKey: string) => {
+      clicked.current = rowKey;
+    },
+    extend: (rowKey: string): boolean => {
+      const rows = rowsOf(scroller.current).map((row): ListRow => {
+        const key = row.dataset.rowKey!;
+        const board = row.dataset.outlineRow;
+        return { key, board, kind: board ? 'element' : key.startsWith('b:') ? 'board' : 'note', level: Number(row.getAttribute('aria-level')), selected: row.hasAttribute('data-outline-selected') };
+      });
+      const range = rowRange(rows, clicked.current, rowKey);
+      if (!range?.length) return false;
+      const keys = new Set(range.map((row) => row.key));
+      const board = range[0]!.board;
+      if (board) selectElements(board, rowsOf(scroller.current).filter((row) => keys.has(row.dataset.rowKey!)).map((row) => Number(row.dataset.outlineTid)));
+      else {
+        const notes = units.flatMap(({ group, ids }) => (group && keys.has(`g:${group}`) ? ids : ids.filter((id) => keys.has(`n:${id}`))));
+        useView.getState().select({ kind: 'objects', boards: boards.filter((path) => keys.has(`b:${path}`)), notes: inFileOrder(notes) });
+      }
+      return true;
+    },
+  };
   const selectNotes = (ids: string[], additive: boolean) => {
-    if (additive) shiftNotes(ids, ids.every((id) => selectedNotes.includes(id)));
-    else useView.getState().select({ kind: 'objects', boards: [], notes: [...ids] });
+    if (additive) shiftNotes(inFileOrder(ids), ids.every((id) => selectedNotes.includes(id)));
+    else useView.getState().select({ kind: 'objects', boards: [], notes: inFileOrder(ids) });
   };
   // The canvas rings a note's whole group, so a group row rings it through any of its notes.
   const hoverNote = (id: string | null) => useView.getState().setHoverObject(id === null ? null : { note: id });
@@ -775,6 +823,7 @@ export function Outline() {
 
   return (
     <TabStop.Provider value={tabStop}>
+    <Ranges.Provider value={ranges}>
     <CanvasMenu>
     <div
       ref={scroller}
@@ -789,7 +838,6 @@ export function Outline() {
         else setMenuPoint(null);
       }}
     >
-      {boards.map(path => <BoardTree key={path} path={path} flipped={flipped} flip={flip} unflip={unflip} carry={carry} autoOpen={boards.length === 1 || path === activeBoard} inSection={facts.filesIn.get(path)} />)}
       {units.map(({ group, ids }) => {
         if (!group) return noteRow(ids[0]!, 0);
         const key = 'g:' + group;
@@ -801,9 +849,11 @@ export function Outline() {
           {open && ids.map(id => noteRow(id, 1))}
         </div>;
       })}
+      {boards.map(path => <BoardTree key={path} path={path} flipped={flipped} flip={flip} unflip={unflip} carry={carry} autoOpen={boards.length === 1 || path === activeBoard} inSection={facts.filesIn.get(path)} />)}
       {!boards.length && !units.length ? <div className="px-2 py-1 text-[12px] text-chrome-muted">{uiText("No elements yet")}</div> : null}
     </div>
     </CanvasMenu>
+    </Ranges.Provider>
     </TabStop.Provider>
   );
 }

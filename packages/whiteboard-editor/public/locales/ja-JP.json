@@ -1578,5 +1578,10 @@
   "Comment: {1} (#{2}, {3})": "コメント：{1}（#{2}、{3}）",
   "Comment: {1} (#{2}, {3}, resolved)": "コメント：{1}（#{2}、{3}、解決済み）",
   "Comment: {1} (#{2}, {3}, new activity)": "コメント：{1}（#{2}、{3}、新しいアクティビティ）",
-  "New comment": "新しいコメント"
+  "New comment": "新しいコメント",
+  "This part can’t be found.": "この部分が見つかりません。",
+  "Open": "開く",
+  "Link card actions": "リンクカードの操作",
+  "Edits change the original": "編集内容は元の作品に反映されます",
+  "Comment on this link card": "このリンクカードにコメント"
 }

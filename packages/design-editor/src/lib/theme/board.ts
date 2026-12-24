@@ -260,7 +260,7 @@ function commentRanges(a: Analysis): { start: number; end: number }[] {
 
 /** An artboard read against the installed looks; 'colors' when it has too many colors to read. */
 export function readBoard(board: BoardSource, looks: readonly Look[]): Reading | 'colors' | undefined {
-  const analysis = analyzeBoard(board);
+  const analysis = analyzeBoard(board, looks);
   if (!analysis) return undefined;
   const records = commentRanges(analysis);
   const uses = collectUses(analysis);
@@ -288,7 +288,9 @@ export function readBoard(board: BoardSource, looks: readonly Look[]): Reading |
     .map((range) => parseThemeComment(analysis.html.slice(range.start, range.end)))
     .filter((record): record is LookRecord[] => record !== undefined)
     .at(-1);
-  let read = readWith(last);
+  // A memory made through variables no longer holds once the artboard refers to none.
+  const stale = last?.[0]?.vars === true && !analysis.fonts.size && !analysis.tokens.some((token) => token.system);
+  let read = readWith(stale ? undefined : last);
   if (read.style.over) return 'colors';
   if (read.style.memory?.[1] !== undefined && read.style.strays * 2 > uses.colors.length + uses.texts.length) read = readWith([read.style.memory[1]]);
   return { board, analysis, records, ...read };
@@ -308,6 +310,7 @@ export function applyToBoard(reading: Reading, plan: Plan, looks: readonly Look[
     at = end;
   }
   before += html.slice(at, span[1]);
+  if (written.references) memory[0] = { ...memory[0]!, vars: true };
   const next = appendThemeComment(template, memory);
   const changed = template !== before;
   return { template: next, source: changed ? replaceTemplate(parseDcDocument(html), next) : html, changed, unreadable: written.unreadable };

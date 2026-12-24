@@ -75,9 +75,12 @@ export type BoardEvent =
   | { type: 'text-cancel'; tid: number; unsaved?: string }
   /** The formatting at the caret while editing text (`active` false when editing stopped). */
   | { type: 'text-state'; active: false }
-  | { type: 'text-state'; active: true; tid: number; plain: boolean; formats: TextFormats; words?: PickedText }
-  /** The text being edited lost focus (the editor decides whether that ends the edit). */
-  | { type: 'text-blur' }
+  | { type: 'text-state'; active: true; tid: number; plain: boolean; formats: TextFormats; words?: PickedText; selected?: 'some' | 'all' }
+  /**
+   * The text being edited lost focus (the editor decides whether that ends the edit).
+   * `dropped`: on an iPad, to the page itself, as when the keyboard is put away.
+   */
+  | { type: 'text-blur'; dropped?: boolean }
   /**
    * The link at the selection is to be set: its current `href` (`''` for
    * none), whether the selection is empty, and where it is (board px).
@@ -90,10 +93,10 @@ export type BoardEvent =
   | { type: 'key'; key: string; code?: string; meta: boolean; shift: boolean; alt: boolean; repeat?: boolean; ctrl?: boolean };
 
 /** Formatting toggles in-place text editing applies to the selection. */
-export type TextFormat = 'bold' | 'italic' | 'underline' | 'strike' | 'ul' | 'ol' | 'link';
+export type TextFormat = 'bold' | 'italic' | 'underline' | 'strike' | 'ul' | 'ol' | 'link' | 'highlight' | 'clear';
 
 /** Which formats the selection has. */
-export type TextFormats = Record<TextFormat, boolean>;
+export type TextFormats = Record<Exclude<TextFormat, 'clear'>, boolean>;
 
 /** Text a hole shows, written where the value comes from. */
 export type TextEditTarget =
@@ -210,6 +213,8 @@ export interface ElementInspection {
   vars: Record<string, string>;
   /** The parent's display (to offer flex/grid child controls). */
   parentDisplay: string;
+  /** The parent's `flex-direction`. */
+  parentDirection: string;
   /** Text of the first instance (for the layers list and labels). */
   text: string;
 }
@@ -249,6 +254,17 @@ export interface MeasureThere {
   wrap?: boolean;
 }
 
+/** The colors painted at a place, front to back. */
+export interface Backdrop {
+  fills: string[];
+  /** The text color words written there would inherit. */
+  ink: string;
+  /** A gradient or picture shows there. */
+  picture: boolean;
+  /** Nothing else shows there: no picture, shadow, effect or drawing that could change the color. */
+  flat: boolean;
+}
+
 /** What the runtime exposes as `window.__dc`. */
 export interface BoardApi {
   /** Replace the source (template, script and props are re-read). */
@@ -279,6 +295,10 @@ export interface BoardApi {
   /** The unique instance in these list positions, or null if the row is gone or ambiguous. */
   rectInRow(tid: number, layers: readonly Pick<RepeatedRow, 'tid' | 'at'>[]): BoardRect | null;
   inspect(tid: number): ElementInspection | null;
+  /** What is painted behind the words of the node's first instance; `null` when it is not rendered. */
+  backdrop(tid: number): Backdrop | null;
+  /** What is painted under a point of the viewport; `null` outside it. */
+  backdropAt(x: number, y: number): Backdrop | null;
   /** What aligning the border of the node's first instance depends on; `null` when it is not rendered. */
   borderContext(tid: number): BorderContext | null;
   /**

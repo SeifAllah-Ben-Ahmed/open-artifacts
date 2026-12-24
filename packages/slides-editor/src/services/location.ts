@@ -1,6 +1,7 @@
 import { isSafeHref } from '@openartifactsai/slides-core';
 import { storedJson } from '@openartifactsai/editor-kit';
 import { SLIDE_FRAGMENT } from '@openartifactsai/protocol';
+import { startPartReport } from '@openartifactsai/editor-kit/part-report';
 import { editorInCard } from '../lib/inline-view.ts';
 import { deckLink, linkedSlide, onlySuffix, readSlideLink, type OnlyPlace } from '../lib/slide-link.ts';
 import { deckOrder, useDeck } from '../state/deck.ts';
@@ -65,6 +66,20 @@ export function reportSlide(id: string, only?: OnlyPlace): void {
   positionStore(() => localStorage).write(id);
 }
 
+/** Says when the slide the address names is not in the deck, for the page or card showing this one. */
+export function startSlidePartReport(shell: Parameters<typeof startPartReport>[0]['shell'], arrive: (hash: string) => void): void {
+  startPartReport({
+    shell,
+    present: (hash) => {
+      const deck = useDeck.getState();
+      const link = deck.status === 'ready' ? readSlideLink(hash) : null;
+      return link ? linkedSlide(link, deckOrder(deck)) !== null : null;
+    },
+    subscribe: (changed) => useDeck.subscribe(changed),
+    arrive,
+  });
+}
+
 export function startLocationSync(): void {
   const shell = session().shell;
   function report(): void {
@@ -105,4 +120,5 @@ export function startLocationSync(): void {
     if (command.cmd === 'goto_slide') follow(command.hash);
   });
   window.addEventListener('hashchange', () => follow(location.hash));
+  startSlidePartReport(shell, follow);
 }

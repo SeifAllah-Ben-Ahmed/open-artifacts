@@ -1578,5 +1578,10 @@
   "Comment: {1} (#{2}, {3})": "Kommentar: {1} (#{2}, {3})",
   "Comment: {1} (#{2}, {3}, resolved)": "Kommentar: {1} (#{2}, {3}, erledigt)",
   "Comment: {1} (#{2}, {3}, new activity)": "Kommentar: {1} (#{2}, {3}, neue Aktivität)",
-  "New comment": "Neuer Kommentar"
+  "New comment": "Neuer Kommentar",
+  "This part can’t be found.": "Dieser Teil wurde nicht gefunden.",
+  "Open": "Öffnen",
+  "Link card actions": "Linkkartenaktionen",
+  "Edits change the original": "Änderungen wirken sich auf das Original aus",
+  "Comment on this link card": "Diese Linkkarte kommentieren"
 }

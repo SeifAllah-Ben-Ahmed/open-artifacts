@@ -28,6 +28,9 @@ export interface ScreenView {
 /** Room kept around a fitted screen: the bars above and below, a gutter at the sides. */
 export const SCREEN_INSET = { x: 24, y: 72 } as const;
 
+/** Full screen has nothing to stay clear of. */
+export const NO_INSET = { x: 0, y: 0 } as const;
+
 export { readingOrder, readingRows };
 
 /** The screens, page by page; pages without any are left out. */
@@ -75,6 +78,12 @@ export function screenOnPage(canvas: Canvas, groups: readonly ScreenGroup[], fil
   return groups.find((group) => group.page === page)?.screens[0];
 }
 
+/** Whether an artboard played on the canvas is gone from the page shown: deleted, moved away, or the page was left. */
+export function playedAway(canvas: Canvas, file: string, page: string | null): boolean {
+  const entry = canvas.boards[file];
+  return !entry || pageOf(canvas, entry) !== page;
+}
+
 /** A screen starts in Fit unless its artboard asks to fill; the same screen keeps its choice. */
 export function screenView(canvas: Canvas, file: string, previous: ScreenView | null): ScreenView {
   return { file, fit: previous?.file === file ? previous.fit : canvas.boards[file]?.expand !== 'fill' };
@@ -87,10 +96,10 @@ export function shownOnCanvas(canvas: Canvas, page: string | null, screen: strin
 }
 
 /** The camera (screen = world × zoom + offset) that fits a screen in the viewport, never above 100%. */
-export function screenCamera(entry: Pick<BoardEntry, 'x' | 'y' | 'w' | 'h'>, viewport: { width: number; height: number }, minZoom: number): { x: number; y: number; zoom: number } {
+export function screenCamera(entry: Pick<BoardEntry, 'x' | 'y' | 'w' | 'h'>, viewport: { width: number; height: number }, minZoom: number, inset: { x: number; y: number } = SCREEN_INSET): { x: number; y: number; zoom: number } {
   const zoom = Math.max(
     minZoom,
-    Math.min(1, (viewport.width - SCREEN_INSET.x * 2) / Math.max(1, entry.w), (viewport.height - SCREEN_INSET.y * 2) / Math.max(1, entry.h)),
+    Math.min(1, (viewport.width - inset.x * 2) / Math.max(1, entry.w), (viewport.height - inset.y * 2) / Math.max(1, entry.h)),
   );
   return {
     zoom,

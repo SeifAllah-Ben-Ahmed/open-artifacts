@@ -10,6 +10,8 @@
     "./language": "./src/language.ts",
     "./video-shrink": "./src/video-shrink/index.ts",
     "./video-shrink/notice": "./src/VideoShrinkNotice.tsx",
+    "./card-in-use": "./src/card-in-use.ts",
+    "./part-report": "./src/part-report.ts",
     "./video-codecs": "./src/video-codecs/index.ts",
     "./styles.css": "./src/styles.css"
   },

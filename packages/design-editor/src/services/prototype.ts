@@ -13,9 +13,9 @@ import { useMemo } from 'react';
 import { pageOf, type Canvas } from '@openartifactsai/design-core';
 import { useDocument } from '../state/document.ts';
 import { MIN_ZOOM, NO_SELECTION, useView, type Camera, type Selection } from '../state/view.ts';
-import { prototypeScreens, screenCamera, screenOnPage, screenView, shownOnCanvas, startScreen, type ScreenGroup } from '../lib/prototype-screens.ts';
+import { playedAway, prototypeScreens, screenCamera, screenOnPage, screenView, shownOnCanvas, startScreen, type ScreenGroup } from '../lib/prototype-screens.ts';
 import { selectedBoardsOf } from '../lib/selection.ts';
-import { pendingFit, viewportSize, zoomToFit } from './viewport.ts';
+import { pendingFit, screenInset, viewportSize, zoomToFit } from './viewport.ts';
 import { commitTextEdit } from './text-commit.ts';
 import { commitNoteTyping } from './note-typing.ts';
 import { boardApi } from './frames.ts';
@@ -55,7 +55,7 @@ export function fitScreen(): void {
   const view = useView.getState();
   const entry = view.screen ? useDocument.getState().canvas.boards[view.screen.file] : undefined;
   if (!entry || pendingFit.current) return;
-  view.setCamera(screenCamera(entry, viewportSize, MIN_ZOOM));
+  view.setCamera(screenCamera(entry, viewportSize, MIN_ZOOM, screenInset()));
 }
 
 /** A selection of just this screen is kept; anything else is dropped. */
@@ -94,6 +94,13 @@ export function openScreen(file: string, keepSelection = false, byLink = false):
 
 function focusPlayControl(label: 'back' | 'play'): void {
   requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-play-control="${label}"]`)?.focus({ preventScroll: true }));
+}
+
+/** Stops an artboard that plays on the canvas and selects it: a viewer inspects what an editor edits. */
+export function stopPlaying(path: string): void {
+  const view = useView.getState();
+  view.play(null);
+  view.select({ kind: 'objects', boards: [path], notes: [] });
 }
 
 export function enterPrototype(): void {
@@ -188,7 +195,8 @@ let stopped: (() => void) | null = null;
  * Keeps Prototype view in step with the design: a screen moved to another
  * page or deleted gives way to the first screen of the page shown (or the
  * view ends), and the screen behind the focused view comes back when it
- * closes.
+ * closes. An artboard played on the canvas stops once its page is left or it
+ * is deleted.
  */
 export function startPrototype(): () => void {
   if (stopped) return stopped;
@@ -200,8 +208,11 @@ export function startPrototype(): () => void {
       else useView.setState({ screenBehind: null });
       return;
     }
-    if (!view.screen) return;
     const { canvas } = useDocument.getState();
+    if (!view.screen) {
+      if (view.mode === 'canvas' && view.playing && playedAway(canvas, view.playing, view.page)) view.play(null);
+      return;
+    }
     const next = screenOnPage(canvas, prototypeScreens(canvas), view.screen.file, view.page);
     if (next === undefined) exitPrototype(true);
     else if (next !== view.screen.file) openScreen(next);

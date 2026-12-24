@@ -1964,5 +1964,9 @@
   "Paused: this copy was changed here.": "Dijeda: salinan ini diubah di sini.",
   "Paused: the update needs files this copy does not have. Ask your agent to install the system again.": "Dijeda: pembaruan memerlukan file yang tidak ada di salinan ini. Minta agen Anda memasang sistem ini lagi.",
   "Paused: {1} can no longer edit this or open the system. Turn it off and on to sync with your access.": "Dijeda: {1} tidak dapat lagi mengedit ini atau membuka sistemnya. Nonaktifkan lalu aktifkan untuk menyinkronkan dengan akses Anda.",
-  "Paused: this is published to a site. Turn on automatic sync there.": "Dijeda: ini dipublikasikan ke sebuah situs. Aktifkan sinkronisasi otomatis di sana."
+  "Paused: this is published to a site. Turn on automatic sync there.": "Dijeda: ini dipublikasikan ke sebuah situs. Aktifkan sinkronisasi otomatis di sana.",
+  "Link card actions": "Tindakan kartu tautan",
+  "Edits change the original": "Editan mengubah aslinya",
+  "Comment on this link card": "Komentari kartu tautan ini",
+  "This part can’t be found.": "Bagian ini tidak ditemukan."
 }

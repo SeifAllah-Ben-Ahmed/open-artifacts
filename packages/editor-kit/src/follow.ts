@@ -85,6 +85,12 @@ export interface FollowHost {
   minZoom: number;
   /** Framing the newest item alone also shows the items of the run in its column. */
   keepsColumn?(): boolean;
+  /**
+   * A host that shows one item at a time takes new work itself: `'shown'` when
+   * it did (the camera stays), `'wait'` while it cannot yet, and nothing for
+   * the camera to frame it as usual.
+   */
+  present?(item: { key: string; box: FollowRect }): 'shown' | 'wait' | undefined;
 }
 
 /** What the chip shows. */
@@ -288,10 +294,20 @@ export function createFollower(host: FollowHost): Follower {
     return around === undefined ? framed : { ...framed, y: around.y + around.h / 2 - shown.h / 2, h: shown.h };
   };
 
-  /** All fresh items when they fit at the lowest zoom, else the newest unseen main item. */
-  const frameTarget = (): FollowCamera | undefined => {
+  /** The fresh items a frame may take, and the newest of them: unseen and main ones first. */
+  const worthFraming = (): { candidates: string[]; focus: string } | undefined => {
     const rect = view();
     const candidates = fresh.filter((key) => boxes.has(key) && (!seen.has(key) || shownIn(boxes.get(key)!, rect)));
+    const newest = (keys: string[]) => [...keys].reverse().find((key) => !isMinor(key)) ?? keys[keys.length - 1];
+    const focus = newest(candidates.filter((key) => !seen.has(key))) ?? newest(candidates);
+    return focus === undefined ? undefined : { candidates, focus };
+  };
+
+  /** All fresh items when they fit at the lowest zoom, else the newest unseen main item. */
+  const frameTarget = (): FollowCamera | undefined => {
+    const framing = worthFraming();
+    if (!framing) return undefined;
+    const { candidates, focus } = framing;
     const area = union(candidates.map((key) => boxes.get(key)!));
     if (!area) return undefined;
     baseZoom ??= host.camera().zoom;
@@ -299,8 +315,6 @@ export function createFollower(host: FollowHost): Follower {
     const screen = host.screen();
     const padded = (r: FollowRect, scale: number): FollowRect => ({ x: r.x - FRAME_PADDING / scale, y: r.y - FRAME_PADDING / scale, w: r.w + (2 * FRAME_PADDING) / scale, h: r.h + (2 * FRAME_PADDING) / scale });
     const fits = (r: FollowRect) => Math.min(screen.w / padded(r, zoom.min).w, screen.h / padded(r, zoom.min).h) >= zoom.min;
-    const newest = (keys: string[]) => [...keys].reverse().find((key) => !isMinor(key)) ?? keys[keys.length - 1];
-    const focus = newest(candidates.filter((key) => !seen.has(key))) ?? newest(candidates)!;
     const target = fits(area) ? padded(area, zoom.max) : host.keepsColumn?.() === true ? inColumn(boxes.get(focus)!, padded(boxes.get(focus)!, zoom.max), zoom, screen) : padded(boxes.get(focus)!, zoom.max);
     for (const key of fresh) {
       considered.add(key);
@@ -332,9 +346,22 @@ export function createFollower(host: FollowHost): Follower {
       refresh();
       return;
     }
+    const item = host.present && worthFraming()?.focus;
+    const presented = item === undefined ? undefined : host.present!({ key: item, box: boxes.get(item)! });
+    if (presented === 'wait') {
+      cancelRetry = host.after(RETRY_MS, tryFrame);
+      refresh();
+      return;
+    }
     cancelPending();
     releaseHolding();
     gaveUp = false;
+    if (presented === 'shown') {
+      for (const key of fresh) considered.add(key);
+      seen.add(item!);
+      refresh();
+      return;
+    }
     const camera = frameTarget();
     if (camera) {
       cancelHold = host.after(GLIDE_HOLD_MS, () => {

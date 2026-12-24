@@ -4,11 +4,13 @@
  */
 
 import { uiFormat, uiText } from '../i18n/locale.ts';
-import { AppWindow, ArrowUpRight, ChartLine, CirclePlay, NotebookText, Palette, Presentation, Shapes, Table2, type LucideIcon } from 'lucide-react';
+import { AppWindow, ArrowUpRight, ChartLine, CirclePlay, Loader2, NotebookText, Palette, Presentation, Shapes, Table2, type LucideIcon } from 'lucide-react';
+import { useState } from 'react';
 import type { CanvasNote, LinkKind } from '@openartifactsai/design-core';
 import { linkCardKind, linkCardSubtitle, linkCardTitle, linkWithoutQuery } from '../lib/link-card.ts';
 import { useDocument } from '../state/document.ts';
 import { useInlinePage, useLinkedArtifact } from '../services/linked-artifacts.ts';
+import { useCardPart } from '@openartifactsai/editor-kit/react';
 
 const KIND_ICONS: Record<LinkKind, LucideIcon> = {
   slides: Presentation,
@@ -51,17 +53,26 @@ export function LinkCardFace({ note }: { note: CanvasNote }) {
   );
 }
 
+/** The address a live card frames: the artifact without the Shell's bar, told whether it may edit. */
+function cardAddress(page: string, type: string, enabled: boolean): string {
+  const url = new URL(page);
+  if (!enabled && !url.hash && (type === 'slides' || type === 'data')) url.hash = 'view-inline';
+  url.searchParams.set('toolbar', '0');
+  url.searchParams.set('ask', '0');
+  url.searchParams.set('open_artifacts_card', enabled ? 'edit' : 'read');
+  return url.href;
+}
+
 /** Leave a draggable title above the live page. Editing still requires access to the linked artifact. */
 export function InlineLink({ note }: { note: CanvasNote }) {
   const page = useInlinePage(note.href);
   const known = useLinkedArtifact(note.href);
   const readOnly = useDocument(s => s.readOnly);
-  if (!page || !known) return <LinkCardFace note={note} />;
   const enabled = !readOnly && !note.locked && note.live?.editable === true;
-  const url = new URL(page);
-  if (!enabled && !url.hash && (known.type === 'slides' || known.type === 'data')) url.hash = 'view-inline';
-  url.searchParams.set('toolbar', '0');
-  url.searchParams.set('ask', '0');
+  const source = page && known ? cardAddress(page, known.type, enabled) : null;
+  const part = useCardPart(source);
+  const [loaded, setLoaded] = useState<string | null>(null);
+  if (!page || !known || !source) return <LinkCardFace note={note} />;
   return (
     <div className="absolute inset-0 flex flex-col overflow-hidden rounded-lg bg-white text-black">
       <div className="flex h-10 shrink-0 items-center gap-3 border-b border-black/10 px-3">
@@ -71,14 +82,31 @@ export function InlineLink({ note }: { note: CanvasNote }) {
           <ArrowUpRight className="size-4" />
         </a>
       </div>
+      {part.missing ? (
+        <div data-part-missing="" className="pointer-events-auto flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-4 text-center text-sm">
+          <p role="status">{uiText('This part can\u2019t be found.')}</p>
+          <a className="rounded-md border border-black/15 px-3 py-1 font-medium" target="_blank" rel="noopener noreferrer" href={page} onPointerDown={event => event.stopPropagation()}>
+            {uiText('Open')}
+          </a>
+        </div>
+      ) : null}
       <iframe
-        src={url.href}
+        ref={part.ref}
+        data-card-frame=""
+        onLoad={() => setLoaded(source)}
+        src={source}
         title={known.title}
         loading="lazy"
         referrerPolicy="no-referrer"
-        inert={!enabled}
-        className={`min-h-0 w-full flex-1 border-0 ${enabled ? 'pointer-events-auto' : 'pointer-events-none'}`}
+        inert={!enabled || part.missing}
+        // Kept while hidden: it says when the part is back.
+        className={`w-full border-0 ${part.missing ? 'invisible absolute h-px' : 'min-h-0 flex-1'} ${enabled ? 'pointer-events-auto' : 'pointer-events-none'}`}
       />
+      {enabled && !part.missing && loaded !== source ? (
+        <span data-card-busy="" role="status" aria-label={uiText('Loading')} className="pointer-events-none absolute bottom-[10%] left-1/2 -translate-x-1/2 rounded-full bg-black/50 p-2 text-white">
+          <Loader2 className="size-9 animate-spin" />
+        </span>
+      ) : null}
     </div>
   );
 }

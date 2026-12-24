@@ -7,6 +7,7 @@
 import { DS_FOLDER_PATTERN } from '@openartifactsai/design-core';
 import { tokenColor } from './css-color.ts';
 import { ORIGINAL_LOOK, type Look, type LookStyle, type LookTheme } from './look.ts';
+import type { SystemVar } from './system-vars.ts';
 import { readThemeColors, type Swatch } from './system-colors.ts';
 import { readTypeStyles, typeLadder } from './system-type.ts';
 
@@ -154,6 +155,23 @@ function shippedFamilies(data: unknown): string[] {
   return [...new Set(families)];
 }
 
+/** The colors (with their roles) and font stacks a theme declares as CSS variables. */
+function systemVarsOf(data: unknown, theme: LookTheme): Map<string, SystemVar> {
+  const color = field(data, 'color');
+  const listed = field(color, 'tokens');
+  const themes = themesOf(color);
+  const roles = new Map(theme.colors.map((each) => [each.name, each.role]));
+  const vars = new Map<string, SystemVar>();
+  for (const { name, value } of themeSwatches(Array.isArray(listed) ? listed : [], themes.map((each) => each.id))) {
+    const role = roles.get(name);
+    vars.set(name, role && role !== 'status' && role !== 'other' ? { value, role } : { value });
+  }
+  const families = field(field(data, 'type'), 'families');
+  if (isRecord(families))
+    for (const [key, stack] of Object.entries(families)) if (typeof stack === 'string' && !stack.includes('var(')) vars.set(`font-${key}`, { value: stack });
+  return vars;
+}
+
 /** The looks of a canvas's installed systems: those with at least one theme, once per namespace. */
 export function readSystemLooks(sources: readonly SystemSource[]): Look[] {
   const looks: Look[] = [];
@@ -168,7 +186,7 @@ export function readSystemLooks(sources: readonly SystemSource[]): Look[] {
     const style = readSystemLook(data, namespace, title);
     if (style.themes.length === 0) continue;
     if (!DS_FOLDER_PATTERN.test(namespace) || namespace === ORIGINAL_LOOK || looks.some((look) => look.key === namespace)) continue;
-    looks.push({ key: namespace, title, style, shipped: shippedFamilies(data) });
+    looks.push({ key: namespace, title, style, shipped: shippedFamilies(data), vars: systemVarsOf(data, style.themes[0]!) });
   }
   return looks;
 }

@@ -13,7 +13,7 @@
 import { uiText } from '../i18n/locale.ts';
 import { Lock } from 'lucide-react';
 import { expandNotesToGroups, groupItems, isLockedObject, unionRect, type Canvas as CanvasDoc, type Rect } from '@openartifactsai/design-core';
-import { useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { parseDcDocument, tweakEntries, type BoardRect } from '@openartifactsai/dc';
 import { cn, isComposingKey } from '@openartifactsai/ui';
 import { useDocument } from '../state/document.ts';
@@ -30,6 +30,11 @@ import { isPathNote, noteBounds } from '../lib/notes.ts';
 import { measureLines, rectWithin } from '../lib/measure.ts';
 import { noteRect } from '../lib/scene.ts';
 import { boardChromeBox, projectBox } from '../lib/overlay.ts';
+import { elementsKeepRatio } from '../lib/element-resize.ts';
+import { objectsKeepRatio } from '../lib/resize-rect.ts';
+import { resizeSet } from '../services/element-resize.ts';
+import { useComments } from '../services/comments.ts';
+import { ResizeHandles } from './ResizeHandles.tsx';
 import type { Handle } from './Canvas.tsx';
 import { LayoutGuides } from './LayoutGuides.tsx';
 import { HoverLink } from './HoverLink.tsx';
@@ -41,6 +46,8 @@ import { tableBarBox } from '../lib/table-bar.ts';
 import { setScaleFactor, useScale } from '../services/scale.ts';
 import { viewportSize } from '../services/viewport.ts';
 import { boardTakesPart, elementGroupsOf, elementsIn, selectedBoardsOf, selectedNotesOf } from '../lib/selection.ts';
+import { startCardInUse, useCardInUse } from '../services/card-in-use.ts';
+import { CardInUseBar } from './CardInUseBar.tsx';
 
 const HANDLES: Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
 const HANDLE_CURSOR: Record<Handle, string> = {
@@ -83,6 +90,12 @@ function elementBoxes(board: string, tids: number[], instance: number | null): R
 }
 
 type Box = ReturnType<typeof projectBox>;
+
+/** The corner radius a live card is drawn with, in canvas units. */
+const CARD_CORNER = 8;
+
+/** A two-pixel border whose middle runs along the box. */
+const around = (box: Box): Box => ({ ...box, left: box.left - 1, top: box.top - 1, width: box.width + 2, height: box.height + 2 });
 const rectOf = (box: Box): Rect => ({ x: box.left, y: box.top, w: box.width, h: box.height });
 const boxOf = (rect: Rect): Box => ({ left: rect.x, top: rect.y, width: rect.w, height: rect.h });
 const unionBox = (boxes: readonly Box[]): Box | null => {
@@ -122,6 +135,7 @@ export interface OverlayProps {
 }
 
 export function Overlay({ boards, engine = false, renamingBoard, onRenameDone }: OverlayProps) {
+  useEffect(() => startCardInUse(), []);
   return (
     <div data-design-overlays="" className="pointer-events-none absolute inset-0 overflow-hidden">
       <BoardChrome boards={boards} renamingBoard={renamingBoard} onRenameDone={onRenameDone} />
@@ -207,6 +221,9 @@ function BoardChrome({ boards, renamingBoard, onRenameDone }: Omit<OverlayProps,
             {path !== playing && <LayoutGuides entry={entry} />}
             <div
               data-board-title={path}
+              role="group"
+              aria-label={name}
+              tabIndex={-1}
               className={cn('@container/hdr pointer-events-auto absolute -top-[22px] left-0 flex h-5 items-center gap-1 text-[11px] leading-5 transition-opacity', selected ? 'text-accent' : 'text-fg-muted')}
               style={{ width: 'max(60px, 100%)' }}
             >
@@ -272,6 +289,8 @@ function SelectionOverlay({ engine, renamingBoard }: Pick<OverlayProps, 'engine'
   const playing = useView((s) => s.playing);
   const noteEdit = useView((s) => s.noteEdit);
   const scaling = useScale((s) => s.session !== null);
+  const commenting = useComments((s) => s.on);
+  const cropping = useView((s) => s.crop !== null || s.noteCrop !== null);
   const sources = useDocument((s) => s.boards);
 
   const selectedBoxes = useMemo(() => {
@@ -308,6 +327,14 @@ function SelectionOverlay({ engine, renamingBoard }: Pick<OverlayProps, 'engine'
   }, [selection, canvas]);
 
   const camera = useLiveCamera(Boolean(hoverObject || hoverBoxes.length || selectedBoxes.length || objects.length));
+  const handleSet = useMemo(
+    () => (tool === 'select' && !readOnly && !textEdit && !noteEdit && !playing && !scaling && !commenting && !cropping ? resizeSet(selection) : null),
+    // layoutTick: rects move when the artboard re-renders.
+    [selection, layoutTick, canvas, sources, tool, readOnly, textEdit, noteEdit, playing, scaling, commenting, cropping],
+  );
+  const handleBox = handleSet ? projectBox(camera, handleSet.kind === 'elements'
+    ? { ...handleSet.rect, x: canvas.boards[handleSet.board]!.x + handleSet.rect.x, y: canvas.boards[handleSet.board]!.y + handleSet.rect.y }
+    : handleSet.rect) : null;
   const elementBoxesOnScreen = selectedBoxes.map((rect) => projectBox(camera, rect));
   // A selected table cell: the bar stands clear of the table and its row and column handles.
   const handledTable = useHandledTableRect();
@@ -348,7 +375,11 @@ function SelectionOverlay({ engine, renamingBoard }: Pick<OverlayProps, 'engine'
   const single = objectBoxes.length === 1 && selection.kind === 'objects' ? objectBoxes[0]! : null;
   const singleNote = single?.note ? canvas.notes[single.note] : undefined;
   const singleLocked = single ? isLockedObject(single.board ? canvas.boards[single.board] : singleNote) : false;
-  const resizable = Boolean(single && !readOnly && !singleLocked && !(singleNote && (singleNote.kind === 'pen' || singleNote.kind === 'line' || singleNote.kind === 'arrow')));
+  // With the note tool a press on a note's corner places a new one, so no handles show there.
+  const resizable = Boolean(single && !readOnly && !singleLocked && !(singleNote && (tool === 'sticky' || singleNote.kind === 'pen' || singleNote.kind === 'line' || singleNote.kind === 'arrow')));
+
+  const cardInUse = useCardInUse((s) => s.note);
+  const inUse = cardInUse !== null && single?.note === cardInUse;
 
   return (
     <>
@@ -383,13 +414,15 @@ function SelectionOverlay({ engine, renamingBoard }: Pick<OverlayProps, 'engine'
       {elementBoxesOnScreen.map((box, index) => (
         <div key={`s${index}`} className={cn('absolute border-2', textEdit ? 'border-accent/40' : 'border-accent')} style={box} />
       ))}
-      {engine
+      {engine || inUse
         ? null
         : objectBoxes.map(({ key, box }) => (
-            <div key={key} className="absolute border-2 border-accent" style={{ ...box, left: box.left - 1, top: box.top - 1, width: box.width + 2, height: box.height + 2 }} />
+            <div key={key} className="absolute border-2 border-accent" style={around(box)} />
           ))}
 
-      {single && resizable && !engine
+      {inUse && single ? <div data-card-ring="" className="absolute border-4 border-accent" style={{ ...single.box, borderRadius: CARD_CORNER * camera.zoom }} /> : null}
+
+      {single && resizable && !engine && !inUse
         ? HANDLES.filter((handle) => !(singleNote?.kind === 'title1' && handle !== 'e' && handle !== 'w')).map((handle) => {
             const { left, top, width, height } = single.box;
             const x = handle.includes('w') ? left : handle.includes('e') ? left + width : left + width / 2;
@@ -409,6 +442,19 @@ function SelectionOverlay({ engine, renamingBoard }: Pick<OverlayProps, 'engine'
 
       {scaling && !readOnly && elementBoxesOnScreen[0] && <ScaleGrips box={elementBoxesOnScreen[0]} />}
 
+      {handleSet && handleBox ? (
+        <div data-gesture-bound="">
+          {handleSet.members.length > 1 ? <div data-selection-bounds="" className="absolute border-2 border-accent" style={around(handleBox)} /> : null}
+          <ResizeHandles
+            box={handleBox}
+            edges={handleSet.kind === 'elements'
+              ? handleSet.members.length === 1 || !elementsKeepRatio(handleSet.members.map((member) => member.box))
+              : !objectsKeepRatio(canvas, handleSet.members)}
+            marker={handleSet.kind === 'elements' ? { 'data-handle-element': '' } : { 'data-handle-group': '' }}
+          />
+        </div>
+      ) : null}
+
       {/* The strip keeps actions that aren't in the inspector when Properties is open. */}
       {elementBarBox && !readOnly ? (
         // Hidden while the camera moves: it does not scale with the canvas.
@@ -426,7 +472,11 @@ function SelectionOverlay({ engine, renamingBoard }: Pick<OverlayProps, 'engine'
       ) : null}
 
       {/* A note's strip stays with the panel open. While its words are typed a sticky has the typing strip, a shape its own, a title none. */}
-      {single?.note && singleNote && !readOnly && !scaling && !playing && !(noteEdit === single.note && singleNote.kind === 'title1') ? (
+      {inUse && single && singleNote ? (
+        <div data-camera-bound="">
+          <CardInUseBar box={single.box} note={singleNote} />
+        </div>
+      ) : single?.note && singleNote && !readOnly && !scaling && !playing && !(noteEdit === single.note && singleNote.kind === 'title1') ? (
         <div data-camera-bound="">
           {noteEdit === single.note && (!singleNote.kind || singleNote.kind === 'sticky') ? <NoteTypingBar box={single.box} id={single.note} /> : <NoteBar box={single.box} id={single.note} />}
         </div>

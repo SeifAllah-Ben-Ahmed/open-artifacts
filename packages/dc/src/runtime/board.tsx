@@ -13,6 +13,7 @@ import { parseTemplate, type TemplateModel } from '../template.ts';
 import type {
   BoardApi,
   BoardBoot,
+  Backdrop,
   BoardError,
   BoardEvent,
   BoardMode,
@@ -29,8 +30,10 @@ import type {
   TextEditOptions,
   TextFormat,
 } from '../protocol.ts';
+import { backdropOf, withAncestors } from './backdrop.ts';
 import { TextEditor, textNodeAt } from './text-edit.ts';
 import { guardFocus } from './focus-guard.ts';
+import { isIPad } from './ipad.ts';
 import { createLogicBase, evaluateLogic, type DCLogicClass, type MountHolder, type TemplateRenderer } from './logic.ts';
 import { MountMarker } from './mount-marks.ts';
 import { elementsFor, idsOf, isMount, standsFor, stripMarks } from '../mounts.ts';
@@ -720,8 +723,19 @@ class Board implements BoardApi {
       computed,
       vars,
       parentDisplay: element.parentElement ? getComputedStyle(element.parentElement).display : 'block',
+      parentDirection: element.parentElement ? getComputedStyle(element.parentElement).flexDirection : 'row',
       text: (element.innerText ?? '').slice(0, 200),
     };
+  }
+
+  backdrop(tid: number): Backdrop | null {
+    const element = this.instances(tid)[0];
+    return element ? backdropOf(withAncestors(element)) : null;
+  }
+
+  backdropAt(x: number, y: number): Backdrop | null {
+    if (x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight) return null;
+    return backdropOf(document.elementsFromPoint(x, y));
   }
 
   borderContext(tid: number): BorderContext | null {
@@ -989,14 +1003,18 @@ class Board implements BoardApi {
       (event) => {
         const forward = () => {
           event.preventDefault();
-          this.report({ type: 'key', key: event.key, code: event.code, meta: event.metaKey || event.ctrlKey, shift: event.shiftKey, alt: event.altKey, repeat: event.repeat, ctrl: event.ctrlKey && !event.metaKey });
+          // An iPad's own Shift must not send Tab to the cell before.
+          const shift = this.text.active && event.key === 'Tab' && isIPad() ? false : event.shiftKey;
+          this.report({ type: 'key', key: event.key, code: event.code, meta: event.metaKey || event.ctrlKey, shift, alt: event.altKey, repeat: event.repeat, ctrl: event.ctrlKey && !event.metaKey });
         };
         // Save (⌘S / Ctrl+S) and F6 (move between the editor's regions) always go to the editor.
         const save = (event.metaKey || event.ctrlKey) && !event.altKey && (event.code === 'KeyS' || event.key.toLowerCase() === 's');
         const always = save || event.key === 'F6';
         if (this.text.active) {
           const tab = event.key === 'Tab' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing && event.keyCode !== 229;
-          if (always || tab) {
+          // ⇧⌘L / E / R / J align the words being typed: the editor's to apply, never the browser's (⇧⌘R reloads).
+          const align = (event.metaKey || event.ctrlKey) && event.shiftKey && !event.altKey && ['KeyL', 'KeyE', 'KeyR', 'KeyJ'].includes(event.code);
+          if (always || tab || align) {
             event.stopPropagation();
             forward();
           } else if (this.text.keydown(event)) event.stopPropagation();

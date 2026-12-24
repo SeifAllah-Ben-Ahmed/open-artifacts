@@ -228,6 +228,17 @@ describe('on a site, the inner shell of a page that shows another artifact', () 
     assert.equal(slow.repliesTo('g1')[0].error.code, 'upstream_error');
   });
 
+  it('opens what a key stands for at the part asked for, and nothing for a key it does not hold', async () => {
+    const { shell } = await siteShell();
+    const key = await keyOf(shell);
+    const before = shell.anchors().length;
+    shell.page({ __frame_embed_open: true, key: 'not-a-held-key-000' });
+    assert.equal(shell.anchors().length, before);
+    shell.page({ __frame_embed_open: true, key });
+    const [link] = shell.anchors().slice(before);
+    assert.deepEqual([link.href, link.target, link.rel], [`${SITE}/a/${B}#totals`, '_blank', 'noopener noreferrer']);
+  });
+
   it('has the Shell draw what a key stands for, on each show, with the page’s scheme and input', async () => {
     const { shell } = await siteShell();
     const key = await keyOf(shell);

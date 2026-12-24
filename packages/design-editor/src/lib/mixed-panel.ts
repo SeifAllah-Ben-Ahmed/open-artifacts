@@ -6,6 +6,7 @@
  * `Mixed`.
  */
 
+import { normalizeBoardRadius, type BoardRadius } from '@openartifactsai/design-core';
 import { uiFormat, uiText } from '../i18n/locale.ts';
 import type { BoardEntry, CanvasNote } from '@openartifactsai/design-core';
 import { MIXED, mergedValue, sharedPaintRoles, type PaintKind, type PaintRole } from './selection.ts';
@@ -68,13 +69,14 @@ export function changedBy(value: number, change: TypedChange, least = 0): number
 }
 
 /** Each artboard's radius after a change (`undefined` for none). */
-export function radiiAfter(radii: readonly (number | undefined)[], change: TypedChange): (number | undefined)[] {
-  return radii.map((radius) => changedBy(radius ?? 0, change) || undefined);
+export function radiiAfter(radii: readonly (BoardRadius | undefined)[], change: TypedChange): (BoardRadius | undefined)[] {
+  return radii.map((radius) =>
+    normalizeBoardRadius(Array.isArray(radius) ? radius.map((corner) => changedBy(corner, change)) : changedBy(radius ?? 0, change)));
 }
 
 /** What is said once several artboards' radius changed. */
-export function radiusSaid(after: readonly (number | undefined)[]): string {
-  const shared = sharedValue(after, (radius) => String(radius ?? 0));
+export function radiusSaid(after: readonly (BoardRadius | undefined)[]): string {
+  const shared = after.some(Array.isArray) ? MIXED : sharedValue(after, (radius) => String(radius ?? 0));
   return shared === MIXED ? uiFormat`Corner radius changed on ${after.length} artboards` : uiFormat`Corner radius ${shared}px on ${after.length} artboards`;
 }
 

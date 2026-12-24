@@ -81,12 +81,6 @@ export function clockTime(seconds: number): string {
   return `${head}:${String(s % 60).padStart(2, '0')}`;
 }
 
-/** The height a note of width `w` takes for a video of `natural` size, between 16 and 8000; `fallback` when the size is unknown. */
-export function heightForVideo(w: number, natural: { w: number; h: number }, fallback: number): number {
-  if (!(natural.w > 0) || !(natural.h > 0)) return fallback;
-  return Math.min(8000, Math.max(16, Math.round((w * natural.h) / natural.w)));
-}
-
 /** A refusal's text inside a sentence: without its closing period. */
 const clause = (text: string) => text.replace(/\.$/, '');
 

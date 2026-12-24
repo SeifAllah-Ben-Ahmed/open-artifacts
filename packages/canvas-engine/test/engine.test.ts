@@ -204,6 +204,25 @@ test('resizing reports progress with dragEvents; itemRect follows the gesture', 
   e.destroy();
 });
 
+test('spacingSnap puts a move at equal gaps and reports them; eightWayLock takes diagonals', async () => {
+  const e = await engine([rect('a', 0, 0, 100, 100), rect('b', 400, 0, 100, 100), rect('c', 200, 300, 100, 40)]);
+  const dragging = record(e, 'dragging');
+  e.setOptions({ snap: true, dragEvents: true, spacingSnap: true, eightWayLock: true });
+  e.input.pointerDown({ x: 250, y: 320 });
+  e.input.pointerMove({ x: 253, y: 40, buttons: 1 });
+  assert.equal(dragging.at(-1)!.dx, 0);
+  assert.deepEqual(dragging.at(-1)!.gaps, [
+    { vertical: false, from: 100, to: 200, at: 40, size: 100 },
+    { vertical: false, from: 300, to: 400, at: 40, size: 100 },
+  ]);
+  e.input.pointerMove({ x: 850, y: 920, buttons: 1 });
+  assert.deepEqual(dragging.at(-1)!.gaps, []);
+  e.input.pointerMove({ x: 850, y: -280, buttons: 1, shift: true });
+  assert.deepEqual([dragging.at(-1)!.dx, dragging.at(-1)!.dy], [600, -600]);
+  e.input.pointerUp({ x: 850, y: -280 });
+  e.destroy();
+});
+
 test('startMove drags from a press the host received; tool getter', async () => {
   const e = await engine([rect('a', 100, 100)]);
   const commits = record(e, 'commit');

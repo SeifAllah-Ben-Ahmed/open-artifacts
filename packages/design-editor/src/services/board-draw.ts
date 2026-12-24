@@ -13,6 +13,7 @@ import { contains, elementChildren, elementPath, resolveElement, type TemplateMo
 import { isLockedObject, type Rect } from '@openartifactsai/design-core';
 import { toast } from '@openartifactsai/ui';
 import {
+  appendStyle,
   CLICK_SIZES,
   EMPTY_TEXT_REMOVED,
   PATH_FAILED,
@@ -30,6 +31,7 @@ import {
 import { boardSnapTargets, type SnapTargets } from '../lib/draw-snap.ts';
 import { isElementLocked } from '../lib/locks.ts';
 import type { Address } from '../lib/ops.ts';
+import { inkSamples, readableInk } from '../lib/readable-ink.ts';
 import { elementsIn } from '../lib/selection.ts';
 import { useDocument } from '../state/document.ts';
 import { NO_SELECTION, useView, type ElementSelection, type Tool } from '../state/view.ts';
@@ -196,12 +198,18 @@ export function drawInBoard(board: string, draw: BoardDraw): boolean {
     box.w = Math.max(1, box.w);
     box.h = Math.max(1, box.h);
   }
-  const html = placedHtml(draw.tool, box, {
+  const drawn = placedHtml(draw.tool, box, {
     dir: draw.dir,
     freshId: idMaker(ready.source),
     ...(draw.tool === 'rect' ? { radius: recalledRadius() } : {}),
     ...(draw.tool === 'text' ? { font: firstTextFont(board) } : {}),
   });
+  // Words that would not show on what is under them get a color of their own.
+  const ink =
+    draw.tool === 'text' || draw.tool === 'table'
+      ? readableInk(inkSamples(draw.tool, draw.press, draw.box).map((point) => boardApi(board)?.backdropAt(point.x, point.y) ?? null))
+      : null;
+  const html = ink ? appendStyle(drawn, `color: ${ink}`) : drawn;
   const items = place(board, landing, html, PLACE_FAILED);
   if (!items) return false;
   if (draw.tool === 'text' && items[0]) editWhenShown(board, items[0]);

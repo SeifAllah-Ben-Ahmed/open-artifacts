@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { linkAddress } from '../src/lib/link-address.ts';
+import { linkAddress, typingOnCanvas } from '../src/lib/link-address.ts';
 
 describe('typed links', () => {
   it('adds https to a bare address and keeps web, mail, phone and in-page links', () => {
@@ -22,5 +22,13 @@ describe('typed links', () => {
     assert.equal(linkAddress('   '), null);
     assert.equal(linkAddress('https://'), null);
     assert.equal(linkAddress(`https://example.com/${'a'.repeat(2048)}`), null);
+  });
+});
+
+describe('a link that arrives while typing', () => {
+  it('waits out neither a note nor canvas text: the view stays', () => {
+    assert.equal(typingOnCanvas({ textEdit: null, noteEdit: null }), false);
+    assert.equal(typingOnCanvas({ textEdit: null, noteEdit: 'n1' }), true);
+    assert.equal(typingOnCanvas({ textEdit: { board: 'Main.dc.html' }, noteEdit: null }), true);
   });
 });

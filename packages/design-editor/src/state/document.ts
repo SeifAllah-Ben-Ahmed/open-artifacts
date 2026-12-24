@@ -466,6 +466,29 @@ export function stepChangesNothing(state: DocumentState, entry: HistoryEntry, si
   return !files.canvas || jsonEqual(files.canvas, state.canvas);
 }
 
+interface StepAnswer {
+  list: HistoryEntry[];
+  canvas: Canvas;
+  boards: Record<string, BoardDoc>;
+  answer: boolean;
+}
+
+const stepAnswers: Partial<Record<'undo' | 'redo', StepAnswer>> = {};
+
+/**
+ * Whether any step on the undo (or redo) list would still change something.
+ * Worked out when asked, and kept until the list or the document changes.
+ */
+export function canTakeStep(state: DocumentState, direction: 'undo' | 'redo'): boolean {
+  const list = state[direction];
+  const last = stepAnswers[direction];
+  if (last && last.list === list && last.canvas === state.canvas && last.boards === state.boards) return last.answer;
+  const side = direction === 'undo' ? 'before' : 'after';
+  const answer = list.findLast((entry) => reverted(state, entry, side) !== null && !stepChangesNothing(state, entry, side)) !== undefined;
+  stepAnswers[direction] = { list, canvas: state.canvas, boards: state.boards, answer };
+  return answer;
+}
+
 /** True when something has not reached the server. */
 export function isDirty(state: DocumentState): boolean {
   if (state.readOnly) return false;

@@ -32,6 +32,7 @@ import { videoFlags } from '../host/flags.ts';
 import { filmSource, setFilmLens, storedFilmDocuments, writeStoredFilmDocuments, type FilmDocuments, type FilmLens } from '../host/live-film.ts';
 import { session } from '../host/session.ts';
 import { onShellCommand } from '../host/shell.ts';
+import { startPartReport } from '@openartifactsai/editor-kit/part-report';
 import { sizeLabel } from './custom-ratio.ts';
 import { useVersions } from './store.ts';
 import * as words from './words.ts';
@@ -76,6 +77,9 @@ export function pickView(view: FilmView): void {
   const kind = current.version !== view.version ? (canSwapViews() ? 'page' : null) : /^Apple/.test(navigator.vendor ?? '') ? null : swapKind();
   swapView(kind, () => showView(view));
 }
+
+/** A fragment that names a page or version of the film. */
+const FILM_PART = /^#(?:page|version)-/;
 
 /** Follows the stored documents; stops with the page. */
 export function startVersions(): () => void {
@@ -130,7 +134,7 @@ export function startVersions(): () => void {
   follow();
   const stop = filmSource.subscribe(follow);
   const route = (hash: string) => {
-    if (!/^#(?:page|version)-/.test(hash)) return;
+    if (!FILM_PART.test(hash)) return;
     place = hash;
     useVersions.setState({grid:false});
     follow();
@@ -138,7 +142,16 @@ export function startVersions(): () => void {
   const stopPlace = onShellCommand((command) => { if (command.cmd === 'goto_moment') route(command.hash); });
   const changed = () => route(location.hash);
   window.addEventListener('hashchange',changed);
+  const stopReport = startPartReport({
+    shell: session().shell,
+    present: (hash) => (FILM_PART.test(hash) && filmSource.loaded()
+      ? pageLinkTarget(flags.versions ? readFilmVersions(storedFilmDocuments()) : readFilmVersions(new Map()), hash) !== undefined
+      : null),
+    subscribe: filmSource.subscribe,
+    arrive: route,
+  });
   return () => {
+    stopReport();
     stop();
     window.removeEventListener('hashchange',changed);
     stopPlace();

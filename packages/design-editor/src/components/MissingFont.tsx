@@ -3,15 +3,18 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Button, Dialog } from '@openartifactsai/ui';
 import { uiFormat, uiText } from '../i18n/locale.ts';
-import { ALL_FONTS, familyCss, isFontAvailable } from '../lib/fonts.ts';
+import { ALL_FONTS, familyCss, isFontAvailable, substituteFont } from '../lib/fonts.ts';
 import { addedFamilyNames, fontFacesFor, useAddedFonts } from '../services/added-fonts.ts';
 import { edit, startTextEdit } from '../services/commands.ts';
 import { closeMissingFont, lackedFamily, useMissingFont } from '../services/missing-font.ts';
 import { boardApi } from '../services/frames.ts';
 import { PSearchSelect } from './fields.tsx';
 
-/** The font offered first, by the generic family the text falls back to. */
-const INSTEAD: Record<string, string> = { serif: 'Lora', 'sans-serif': 'Inter', monospace: 'Courier New' };
+/** What replaced each missing family, for as long as the editor is open. */
+const chosen = new Map<string, string>();
+
+/** The faces offered; Courier New is here to stand in for monospaced ones. */
+const OFFERED: readonly [string, string][] = [...ALL_FONTS, ['Courier New', 'monospace']];
 
 const genericOf = (stack: string) => /(sans-serif|serif|monospace)\s*$/.exec(stack)?.[1] ?? 'sans-serif';
 
@@ -20,14 +23,6 @@ export function MissingFontDialog(): ReactNode {
   const added = useAddedFonts((s) => s.faces);
   const [instead, setInstead] = useState('');
   const family = missing?.family ?? '';
-
-  useEffect(() => {
-    if (!missing) return;
-    const stack = boardApi(missing.board)?.inspect(missing.item.tid)?.computed['font-family'] ?? '';
-    const generic = genericOf(stack);
-    const first = INSTEAD[generic]!;
-    setInstead(isFontAvailable(first) ? first : (ALL_FONTS.find(([name, fallback]) => fallback === generic && isFontAvailable(name))?.[0] ?? 'Inter'));
-  }, [missing]);
 
   const editNow = () => {
     if (!missing) return;
@@ -42,20 +37,28 @@ export function MissingFontDialog(): ReactNode {
     if (missing && lackedFamily(missing.board, missing.item.tid) === null) editNow();
   }, [missing, added]);
 
-  const names = [...addedFamilyNames(added), ...ALL_FONTS.filter(([name]) => isFontAvailable(name)).map(([name]) => name)];
+  const names = [...addedFamilyNames(added), ...OFFERED.filter(([name]) => isFontAvailable(name)).map(([name]) => name)];
   const options = [...new Set(names)]
     .filter((name) => name.toLowerCase() !== family.toLowerCase())
     .map((name) => {
-      const css = familyCss(name, ALL_FONTS.find(([known]) => known === name)?.[1] ?? 'sans-serif');
+      const css = familyCss(name, OFFERED.find(([known]) => known === name)?.[1] ?? 'sans-serif');
       return { value: name, label: name, css, style: { fontFamily: css } };
     });
+
+  useEffect(() => {
+    if (!missing) return;
+    const stack = boardApi(missing.board)?.inspect(missing.item.tid)?.computed['font-family'] ?? '';
+    setInstead(substituteFont(options.map((one) => one.value), genericOf(stack), chosen.get(missing.family.toLowerCase())));
+  }, [missing]);
 
   const replace = () => {
     const option = options.find((one) => one.value === instead);
     if (!missing || !option) return;
     const address = { tid: missing.item.tid, path: missing.item.path };
-    if (edit(missing.board, { kind: 'style', targets: [address], patch: { 'font-family': option.css }, fontFaces: fontFacesFor(option.value) })) editNow();
-    else closeMissingFont();
+    if (edit(missing.board, { kind: 'style', targets: [address], patch: { 'font-family': option.css }, fontFaces: fontFacesFor(option.value) })) {
+      chosen.set(missing.family.toLowerCase(), option.value);
+      editNow();
+    } else closeMissingFont();
   };
 
   return (

@@ -240,6 +240,11 @@ For local sharing or administration, check `node <skill>/scripts/open-artifacts.
   (`Artifact {action: "publish", url, files, if_match}`; `ArtifactData` `set` and `delete` of an existing document
   need it). On a `conflict`, merge your change into `current` and write again; `executionStatus: "not_executed"` on
   it means nothing was written.
+- **What an artifact shown inside another gives up.** In there it has no camera, microphone, location or clipboard, and
+  shows no artifact inside itself: when it needs one of those, give its link instead. Exports get its card or cover,
+  as do people who may not open it: tell the person who will see it. The type that holds it says how to write it:
+  `reference/live-artifacts.md` in slides, `reference/canvas.md` in design, `reference/links.md` in whiteboard,
+  `embed` in page.
 - Some apps keep you to your workspace: there a folder or a file path outside it (an action's `file` or `out`,
   ArtifactData's `file_path` or `out_file`) answers `not_granted`. Use a path inside the workspace instead.
 - To share it, `Artifact {action: "open", url, panel: "share"}` opens its Share panel for the person; to export

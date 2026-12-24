@@ -5,6 +5,7 @@
  * them.
  */
 
+import { markOtherCopy } from '../services/own-copy.ts';
 import { uiText } from '../i18n/locale.ts';
 import { useState } from 'react';
 import { writeClipboardText } from '@openartifactsai/editor-kit';
@@ -41,6 +42,7 @@ export function TextNotSaved({ words, again }: { words: string[]; again?: () => 
           type="button"
           className={BUTTON}
           onClick={() => {
+            markOtherCopy();
             writeClipboardText(all, session().shell).then(
               () => tell(uiText('Copied')),
               () => tell(uiText('Couldn\u2019t copy the text.')),

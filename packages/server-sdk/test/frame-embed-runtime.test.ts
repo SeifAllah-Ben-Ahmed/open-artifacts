@@ -487,6 +487,34 @@ describe('embed, in an embedded page', () => {
 });
 
 describe('embed.render', () => {
+  it('keeps the frame out of sight under a line and Open while the part asked for is missing', async () => {
+    const p = page();
+    const el = element(p);
+    const pending = p.embed.render(el, { slug: 'art_b#totals' });
+    await turns();
+    p.answer({ result: DECK });
+    const view = await pending;
+    fromFrame(p, el, { openArtifacts: 'shell_hello', protocol: 1 });
+    const frame = frameOf(el)!;
+    const states: unknown[] = [];
+    view.onStatus((state: unknown) => states.push(plain(state)));
+
+    fromFrame(p, el, { openArtifacts: 'embed_part', found: false });
+    assert.deepEqual(plain(states), [{ status: 'blocked', reason: 'part_missing' }]);
+    assert.equal(frameOf(el), frame, 'the frame stays');
+    assert.equal(byClass(el.shadow, 'box')!.getAttribute('data-away'), 'true');
+    assert.match(byClass(el.shadow, 'notice missing')!.textContent, /This part can\u2019t be found\./);
+    const open = byClass(el.shadow, 'notice missing')!.children.at(-1)!;
+    assert.equal(open.textContent, 'Open');
+    open.dispatch('click');
+    assert.equal(p.sent.filter((s) => s.message.__frame_nav === true).length, 1);
+
+    fromFrame(p, el, { openArtifacts: 'embed_part', found: true });
+    assert.equal(view.status, 'live');
+    assert.equal(byClass(el.shadow, 'box')!.getAttribute('data-away'), 'false');
+    assert.equal(byClass(el.shadow, 'notice missing'), undefined);
+  });
+
   it('asks for the artifact, frames it in a closed shadow root, and goes live on its Shell’s hello', async () => {
     const p = page();
     const before = p.listeners.get('message')?.size ?? 0;
@@ -781,6 +809,19 @@ describe('embed.render on a site', () => {
     const m = posted(p, '__frame_embed_place').at(-1);
     return m && { rect: m.rect, clip: m.clip, inert: m.inert };
   };
+
+  it('opens a missing part through the inner shell, which holds the key', async () => {
+    const p = page();
+    const el = element(p);
+    const view = await rendered(p, el, { slug: 'art_b#totals' }, SITE_ANSWER);
+    event(p, { key: KEY, event: 'hello' });
+    event(p, { key: KEY, event: 'part', found: false });
+    assert.deepEqual([view.status, view.reason], ['blocked', 'part_missing']);
+    byClass(el.shadow, 'notice missing')!.children.at(-1)!.dispatch('click');
+    assert.deepEqual(posted(p, '__frame_embed_open').map((m) => m.key), [KEY]);
+    event(p, { key: KEY, event: 'part', found: true });
+    assert.equal(view.status, 'live');
+  });
 
   it('draws an empty placeholder of the frame’s size, and has the inner shell show the artifact over it', async () => {
     const p = page();

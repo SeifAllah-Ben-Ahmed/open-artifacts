@@ -5,7 +5,7 @@
 
 import { uiFormat } from '../i18n/locale.ts';
 import { INLINE_VIEW_FRAGMENT } from '@openartifactsai/protocol';
-import { editorInCard } from '@openartifactsai/editor-kit';
+import { editorInCard, watchPagePresence } from '@openartifactsai/editor-kit';
 
 /** The page is framed by another and was opened at the inline fragment. */
 export function isInlineView(win: { parent: unknown; location: { hash: string } }): boolean {
@@ -28,15 +28,10 @@ export { editorInCard };
 /** A card's hover/focus treatment is local to its window. */
 export function watchCardFocus(): void {
   if (!editorInCard()) return;
-  const root = document.documentElement;
-  const refresh = () => {
-    root.dataset.slideCard = document.hasFocus() || root.matches(':hover') ? 'active' : 'away';
-  };
-  refresh();
-  for (const name of ['focus', 'blur']) window.addEventListener(name, refresh);
-  for (const name of ['pointerenter', 'pointerleave']) root.addEventListener(name, refresh);
+  watchPagePresence((here) => {
+    document.documentElement.dataset.slideCard = here ? 'active' : 'away';
+  });
 }
-
 
 /** The slides to page through: the ones that are not skipped, or all of them when every slide is. */
 export function inlineSlides(order: readonly string[], skipped: (id: string) => boolean): string[] {

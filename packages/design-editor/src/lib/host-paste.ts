@@ -10,14 +10,6 @@ export const PASTE_SAYS = {
   textOnly: uiText('Only the text was pasted. Copy images on their own to add them.'),
 } as const;
 
-/** At most this many images are placed from one paste or drop; the rest are named in a notice. */
-export const MAX_PLACED_IMAGES = 6;
-
-/** The notice when a paste or drop holds more images than are placed. */
-export function placedFirstNotice(count: number): string {
-  return count === 1 ? uiText('Placing only the first image. Add the rest separately.') : uiFormat`Placing the first ${count} images. Add the rest separately.`;
-}
-
 /** HTML larger than this is not looked through. */
 const HTML_LIMIT = 40_000_000;
 /** Pictures taken from one paste. */
