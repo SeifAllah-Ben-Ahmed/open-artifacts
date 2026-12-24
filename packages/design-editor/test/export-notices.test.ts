@@ -143,7 +143,7 @@ describe('what stops an export of every page from starting', () => {
 
 describe('a made file the host did not save', () => {
   it('is offered again when asking could work', () => {
-    for (const refusal of ['cancelled', 'not_saved'] as const) {
+    for (const refusal of ['cancelled', 'not_saved', 'rate_limited'] as const) {
       assert.deepEqual(unsavedAnswer(refusal, 'x.pdf', 1), { kind: 'offer', message: 'x.pdf is ready to save.' });
     }
   });

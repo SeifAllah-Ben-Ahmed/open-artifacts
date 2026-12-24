@@ -5000,7 +5000,8 @@ class Component extends DCLogic { ${logic} }
         }
         for (const words of ['Locked box', 'Across note']) {
           assert.ok(await page.waitFor(row(words), 5000), `the layers list shows ${words}: ${await page.evaluate(`[...document.querySelectorAll('[role=tree][aria-label="Layers"] [role=treeitem]')].map(el => el.getAttribute('aria-label') + '|' + el.textContent + '|' + el.getAttribute('aria-expanded')).join(' ; ')`)}`);
-          const at = await middleOf(page, row(words));
+          await page.evaluate(`${row(words)}.scrollIntoView({ block: 'nearest' })`);
+          const at = await settledMiddleOf(page, row(words), words);
           await page.click(at.x, at.y, { shift: true });
         }
         assert.ok(await page.waitFor(buttonNamed(ACROSS_ALL), 5000), 'both boxes and the note are selected');

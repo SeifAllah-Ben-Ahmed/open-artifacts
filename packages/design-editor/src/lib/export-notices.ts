@@ -160,6 +160,7 @@ export function unsavedAnswer(refusal: SaveRefusal | 'cancelled', name: string, 
   switch (refusal) {
     case 'cancelled':
     case 'not_saved':
+    case 'rate_limited':
       return { kind: 'offer', message: uiFormat`${name} is ready to save.` };
     case 'withheld':
       return { kind: 'say', message: uiText('Downloads aren\u2019t available to you for this artifact.') };
