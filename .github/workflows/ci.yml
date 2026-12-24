@@ -3,7 +3,8 @@
 # build comes first.
 #
 # Both platforms use Node 24. Ubuntu also stages the npm packages to check declaration emit before a release.
-# End-to-end tests (`npm run e2e`) need Chrome and are not run here.
+# End-to-end tests (`npm run e2e`) need Chrome and are not run here. Ubuntu has a Postgres server and an Azure Blob
+# Storage emulator beside it: the host's catalog and storage tests run on them too (`OA_TEST_…`).
 name: Check
 
 on:
@@ -25,6 +26,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     name: Node 24
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
+      azurite:
+        image: mcr.microsoft.com/azure-storage/azurite:3.38.0
+        ports: ['10000:10000']
     steps:
       - uses: actions/checkout@v7
 
@@ -38,6 +49,9 @@ jobs:
       - run: npm run build
 
       - run: npm run check
+        env:
+          OA_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+          OA_TEST_BLOB_URL: http://127.0.0.1:10000/devstoreaccount1/site
 
       - name: Build the skill and stage npm packages
         run: |

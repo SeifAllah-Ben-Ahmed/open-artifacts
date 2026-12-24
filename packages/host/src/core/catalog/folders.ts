@@ -240,7 +240,7 @@ export function reachCte(who: FolderSubjectQuery, now: string): { sql: string; p
 }
 
 /** `SELECT id …` of a folder and every folder inside it, one parameter (the folder's id). `UNION` walks a cycle once. */
-export const SUBTREE_IDS = 'WITH RECURSIVE oa_sub(id) AS (SELECT ? UNION SELECT f.id FROM folders f JOIN oa_sub s ON f.parent_id = s.id) SELECT id FROM oa_sub';
+export const SUBTREE_IDS = 'WITH RECURSIVE oa_sub(id) AS (SELECT CAST(? AS TEXT) UNION SELECT f.id FROM folders f JOIN oa_sub s ON f.parent_id = s.id) SELECT id FROM oa_sub';
 
 /** The statement that invalidates the page tokens of every artifact in a folder, at any depth. */
 export function bumpSubtree(folderId: string): SqlStatement {

@@ -1781,6 +1781,13 @@ suite becomes a source and the first dialog has none.
 - A Node host started from source with `OA_CONTENT_ORIGIN=http://{id}-oa.content.localhost:<port>` (no daemon): its start says pages are on, on `<id>--<opaque>-oa.content.localhost` hosts.
 - The owner signs in with the printed link and uploads the synthetic poll `page` (`fixtures/page-site`, with a `.artifact.json`) from the home page: the inner shell runs on `art-<id>-oa.content.localhost`, the page on its page host `art-<id>--<opaque>-oa.content.localhost` and its logo loads, with no problem in the console. The inner shell's `frame-src` is `http://*.content.localhost:<port>`: a source with the suffix in it (`*-oa.…`) is invalid, and Chrome blocks the page.
 
+**A cloud host that keeps nothing on its disk** (`host-azure.test.mjs`, Chrome only)
+
+- A Node host started from source with its artifacts in a stand-in for Azure Blob Storage (`packages/host/test/blob-server.ts`, in the test's process), behind a small TCP relay that stands for the platform's ingress. With `OA_TEST_DATABASE_URL` (a Postgres server where databases may be made) the catalog is there too, and every host starts with an empty data folder; without it the catalog is SQLite, whose file goes along.
+- `import` puts a whiteboard in the store and leaves no copy; the owner opens it on a host that has never had it, whose log names the store.
+- A note written on the page reaches the store. The host is killed with SIGKILL, its artifacts deleted from the disk, and a new host started: the reloaded page shows the note.
+- With Postgres: a third host starts while the second serves, and its health check says `standby`. A note is written on the old one, which is then told to stop and exits with 0; the page, now on the new host, shows that note. Skipped without a server.
+
 **A page asks a model on a site, with the viewer's own key** (`host-sample.test.mjs`, Chrome only)
 
 - A Node host started from source (`packages/host/src/node/main.ts serve`, no daemon) with a page declaring `sample` (`fixtures/page-sample/index.html`) and `test-artifacts/sheets/sales` imported into it, the owner signed in with the printed sign-in link, and the model gateway's fake model server, which answers CORS preflights. The start says `models: viewer key (any https endpoint)`.

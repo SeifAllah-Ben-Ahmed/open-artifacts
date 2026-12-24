@@ -20,7 +20,9 @@
  * `node <script>` (a source checkout; the Docker image's `node packages/host/src/node/main.ts`).
  *
  * Settings come from the environment: `HostConfig`'s (`OA_APP_ORIGIN`, `OA_CONTENT_ORIGIN`, `OA_SIGNING_KEYS`,
- * `OA_AUTH`, …), the Node ones (`OA_DATA_DIR`, `OA_PORT`, `OA_BIND`, `OA_ASSETS_DIR`), `OA_UI_DIR` (a built
+ * `OA_AUTH`, …), the Node ones (`OA_DATA_DIR`, `OA_PORT`, `OA_BIND`, `OA_ASSETS_DIR`), `OA_DATABASE_URL` and
+ * `OA_DATABASE_AUTH` (the catalog in Postgres, with one active host at a time), `OA_ARTIFACTS_URL`, `OA_ARTIFACTS_KEY`
+ * and `OA_ARTIFACTS_CACHE_MB` (the artifacts in Azure Blob Storage), `OA_UI_DIR` (a built
  * `dist/daemon`), `OA_TRUST_PROXY=1` (honour `X-Forwarded-Host`/`-Proto`) and `OA_INTERNAL_PORT`/`OA_INTERNAL_BIND`
  * (the internal listener with the on-demand TLS ask endpoint, `tls-ask.ts`; off when unset), and the plugin list:
  * `OA_PLUGINS` (JSON), which wins over the file `OA_PLUGINS_FILE` (default `<dataDir>/plugins.json`; see `plugins.ts`).
@@ -30,7 +32,7 @@
  */
 
 import { randomBytes } from 'node:crypto';
-import { chmod, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -46,6 +48,9 @@ import { ConfigError, DEFAULT_APP_ORIGIN, mediaSummary, parseConfig, sampleSumma
 import { parseTrashDays } from '../core/catalog/trash.ts';
 import { LINK_ACCESS_TTL_MS, LINK_REFRESH_TTL_MS, LINK_SCOPE } from '../core/link/services.ts';
 import type { HostConfig } from '../core/types.ts';
+import { keptFolders, localFolders, makeFolder } from './artifact-folders.ts';
+import { openBlobStore } from './azure-blob.ts';
+import { describeDatabase } from './database-env.ts';
 import { dataDirOf, parseNodeEnv } from './env.ts';
 import { HOST_VERSION, importInto, openCatalog, startHost } from './host.ts';
 import { nodeSiteTypes } from './site-types.ts';
@@ -123,7 +128,30 @@ async function serve(env: Env): Promise<void> {
   const { config, node, env: filled } = await settings(env, log);
   const internal = parseInternalEnv(filled);
   const { loaded, source } = await loadSitePlugins(filled, node.dataDir);
-  const host = await startHost({ config, env: node, uiDir: uiDirOf(filled), trustProxy: filled.OA_TRUST_PROXY === '1', trashDays: parseTrashDays(filled), log, plugins: loaded, pluginEnv: filled });
+  // Asked to stop before the host is up (it may wait for another one's end): the wait ends, and nothing was started.
+  const starting = new AbortController();
+  let stop = (signal: string): void => {
+    log(`${signal}: stopping…`);
+    starting.abort();
+  };
+  process.on('SIGINT', () => stop('SIGINT'));
+  process.on('SIGTERM', () => stop('SIGTERM'));
+  const host = await startHost({
+    config,
+    env: node,
+    uiDir: uiDirOf(filled),
+    trustProxy: filled.OA_TRUST_PROXY === '1',
+    trashDays: parseTrashDays(filled),
+    log,
+    plugins: loaded,
+    pluginEnv: filled,
+    signal: starting.signal,
+    // Another host may be active by now: end here, and let whoever runs this program start it again.
+    onLost: () => process.exit(1),
+  }).catch((error: unknown) => {
+    if (starting.signal.aborted) process.exit(0);
+    throw error;
+  });
   const frames = host.rooms.frames;
   const pageHostsOnDemand = parsePageHostOnDemand(filled);
   const ask = internal ? await startTlsAsk({ config, catalog: host.catalog, ...internal, log, pageHostsOnDemand, ...(frames ? { pageHost: (name: string) => frames.pageHostAllowed(name) } : {}) }) : null;
@@ -132,6 +160,8 @@ async function serve(env: Env): Promise<void> {
   log(`  content: ${config.contentOrigin}${config.contentSameSite ? ' (same site as the app: OA_CONTENT_SAME_SITE)' : ''}`);
   if (config.frameAncestors?.length) log(`  portals: ${config.frameAncestors.join(', ')} (individual artifacts, existing permissions)`);
   log(`  data:   ${node.dataDir}`);
+  if (host.store) log(`  artifacts: ${host.store.place}`);
+  if (node.database) log(`  catalog: ${describeDatabase(node.database)}`);
   log(`  ${sampleSummary(config.sample)}`);
   const mediaSource = host.plugins?.mediaSource() ?? null;
   // Only the kinds a site makes (never video: its plugin's warning says why).
@@ -158,7 +188,7 @@ async function serve(env: Env): Promise<void> {
     log(`  ${ownerSignInUrl(config, host.ownerKey)}`);
   }
   let stopping = false;
-  const stop = (signal: string): void => {
+  stop = (signal) => {
     if (stopping) return;
     stopping = true;
     log(`${signal}: stopping…`);
@@ -170,8 +200,8 @@ async function serve(env: Env): Promise<void> {
       },
     );
   };
-  process.on('SIGINT', () => stop('SIGINT'));
-  process.on('SIGTERM', () => stop('SIGTERM'));
+  // Asked to stop between the wait and here.
+  if (starting.signal.aborted) stop('stop');
 }
 
 /** The user an imported artifact belongs to: `--owner <email>` (made when missing), else the owner-key owner. */
@@ -215,30 +245,37 @@ async function importCommand(env: Env, args: string[]): Promise<void> {
   const bytes = info.isDirectory() ? await zipOf(path) : new Uint8Array(await readFile(path));
 
   const { config, node } = await settings(env, log);
-  const { catalog, driver } = await openCatalog(node.dataDir, config);
+  const { catalog, driver } = await openCatalog(node.dataDir, config, node.database);
   try {
     const ownerUser = await ownerFor(catalog, config, ownerEmail);
     const id = newArtifactId();
-    const root = join(node.dataDir, 'artifacts', id);
+    const store = node.artifacts ? openBlobStore(node.artifacts) : null;
+    await store?.check();
+    const kept = store && keptFolders({ dataDir: node.dataDir, store, log });
+    const folders = kept ?? localFolders(node.dataDir);
     let imported: { type: string; title: string };
     try {
       // A page artifact (told by its .artifact.json) only where pages run: an artifact domain of their own.
       const pages = !config.contentSameSite;
       // A published type's artifact too (by its .artifact.json type and typeUid), where pages run.
-      const siteTypes = pages ? nodeSiteTypes({ dataDir: node.dataDir, driver }) : null;
+      const siteTypes = pages ? nodeSiteTypes({ dataDir: node.dataDir, driver, store }) : null;
       await siteTypes?.load();
-      imported = await importInto(root, id, bytes, { pages, siteTypes });
+      imported = await makeFolder(folders, id, (root) => importInto(root, id, bytes, { pages, siteTypes }));
       if (!isTypeName(imported.type) && !(pages && (imported.type === PAGE_TYPE || siteTypes?.row(imported.type)))) throw new ConfigError('import', `the ${imported.type} type is not installed on this host.`);
     } catch (error) {
-      await rm(root, { recursive: true, force: true });
+      await folders.remove(id).catch(() => undefined);
       throw error;
+    } finally {
+      // The host this artifact is for fetches it itself; it may run on another computer.
+      await kept?.drop(id);
+      await folders.stop();
     }
     const row = await catalog.createArtifact({ id, type: imported.type, title: imported.title.slice(0, 200) || 'Untitled', ownerUser });
     await catalog.appendAudit({ actorKind: 'system', artifactId: id, action: 'artifact.import', detail: { type: row.type, from: path } });
     log(`Imported "${row.title}" (${row.type}) as ${row.id}`);
     log(`  ${config.appOrigin}/a/${row.id}`);
   } finally {
-    driver.close();
+    await driver.close();
   }
 }
 
@@ -247,7 +284,7 @@ async function ownerKeyCommand(env: Env): Promise<void> {
   const { config, node } = await settings(env, log);
   if (config.ownerKey) throw new ConfigError('OA_OWNER_KEY', 'is set: the owner key comes from the environment; change it there.');
   if (!config.auth.some((auth) => auth.kind === 'owner-key')) throw new ConfigError('OA_AUTH', 'has no owner-key sign-in on this host.');
-  const { catalog, driver } = await openCatalog(node.dataDir, config);
+  const { catalog, driver } = await openCatalog(node.dataDir, config, node.database);
   try {
     await catalog.deleteSite(OWNER_KEY_HASH);
     await catalog.deleteSite(OWNER_KEY_ATTEMPTS);
@@ -257,7 +294,7 @@ async function ownerKeyCommand(env: Env): Promise<void> {
     log('A new owner key replaces the old one. Sign in as the owner at:');
     log(`  ${ownerSignInUrl(config, key)}`);
   } finally {
-    driver.close();
+    await driver.close();
   }
 }
 
@@ -289,7 +326,7 @@ async function linkTokenCommand(env: Env, args: string[]): Promise<void> {
   if (given.revoke && (given.user || given.label)) throw new ConfigError('link-token', usage);
   const log = (line: string): void => console.log(line);
   const { config, node } = await settings(env, () => undefined);
-  const { catalog, driver } = await openCatalog(node.dataDir, config);
+  const { catalog, driver } = await openCatalog(node.dataDir, config, node.database);
   try {
     if (given.revoke) {
       const token = await catalog.getAgentToken(given.revoke);
@@ -317,7 +354,7 @@ async function linkTokenCommand(env: Env, args: string[]): Promise<void> {
     }
     log(`It is good for one sign-in within ${Math.round(LINK_REFRESH_TTL_MS / 86_400_000)} days. Revoke it: ${CMD} link-token --revoke ${issued.token.id}`);
   } finally {
-    driver.close();
+    await driver.close();
   }
 }
 
@@ -331,7 +368,7 @@ async function auditCommand(env: Env, args: string[]): Promise<void> {
   const given = options(args.filter((a) => a !== '--json'), ['artifact', 'actor', 'action', 'before', 'limit'], 'audit');
   if (given.limit !== undefined && !/^\d+$/.test(given.limit)) throw new ConfigError('--limit', 'is a whole number.');
   const { config, node } = await settings(env, () => undefined);
-  const { catalog, driver } = await openCatalog(node.dataDir, config);
+  const { catalog, driver } = await openCatalog(node.dataDir, config, node.database);
   try {
     let page: AuditPage;
     try {
@@ -349,7 +386,7 @@ async function auditCommand(env: Env, args: string[]): Promise<void> {
     }
     if (page.next) console.log(`More: ${CMD} audit --before '${page.next}'${[...Object.entries(given)].filter(([k]) => k !== 'before').map(([k, v]) => ` --${k} ${v}`).join('')}`);
   } finally {
-    driver.close();
+    await driver.close();
   }
 }
 
@@ -382,7 +419,7 @@ async function pluginShow(env: Env, check: boolean): Promise<void> {
     }
     return;
   }
-  const { catalog, driver } = await openCatalog(node.dataDir, config);
+  const { catalog, driver } = await openCatalog(node.dataDir, config, node.database);
   try {
     const services = pluginServices({ catalog, config, version: HOST_VERSION, invalidateAccess: async () => undefined });
     const quiet: string[] = [];
@@ -415,7 +452,7 @@ async function pluginShow(env: Env, check: boolean): Promise<void> {
       log(`All ${described.filter((p) => p.enabled).length} plugin(s) that are on can run.`);
     }
   } finally {
-    driver.close();
+    await driver.close();
   }
 }
 
@@ -434,7 +471,7 @@ async function pluginRole(env: Env, args: string[]): Promise<void> {
   if (!/^[^\s@]+@[^\s@]+$/.test(given.as.trim())) throw new ConfigError('--as', `"${given.as}" is not an email address.`);
   const { config, node, env: filled } = await settings(env, () => undefined);
   const { loaded } = await loadSitePlugins(filled, node.dataDir);
-  const { catalog, driver } = await openCatalog(node.dataDir, config);
+  const { catalog, driver } = await openCatalog(node.dataDir, config, node.database);
   try {
     const services = pluginServices({ catalog, config, version: HOST_VERSION, invalidateAccess: async () => undefined });
     const plugins = loaded.length > 0 ? createPlugins({ plugins: loaded, env: filled, services, log: (line) => console.error(line) }) : undefined;
@@ -442,7 +479,7 @@ async function pluginRole(env: Env, args: string[]): Promise<void> {
     if (!answer) throw new ConfigError('plugin role', `there is no artifact ${artifactId} on this host.`);
     console.log(asJson ? JSON.stringify(answer, null, 2) : accessExplanationText(answer));
   } finally {
-    driver.close();
+    await driver.close();
   }
 }
 

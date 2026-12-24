@@ -258,6 +258,8 @@ owner address with
 The subnet must be public. The bucket, if any, is yours to create. Costs are the instance, the volume, the Elastic IP
 and data transfer. `deploy/aws/README.md` has upgrades and restore on the instance, and why not Fargate.
 
+For a server you do not have to look after, on Azure, see [A site on Azure Container Apps](hosting-azure.md).
+
 ## Upgrades
 
 ```bash

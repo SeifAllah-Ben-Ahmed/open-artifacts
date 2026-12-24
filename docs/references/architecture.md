@@ -1920,6 +1920,25 @@ when its controller is released, another replaces it or the page reloads.
   `open_artifacts_embed=1` answers with `frame-ancestors 'self'` (plus the portals), every other answer stays `'none'`,
   and a Shell of an artifact allows `frame-src 'self'`.
 
+- **A Node site with no disk to keep** (`packages/host/src/node/`): what makes a host replaceable on a container platform.
+  - *The catalog on Postgres* (`postgres.ts`, loaded only with `OA_DATABASE_URL`): the catalog's SQL is written once, for
+    SQLite and D1, and `postgres-sql.ts` rewrites it (placeholders, `json_each`, `INTEGER` as `BIGINT`, …). A new query
+    has to stay within what it knows; `test/postgres-catalog.test.ts` runs the catalog's tests on Postgres. Every write
+    goes over one connection, the one that holds the site's advisory lock: when the session ends, Postgres frees the
+    lock and no write of that host can land any more. Reads use a small pool.
+  - *One active host* (`lease.ts`: `SiteLease`; `front.ts`): with Postgres, the listener opens before the lock is held,
+    says `standby` on the health check and holds requests until the host opens. With SQLite, `host.lock` in the data
+    folder is locked, and a second host refuses to start.
+  - *Artifacts in an object store* (`artifact-folders.ts` over `object-store.ts`; `azure-blob.ts` with
+    `OA_ARTIFACTS_URL`): everything on the host still works on a plain folder. Ask `folders.ready(id)` before using one,
+    `await folders.saved(id)` before telling a client that something is saved, and call `folders.changed(id)` after
+    other writes. A save uploads contents by their SHA-256, then the index with `If-Match`, then deletes what nothing
+    names; a refused index means that another host took over, and this one ends. A copy that differs from the store and
+    is not known as this disk's own goes to `set-aside/`, never away; a save whose answer was lost is remembered
+    (`tried`), since the store may have it. Published types' packages are kept beside them
+    (`site-types.ts`). Another store is another `ObjectStore`.
+  - `azure-identity.ts` gets managed identity tokens for both, with no Azure SDK.
+
 - **Page artifacts on the Node site** (`packages/host/src/node/frames.ts`, `core/page-host.ts`): the rooms send
   `/page/…` on an artifact's content host (the inner shell and its API, under the viewer's page token) and every page
   host (`<idlabel>--<opaque>`, the page's files) to a frame engine, everything else to the type server. The engine

@@ -22,8 +22,10 @@
     "test-artifacts": "node test-artifacts/home.mjs"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.4",
     "@tailwindcss/vite": "4.3.3",
     "@types/node": "24.19.1",
+    "@types/pg": "8.23.1",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
     "@vitejs/plugin-react": "5.2.0",

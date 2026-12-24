@@ -1457,7 +1457,7 @@ export class Catalog {
 
   /** The folder and the folders it is in, from it up to the top level; empty when there is no such folder. */
   async folderChain(id: string): Promise<FolderRow[]> {
-    const rows = await this.driver.all<FolderDbRow>(`WITH RECURSIVE ${chainCte('SELECT ?, 0')} SELECT folders.* ${CHAIN_FOLDERS}`, [id]);
+    const rows = await this.driver.all<FolderDbRow>(`WITH RECURSIVE ${chainCte('SELECT CAST(? AS TEXT), 0')} SELECT folders.* ${CHAIN_FOLDERS}`, [id]);
     return chainRows(rows);
   }
 
@@ -2434,7 +2434,7 @@ export class Catalog {
     if (ids.length === 0) return [];
     const now = this.#iso();
     const rows = await this.driver.all<{ id: number }>(
-      `UPDATE outbox SET delivered_at = ?, acked_at = ?${events ? ', events_token = ?, events_seq = ?' : ''} WHERE to_user = ? AND delivered_at IS NULL AND acked_at IS NULL AND id IN (SELECT value FROM json_each(?)) RETURNING id`,
+      `UPDATE outbox SET delivered_at = ?, acked_at = ?${events ? ', events_token = ?, events_seq = ?' : ''} WHERE to_user = ? AND delivered_at IS NULL AND acked_at IS NULL AND id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) RETURNING id`,
       [now, now, ...(events ? [events.token, events.seq] : []), toUser, JSON.stringify([...ids])],
     );
     const took = rows.map((row) => Number(row.id));

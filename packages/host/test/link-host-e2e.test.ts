@@ -33,7 +33,7 @@ import { dispatchByHost } from '../src/node/content.ts';
 import { HOST_VERSION, nodeServices, openCatalog } from '../src/node/host.ts';
 import { createLinkPresence, nodeLinkServices } from '../src/node/link.ts';
 import { createRooms, type HostRooms } from '../src/node/rooms.ts';
-import type { SqliteDriver } from '../src/node/sqlite.ts';
+import type { SiteDriver } from '../src/node/host.ts';
 import { EventReader, until } from './link-fixture.ts';
 
 const SAMPLE = fileURLToPath(new URL('../../../test-artifacts/whiteboard/elements', import.meta.url));
@@ -116,7 +116,7 @@ describe('Link on a Node host, end to end', () => {
   let app: string;
   let config: HostConfig;
   let catalog: Catalog;
-  let driver: SqliteDriver;
+  let driver: SiteDriver;
   let rooms: HostRooms;
   let stopLink: () => void;
   let presence: ReturnType<typeof createLinkPresence>;

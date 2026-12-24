@@ -30,8 +30,9 @@ import { randomBytes } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { Duplex } from 'node:stream';
-import { ARTIFACT_ID, SHELL_PARAMS, artifactIdOf, artifactUrl, shellPath, type OpenArtifactsErrorCode, type TypeApiPresence, type TypeApiWakeResult } from '@openartifactsai/protocol';
+import { SHELL_PARAMS, artifactIdOf, artifactUrl, shellPath, type OpenArtifactsErrorCode, type TypeApiPresence, type TypeApiWakeResult } from '@openartifactsai/protocol';
 import type { Viewer } from '@openartifactsai/runtime/capabilities';
 import { createTypeServer, folderFiles, isTypeName, readArtifactTitle, TITLE_FROM, type HostedSystemSource, type TypeApiLike, type TypeServer, type TypeServerHosting } from '@openartifactsai/type-server';
 import { AccessCache, refKey, type AccessCacheOptions, type PrincipalRef } from '../core/authz/access.ts';
@@ -47,6 +48,7 @@ import { siteMakesMedia } from '../core/app/site-media.ts';
 import { artifactRef } from '../core/plugins/registry.ts';
 import type { SiteTitles } from '../core/titles.ts';
 import { createFrameEngine, PAGE_TYPE, pageTitleOf, type FrameEngine, type PageNetwork, type SiteFrameTypes } from './frames.ts';
+import { localFolders, type ArtifactFolders } from './artifact-folders.ts';
 import type { NodeSiteTypes } from './site-types.ts';
 
 /** Whether a user's agent is connected over Link right now. The Link layer implements it; the default says never. */
@@ -60,8 +62,10 @@ export const DEFAULT_AGENT_NAME = 'Agent';
 export interface RoomsOptions {
   config: HostConfig;
   catalog: Catalog;
-  /** Artifacts live in `<dataDir>/artifacts/<id>/`. */
+  /** Artifacts live in `<dataDir>/artifacts/<id>/`, or are brought there while they are in use (`folders`). */
   dataDir: string;
+  /** Where the artifacts are kept (default: in the data folder). */
+  folders?: ArtifactFolders;
   /** The built editors (`NodeHostEnv.assetsDir`). */
   assetsDir: string;
   events: HostEvents;
@@ -91,8 +95,10 @@ const REFRESH_AT_ONCE = 8;
 export const ROOM_IDLE_CLOSE_MS = 10 * 60_000;
 
 export interface HostRooms {
-  /** The folder of an artifact: `<dataDir>/artifacts/<id>`. */
+  /** The folder of an artifact: `<dataDir>/artifacts/<id>`. Ask `folders.ready(id)` before using it. */
   rootOf(id: string): string;
+  /** Where the artifacts are kept. */
+  readonly folders: ArtifactFolders;
   /**
    * The page address the Shell frames for this principal, `<content origin>/<type>/<page token>/?open_artifacts_shell=<app
    * origin>` (as a daemon's `OpenResult.url`), the same without the parameter (`pageUrl`), and the token. Mints the token.
@@ -153,15 +159,18 @@ function isHostOf(host: string | undefined, origin: URL): boolean {
 
 /** How long an artifact's owner name is kept before it is read again, ms. */
 const OWNER_NAME_MS = 10_000;
+/** How long an action's answer waits for the artifact to be saved (`OA_ARTIFACTS_URL`), ms. */
+const ACTION_SAVED_MS = 10_000;
 
 /** The same title access for Library renames, room notifications and the two agent APIs. */
-export function nodeTitles(rooms: Pick<HostRooms, 'rootOf' | 'internal'> & { siteTypes?: HostRooms['siteTypes'] }): SiteTitles {
+export function nodeTitles(rooms: Pick<HostRooms, 'rootOf' | 'internal'> & { folders?: ArtifactFolders; siteTypes?: HostRooms['siteTypes'] }): SiteTitles {
   return {
     writable: isTypeName,
     async read(id, type, paths) {
       const field = isTypeName(type) ? TITLE_FROM[type].split('#')[0] : type === PAGE_TYPE ? 'index.html' : undefined;
       if (paths?.length && field && !paths.includes(field)) return undefined;
       const root = rooms.rootOf(id);
+      await rooms.folders?.ready(id);
       if (isTypeName(type)) return (await readArtifactTitle(root, type))?.trim().slice(0, 200) || undefined;
       if (type === PAGE_TYPE) return pageTitleOf(root);
       return rooms.siteTypes?.contentTitle(type, root);
@@ -169,6 +178,7 @@ export function nodeTitles(rooms: Pick<HostRooms, 'rootOf' | 'internal'> & { sit
     async write({ id, type }, title, viewer) {
       if (!isTypeName(type)) throw httpError('unsupported', 'The type has no writable title.', { status: 400 });
       const root = rooms.rootOf(id);
+      await rooms.folders?.ready(id);
       const expectedTitle = await readArtifactTitle(root, type);
       const answer = await rooms.internal('rename', { method: 'POST', body: { id, root, type, viewer, title, expectedTitle } });
       const body = (await answer.json()) as { title?: string; code?: OpenArtifactsErrorCode; message?: string };
@@ -193,10 +203,13 @@ export async function createRooms(options: RoomsOptions): Promise<HostRooms> {
   /** The artifacts a page token was made for (what {@link HostRooms.refreshAll} and {@link HostRooms.refreshMany} go through). */
   const opened = new Set<string>();
 
-  const rootOf = (id: string): string => {
-    if (!ARTIFACT_ID.test(id)) throw httpError('invalid_argument', `Not an artifact id: ${id}`);
-    return join(options.dataDir, 'artifacts', id);
-  };
+  const folders = options.folders ?? localFolders(options.dataDir);
+  /**
+   * What an agent did is safe before it is told so. A store that does not answer is not waited for to the end: the
+   * action is done, and an agent that was told otherwise would do it again.
+   */
+  const actionSaved = (id: string): Promise<void> => Promise.race([folders.saved(id), sleep(ACTION_SAVED_MS, undefined, { ref: false })]).catch(() => undefined);
+  const { rootOf } = folders;
   const isDirectory = async (path: string): Promise<boolean> => {
     try {
       return (await stat(path)).isDirectory();
@@ -231,7 +244,7 @@ export async function createRooms(options: RoomsOptions): Promise<HostRooms> {
     const access = await cache.role(sourceId, ref);
     if (!access || access.artifact.trashedAt !== null || access.artifact.type !== 'design-system') return null;
     const project = join(rootOf(sourceId), 'project');
-    if (!(await isDirectory(project))) return null;
+    if (!(await folders.ready(sourceId)) || !(await isDirectory(project))) return null;
     return { title: access.artifact.title, url: artifactUrl(sourceId), open: appOrigin + shellPath(sourceId), files: folderFiles(project) };
   };
 
@@ -272,7 +285,7 @@ export async function createRooms(options: RoomsOptions): Promise<HostRooms> {
       const { artifact, principal, role } = access;
       if (artifact.trashedAt !== null || artifact.type !== type) return null;
       const root = rootOf(id);
-      if (!(await isDirectory(root))) return null;
+      if (!(await folders.ready(id))) return null;
       await rememberOwner(artifact);
       rememberSettings(artifact);
       if (claims.s === 1) {
@@ -327,7 +340,7 @@ export async function createRooms(options: RoomsOptions): Promise<HostRooms> {
       const artifact = await catalog.getArtifact(id);
       if (!artifact || artifact.trashedAt !== null) return null;
       const root = rootOf(id);
-      if (!(await isDirectory(root))) return null;
+      if (!(await folders.ready(id))) return null;
       await rememberOwner(artifact);
       rememberSettings(artifact);
       return { root, title: artifact.title };
@@ -379,6 +392,7 @@ export async function createRooms(options: RoomsOptions): Promise<HostRooms> {
       };
     },
     async touch(id, { author, paths, title: reported }) {
+      folders.changed(id);
       const before = await catalog.getArtifact(id);
       if (!before) return {};
       const read = () => titles.read(id, before.type, before.titlePending ? undefined : paths);
@@ -415,7 +429,7 @@ export async function createRooms(options: RoomsOptions): Promise<HostRooms> {
         catalog,
         cache,
         typeApi,
-        rootOf,
+        folders,
         dataDir: options.dataDir,
         types: options.frames.types,
         network: options.frames.network,
@@ -451,8 +465,22 @@ export async function createRooms(options: RoomsOptions): Promise<HostRooms> {
     });
   };
 
+  folders.watchOpen(async () => {
+    const answer = await internal('list');
+    if (!answer.ok) throw new Error(`the type server's list: HTTP ${answer.status}`);
+    const { artifacts } = (await answer.json()) as { artifacts: { id: string }[] };
+    return [...artifacts.map(({ id }) => id), ...(frames?.openIds() ?? [])];
+  });
+  /** A page's request that may write: whatever it did, the folder is looked at once it is answered. */
+  const noteWrite = (req: IncomingMessage, res: ServerResponse): void => {
+    if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return;
+    const id = artifactOfContentHost(config, req.headers.host);
+    if (id) res.once('close', () => folders.changed(id));
+  };
+
   const rooms: HostRooms = {
     rootOf,
+    folders,
     typeApi,
     internalUrl,
     frames,
@@ -472,6 +500,7 @@ export async function createRooms(options: RoomsOptions): Promise<HostRooms> {
     },
 
     handle(req, res) {
+      noteWrite(req, res);
       const route = forFrames(req);
       if (route === 'content') return framed(res, frames!.content(req, res));
       if (route === 'shell') return framed(res, frames!.shell(req, res));
@@ -561,15 +590,22 @@ export async function createRooms(options: RoomsOptions): Promise<HostRooms> {
     async action(id, name, args) {
       const artifact = await catalog.getArtifact(id);
       if (!artifact) throw httpError('not_found', `No artifact ${id}.`);
-      if (frames?.runs(artifact.type)) return frames.action(id, name, args);
+      if (frames?.runs(artifact.type)) {
+        const answer = await frames.action(id, name, args).finally(() => folders.changed(id));
+        await actionSaved(id);
+        return answer;
+      }
       await rememberOwner(artifact);
+      await folders.ready(id);
       const answer = await internal(`actions/${encodeURIComponent(name)}`, { method: 'POST', body: { id, root: rootOf(id), args } });
+      folders.changed(id);
       const body = (await answer.json().catch(() => null)) as { code?: unknown; message?: unknown; fix?: unknown; data?: { refusal?: unknown } | null } | null;
       if (!answer.ok) {
         const code = typeof body?.code === 'string' ? body.code : 'server_failed';
         const message = typeof body?.message === 'string' ? body.message : `The action ${name} failed (HTTP ${answer.status}).`;
         throw httpError(code as OpenArtifactsErrorCode, message, { status: answer.status, ...(typeof body?.fix === 'string' ? { fix: body.fix } : {}), ...(typeof body?.data?.refusal === 'string' ? { refusal: body.data.refusal } : {}) });
       }
+      await actionSaved(id);
       return body;
     },
 

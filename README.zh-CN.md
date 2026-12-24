@@ -192,6 +192,7 @@ Open Artifacts 默认只允许本机访问。要在另一台设备上编辑同�
 - [把作品放到站点上](docs/hosting.zh-CN.md)：站点怎么工作、该选哪一种。从这里开始。
 - [家里或办公室内网的站点](docs/hosting-lan.zh-CN.md)：不要域名，走 http。
 - [带域名的自有服务器站点](docs/hosting-server.zh-CN.md)：Docker Compose 加 Caddy、登录方式、AWS。
+- [Azure Container Apps 上的站点](docs/hosting-azure.zh-CN.md)：一个容器，加 Postgres 和 Blob Storage。
 - [Cloudflare 上的站点](docs/hosting-cloudflare.zh-CN.md)：一个 Worker，加 D1 和 Durable Objects。
   - [用 GitHub Actions 部署](docs/hosting-cloudflare.zh-CN.md#用-github-actions-部署)：用一个模板仓库部署同样的站点。
 - [连接你的电脑和 Agent](docs/connecting-agents.zh-CN.md)：`open-artifacts site add`（或 `remote add`）、发布、自动发布新建的作品、安装时的

@@ -14,7 +14,6 @@
  * ```
  */
 
-import { lstat, rm, unlink } from 'node:fs/promises';
 import { basename, dirname } from 'node:path';
 import { siteTypePagePath } from '@openartifactsai/protocol';
 
@@ -23,6 +22,7 @@ import type { HostEvents } from '../core/events.ts';
 import { startLinkFeed } from '../core/link/outbox.ts';
 import { LinkPresenceCounter } from '../core/link/presence.ts';
 import type { LinkServices } from '../core/link/services.ts';
+import { makeFolder } from './artifact-folders.ts';
 import { createArtifactFiles } from './files.ts';
 import { scaffoldArtifact } from './mcp.ts';
 import { importInto } from './host.ts';
@@ -40,25 +40,17 @@ export function createLinkPresence(options: { onChange?: (userId: string, online
  * id, so the path cannot leave the artifacts folder; a folder replaced by a symbolic link loses only the link, never
  * what it points at. A folder already gone is not an error.
  */
-export async function removeArtifactFolder(rooms: Pick<HostRooms, 'rootOf' | 'internal'> & { frames?: HostRooms['frames'] }, id: string): Promise<void> {
+export async function removeArtifactFolder(rooms: Pick<HostRooms, 'rootOf' | 'folders' | 'internal'> & { frames?: HostRooms['frames'] }, id: string): Promise<void> {
   const root = rooms.rootOf(id);
   if (basename(root) !== id || basename(dirname(root)) !== 'artifacts') throw new Error(`Not an artifact folder: ${root}`);
   await (await rooms.internal('close', { method: 'POST', body: { id } })).body?.cancel();
   await rooms.frames?.forget(id);
-  let entry;
-  try {
-    entry = await lstat(root);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
-    throw error;
-  }
-  if (entry.isSymbolicLink() || !entry.isDirectory()) await unlink(root);
-  else await rm(root, { recursive: true, force: true });
+  await rooms.folders.remove(id);
 }
 
 /** The Link services over the rooms; `stop` ends the outbox feed of people's edits. */
 export function nodeLinkServices(input: {
-  rooms: Pick<HostRooms, 'rootOf' | 'action' | 'refresh' | 'internal'> & { frames?: HostRooms['frames']; siteTypes?: HostRooms['siteTypes']; connected?: HostRooms['connected']; refreshMany?: HostRooms['refreshMany'] };
+  rooms: Pick<HostRooms, 'rootOf' | 'folders' | 'action' | 'refresh' | 'internal'> & { frames?: HostRooms['frames']; siteTypes?: HostRooms['siteTypes']; connected?: HostRooms['connected']; refreshMany?: HostRooms['refreshMany'] };
   catalog: Catalog;
   events: HostEvents;
   presence: LinkPresenceCounter;
@@ -73,19 +65,25 @@ export function nodeLinkServices(input: {
   const titles = nodeTitles(rooms);
   const stopFeed = startLinkFeed({ catalog, events, ...(input.log ? { log: input.log } : {}) });
   return {
-    files: createArtifactFiles((id) => rooms.rootOf(id), { afterWrite: (id, paths) => rooms.frames?.noteChanges(id, paths) }),
-    importArchive: (id, bytes) => importInto(rooms.rootOf(id), id, bytes, { pages: !!rooms.frames, siteTypes: rooms.siteTypes ?? null }),
+    files: createArtifactFiles((id) => rooms.rootOf(id), { afterWrite: (id, paths) => rooms.frames?.noteChanges(id, paths), folders: rooms.folders }),
+    importArchive: (id, bytes) =>
+      makeFolder(
+        rooms.folders,
+        id,
+        (root) => importInto(root, id, bytes, { pages: !!rooms.frames, siteTypes: rooms.siteTypes ?? null }),
+        async () => !(await catalog.getArtifact(id)),
+      ),
     removeArtifact: (id) => removeArtifactFolder(rooms, id),
     archive: input.archive,
     action: (id, name, args) => rooms.action(id, name, args),
     titles,
     contentTitle: titles.read,
-    ...(rooms.frames ? { pages: pageServices(rooms as Pick<HostRooms, 'rootOf'> & { frames: FrameEngine }, events, catalog) } : {}),
+    ...(rooms.frames ? { pages: pageServices(rooms as Pick<HostRooms, 'rootOf' | 'folders'> & { frames: FrameEngine }, events, catalog) } : {}),
     ...(rooms.frames && rooms.siteTypes
       ? {
           siteTypes: {
             ...rooms.siteTypes.services((type) => rooms.frames?.typeChanged(type)),
-            scaffold: (artifact) => scaffoldArtifact(rooms.rootOf(artifact.id), { ...artifact, ...(input.siteOrigin ? { typeSource: input.siteOrigin + siteTypePagePath(artifact.type) } : {}) }),
+            scaffold: (artifact) => makeFolder(rooms.folders, artifact.id, (root) => scaffoldArtifact(root, { ...artifact, ...(input.siteOrigin ? { typeSource: input.siteOrigin + siteTypePagePath(artifact.type) } : {}) })),
           },
         }
       : {}),

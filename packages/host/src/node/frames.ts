@@ -26,7 +26,7 @@
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createReadStream } from 'node:fs';
 import { join } from 'node:path';
@@ -48,6 +48,7 @@ import { httpError } from '../core/http.ts';
 import { pageHostFits, pageHostMatches, pageHostOf, pageHostOpaque, pageHostSource, pageOriginOf } from '../core/page-host.ts';
 import { artifactOfContentHost, checkPageToken, contentOriginOf, verifyPageToken, type PageTokenUse } from '../core/page-token.ts';
 import type { ArtifactRow, HostConfig } from '../core/types.ts';
+import type { ArtifactFolders } from './artifact-folders.ts';
 
 export { frameLevelOf, framePeople };
 
@@ -123,7 +124,8 @@ export interface FrameEngineOptions {
   cache: AccessCache;
   /** The rooms' daemon side: wakes go to the owner's outbox, touches to the catalog and the Link feed. */
   typeApi: TypeApiLike;
-  rootOf(id: string): string;
+  /** The artifacts' folders: brought here before a page is served from one. */
+  folders: Pick<ArtifactFolders, 'rootOf' | 'ready'>;
   /** Where the page hosts' index is kept (`<dataDir>/page-hosts/`). */
   dataDir: string;
   types: SiteFrameTypes;
@@ -226,6 +228,8 @@ export interface FrameEngine {
   refresh(id: string): Promise<void>;
   /** The principals with an event connection open now. */
   connected(id: string): PrincipalRef[];
+  /** The artifacts open here now. */
+  openIds(): string[];
   /** Whether a certificate may be issued for a page host: its opaque part is a current principal's. */
   pageHostAllowed(host: string): Promise<boolean>;
   /** Closes an artifact deleted for good and drops its page hosts' index (nobody is named by them any more). */
@@ -342,14 +346,6 @@ export function createFrameEngine(options: FrameEngineOptions): FrameEngine {
     await rename(temp, file);
   };
 
-  const isDirectory = async (path: string): Promise<boolean> => {
-    try {
-      return (await stat(path)).isDirectory();
-    } catch {
-      return false;
-    }
-  };
-
   /** The page's origin for a viewer of an artifact: its own page host. */
   const pageOrigin = (id: string, viewer: FrameViewer): string => {
     const opaque = (viewer as SiteViewer)[OPAQUE];
@@ -452,7 +448,7 @@ export function createFrameEngine(options: FrameEngineOptions): FrameEngine {
         if (!type) throw new FrameError('not_frame_type', `${artifact.type} does not run on the frame engine.`, 404);
         if (!pageHostFits(artifact.id, config)) throw new FrameError('unsupported', `The artifact id ${artifact.id} is too long for a page host name.`, 400);
         const agentName = (await typeApi.presence(artifact.id).catch(() => null))?.agentName ?? 'Agent';
-        const root = options.rootOf(artifact.id);
+        const root = options.folders.rootOf(artifact.id);
         const declaration = type.page ? pageDeclaration(root) : type.source.declaration();
         if (!declaration) throw new FrameError('not_frame_type', `${type.source.label}/index.html has no // artifact.json declaration.`, 500);
         const env = envOf(artifact, type, agentName);
@@ -473,7 +469,7 @@ export function createFrameEngine(options: FrameEngineOptions): FrameEngine {
     const access = await cache.role(id, ref);
     if (!access) return null;
     if (access.artifact.trashedAt !== null || !types.typeOf(access.artifact.type)) return null;
-    if (!(await isDirectory(options.rootOf(id)))) return null;
+    if (!(await options.folders.ready(id))) return null;
     return access;
   };
 
@@ -620,6 +616,8 @@ export function createFrameEngine(options: FrameEngineOptions): FrameEngine {
       return [...refs.values()];
     },
 
+    openIds: () => [...rooms.keys()],
+
     async pageHostAllowed(host) {
       return (await placeReader(host).catch(() => null)) !== null;
     },
@@ -648,6 +646,7 @@ export function createFrameEngine(options: FrameEngineOptions): FrameEngine {
     async action(id, name, args) {
       const artifact = await catalog.getArtifact(id);
       if (!artifact || !types.typeOf(artifact.type)) throw httpError('not_found', `No page artifact ${id}.`);
+      await options.folders.ready(id);
       const room = await open(artifact);
       const action = Object.hasOwn(frameActions, name) ? frameActions[name] : undefined;
       if (!action) throw httpError('unknown_action', `Page artifacts have no action ${name}.`, { status: 404 });
@@ -708,8 +707,9 @@ export const MAX_CAPABILITIES_BYTES = 64 * 1024;
  * (which no file push may write). A change reaches the open pages through the core (`capabilitiesChanged`, by
  * `noteChanges`), and, unless the Link made it, the owner's Link (`artifact-changed` with `capabilities`).
  */
-export function pageServices(rooms: { rootOf(id: string): string; frames: FrameEngine }, events: HostEvents, catalog?: Pick<Catalog, 'getArtifact'>): PageServices {
+export function pageServices(rooms: { rootOf(id: string): string; folders: ArtifactFolders; frames: FrameEngine }, events: HostEvents, catalog?: Pick<Catalog, 'getArtifact'>): PageServices {
   const markerOf = async (id: string): Promise<Record<string, unknown> | null> => {
+    await rooms.folders.ready(id);
     try {
       const parsed = JSON.parse(await readFile(join(rooms.rootOf(id), '.artifact.json'), 'utf8')) as unknown;
       return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
@@ -743,6 +743,7 @@ export function pageServices(rooms: { rootOf(id: string): string; frames: FrameE
       await writeFile(temp, `${JSON.stringify(marker, null, 2)}\n`);
       await rename(temp, file);
       rooms.frames.noteChanges(id, ['.artifact.json']);
+      await rooms.folders.saved(id);
       if (author !== LINK_AUTHOR) events.emit('artifact-changed', { id, author, capabilities });
     },
   };

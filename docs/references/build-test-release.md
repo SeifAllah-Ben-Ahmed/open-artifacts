@@ -217,7 +217,11 @@ CI and release workflows use `actions/checkout@v7` and `actions/setup-node@v7`, 
 Check (`.github/workflows/ci.yml`) and Check (Windows) (`.github/workflows/ci-windows.yml`) run `npm ci`,
 `npm run build` and `npm run check` on Node 24 for every pull request and push to `main`. Ubuntu then runs
 `node scripts/build-skill.mjs` and `node scripts/build-npm.mjs` to stage the packages locally. This exercises
-TypeScript declaration generation, which the workspace's `noEmit` type check skips. The Windows workflow has
+TypeScript declaration generation, which the workspace's `noEmit` type check skips. It also has a Postgres server and
+Azurite (Microsoft's Blob Storage emulator) beside it, named by `OA_TEST_DATABASE_URL` and `OA_TEST_BLOB_URL`: the
+host's catalog tests run on a real Postgres too, and its hand-over and storage tests run at all. Without the variables,
+as on Windows, those parts are skipped; the catalog's own tests still run on Postgres in WebAssembly (PGlite). To run
+them on your computer, name a server on which databases may be made and dropped. The Windows workflow has
 its own concurrency group so a slow run there never delays Check. A new push replaces its run in progress,
 and a run is stopped after 30 minutes. It checks out with LF line endings, then reuses the workspace build
 for the Desktop agent acceptance, downloads, HTTP teardown, menu, navigation, offline, settings, unsaved-tab

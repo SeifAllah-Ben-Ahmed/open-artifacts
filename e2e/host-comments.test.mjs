@@ -221,6 +221,8 @@ describe('hosted comment permissions', { skip: skip(), timeout: 600000 }, () => 
     await viewer.type('Vera');
     await clickOn(viewer, "document.querySelector('form button[type=submit]')");
     assert.ok(await viewer.waitFor(`location.pathname === '/a/${id}'`, 20000), 'the viewer did not get in');
+    // The address changes before the board's frame is there to ask.
+    assert.ok(await viewer.waitFor("location.hostname.endsWith('.content.localhost') && document.querySelector('.wb-foot')", 30000), 'the shared board did not draw');
     assert.equal((await inFrame(viewer, "async base => (await (await fetch(base + '_api/session')).json()).viewer.role")), 'viewer');
     await check(viewer, 'viewer');
 

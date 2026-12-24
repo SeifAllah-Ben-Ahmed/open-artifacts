@@ -561,7 +561,7 @@ export class McpStore {
       {
         sql: `INSERT INTO mcp_event_deliveries (id, subscription_id, outbox_id, replay, attempts, due_at, created_at)
               SELECT ${NEW_MESSAGE_ID}, ?, id, 0, 0, ?, ? FROM outbox
-               WHERE to_user = ? AND delivered_at IS NULL AND acked_at IS NULL AND id IN (SELECT value FROM json_each(?))
+               WHERE to_user = ? AND delivered_at IS NULL AND acked_at IS NULL AND id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))
                  AND id NOT IN (SELECT outbox_id FROM mcp_event_deliveries WHERE subscription_id = ?)
                  AND EXISTS (SELECT 1 FROM mcp_event_subscriptions WHERE id = ? AND active = 1)`,
         params: [subscription.id, dueAt, now, subscription.userId, list, subscription.id, subscription.id],
@@ -569,18 +569,18 @@ export class McpStore {
       {
         sql: `UPDATE outbox SET delivered_at = ?, acked_at = ?, events_token = ?, events_seq = ?,
                 events_pending = (SELECT d.id FROM mcp_event_deliveries d WHERE d.subscription_id = ? AND d.outbox_id = outbox.id AND d.replay = 0 AND d.due_at IS NOT NULL)
-               WHERE to_user = ? AND delivered_at IS NULL AND acked_at IS NULL AND id IN (SELECT value FROM json_each(?))
+               WHERE to_user = ? AND delivered_at IS NULL AND acked_at IS NULL AND id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))
                  AND id IN (SELECT outbox_id FROM mcp_event_deliveries WHERE subscription_id = ? AND replay = 0 AND due_at IS NOT NULL)`,
         params: [now, now, subscription.tokenId, seq, subscription.id, subscription.userId, list, subscription.id],
       },
       // What was not reserved (another taker was first) leaves no delivery behind.
       {
-        sql: `DELETE FROM mcp_event_deliveries WHERE subscription_id = ? AND replay = 0 AND due_at IS NOT NULL AND outbox_id IN (SELECT value FROM json_each(?))
+        sql: `DELETE FROM mcp_event_deliveries WHERE subscription_id = ? AND replay = 0 AND due_at IS NOT NULL AND outbox_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))
                AND NOT EXISTS (SELECT 1 FROM outbox o WHERE o.id = mcp_event_deliveries.outbox_id AND o.events_pending = mcp_event_deliveries.id)`,
         params: [subscription.id, list],
       },
     ]);
-    const rows = await this.#driver.all<{ id: number }>('SELECT id FROM outbox WHERE events_token = ? AND events_seq = ? AND events_pending IS NOT NULL AND id IN (SELECT value FROM json_each(?)) ORDER BY id', [
+    const rows = await this.#driver.all<{ id: number }>('SELECT id FROM outbox WHERE events_token = ? AND events_seq = ? AND events_pending IS NOT NULL AND id IN (SELECT CAST(value AS INTEGER) FROM json_each(?)) ORDER BY id', [
       subscription.tokenId,
       seq,
       list,
@@ -594,7 +594,7 @@ export class McpStore {
     await this.#driver.run(
       `INSERT INTO mcp_event_deliveries (id, subscription_id, outbox_id, replay, attempts, due_at, created_at)
        SELECT ${NEW_MESSAGE_ID}, ?, id, 1, 0, ?, ? FROM outbox
-        WHERE events_token = ? AND events_pending IS NULL AND id IN (SELECT value FROM json_each(?))
+        WHERE events_token = ? AND events_pending IS NULL AND id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))
           AND id NOT IN (SELECT outbox_id FROM mcp_event_deliveries WHERE subscription_id = ?)`,
       [subscription.id, dueAt, this.#iso(), subscription.tokenId, JSON.stringify([...ids]), subscription.id],
     );

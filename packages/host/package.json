@@ -17,7 +17,8 @@
     "@openartifactsai/protocol": "0.35.0",
     "@openartifactsai/runtime": "0.35.0",
     "@openartifactsai/server-sdk": "0.35.0",
-    "@openartifactsai/type-server": "0.35.0"
+    "@openartifactsai/type-server": "0.35.0",
+    "pg": "8.23.1"
   },
   "license": "Apache-2.0"
 }

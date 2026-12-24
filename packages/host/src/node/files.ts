@@ -22,6 +22,7 @@ import { keptHashHolds, serverWrittenPath, type KeptFileHash, type LinkFile, typ
 import { archiveEntries, archiveKeeps, importFileLimit } from '@openartifactsai/type-server/archive';
 import { httpError } from '../core/http.ts';
 import type { ArtifactFiles } from '../core/link/services.ts';
+import type { ArtifactFolders } from './artifact-folders.ts';
 
 /** How many file etags are remembered before the cache starts over. */
 const MAX_CACHED = 100_000;
@@ -70,8 +71,14 @@ function decodeBase64(text: string): Buffer | null {
 /**
  * The files of artifacts kept at `rootOf(id)`. `afterWrite` hears the paths each write request changed (a page
  * artifact's frame core is told of them: `FrameCore.noteChanges`, as a watcher would on a computer).
+ *
+ * `folders` brings a folder here that is kept elsewhere. A write is answered once it is safe there: the computer that
+ * pushed it takes the answer as what the site has, and would pull an older file over its own if the write were lost.
  */
-export function createArtifactFiles(rootOf: (artifactId: string) => string, options: { afterWrite?: (artifactId: string, paths: string[]) => void } = {}): ArtifactFiles & { clearCache(): void } {
+export function createArtifactFiles(
+  rootOf: (artifactId: string) => string,
+  options: { afterWrite?: (artifactId: string, paths: string[]) => void; folders?: Pick<ArtifactFolders, 'ready' | 'saved' | 'listing'> } = {},
+): ArtifactFiles & { clearCache(): void } {
   const cache = new Map<string, Cached>();
   const queues = new Map<string, Promise<unknown>>();
 
@@ -89,6 +96,7 @@ export function createArtifactFiles(rootOf: (artifactId: string) => string, opti
   /** The artifact's folder, real path; `not_found` when there is none. */
   const folderOf = async (artifactId: string): Promise<string> => {
     const root = rootOf(artifactId);
+    await options.folders?.ready(artifactId);
     try {
       if ((await stat(root)).isDirectory()) return await realpath(root);
     } catch {
@@ -153,6 +161,8 @@ export function createArtifactFiles(rootOf: (artifactId: string) => string, opti
 
   return {
     async manifest(artifactId) {
+      const listed = await options.folders?.listing(artifactId);
+      if (listed) return Object.fromEntries([...listed].filter(([path]) => archiveKeeps(path)).map(([path, { sha256: etag, size }]) => [path, { etag, size }]));
       const root = await folderOf(artifactId);
       const files: Record<string, LinkFile> = {};
       for (const entry of await archiveEntries(root)) {
@@ -242,7 +252,10 @@ export function createArtifactFiles(rootOf: (artifactId: string) => string, opti
           results.push({ path: write.path, etag });
         }
         const changed = results.filter((r) => !('conflict' in r)).map((r) => r.path);
-        if (changed.length) options.afterWrite?.(artifactId, changed);
+        if (changed.length) {
+          options.afterWrite?.(artifactId, changed);
+          await options.folders?.saved(artifactId);
+        }
         return results;
       });
     },

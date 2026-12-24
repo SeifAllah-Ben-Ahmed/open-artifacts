@@ -243,6 +243,8 @@ aws cloudformation deploy --stack-name open-artifacts --template-file deploy/aws
 拿到 owner 地址。子网必须是公有子网。如果要用存储桶，需要你自己先建好。费用包括实例、数据卷、弹性 IP 和数据传输。
 `deploy/aws/README.md`（英文）里有实例上的升级、恢复，以及为什么不用 Fargate。
 
+想在 Azure 上运行、又不想照看服务器，见 [Azure Container Apps 上的站点](hosting-azure.zh-CN.md)。
+
 ## 升级
 
 ```bash
