@@ -5,7 +5,7 @@
 
 export interface Opener {
   path: string;
-  /** Opened from the keyboard or a menu, not by pointing at the button. */
+  /** Opened from the keyboard, not by pointing. */
   keyboard: boolean;
 }
 

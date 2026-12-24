@@ -1957,5 +1957,13 @@
   "Preparing page {1} of {2}…": "{2} ರಲ್ಲಿ {1} ನೇ ಪುಟವನ್ನು ಸಿದ್ಧಪಡಿಸಲಾಗುತ್ತಿದೆ…",
   "Couldn’t add these images.": "ಈ ಚಿತ್ರಗಳನ್ನು ಸೇರಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ.",
   "Couldn’t add the image.": "ಚಿತ್ರವನ್ನು ಸೇರಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ.",
-  "Preparing the {1} file…": "{1} ಫೈಲ್ ಸಿದ್ಧಪಡಿಸಲಾಗುತ್ತಿದೆ…"
+  "Preparing the {1} file…": "{1} ಫೈಲ್ ಸಿದ್ಧಪಡಿಸಲಾಗುತ್ತಿದೆ…",
+  "{1} was edited elsewhere, so your earlier changes to it can’t be undone.": "{1} ಅನ್ನು ಬೇರೆಡೆ ಸಂಪಾದಿಸಲಾಗಿದೆ, ಆದ್ದರಿಂದ ಅದರಲ್ಲಿನ ನಿಮ್ಮ ಹಿಂದಿನ ಬದಲಾವಣೆಗಳನ್ನು ರದ್ದುಮಾಡಲಾಗುವುದಿಲ್ಲ.",
+  "{1} was edited elsewhere, so changes you undid in it can’t be redone.": "{1} ಅನ್ನು ಬೇರೆಡೆ ಸಂಪಾದಿಸಲಾಗಿದೆ, ಆದ್ದರಿಂದ ಅದರಲ್ಲಿ ನೀವು ರದ್ದುಮಾಡಿದ ಬದಲಾವಣೆಗಳನ್ನು ಮತ್ತೆ ಮಾಡಲಾಗುವುದಿಲ್ಲ.",
+  "{1} artboards were edited elsewhere, so your earlier changes to them can’t be undone.": "{1} ಆರ್ಟ್‌ಬೋರ್ಡ್‌ಗಳನ್ನು ಬೇರೆಡೆ ಸಂಪಾದಿಸಲಾಗಿದೆ, ಆದ್ದರಿಂದ ಅವುಗಳಲ್ಲಿನ ನಿಮ್ಮ ಹಿಂದಿನ ಬದಲಾವಣೆಗಳನ್ನು ರದ್ದುಮಾಡಲಾಗುವುದಿಲ್ಲ.",
+  "{1} artboards were edited elsewhere, so changes you undid in them can’t be redone.": "{1} ಆರ್ಟ್‌ಬೋರ್ಡ್‌ಗಳನ್ನು ಬೇರೆಡೆ ಸಂಪಾದಿಸಲಾಗಿದೆ, ಆದ್ದರಿಂದ ಅವುಗಳಲ್ಲಿ ನೀವು ರದ್ದುಮಾಡಿದ ಬದಲಾವಣೆಗಳನ್ನು ಮತ್ತೆ ಮಾಡಲಾಗುವುದಿಲ್ಲ.",
+  "Some earlier changes to {1} can’t be undone.": "{1} ನಲ್ಲಿನ ಕೆಲವು ಹಿಂದಿನ ಬದಲಾವಣೆಗಳನ್ನು ರದ್ದುಮಾಡಲಾಗುವುದಿಲ್ಲ.",
+  "Some changes you undid in {1} can’t be redone.": "{1} ನಲ್ಲಿ ನೀವು ರದ್ದುಮಾಡಿದ ಕೆಲವು ಬದಲಾವಣೆಗಳನ್ನು ಮತ್ತೆ ಮಾಡಲಾಗುವುದಿಲ್ಲ.",
+  "Some earlier changes to {1} artboards can’t be undone.": "{1} ಆರ್ಟ್‌ಬೋರ್ಡ್‌ಗಳಲ್ಲಿನ ಕೆಲವು ಹಿಂದಿನ ಬದಲಾವಣೆಗಳನ್ನು ರದ್ದುಮಾಡಲಾಗುವುದಿಲ್ಲ.",
+  "Some changes you undid in {1} artboards can’t be redone.": "{1} ಆರ್ಟ್‌ಬೋರ್ಡ್‌ಗಳಲ್ಲಿ ನೀವು ರದ್ದುಮಾಡಿದ ಕೆಲವು ಬದಲಾವಣೆಗಳನ್ನು ಮತ್ತೆ ಮಾಡಲಾಗುವುದಿಲ್ಲ."
 }

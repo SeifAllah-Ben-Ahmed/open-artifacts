@@ -34,7 +34,7 @@ export function Thumbnail({ path }: { path: string }) {
   const scale = Math.min(innerWidth / entry.w, innerHeight / entry.h);
   return (
     <div data-design-cover={ready ? 'ready' : 'loading'} style={{ width: entry.w, height: entry.h, transformOrigin: '0 0', transform: `scale(${scale})` }}>
-      <BoardFrame path={path} width={entry.w} height={entry.h} mode="static" interactive={false} />
+      <BoardFrame path={path} width={entry.w} height={entry.h} mode="static" interactive={false} tabSkips />
     </div>
   );
 }

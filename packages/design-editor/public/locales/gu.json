@@ -1957,5 +1957,13 @@
   "Preparing page {1} of {2}…": "પેજ {1}, કુલ {2}, તૈયાર કરી રહ્યા છીએ…",
   "Couldn’t add these images.": "આ છબીઓ ઉમેરી શકાઈ નથી.",
   "Couldn’t add the image.": "છબી ઉમેરી શકાઈ નથી.",
-  "Preparing the {1} file…": "{1} ફાઇલ તૈયાર કરી રહ્યા છીએ…"
+  "Preparing the {1} file…": "{1} ફાઇલ તૈયાર કરી રહ્યા છીએ…",
+  "{1} was edited elsewhere, so your earlier changes to it can’t be undone.": "{1} બીજે સંપાદિત થયું હોવાથી, તેમાંના તમારા અગાઉના ફેરફારો પૂર્વવત્ કરી શકાતા નથી.",
+  "{1} was edited elsewhere, so changes you undid in it can’t be redone.": "{1} બીજે સંપાદિત થયું હોવાથી, તેમાં તમે પૂર્વવત્ કરેલા ફેરફારો ફરી કરી શકાતા નથી.",
+  "{1} artboards were edited elsewhere, so your earlier changes to them can’t be undone.": "{1} આર્ટબોર્ડ બીજે સંપાદિત થયા હોવાથી, તેમાંના તમારા અગાઉના ફેરફારો પૂર્વવત્ કરી શકાતા નથી.",
+  "{1} artboards were edited elsewhere, so changes you undid in them can’t be redone.": "{1} આર્ટબોર્ડ બીજે સંપાદિત થયા હોવાથી, તેમાં તમે પૂર્વવત્ કરેલા ફેરફારો ફરી કરી શકાતા નથી.",
+  "Some earlier changes to {1} can’t be undone.": "{1} માંના અમુક અગાઉના ફેરફારો પૂર્વવત્ કરી શકાતા નથી.",
+  "Some changes you undid in {1} can’t be redone.": "{1} માં તમે પૂર્વવત્ કરેલા અમુક ફેરફારો ફરી કરી શકાતા નથી.",
+  "Some earlier changes to {1} artboards can’t be undone.": "{1} આર્ટબોર્ડમાંના અમુક અગાઉના ફેરફારો પૂર્વવત્ કરી શકાતા નથી.",
+  "Some changes you undid in {1} artboards can’t be redone.": "{1} આર્ટબોર્ડમાં તમે પૂર્વવત્ કરેલા અમુક ફેરફારો ફરી કરી શકાતા નથી."
 }

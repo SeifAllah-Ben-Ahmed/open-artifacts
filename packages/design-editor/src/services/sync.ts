@@ -19,7 +19,7 @@ import { createProjectSync, readProject, type RemoteFile } from '@openartifactsa
 import type { PublishBatch } from '@openartifactsai/runtime';
 import { serializeCanvas } from '@openartifactsai/design-core';
 import { toast } from '@openartifactsai/ui';
-import { boardNeedsWrite, isDirty, useDocument, type SentBatch } from '../state/document.ts';
+import { boardNeedsWrite, isDirty, unsavedEdits, useDocument, type SentBatch } from '../state/document.ts';
 import { useView } from '../state/view.ts';
 import { invalidateAll } from './frames.ts';
 import { artifactPath, projectPath, session } from './session.ts';
@@ -193,7 +193,7 @@ function remoteFile(path: string, hash: string | null, run: RemoteRun): RemoteFi
     held: run.textEdit?.board === project,
     waitForInput() {
       const board = useDocument.getState().boards[project];
-      return hash !== null && waitForAnswer(project, hash, board?.hash ?? null, board?.pending.length ?? 0);
+      return hash !== null && waitForAnswer(project, hash, board?.hash ?? null, board ? unsavedEdits(board) : 0);
     },
     apply(text, hash) {
       const ours = takeAnswer(project) === 'reload' ? 'discard' : 'keep';

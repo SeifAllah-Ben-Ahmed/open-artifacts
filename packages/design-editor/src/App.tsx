@@ -53,6 +53,7 @@ import { announce, startAnnouncer } from './services/announce.ts';
 import { startArtboardSteps } from './services/artboard-steps.ts';
 import { startFullScreen } from './services/full-screen.ts';
 import { useEditorHidden } from './state/full-screen.ts';
+import { usePlayBars } from './services/play-bars.ts';
 import { openPlace, openPlaceInAddress, pageInAddress, startPageHistory, watchAddress } from './services/page-link.ts';
 import { openingPage } from './lib/opening-page.ts';
 import { startRecovery } from './services/recovery.ts';
@@ -217,6 +218,8 @@ export function App() {
   const sheetOpen = !reading && narrow && !aside && panelOpen && mode === 'canvas';
   const floatingPanel = !reading && !narrow && !aside && panelOpen && mode === 'canvas';
   const editorHidden = useEditorHidden();
+  const bars = usePlayBars();
+  const barLook = cn('transition-opacity duration-200 motion-reduce:transition-none', bars.away && 'pointer-events-none opacity-0 [&_*]:pointer-events-none!');
   useLayoutProblemAnnouncement(status === 'ready', canvasError, readOnly);
 
   useEffect(() => {
@@ -287,7 +290,7 @@ export function App() {
     <CrashBoundary>
       <div data-design-cover={thumbnail.path ? 'available' : undefined} className="flex h-full bg-canvas text-fg">
         {/* Paint behind the floating inspector, keeping the tools and zoom-to-fit in the unobscured area. */}
-        <main className={cn('relative min-w-0 flex-1', floatingPanel && '[&>[data-canvas-surface]]:w-screen')}>
+        <main data-bars-resting={bars.away ? '' : undefined} className={cn('relative min-w-0 flex-1', floatingPanel && '[&>[data-canvas-surface]]:w-screen')}>
           {mode === 'focused' && focused ? <FocusedView path={focused} /> : fills && screen ? <ScreenFill path={screen} /> : <Canvas />}
           <div className={editorHidden ? 'hidden' : 'contents'}>
             {reading ? (
@@ -301,10 +304,12 @@ export function App() {
               </>
             ) : mode === 'canvas' ? (
               <TipGroup>
-                <div data-focus-region="top" className="pointer-events-none absolute left-3 top-3 flex max-w-[calc(100%-24px)] gap-2">
+                {/* Over an artboard whose pointer the page cannot hear, the corner still brings the bars back. */}
+                {bars.away ? <div aria-hidden className="absolute right-0 top-0 z-10 size-3" onPointerEnter={bars.reach} /> : null}
+                <div data-focus-region="top" data-play-bar="top" className={cn('pointer-events-none absolute left-3 top-3 flex max-w-[calc(100%-24px)] gap-2', barLook)}>
                   <StartCard compact={toolbarTop} />
                 </div>
-                <div data-focus-region="top" className={cn('pointer-events-none right-3 top-3 flex gap-2', floatingPanel ? 'fixed' : 'absolute')}>
+                <div data-focus-region="top" data-play-bar="top" className={cn('pointer-events-none right-3 top-3 flex gap-2', floatingPanel ? 'fixed' : 'absolute', barLook)}>
                   <CollabCard />
                   <EndCard />
                 </div>
@@ -324,7 +329,9 @@ export function App() {
                   {marking && !fills ? (
                     <AnnotateToolbar comments={designComments} className="pointer-events-none flex w-full justify-center" />
                   ) : toolbarTop || fills ? null : (
-                    <FootToolbar />
+                    <div data-play-bar="foot" className={barLook}>
+                      <FootToolbar />
+                    </div>
                   )}
                 </div>
               </TipGroup>

@@ -1957,5 +1957,13 @@
   "Preparing page {1} of {2}…": "Đang chuẩn bị trang {1} trong số {2}…",
   "Couldn’t add these images.": "Không thể thêm các ảnh này.",
   "Couldn’t add the image.": "Không thể thêm ảnh.",
-  "Preparing the {1} file…": "Đang chuẩn bị tệp {1}…"
+  "Preparing the {1} file…": "Đang chuẩn bị tệp {1}…",
+  "{1} was edited elsewhere, so your earlier changes to it can’t be undone.": "{1} đã được chỉnh sửa ở nơi khác nên không thể hoàn tác các thay đổi trước đó của bạn trên đó.",
+  "{1} was edited elsewhere, so changes you undid in it can’t be redone.": "{1} đã được chỉnh sửa ở nơi khác nên không thể làm lại các thay đổi bạn đã hoàn tác trên đó.",
+  "{1} artboards were edited elsewhere, so your earlier changes to them can’t be undone.": "{1} bảng vẽ đã được chỉnh sửa ở nơi khác nên không thể hoàn tác các thay đổi trước đó của bạn trên các bảng vẽ này.",
+  "{1} artboards were edited elsewhere, so changes you undid in them can’t be redone.": "{1} bảng vẽ đã được chỉnh sửa ở nơi khác nên không thể làm lại các thay đổi bạn đã hoàn tác trên các bảng vẽ này.",
+  "Some earlier changes to {1} can’t be undone.": "Không thể hoàn tác một số thay đổi trước đó trên {1}.",
+  "Some changes you undid in {1} can’t be redone.": "Không thể làm lại một số thay đổi bạn đã hoàn tác trên {1}.",
+  "Some earlier changes to {1} artboards can’t be undone.": "Không thể hoàn tác một số thay đổi trước đó trên {1} bảng vẽ.",
+  "Some changes you undid in {1} artboards can’t be redone.": "Không thể làm lại một số thay đổi bạn đã hoàn tác trên {1} bảng vẽ."
 }

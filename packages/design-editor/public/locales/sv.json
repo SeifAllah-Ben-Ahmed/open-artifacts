@@ -1957,5 +1957,13 @@
   "Preparing page {1} of {2}…": "Förbereder sida {1} av {2}…",
   "Couldn’t add these images.": "Kunde inte lägga till de här bilderna.",
   "Couldn’t add the image.": "Kunde inte lägga till bilden.",
-  "Preparing the {1} file…": "Förbereder {1}-filen…"
+  "Preparing the {1} file…": "Förbereder {1}-filen…",
+  "{1} was edited elsewhere, so your earlier changes to it can’t be undone.": "{1} har redigerats någon annanstans, så dina tidigare ändringar i den kan inte ångras.",
+  "{1} was edited elsewhere, so changes you undid in it can’t be redone.": "{1} har redigerats någon annanstans, så ändringar som du har ångrat i den kan inte göras om.",
+  "{1} artboards were edited elsewhere, so your earlier changes to them can’t be undone.": "{1} ritytor har redigerats någon annanstans, så dina tidigare ändringar i dem kan inte ångras.",
+  "{1} artboards were edited elsewhere, so changes you undid in them can’t be redone.": "{1} ritytor har redigerats någon annanstans, så ändringar som du har ångrat i dem kan inte göras om.",
+  "Some earlier changes to {1} can’t be undone.": "Vissa tidigare ändringar i {1} kan inte ångras.",
+  "Some changes you undid in {1} can’t be redone.": "Vissa ändringar som du har ångrat i {1} kan inte göras om.",
+  "Some earlier changes to {1} artboards can’t be undone.": "Vissa tidigare ändringar i {1} ritytor kan inte ångras.",
+  "Some changes you undid in {1} artboards can’t be redone.": "Vissa ändringar som du har ångrat i {1} ritytor kan inte göras om."
 }

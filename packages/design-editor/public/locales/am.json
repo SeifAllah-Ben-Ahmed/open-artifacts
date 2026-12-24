@@ -1957,5 +1957,13 @@
   "Preparing page {1} of {2}…": "ገጽ {1} ከ{2} በማዘጋጀት ላይ…",
   "Couldn’t add these images.": "እነዚህን ምስሎች ማከል አልተቻለም።",
   "Couldn’t add the image.": "ምስሉን ማከል አልተቻለም።",
-  "Preparing the {1} file…": "የ{1} ፋይሉን በማዘጋጀት ላይ…"
+  "Preparing the {1} file…": "የ{1} ፋይሉን በማዘጋጀት ላይ…",
+  "{1} was edited elsewhere, so your earlier changes to it can’t be undone.": "{1} በሌላ ቦታ ስለታረመ፣ በእሱ ላይ ያደረጓቸውን የቀድሞ ለውጦች መቀልበስ አይቻልም።",
+  "{1} was edited elsewhere, so changes you undid in it can’t be redone.": "{1} በሌላ ቦታ ስለታረመ፣ በእሱ ውስጥ የቀለበሷቸውን ለውጦች መድገም አይቻልም።",
+  "{1} artboards were edited elsewhere, so your earlier changes to them can’t be undone.": "{1} አርትቦርዶች በሌላ ቦታ ስለታረሙ፣ በእነሱ ላይ ያደረጓቸውን የቀድሞ ለውጦች መቀልበስ አይቻልም።",
+  "{1} artboards were edited elsewhere, so changes you undid in them can’t be redone.": "{1} አርትቦርዶች በሌላ ቦታ ስለታረሙ፣ በእነሱ ውስጥ የቀለበሷቸውን ለውጦች መድገም አይቻልም።",
+  "Some earlier changes to {1} can’t be undone.": "በ{1} ላይ የተደረጉ አንዳንድ የቀድሞ ለውጦችን መቀልበስ አይቻልም።",
+  "Some changes you undid in {1} can’t be redone.": "በ{1} ውስጥ የቀለበሷቸውን አንዳንድ ለውጦች መድገም አይቻልም።",
+  "Some earlier changes to {1} artboards can’t be undone.": "በ{1} አርትቦርዶች ላይ የተደረጉ አንዳንድ የቀድሞ ለውጦችን መቀልበስ አይቻልም።",
+  "Some changes you undid in {1} artboards can’t be redone.": "በ{1} አርትቦርዶች ውስጥ የቀለበሷቸውን አንዳንድ ለውጦች መድገም አይቻልም።"
 }

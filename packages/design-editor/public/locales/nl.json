@@ -1957,5 +1957,13 @@
   "Preparing page {1} of {2}…": "Pagina {1} van {2} voorbereiden…",
   "Couldn’t add these images.": "Kan deze afbeeldingen niet toevoegen.",
   "Couldn’t add the image.": "Kan de afbeelding niet toevoegen.",
-  "Preparing the {1} file…": "{1}-bestand voorbereiden…"
+  "Preparing the {1} file…": "{1}-bestand voorbereiden…",
+  "{1} was edited elsewhere, so your earlier changes to it can’t be undone.": "{1} is elders bewerkt, dus je eerdere wijzigingen erin kunnen niet ongedaan worden gemaakt.",
+  "{1} was edited elsewhere, so changes you undid in it can’t be redone.": "{1} is elders bewerkt, dus wijzigingen die je erin ongedaan hebt gemaakt, kunnen niet opnieuw worden uitgevoerd.",
+  "{1} artboards were edited elsewhere, so your earlier changes to them can’t be undone.": "{1} tekengebieden zijn elders bewerkt, dus je eerdere wijzigingen erin kunnen niet ongedaan worden gemaakt.",
+  "{1} artboards were edited elsewhere, so changes you undid in them can’t be redone.": "{1} tekengebieden zijn elders bewerkt, dus wijzigingen die je erin ongedaan hebt gemaakt, kunnen niet opnieuw worden uitgevoerd.",
+  "Some earlier changes to {1} can’t be undone.": "Sommige eerdere wijzigingen in {1} kunnen niet ongedaan worden gemaakt.",
+  "Some changes you undid in {1} can’t be redone.": "Sommige wijzigingen die je in {1} ongedaan hebt gemaakt, kunnen niet opnieuw worden uitgevoerd.",
+  "Some earlier changes to {1} artboards can’t be undone.": "Sommige eerdere wijzigingen in {1} tekengebieden kunnen niet ongedaan worden gemaakt.",
+  "Some changes you undid in {1} artboards can’t be redone.": "Sommige wijzigingen die je in {1} tekengebieden ongedaan hebt gemaakt, kunnen niet opnieuw worden uitgevoerd."
 }

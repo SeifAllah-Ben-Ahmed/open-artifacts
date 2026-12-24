@@ -2,8 +2,8 @@
  * The controls at the right of an artboard's title: which ones show, and
  * what the Export menu there offers.
  *
- * In order: the error mark, Tweaks, Play full screen (Open full window on an
- * artboard that does not play), Export, and Play, which plays on the canvas;
+ * In order: the error mark, Tweaks, Play full screen (Open full window, which
+ * shows it in Prototype view, on an artboard that does not play), Export, and Play, which plays on the canvas;
  * while the artboard plays it turns into Edit (Stop for a viewer).
  */
 
@@ -20,7 +20,7 @@ export function boardPlay(path: string, entry: Pick<BoardEntry, 'is_interactive'
   return entry.is_interactive === true ? 'play' : null;
 }
 
-/** Whether the expand button plays the artboard full screen, in Prototype view (else it opens full window). `playing`: it plays on the canvas now. */
+/** Whether the expand button plays the artboard full screen (else it shows it as the screen of Prototype view, or full window without a frame). `playing`: it plays on the canvas now. */
 export function playsInPrototype(entry: Pick<BoardEntry, 'is_interactive' | 'frameless'>, playing = false): boolean {
   return (entry.is_interactive === true || playing) && entry.frameless !== true;
 }

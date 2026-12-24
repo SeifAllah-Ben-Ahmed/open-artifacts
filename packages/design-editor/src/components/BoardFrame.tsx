@@ -40,6 +40,8 @@ export interface BoardFrameProps {
   hideUntilBooted?: boolean;
   /** Keep the frame running but out of sight (a resting artboard, drawn from its snapshot). */
   hidden?: boolean;
+  /** Tab passes over the frame and what is in it: on the canvas, until the artboard plays. */
+  tabSkips?: boolean;
   /**
    * Called for a one-finger sideways swipe inside the frame that the page
    * doesn't use itself (lib/swipe.ts). Listening starts when the frame boots.
@@ -52,7 +54,7 @@ export interface BoardFrameProps {
 /** Absolute URLs the frame document needs. */
 const urls = () => ({ runtime: new URL('support.js', location.href).toString(), project: new URL('project/', location.href).toString() });
 
-export function BoardFrame({ path, mode, width, height, interactive, onNavigate, hideUntilBooted = false, hidden = false, onSwipe, canSwipe }: BoardFrameProps) {
+export function BoardFrame({ path, mode, width, height, interactive, onNavigate, hideUntilBooted = false, hidden = false, tabSkips = false, onSwipe, canSwipe }: BoardFrameProps) {
   const ref = useRef<HTMLIFrameElement>(null);
   const sent = useRef<string | null>(null);
   const liveMode = useRef(mode);
@@ -208,6 +210,7 @@ export function BoardFrame({ path, mode, width, height, interactive, onNavigate,
       ref={ref}
       title={path}
       data-board={path}
+      tabIndex={tabSkips ? -1 : undefined}
       sandbox="allow-scripts allow-same-origin allow-popups"
       className={frameless ? 'block border-0 bg-transparent' : 'block border-0 bg-white'}
       style={{ width, height, pointerEvents: interactive ? 'auto' : 'none', ...(hideUntilBooted && !booted ? { opacity: 0 } : {}), ...(hidden ? { visibility: 'hidden' } : {}) }}

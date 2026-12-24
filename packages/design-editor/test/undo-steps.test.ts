@@ -106,7 +106,7 @@ describe('one undo step across files', () => {
     assert.deepEqual(doc().undo.slice(-2).map((entry) => entry.scope), ['board', 'board']);
   });
 
-  it('drops a step when someone else changes one of its artboards', () => {
+  it('keeps the rest of a step when someone else’s change to one of its artboards can’t be merged', () => {
     load();
     const doc = useDocument.getState;
     doc().transact(() => {
@@ -115,7 +115,10 @@ describe('one undo step across files', () => {
     });
     doc().editBoard('b', { kind: 'source', text: 'B2' });
     doc().remoteBoard('a', 'Theirs', 'z');
-    assert.deepEqual(doc().undo.map((entry) => entry.scope), ['board']);
+    const [step, later] = doc().undo;
+    assert.ok(step?.scope === 'files' && step.canvas);
+    assert.deepEqual([step.changes, step.cleared], [[], [{ path: 'a', why: 'outside' }]]);
+    assert.equal(later?.scope, 'board');
   });
 });
 

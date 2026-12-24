@@ -1957,5 +1957,13 @@
   "Preparing page {1} of {2}…": "Inaandaa ukurasa {1} kati ya {2}…",
   "Couldn’t add these images.": "Imeshindwa kuongeza picha hizi.",
   "Couldn’t add the image.": "Imeshindwa kuongeza picha.",
-  "Preparing the {1} file…": "Inaandaa faili ya {1}…"
+  "Preparing the {1} file…": "Inaandaa faili ya {1}…",
+  "{1} was edited elsewhere, so your earlier changes to it can’t be undone.": "{1} ilihaririwa kwingine, kwa hivyo mabadiliko yako ya awali ndani yake hayawezi kutenduliwa.",
+  "{1} was edited elsewhere, so changes you undid in it can’t be redone.": "{1} ilihaririwa kwingine, kwa hivyo mabadiliko uliyotendua ndani yake hayawezi kurudiwa.",
+  "{1} artboards were edited elsewhere, so your earlier changes to them can’t be undone.": "Mbao {1} za kazi zilihaririwa kwingine, kwa hivyo mabadiliko yako ya awali ndani yake hayawezi kutenduliwa.",
+  "{1} artboards were edited elsewhere, so changes you undid in them can’t be redone.": "Mbao {1} za kazi zilihaririwa kwingine, kwa hivyo mabadiliko uliyotendua ndani yake hayawezi kurudiwa.",
+  "Some earlier changes to {1} can’t be undone.": "Baadhi ya mabadiliko ya awali kwenye {1} hayawezi kutenduliwa.",
+  "Some changes you undid in {1} can’t be redone.": "Baadhi ya mabadiliko uliyotendua kwenye {1} hayawezi kurudiwa.",
+  "Some earlier changes to {1} artboards can’t be undone.": "Baadhi ya mabadiliko ya awali kwenye mbao {1} za kazi hayawezi kutenduliwa.",
+  "Some changes you undid in {1} artboards can’t be redone.": "Baadhi ya mabadiliko uliyotendua kwenye mbao {1} za kazi hayawezi kurudiwa."
 }

@@ -56,6 +56,16 @@ async function playFromTitle(page, file, item = 'Play on canvas') {
   assert.ok(await page.waitFor(button), `the title offers ${item}`);
   await page.evaluate(`${button}.click()`);
 }
+/** Opens a still artboard alone in the window, from the toolbar's Play menu (its title's button shows it in Prototype view). */
+async function openAlone(page, file = 'Main.dc.html') {
+  const label = `(${titleAction(file, 'expand')})?.getAttribute('aria-label')`;
+  assert.ok(await page.waitFor(label), 'the artboard has its title');
+  const name = /^Open artboard (.*) full window$/.exec(await page.evaluate(label))[1];
+  await clickOn(page, buttonNamed('Play an artboard'));
+  const item = `[...document.querySelectorAll('[role=menuitem]')].find(item => item.textContent.trim() === ${JSON.stringify(name)})`;
+  assert.ok(await page.waitFor(item), `the Play menu lists ${name}`);
+  await clickOn(page, item, name);
+}
 
 // In the page: `__record(w, h, name)` makes a one-second webm; `__clip` is a 160 × 90 one; `__drop(files, x, y)` drops
 // files on the canvas (by default at a point outside the artboard, where a drop makes notes); `__paste(files)` pastes
@@ -1084,13 +1094,72 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
         await page.press('Escape');
 
         await clickOn(page, titleAction('Static.dc.html', 'expand'), 'Open full window');
-        assert.ok(await page.waitFor(buttonNamed('Back to canvas')), 'Open full window shows the focused view');
+        assert.ok(await page.waitFor(`!!document.querySelector('button[aria-label="Screens, Static"]') && !!${buttonNamed('Back to canvas')}`), 'Open full window shows this artboard as the screen of Prototype view');
+        assert.equal(await page.evaluate('document.fullscreenElement === null'), true, 'the browser does not go full screen');
         await clickOn(page, buttonNamed('Back to canvas'));
         assert.ok(await page.waitFor(titleAction('Main.dc.html', 'play')));
 
         await playFromTitle(page, 'Main.dc.html', 'Play full screen');
         assert.ok(await page.waitFor(`!!document.querySelector('button[aria-label="Screens, Start"]')`), 'Play full screen plays this artboard as the screen of Prototype view');
         assert.ok(await page.waitFor(`[...document.querySelectorAll('[role=status][aria-live]')].some(el => el.textContent.includes('The editor is hidden and the prototype is playing.'))`, 5000), 'it says the editor is hidden');
+        assert.deepEqual(page.problems, []);
+      } finally { await page.close(); }
+    });
+
+    it('the bars step aside while a prototype plays, and come back at the edges and for the keyboard', T, async () => {
+      const { url } = await ctx.openNew('play-bars', (_ctx, root) => {
+        copyFixture('design', root);
+        const canvas = canvasOf(root);
+        canvas.boards['Main.dc.html'] = { ...canvas.boards['Main.dc.html'], title: 'Start', is_interactive: true };
+        canvas.boards['Static.dc.html'] = { ...canvas.boards['Main.dc.html'], title: 'Static', x: 1920, is_interactive: undefined };
+        canvas.order.push('Static.dc.html');
+        fs.writeFileSync(path.join(root, 'project/canvas.json'), JSON.stringify(canvas));
+        fs.copyFileSync(path.join(root, BOARD), path.join(root, 'project/Static.dc.html'));
+      });
+      const page = await (await ctx.browser()).load(new URL('index.html', url).href, { ready: titleAction('Main.dc.html', 'expand') });
+      try {
+        const [width, height] = await page.evaluate('[innerWidth, innerHeight]');
+        const move = (x, y) => page.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+        const away = `document.querySelector('main').hasAttribute('data-bars-resting') && [...document.querySelectorAll('[data-play-bar]')].every(bar => getComputedStyle(bar).opacity === '0' && [bar, ...bar.querySelectorAll('button')].every(part => getComputedStyle(part).pointerEvents === 'none'))`;
+        const back = `!document.querySelector('main').hasAttribute('data-bars-resting') && [...document.querySelectorAll('[data-play-bar]')].every(bar => getComputedStyle(bar).opacity === '1')`;
+        const screenIs = title => `!!document.querySelector('button[aria-label="Screens, ${title}"]')`;
+
+        // By hand: a scripted click counts as the keyboard's, which moves the focus to Back to canvas and keeps the bars.
+        await clickOn(page, `document.querySelector('button[aria-label="Play"]')`, 'Play');
+        assert.ok(await page.waitFor(`${screenIs('Start')} && !!document.querySelector('iframe[data-board="Main.dc.html"]')`), 'the prototype plays');
+        await move(width / 2, height / 2);
+        assert.ok(await page.waitFor(away, 5000), 'the bars step aside, moved over the artboard itself');
+        assert.equal(await page.evaluate(`document.querySelectorAll('[data-play-bar]').length`), 3, 'both corners and the canvas tools');
+        await move(width / 2, 4);
+        assert.ok(await page.waitFor(back, 5000), 'the top edge brings them back');
+        await move(width / 2, height / 2);
+        assert.ok(await page.waitFor(away, 5000), 'they go again');
+        await move(width / 2, height - 4);
+        assert.ok(await page.waitFor(back, 5000), 'so does the bottom edge');
+        await move(width / 2, height / 2);
+        assert.ok(await page.waitFor(away, 5000));
+        await page.press('Tab');
+        assert.ok(await page.waitFor(`${back} && document.activeElement.matches('[data-play-bar] :focus-visible')`, 5000), 'the keyboard reaches a control and shows them');
+        // The keyboard still in a bar holds them past their time.
+        await page.evaluate('new Promise(done => setTimeout(done, 1500))');
+        assert.ok(await page.evaluate(back), 'they stay while the keyboard is in one');
+        await page.evaluate('document.activeElement.blur()');
+        assert.ok(await page.waitFor(away, 5000));
+
+        // Properties open stops the prototype: the bars are for editing again.
+        await page.evaluate(`document.querySelector('[data-play-control="panel"]').click()`);
+        assert.ok(await page.waitFor(back, 5000), 'a stopped screen keeps the bars');
+        await clickOn(page, buttonNamed('Back to canvas'));
+        assert.ok(await page.waitFor(titleAction('Static.dc.html', 'expand')));
+
+        // A still artboard shown whole is looked at, not played.
+        await page.evaluate(`document.querySelector('[data-play-control="panel"][aria-pressed="true"], [data-play-control="panel"][aria-expanded="true"]')?.click()`);
+        await clickOn(page, titleAction('Static.dc.html', 'expand'), 'Open full window');
+        assert.ok(await page.waitFor(screenIs('Static')));
+        await move(width / 2, height / 2);
+        await move(width / 2, height / 2 + 5);
+        await page.evaluate('new Promise(done => setTimeout(done, 1500))');
+        assert.ok(await page.evaluate(back), 'a still artboard keeps them');
         assert.deepEqual(page.problems, []);
       } finally { await page.close(); }
     });
@@ -1549,9 +1618,8 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
       const focus = async url => {
         const page = await browser.load(new URL('index.html', url).href, { ready: `document.querySelector('[data-board-title="Main.dc.html"]')`, settle: 800 });
         assert.ok(await page.waitFor(WEB_FONT_LOADED, 20000), 'the artboard loaded its web font');
-        await clickOn(page, titleAction('Main.dc.html', 'expand'), 'Open full window');
+        await openAlone(page);
         assert.ok(await page.waitFor(buttonNamed('Back to canvas')), 'the focused view opened');
-        assert.ok(await page.waitFor(`[...document.querySelectorAll('[role=status][aria-live]')].some(el => el.textContent.includes('Use the left and right arrow keys to move between artboards.'))`, 5000), 'it says the editor is hidden');
         return page;
       };
 
@@ -1634,7 +1702,7 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
       const menuItem = text => `[...document.querySelectorAll('[role=menuitem]')].find(item => item.textContent.trim().endsWith(${JSON.stringify(text)}) && item.getAttribute('aria-disabled') !== 'true')`;
       const note = 'The font Ghost Grotesk couldn\u2019t be included in the file. Its text keeps that typeface only while online.';
       try {
-        await clickOn(page, titleAction('Main.dc.html', 'expand'), 'Open full window');
+        await openAlone(page);
         assert.ok(await page.waitFor(buttonNamed('Back to canvas')), 'the focused view opened');
         const before = new Set(fs.readdirSync(ctx.downloads));
         const item = 'Selected artboard as one file that works offline';
@@ -1720,7 +1788,7 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
       try {
         const page = again;
         assert.ok(await page.waitFor(`[...(document.querySelector('iframe[data-board="Main.dc.html"]')?.contentDocument?.fonts ?? [])].some(face => face.family.replace(/["']/g, '') === 'Blocky' && face.status === 'loaded')`, 15000), 'the artboard loads the added font again');
-        await clickOn(page, titleAction('Main.dc.html', 'expand'), 'Open full window');
+        await openAlone(page);
         assert.ok(await page.waitFor(buttonNamed('Back to canvas')), 'the focused view opened');
         const png = await exported(page, 'Selected artboard, 1\u00d7', /^Added font.*\.png$/);
         const image = await pixelsOf(page, `'data:image/png;base64,${fs.readFileSync(png).toString('base64')}'`, [[30, 26], [170, 26], [30, 80]]);
@@ -2007,7 +2075,7 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
       });
       const page = await browser.load(new URL('index.html', url).href, { ready: `document.querySelector('[data-board-title="Main.dc.html"]')`, settle: 800 });
       try {
-        await clickOn(page, titleAction('Main.dc.html', 'expand'), 'Open full window');
+        await openAlone(page);
         assert.ok(await page.waitFor(buttonNamed('Back to canvas')), 'the focused view opened');
 
         const single = await exported(page, 'Selected artboard as one file that works offline', /^Tall page.*\.html$/);
@@ -3133,7 +3201,7 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
       const before = pngs().length;
       const page = await browser.load(new URL('index.html', url).href, { ready: textIn('Smoke canvas'), settle: 800 });
       try {
-        await clickOn(page, titleAction('Main.dc.html', 'expand'), 'Open full window');
+        await openAlone(page);
         assert.ok(await page.waitFor(buttonNamed('Back to canvas')), 'the focused view opened');
         await clickOn(page, buttonNamed('Export'));
         const item = `[...document.querySelectorAll('[role=menuitem]')].find(item => item.textContent.includes('Selected artboard, 1×') && item.getAttribute('aria-disabled') !== 'true')`;
@@ -3217,7 +3285,7 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
         await page.cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       };
       try {
-        await clickOn(page, titleAction('Main.dc.html', 'expand'), 'Open full window');
+        await openAlone(page);
         assert.ok(await page.waitFor(`${title} === 'Main'`), 'the focused view opened on Main');
         await page.cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
         assert.ok(await page.waitFor(`document.querySelector('iframe')?.contentDocument?.querySelector('h1')`), 'the artboard runs');
@@ -3281,7 +3349,7 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
       const page = await browser.load(editor + '#page=review', { ready: titleAction('Main.dc.html', 'expand'), settle: 800 });
       try {
         assert.ok(await page.waitFor(at('#page=review')));
-        await clickOn(page, titleAction('Main.dc.html', 'expand'), 'Open full window');
+        await openAlone(page);
         assert.ok(await page.waitFor(at('#play-main', `${title} === 'Main'`)), `the focused view names its artboard: ${await page.evaluate('location.hash')}`);
         const entries = await page.evaluate('history.length');
         await clickOn(page, "document.querySelector('header h1')");
@@ -3310,7 +3378,7 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
         await page.evaluate("location.hash = '#page=review'");
         assert.ok(await page.waitFor(at('#page=review', titleAction('Main.dc.html', 'expand'))));
         await clickOn(page, titleAction('Main.dc.html', 'expand'), 'Open full window');
-        assert.ok(await page.waitFor(at('#play-main', `${title} === 'Main'`)));
+        assert.ok(await page.waitFor(at('#play-main', `!!document.querySelector('button[aria-label="Screens, Main"]')`)), `Prototype view names its screen: ${await page.evaluate('location.hash')}`);
         await page.evaluate('history.back()');
         assert.ok(await page.waitFor(at('#page=other', `${onPage('Other')} && !document.querySelector('button[aria-label="Back to canvas"]')`)), `Back did not show the page before: ${await page.evaluate('location.hash')}`);
         assert.deepEqual(page.problems, []);
@@ -3341,7 +3409,10 @@ renderVals() { return { count: this.state.count, bump: () => this.setState({ cou
           await shell.click(...point);
         };
         const shownTitle = inEditor(`doc.querySelector('header h1')?.textContent.trim()`);
-        await clickInEditor(`doc.querySelector('[data-board-title="Main.dc.html"] [data-board-action="expand"]')`);
+        await clickInEditor(`doc.querySelector('button[aria-label="Play an artboard"]')`);
+        const main = `[...doc.querySelectorAll('[role=menuitem]')].find(item => item.textContent.trim() === 'Main')`;
+        assert.ok(await shell.waitFor(inEditor(`!!${main}`)), 'the Play menu lists Main');
+        await clickInEditor(main);
         assert.ok(await shell.waitFor(`window === top && ${at('#play-main', `${shownTitle} === 'Main'`)}`), `the Shell's address names the artboard: ${await shell.evaluate('location.hash')}`);
         await clickInEditor(`doc.querySelector('header h1')`);
         await shell.press('ArrowRight');
@@ -4636,6 +4707,41 @@ class Component extends DCLogic { ${logic} }
       } finally { await page.close(); }
     });
 
+    it('my undo and redo outlast a change to the same artboard made outside, and say so when they can’t', T, async () => {
+      const { root, url } = await ctx.openNew('undo-outside', paintBoard);
+      const page = await (await ctx.browser()).load(new URL('index.html', url).href, { ready: `document.querySelector('iframe[data-board="Main.dc.html"]')?.contentDocument?.querySelector('#box')`, settle: 800 });
+      const mod = { meta: process.platform === 'darwin', ctrl: process.platform !== 'darwin' };
+      const file = path.join(root, BOARD);
+      const boardText = () => fs.readFileSync(file, 'utf8');
+      const fill = () => /<div id="box"[^>]*?background-color:\s*([^;"]*)/.exec(boardText())?.[1];
+      const shows = words => page.waitFor(`document.querySelector('iframe[data-board="Main.dc.html"]').contentDocument.body.innerText.includes(${JSON.stringify(words)})`, 10000);
+      try {
+        await page.click(...await page.evaluate(boardMiddle('#box')));
+        assert.ok(await page.waitFor(buttonNamed('Lock')), 'the box is selected');
+        await page.press('x', { shift: true });
+        assert.ok(await until(() => fill() === 'rgb(0, 0, 200)', 10000), `⇧X swaps the colors: ${fill()}`);
+
+        fs.writeFileSync(file, boardText().replace('>Paragraph<', '>Written outside<'));
+        assert.ok(await shows('Written outside'), 'the artboard shows the outside words');
+        await page.press('z', mod);
+        assert.ok(await until(() => fill() === 'rgb(200, 0, 0)', 10000), `⌘Z takes the swap back: ${fill()}`);
+        assert.match(boardText(), />Written outside</, 'undo keeps the outside words');
+        await page.press('z', { ...mod, shift: true });
+        assert.ok(await until(() => fill() === 'rgb(0, 0, 200)', 10000), `⇧⌘Z swaps them again: ${fill()}`);
+        assert.match(boardText(), />Written outside</, 'redo keeps the outside words');
+
+        // With an element of theirs in the artboard, the step before it can't be told apart any more.
+        fs.writeFileSync(file, boardText().replace('</p>', '</p><p>Added outside</p>'));
+        assert.ok(await shows('Added outside'), 'the artboard shows the outside paragraph');
+        const written = boardText();
+        await page.press('z', mod);
+        assert.ok(await page.waitFor(textIn('was edited elsewhere, so your earlier changes to it can’t be undone.'), 5000), 'undo says why it changes nothing');
+        await new Promise(resolve => setTimeout(resolve, 1200));
+        assert.equal(boardText(), written, 'undo leaves the outside version as it is');
+        assert.deepEqual(page.problems, []);
+      } finally { await page.close(); }
+    });
+
     it('with an artboard’s text box open, ⌘D writes the words and then duplicates, and ⌘X only writes them', T, async () => {
       const { root, url } = await ctx.openNew('text-handoff', paintBoard);
       const page = await (await ctx.browser()).load(new URL('index.html', url).href, { ready: `document.querySelector('iframe[data-board="Main.dc.html"]')?.contentDocument?.querySelector('#box')`, settle: 800 });
@@ -4699,6 +4805,39 @@ class Component extends DCLogic { ${logic} }
         assert.ok(await page.waitFor(`document.querySelector('iframe[data-board="Main.dc.html"]').contentDocument.activeElement?.isContentEditable`, 5000), 'the text box opens');
         await page.press('F6');
         assert.ok(await page.waitFor(`${region} === 'selection'`, 5000), `F6 in the text box: ${await page.evaluate(region)}`);
+        assert.deepEqual(page.problems, []);
+      } finally { await page.close(); }
+    });
+
+    it('Tab steps the selection from the canvas, and walks the controls from a control or with nothing selected', T, async () => {
+      const { url } = await ctx.openNew('tab-steps', paintBoard);
+      const page = await (await ctx.browser()).load(new URL('index.html', url).href, { ready: `document.querySelector('iframe[data-board="Main.dc.html"]')?.contentDocument?.querySelector('#box')`, settle: 800 });
+      const selected = `document.querySelector('[data-outline-row="Main.dc.html"][aria-selected="true"]')?.getAttribute('data-outline-tid')`;
+      const first = `document.querySelector('[data-focus-region="selection"] button')`;
+      try {
+        // The layers list says which element is selected.
+        await page.press('\\', { meta: process.platform === 'darwin', ctrl: process.platform !== 'darwin' });
+        assert.ok(await page.waitFor(`document.querySelector('[role=tree][aria-label="Layers"]')`, 5000), 'the layers list shows');
+        await page.click(...await page.evaluate(boardMiddle('h1')));
+        assert.ok(await page.waitFor(`!!${selected} && !!${first}`, 5000), 'the heading is selected');
+        const heading = await page.evaluate(selected);
+        await page.press('Tab');
+        assert.ok(await page.waitFor(`!!${selected} && ${selected} !== ${JSON.stringify(heading)}`, 5000), 'Tab selects the next element');
+        await page.press('Tab', { shift: true });
+        assert.ok(await page.waitFor(`${selected} === ${JSON.stringify(heading)}`, 5000), '⇧Tab goes back');
+        await page.evaluate(`${first}.focus()`);
+        await page.press('Tab');
+        assert.ok(await page.evaluate(`document.activeElement !== ${first} && document.activeElement.matches('button, input')`), 'Tab on a control goes to the next one');
+        assert.equal(await page.evaluate(selected), heading, 'the selection stays');
+        // Escape gives the keyboard back to the canvas, then goes out a level at a time, to nothing.
+        const some = `!!document.querySelector('[role=tree][aria-label="Layers"] [aria-selected="true"]')`;
+        for (let n = 0; n < 8 && await page.evaluate(some); n++) {
+          await page.press('Escape');
+          await page.evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))');
+        }
+        assert.equal(await page.evaluate(some), false, 'nothing is selected');
+        await page.press('Tab');
+        assert.ok(await page.evaluate(`document.activeElement.matches('button, input, a[href], [tabindex="0"]')`), 'Tab reaches a control');
         assert.deepEqual(page.problems, []);
       } finally { await page.close(); }
     });
@@ -8741,7 +8880,7 @@ class Component extends DCLogic { ${logic} }
             setTimeout(() => callback(null));
           };
         })()`);
-        await clickOn(page, titleAction('Main.dc.html', 'expand'), 'Open full window');
+        await openAlone(page);
         assert.ok(await page.waitFor(buttonNamed('Back to canvas')), 'the focused view opened');
         await clickOn(page, buttonNamed('Export'));
         assert.ok(await page.waitFor(`${format.item} && ${format.item}.getAttribute('aria-disabled') !== 'true'`), `${format.label} is offered`);
@@ -9055,7 +9194,7 @@ class Component extends DCLogic { ${logic} }
         const visible = name => `document.querySelector('iframe[data-board="${name}.dc.html"]')?.contentDocument?.querySelector('h1')`;
         try {
           if (view === 'prototype') await page.press('Enter', mod);
-          else await clickOn(page, expand);
+          else await openAlone(page);
           assert.ok(await page.waitFor(`!!${buttonNamed('Back to canvas')} && !!${visible('Main')}`));
           await page.press('f', mod);
           assert.ok(await page.waitFor(`!!${bar}`, 1500), 'find opens over the screen');
@@ -9131,7 +9270,7 @@ renderVals() {`)
       };
       const report = `[${bar}?.textContent, ...[...document.querySelectorAll('iframe[data-board]')].map(el=>el.dataset.board)]`;
       try {
-        await clickOn(page, expand);
+        await openAlone(page);
         assert.ok(await page.waitFor(`!!${buttonNamed('Back to canvas')}`));
         await page.press('f', mod);
         await typeInto(page, `${bar}.querySelector('input')`, 'Smoke canvas');
@@ -11134,12 +11273,15 @@ if (PART.index === 1) describe('design played full screen', { skip: skipFor('des
     } finally { await page.close(); }
   });
 
-  it('an artboard’s context menu plays it on the canvas or full screen, and opens a still one full window', T, async () => {
+  it('an artboard’s context menu plays it on the canvas or full screen, and shows a still one in Prototype view', T, async () => {
     const page = await open();
     const title = name => `document.querySelector('[data-board-title="${name}.dc.html"]')`;
     const items = `[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map(item => item.textContent.trim())`;
     const item = name => `[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].find(item => item.textContent.trim() === ${JSON.stringify(name)})`;
+    // Back from Prototype view, the titles are where the screen had them for one frame more: the last artboard is out of view then.
+    const settled = () => page.waitFor(`${title('Last')}?.getBoundingClientRect().x > ${title('Plain')}?.getBoundingClientRect().right`, 5000);
     const menuOf = async name => {
+      assert.ok(await settled(), 'the canvas has its camera back');
       await page.rightClick(...await page.evaluate(`(() => { const r = ${title(name)}.getBoundingClientRect(); return [r.x + 12, r.y + r.height / 2]; })()`));
       assert.ok(await page.waitFor(`!!${item('Set as thumbnail')}`, 5000), `the menu of ${name} opens`);
       const names = await page.evaluate(items);
@@ -11159,6 +11301,35 @@ if (PART.index === 1) describe('design played full screen', { skip: skipFor('des
       await page.press('Escape');
       assert.ok(await page.waitFor(`!document.fullscreenElement && ${shown(titleAction('Start.dc.html', 'expand'))}`, 5000), 'Escape goes back to the canvas');
       assert.deepEqual(await menuOf('Plain'), ['Open full window'], 'a still artboard does not play');
+      await clickOn(page, item('Open full window'), 'Open full window');
+      assert.ok(await page.waitFor(`!document.fullscreenElement && ${shown(`document.querySelector('button[aria-label="Screens, Plain"]')`)}`, 5000), 'it is the screen of Prototype view');
+      // Until the menu is gone, Escape is its own.
+      const menuGone = () => page.waitFor(`${title('Plain')} && !document.querySelector('[role="menu"]')`, 5000);
+      assert.ok(await menuGone(), 'the menu closes');
+      assert.ok(await page.evaluate(`!document.activeElement.closest('[data-play-bar]')`), 'pointing leaves the focus alone');
+      await page.press('Escape');
+      assert.ok(await page.waitFor(`!(${shown(`document.querySelector('button[aria-label="Screens, Plain"]')`)}) && ${shown(titleAction('Plain.dc.html', 'expand'))}`, 5000), 'Escape goes back to the canvas');
+      await menuOf('Plain');
+      // A menu takes the focus itself a moment after it opens: an item given it sooner would lose it.
+      assert.ok(await page.waitFor(`document.activeElement?.getAttribute('role') === 'menu'`, 5000), 'the menu has the keyboard');
+      await page.evaluate(`${item('Open full window')}.focus()`);
+      await page.press('Enter');
+      assert.ok(await page.waitFor(`document.activeElement === ${buttonNamed('Back to canvas')}`, 5000), 'chosen with the keyboard, the way back has the focus');
+      assert.ok(await menuGone(), 'the menu closes');
+      await page.press('Escape');
+      assert.ok(await page.waitFor(`document.activeElement === ${titleAction('Plain.dc.html', 'expand')}`, 5000), 'the button on its title has it again');
+      // A piece without a frame is no screen: it fills the window. Swept over first: a right click in it alone opens the menu of what it holds.
+      assert.ok(await settled(), 'the canvas has its camera back');
+      const loose = await page.evaluate(`(() => {
+        const plain = ${title('Plain')}.getBoundingClientRect(), last = ${title('Last')}.getBoundingClientRect(), gap = (last.x - plain.x) / 2 - plain.width;
+        return { left: plain.right + gap / 2, right: last.x - gap / 2, top: plain.y + plain.height / 2, bottom: plain.bottom + plain.width * 0.8 };
+      })()`);
+      await page.dragMouse([loose.left, loose.bottom], [loose.right, loose.top]);
+      await page.rightClick((loose.left + loose.right) / 2, (loose.top + loose.bottom) / 2);
+      assert.ok(await page.waitFor(`!!${item('Open full window')}`, 5000), 'the menu of Loose opens');
+      await clickOn(page, item('Open full window'), 'Open full window');
+      assert.ok(await page.waitFor(`document.querySelector('header h1')?.textContent.trim() === 'Loose'`, 5000), 'a loose piece fills the window');
+      assert.ok(await page.waitFor(heard('Use the left and right arrow keys to move between artboards.'), 5000), 'it says the editor is hidden');
       assert.deepEqual(page.problems, []);
     } finally { await page.close(); }
   });
@@ -11253,7 +11424,7 @@ if (PART.index === 1) describe('design PDF structure', { skip: skipFor('design')
     await ctx.browser.downloadsTo(ctx.downloads);
     const page = await ctx.browser.load(new URL('index.html', ctx.url).href, { ready: `document.querySelector('[data-board-title="Main.dc.html"]')`, settle: 800 });
     try {
-      await clickOn(page, titleAction('Main.dc.html', 'expand'), 'Open full window');
+      await openAlone(page);
       assert.ok(await page.waitFor(buttonNamed('Back to canvas')), 'the focused view opened');
       const item = `[...document.querySelectorAll('[role=menuitem]')].find(item => item.textContent.trim().endsWith('Selected artboard') && item.getAttribute('aria-disabled') !== 'true')`;
       await clickOn(page, buttonNamed('Export'));

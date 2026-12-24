@@ -1957,5 +1957,13 @@
   "Preparing page {1} of {2}…": "{2} में से पेज {1} तैयार होखत बा…",
   "Couldn’t add these images.": "ई छवि सभ ना जोड़ल जा सकल।",
   "Couldn’t add the image.": "छवि ना जोड़ल जा सकल।",
-  "Preparing the {1} file…": "{1} फाइल तैयार होखत बा…"
+  "Preparing the {1} file…": "{1} फाइल तैयार होखत बा…",
+  "{1} was edited elsewhere, so your earlier changes to it can’t be undone.": "{1} दोसर जगह बदलल गइल, एहि से एह में रउआ पहिले के बदलाव वापस ना लिहल जा सके।",
+  "{1} was edited elsewhere, so changes you undid in it can’t be redone.": "{1} दोसर जगह बदलल गइल, एहि से एह में रउआ जवन बदलाव वापस लेले रहीं ऊ फेर से ना कइल जा सके।",
+  "{1} artboards were edited elsewhere, so your earlier changes to them can’t be undone.": "{1} आर्टबोर्ड दोसर जगह बदलल गइल, एहि से ओह में रउआ पहिले के बदलाव वापस ना लिहल जा सके।",
+  "{1} artboards were edited elsewhere, so changes you undid in them can’t be redone.": "{1} आर्टबोर्ड दोसर जगह बदलल गइल, एहि से ओह में रउआ जवन बदलाव वापस लेले रहीं ऊ फेर से ना कइल जा सके।",
+  "Some earlier changes to {1} can’t be undone.": "{1} में पहिले के कुछ बदलाव वापस ना लिहल जा सके।",
+  "Some changes you undid in {1} can’t be redone.": "{1} में रउआ जवन बदलाव वापस लेले रहीं, ओह में से कुछ फेर से ना कइल जा सके।",
+  "Some earlier changes to {1} artboards can’t be undone.": "{1} आर्टबोर्ड में पहिले के कुछ बदलाव वापस ना लिहल जा सके।",
+  "Some changes you undid in {1} artboards can’t be redone.": "{1} आर्टबोर्ड में रउआ जवन बदलाव वापस लेले रहीं, ओह में से कुछ फेर से ना कइल जा सके।"
 }

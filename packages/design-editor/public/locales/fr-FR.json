@@ -1957,5 +1957,13 @@
   "Preparing page {1} of {2}…": "Préparation de la page {1} sur {2}…",
   "Couldn’t add these images.": "Impossible d’ajouter ces images.",
   "Couldn’t add the image.": "Impossible d’ajouter l’image.",
-  "Preparing the {1} file…": "Préparation du fichier {1}…"
+  "Preparing the {1} file…": "Préparation du fichier {1}…",
+  "{1} was edited elsewhere, so your earlier changes to it can’t be undone.": "{1} a été modifié ailleurs : vos modifications précédentes de ce plan ne peuvent plus être annulées.",
+  "{1} was edited elsewhere, so changes you undid in it can’t be redone.": "{1} a été modifié ailleurs : les modifications que vous y aviez annulées ne peuvent plus être rétablies.",
+  "{1} artboards were edited elsewhere, so your earlier changes to them can’t be undone.": "{1} plans ont été modifiés ailleurs : vos modifications précédentes de ces plans ne peuvent plus être annulées.",
+  "{1} artboards were edited elsewhere, so changes you undid in them can’t be redone.": "{1} plans ont été modifiés ailleurs : les modifications que vous y aviez annulées ne peuvent plus être rétablies.",
+  "Some earlier changes to {1} can’t be undone.": "Certaines modifications précédentes de {1} ne peuvent pas être annulées.",
+  "Some changes you undid in {1} can’t be redone.": "Certaines modifications que vous aviez annulées dans {1} ne peuvent pas être rétablies.",
+  "Some earlier changes to {1} artboards can’t be undone.": "Certaines modifications précédentes de {1} plans ne peuvent pas être annulées.",
+  "Some changes you undid in {1} artboards can’t be redone.": "Certaines modifications que vous aviez annulées dans {1} plans ne peuvent pas être rétablies."
 }

@@ -162,7 +162,7 @@ describe('replayOps', () => {
 
     const source = board('<div><p>One</p><p>Two</p><p>Three</p></div>');
     useDocument.getState().load({ title: 'T', readOnly: false, canvas: { text: '{}', hash: '1' }, boards: { a: { text: source, hash: 'a' } } });
-    useDocument.setState((state) => ({ boards: { ...state.boards, a: { ...state.boards.a!, pending: [typed] } } }));
+    assert.ok(useDocument.getState().editBoard('a', typed));
     const handed: BoardOp[][] = [];
     assert.equal(useDocument.getState().remoteBoard('a', theirs, 'b', (ops) => handed.push(ops)), 1);
     assert.deepEqual(handed, [[typed]]);
@@ -259,6 +259,7 @@ it('applies a theme to several artboards as one undo step and replays it over a 
   const source = board('<div style="background: #ffffff; color: #111111; padding: 8px"><p>Words</p><a style="color: #2255cc">More</a></div>');
   const doc = useDocument.getState;
   doc().load({ title: 'Theme', readOnly: false, canvas: { text: '{}', hash: '1' }, boards: { a: { text: source, hash: 'a' }, b: { text: source, hash: 'b' } } });
+  useDocument.setState({ undo: [], redo: [] });
   const op: BoardOp = { kind: 'theme', change: { kind: 'look', look: 'harbor', theme: 'dark' }, looks, holdStatus: false };
   assert.equal(doc().editBoards(['a', 'b'], op), 2);
   assert.equal(doc().undo.length, 1);

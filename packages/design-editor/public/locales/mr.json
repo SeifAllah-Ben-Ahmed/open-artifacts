@@ -1957,5 +1957,13 @@
   "Preparing page {1} of {2}…": "पृष्ठ {1}, एकूण {2}, तयार करत आहे…",
   "Couldn’t add these images.": "या प्रतिमा जोडता आल्या नाहीत.",
   "Couldn’t add the image.": "प्रतिमा जोडता आली नाही.",
-  "Preparing the {1} file…": "{1} फाइल तयार करत आहे…"
+  "Preparing the {1} file…": "{1} फाइल तयार करत आहे…",
+  "{1} was edited elsewhere, so your earlier changes to it can’t be undone.": "{1} इतरत्र संपादित केले गेले, त्यामुळे त्यातील तुमचे आधीचे बदल पूर्ववत करता येत नाहीत.",
+  "{1} was edited elsewhere, so changes you undid in it can’t be redone.": "{1} इतरत्र संपादित केले गेले, त्यामुळे त्यात तुम्ही पूर्ववत केलेले बदल पुन्हा करता येत नाहीत.",
+  "{1} artboards were edited elsewhere, so your earlier changes to them can’t be undone.": "{1} आर्टबोर्ड इतरत्र संपादित केले गेले, त्यामुळे त्यांतील तुमचे आधीचे बदल पूर्ववत करता येत नाहीत.",
+  "{1} artboards were edited elsewhere, so changes you undid in them can’t be redone.": "{1} आर्टबोर्ड इतरत्र संपादित केले गेले, त्यामुळे त्यांत तुम्ही पूर्ववत केलेले बदल पुन्हा करता येत नाहीत.",
+  "Some earlier changes to {1} can’t be undone.": "{1} मधील काही आधीचे बदल पूर्ववत करता येत नाहीत.",
+  "Some changes you undid in {1} can’t be redone.": "{1} मध्ये तुम्ही पूर्ववत केलेले काही बदल पुन्हा करता येत नाहीत.",
+  "Some earlier changes to {1} artboards can’t be undone.": "{1} आर्टबोर्डमधील काही आधीचे बदल पूर्ववत करता येत नाहीत.",
+  "Some changes you undid in {1} artboards can’t be redone.": "{1} आर्टबोर्डमध्ये तुम्ही पूर्ववत केलेले काही बदल पुन्हा करता येत नाहीत."
 }

@@ -19,12 +19,16 @@ import { pendingFit, screenInset, viewportSize, zoomToFit } from './viewport.ts'
 import { commitTextEdit } from './text-commit.ts';
 import { commitNoteTyping } from './note-typing.ts';
 import { boardApi } from './frames.ts';
+import { leaveFrame, noteExpandOpener, returnFromScreen } from './expand-return.ts';
 
 /** The camera the canvas had when Prototype view started, and on which page. */
 let canvasCamera: { page: string | null; camera: Camera } | null = null;
 
 /** Where this run of the prototype started, and the screens its links have shown since. */
 let trail: { start: string; reached: Set<string> } | null = null;
+
+/** Whether the keyboard started Prototype view: it gets its place back when the view ends. */
+let byKeyboard = false;
 
 /** The screens of the design as it is now. */
 export function screensNow(): ScreenGroup[] {
@@ -92,8 +96,27 @@ export function openScreen(file: string, keepSelection = false, byLink = false):
   fitScreen();
 }
 
-function focusPlayControl(label: 'back' | 'play'): void {
-  requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-play-control="${label}"]`)?.focus({ preventScroll: true }));
+function focusPlayControl(label: 'back' | 'play', onlyWhenLost = false): void {
+  requestAnimationFrame(() => {
+    if (onlyWhenLost && document.activeElement && document.activeElement !== document.body) return;
+    document.querySelector<HTMLButtonElement>(`[data-play-control="${label}"]`)?.focus({ preventScroll: true });
+  });
+}
+
+/** Shows an artboard as the screen, playing: the panel closes when it is that screen already. */
+export function playScreen(path: string): boolean {
+  openScreen(path);
+  const view = useView.getState();
+  if (view.mode !== 'canvas' || view.screen?.file !== path) return false;
+  if (view.playing !== path) view.play(path);
+  return true;
+}
+
+/** Shows an artboard as the screen from its title or menu; Back to canvas gives the focus back there. */
+export function openScreenFromTitle(path: string, keyboard: boolean): void {
+  const starts = useView.getState().screen === null;
+  if (starts) byKeyboard = noteExpandOpener(path, keyboard);
+  if (playScreen(path) && starts && byKeyboard) focusPlayControl('back');
 }
 
 /** Stops an artboard that plays on the canvas and selects it: a viewer inspects what an editor edits. */
@@ -103,14 +126,16 @@ export function stopPlaying(path: string): void {
   view.select({ kind: 'objects', boards: [path], notes: [] });
 }
 
-export function enterPrototype(): void {
+/** Play. The focus moves to Back to canvas only for the keyboard: there it would keep the bars from stepping aside. */
+export function enterPrototype(keyboard: boolean): void {
   const view = useView.getState();
   if (view.screen) return;
   const { canvas } = useDocument.getState();
   const file = startScreen(screensNow(), selectedBoardsOf(view.selection), view.lastScreen, view.page, canvas.boards, view.playing);
   if (!file) return;
+  byKeyboard = keyboard;
   openScreen(file);
-  focusPlayControl('back');
+  if (keyboard) focusPlayControl('back');
 }
 
 /**
@@ -123,6 +148,7 @@ export function exitPrototype(keepCamera?: boolean): void {
   useView.setState({ screenBehind: null });
   if (!view.screen) return;
   trail = null;
+  byKeyboard = false;
   const keep = keepCamera ?? view.selection.kind !== 'none';
   view.setScreen(null);
   const before = canvasCamera;
@@ -135,8 +161,14 @@ export function exitPrototype(keepCamera?: boolean): void {
 export function backToCanvas(): void {
   if (!commitTextEdit()) return;
   commitNoteTyping();
+  const { screen } = useView.getState();
+  const inBars = document.activeElement?.matches('[data-play-bar] :focus-visible') === true;
+  const givesBack = inBars || byKeyboard;
+  const toTitle = screen !== null && returnFromScreen(screen.file, inBars);
   exitPrototype();
-  focusPlayControl('play');
+  if (toTitle) return;
+  leaveFrame();
+  if (givesBack) focusPlayControl('play', !inBars);
 }
 
 /** Fill (the screen takes the whole canvas while it plays) or Fit (its own size, scaled down to fit). */

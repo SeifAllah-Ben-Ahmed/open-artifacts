@@ -1957,5 +1957,13 @@
   "Preparing page {1} of {2}…": "Forbereder side {1} av {2}…",
   "Couldn’t add these images.": "Kunne ikke legge til disse bildene.",
   "Couldn’t add the image.": "Kunne ikke legge til bildet.",
-  "Preparing the {1} file…": "Forbereder {1}-filen…"
+  "Preparing the {1} file…": "Forbereder {1}-filen…",
+  "{1} was edited elsewhere, so your earlier changes to it can’t be undone.": "{1} ble redigert et annet sted, så de tidligere endringene dine i det kan ikke angres.",
+  "{1} was edited elsewhere, so changes you undid in it can’t be redone.": "{1} ble redigert et annet sted, så endringene du angret i det kan ikke gjøres om.",
+  "{1} artboards were edited elsewhere, so your earlier changes to them can’t be undone.": "{1} tegnebrett ble redigert et annet sted, så de tidligere endringene dine i dem kan ikke angres.",
+  "{1} artboards were edited elsewhere, so changes you undid in them can’t be redone.": "{1} tegnebrett ble redigert et annet sted, så endringene du angret i dem kan ikke gjøres om.",
+  "Some earlier changes to {1} can’t be undone.": "Noen tidligere endringer i {1} kan ikke angres.",
+  "Some changes you undid in {1} can’t be redone.": "Noen endringer du angret i {1} kan ikke gjøres om.",
+  "Some earlier changes to {1} artboards can’t be undone.": "Noen tidligere endringer i {1} tegnebrett kan ikke angres.",
+  "Some changes you undid in {1} artboards can’t be redone.": "Noen endringer du angret i {1} tegnebrett kan ikke gjøres om."
 }

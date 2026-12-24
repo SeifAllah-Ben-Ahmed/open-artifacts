@@ -1,7 +1,7 @@
 /**
  * Puts the keyboard back on the button that filled the window with an
- * artboard, once that closes (lib/expand-return.ts says when), and pans so
- * its title shows.
+ * artboard, or showed it as the screen of Prototype view, once that closes
+ * (lib/expand-return.ts says when), and pans so its title shows.
  */
 
 import { givesFocusBack, returnTargets, type Opener } from '../lib/expand-return.ts';
@@ -11,16 +11,44 @@ import { boardTitleRect, revealRect } from './viewport.ts';
 
 let opener: Opener | null = null;
 
-/** Call as an artboard is about to fill the window. */
-export function noteExpandOpener(path: string, keyboard: boolean): void {
-  opener = { path, keyboard: keyboard || Boolean(document.activeElement?.closest('[role="menu"]')) };
+/** The last thing the person did was press the pointer, not a key. */
+let pointed = false;
+
+/** Call as an artboard is about to open from its title or menu. Returns whether the keyboard opened it. */
+export function noteExpandOpener(path: string, keyboard: boolean): boolean {
+  opener = { path, keyboard: keyboard || (!pointed && Boolean(document.activeElement?.closest('[role="menu"]'))) };
+  return opener.keyboard;
 }
 
 export function startExpandReturn(): void {
+  const note = (event: Event): void => void (pointed = event.type === 'pointerdown');
+  window.addEventListener('pointerdown', note, true);
+  window.addEventListener('keydown', note, true);
   useView.subscribe((view, before) => {
-    if (before.mode !== 'focused' || view.mode === 'focused' || !before.focused) return;
-    giveBack(before.focused);
+    if (before.mode === 'focused' && view.mode !== 'focused' && before.focused) giveBack(before.focused);
+    // Another screen, or a way out other than Back to canvas: the button is no longer where the person came from.
+    else if (view.mode === 'canvas' && view.screen?.file !== before.screen?.file && view.screen?.file !== opener?.path) opener = null;
   });
+}
+
+/**
+ * Call before Back to canvas leaves the screen `file`: true when the focus
+ * goes back to the button that opened it, from the keyboard or with the
+ * keyboard in the bars now (`inBars`).
+ */
+export function returnFromScreen(file: string, inBars: boolean): boolean {
+  if (opener?.path !== file) return false;
+  opener = { ...opener, keyboard: opener.keyboard || inBars };
+  if (!givesFocusBack({ opener, touch: matchMedia('(pointer: coarse)').matches, toScreen: false })) return false;
+  giveBack(file);
+  return true;
+}
+
+/** Takes the keyboard out of an artboard's frame, where Escape was pressed. */
+export function leaveFrame(): void {
+  if (document.activeElement?.tagName !== 'IFRAME') return;
+  (document.activeElement as HTMLElement).blur();
+  window.focus();
 }
 
 function giveBack(viewed: string): void {
@@ -31,11 +59,7 @@ function giveBack(viewed: string): void {
     const view = useView.getState();
     const closing = { opener: from, touch: matchMedia('(pointer: coarse)').matches, toScreen: view.screen !== null || view.screenBehind !== null };
     if (view.mode !== 'canvas') return;
-    // Escape pressed inside the artboard leaves the keyboard in its frame.
-    if (document.activeElement?.tagName === 'IFRAME') {
-      (document.activeElement as HTMLElement).blur();
-      window.focus();
-    }
+    leaveFrame();
     if (!givesFocusBack(closing)) return;
     if (document.activeElement && document.activeElement !== document.body) return;
     for (const path of returnTargets(from, viewed)) {

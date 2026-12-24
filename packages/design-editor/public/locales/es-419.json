@@ -1957,5 +1957,13 @@
   "Preparing page {1} of {2}…": "Preparando la página {1} de {2}…",
   "Couldn’t add these images.": "No se pudieron agregar estas imágenes.",
   "Couldn’t add the image.": "No se pudo agregar la imagen.",
-  "Preparing the {1} file…": "Preparando el archivo {1}…"
+  "Preparing the {1} file…": "Preparando el archivo {1}…",
+  "{1} was edited elsewhere, so your earlier changes to it can’t be undone.": "{1} se editó en otro lugar, así que tus cambios anteriores en ella no se pueden deshacer.",
+  "{1} was edited elsewhere, so changes you undid in it can’t be redone.": "{1} se editó en otro lugar, así que los cambios que deshiciste en ella no se pueden rehacer.",
+  "{1} artboards were edited elsewhere, so your earlier changes to them can’t be undone.": "{1} mesas se editaron en otro lugar, así que tus cambios anteriores en ellas no se pueden deshacer.",
+  "{1} artboards were edited elsewhere, so changes you undid in them can’t be redone.": "{1} mesas se editaron en otro lugar, así que los cambios que deshiciste en ellas no se pueden rehacer.",
+  "Some earlier changes to {1} can’t be undone.": "Algunos cambios anteriores en {1} no se pueden deshacer.",
+  "Some changes you undid in {1} can’t be redone.": "Algunos cambios que deshiciste en {1} no se pueden rehacer.",
+  "Some earlier changes to {1} artboards can’t be undone.": "Algunos cambios anteriores en {1} mesas no se pueden deshacer.",
+  "Some changes you undid in {1} artboards can’t be redone.": "Algunos cambios que deshiciste en {1} mesas no se pueden rehacer."
 }

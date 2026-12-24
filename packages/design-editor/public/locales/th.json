@@ -1957,5 +1957,13 @@
   "Preparing page {1} of {2}…": "กำลังเตรียมหน้า {1} จาก {2}…",
   "Couldn’t add these images.": "เพิ่มรูปภาพเหล่านี้ไม่ได้",
   "Couldn’t add the image.": "เพิ่มรูปภาพไม่ได้",
-  "Preparing the {1} file…": "กำลังเตรียมไฟล์ {1}…"
+  "Preparing the {1} file…": "กำลังเตรียมไฟล์ {1}…",
+  "{1} was edited elsewhere, so your earlier changes to it can’t be undone.": "{1} ถูกแก้ไขจากที่อื่น จึงเลิกทำการเปลี่ยนแปลงก่อนหน้าของคุณในนั้นไม่ได้",
+  "{1} was edited elsewhere, so changes you undid in it can’t be redone.": "{1} ถูกแก้ไขจากที่อื่น จึงทำซ้ำการเปลี่ยนแปลงที่คุณเลิกทำในนั้นไม่ได้",
+  "{1} artboards were edited elsewhere, so your earlier changes to them can’t be undone.": "อาร์ตบอร์ด {1} รายการถูกแก้ไขจากที่อื่น จึงเลิกทำการเปลี่ยนแปลงก่อนหน้าของคุณในอาร์ตบอร์ดเหล่านั้นไม่ได้",
+  "{1} artboards were edited elsewhere, so changes you undid in them can’t be redone.": "อาร์ตบอร์ด {1} รายการถูกแก้ไขจากที่อื่น จึงทำซ้ำการเปลี่ยนแปลงที่คุณเลิกทำในอาร์ตบอร์ดเหล่านั้นไม่ได้",
+  "Some earlier changes to {1} can’t be undone.": "เลิกทำการเปลี่ยนแปลงก่อนหน้าบางรายการใน {1} ไม่ได้",
+  "Some changes you undid in {1} can’t be redone.": "ทำซ้ำการเปลี่ยนแปลงบางรายการที่คุณเลิกทำใน {1} ไม่ได้",
+  "Some earlier changes to {1} artboards can’t be undone.": "เลิกทำการเปลี่ยนแปลงก่อนหน้าบางรายการในอาร์ตบอร์ด {1} รายการไม่ได้",
+  "Some changes you undid in {1} artboards can’t be redone.": "ทำซ้ำการเปลี่ยนแปลงบางรายการที่คุณเลิกทำในอาร์ตบอร์ด {1} รายการไม่ได้"
 }

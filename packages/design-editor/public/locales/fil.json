@@ -1957,5 +1957,13 @@
   "Preparing page {1} of {2}…": "Inihahanda ang pahina {1} sa {2}…",
   "Couldn’t add these images.": "Hindi maidagdag ang mga larawang ito.",
   "Couldn’t add the image.": "Hindi maidagdag ang larawan.",
-  "Preparing the {1} file…": "Inihahanda ang {1} file…"
+  "Preparing the {1} file…": "Inihahanda ang {1} file…",
+  "{1} was edited elsewhere, so your earlier changes to it can’t be undone.": "Na-edit ang {1} sa ibang lugar, kaya hindi na ma-undo ang mga nauna mong pagbabago rito.",
+  "{1} was edited elsewhere, so changes you undid in it can’t be redone.": "Na-edit ang {1} sa ibang lugar, kaya hindi na magawang muli ang mga pagbabagong in-undo mo rito.",
+  "{1} artboards were edited elsewhere, so your earlier changes to them can’t be undone.": "Na-edit ang {1} artboard sa ibang lugar, kaya hindi na ma-undo ang mga nauna mong pagbabago sa mga ito.",
+  "{1} artboards were edited elsewhere, so changes you undid in them can’t be redone.": "Na-edit ang {1} artboard sa ibang lugar, kaya hindi na magawang muli ang mga pagbabagong in-undo mo sa mga ito.",
+  "Some earlier changes to {1} can’t be undone.": "Hindi ma-undo ang ilang naunang pagbabago sa {1}.",
+  "Some changes you undid in {1} can’t be redone.": "Hindi magawang muli ang ilang pagbabagong in-undo mo sa {1}.",
+  "Some earlier changes to {1} artboards can’t be undone.": "Hindi ma-undo ang ilang naunang pagbabago sa {1} artboard.",
+  "Some changes you undid in {1} artboards can’t be redone.": "Hindi magawang muli ang ilang pagbabagong in-undo mo sa {1} artboard."
 }

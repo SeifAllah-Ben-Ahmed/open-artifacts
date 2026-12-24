@@ -1957,5 +1957,13 @@
   "Preparing page {1} of {2}…": "Forbereder side {1} af {2}…",
   "Couldn’t add these images.": "Kunne ikke tilføje disse billeder.",
   "Couldn’t add the image.": "Kunne ikke tilføje billedet.",
-  "Preparing the {1} file…": "Forbereder {1}-filen…"
+  "Preparing the {1} file…": "Forbereder {1}-filen…",
+  "{1} was edited elsewhere, so your earlier changes to it can’t be undone.": "{1} er blevet redigeret et andet sted, så dine tidligere ændringer i det kan ikke fortrydes.",
+  "{1} was edited elsewhere, so changes you undid in it can’t be redone.": "{1} er blevet redigeret et andet sted, så de ændringer, du har fortrudt i det, kan ikke gentages.",
+  "{1} artboards were edited elsewhere, so your earlier changes to them can’t be undone.": "{1} tegnebrætter er blevet redigeret et andet sted, så dine tidligere ændringer i dem kan ikke fortrydes.",
+  "{1} artboards were edited elsewhere, so changes you undid in them can’t be redone.": "{1} tegnebrætter er blevet redigeret et andet sted, så de ændringer, du har fortrudt i dem, kan ikke gentages.",
+  "Some earlier changes to {1} can’t be undone.": "Nogle tidligere ændringer i {1} kan ikke fortrydes.",
+  "Some changes you undid in {1} can’t be redone.": "Nogle ændringer, du har fortrudt i {1}, kan ikke gentages.",
+  "Some earlier changes to {1} artboards can’t be undone.": "Nogle tidligere ændringer i {1} tegnebrætter kan ikke fortrydes.",
+  "Some changes you undid in {1} artboards can’t be redone.": "Nogle ændringer, du har fortrudt i {1} tegnebrætter, kan ikke gentages."
 }

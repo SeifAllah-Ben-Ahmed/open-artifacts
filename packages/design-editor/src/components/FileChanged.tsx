@@ -3,7 +3,7 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Button, Dialog, cn } from '@openartifactsai/ui';
 import { uiFormat, uiText } from '../i18n/locale.ts';
-import { useDocument } from '../state/document.ts';
+import { unsavedEdits, useDocument } from '../state/document.ts';
 import { answerFileChanged, useFileChanged, type FileChangedChoice } from '../services/file-changed.ts';
 
 /** The question, by how many unsaved edits there are. */
@@ -15,7 +15,10 @@ export function fileChangedQuestion(edits: number): string {
 
 export function FileChangedDialog(): ReactNode {
   const board = useFileChanged((s) => s.board);
-  const edits = useDocument((s) => (board === null ? 0 : (s.boards[board]?.pending.length ?? 0)));
+  const edits = useDocument((s) => {
+    const doc = board === null ? undefined : s.boards[board];
+    return doc ? unsavedEdits(doc) : 0;
+  });
   const [choice, setChoice] = useState<FileChangedChoice>('keep');
   const name = useId();
 

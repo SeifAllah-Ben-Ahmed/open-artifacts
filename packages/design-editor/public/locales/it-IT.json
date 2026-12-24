@@ -1957,5 +1957,13 @@
   "Preparing page {1} of {2}…": "Preparazione della pagina {1} di {2}…",
   "Couldn’t add these images.": "Impossibile aggiungere queste immagini.",
   "Couldn’t add the image.": "Impossibile aggiungere l’immagine.",
-  "Preparing the {1} file…": "Preparazione del file {1}…"
+  "Preparing the {1} file…": "Preparazione del file {1}…",
+  "{1} was edited elsewhere, so your earlier changes to it can’t be undone.": "{1} è stata modificata altrove, quindi non puoi annullare le tue modifiche precedenti.",
+  "{1} was edited elsewhere, so changes you undid in it can’t be redone.": "{1} è stata modificata altrove, quindi non puoi ripetere le modifiche che avevi annullato al suo interno.",
+  "{1} artboards were edited elsewhere, so your earlier changes to them can’t be undone.": "{1} tavole sono state modificate altrove, quindi non puoi annullare le tue modifiche precedenti.",
+  "{1} artboards were edited elsewhere, so changes you undid in them can’t be redone.": "{1} tavole sono state modificate altrove, quindi non puoi ripetere le modifiche che avevi annullato al loro interno.",
+  "Some earlier changes to {1} can’t be undone.": "Alcune modifiche precedenti a {1} non possono essere annullate.",
+  "Some changes you undid in {1} can’t be redone.": "Alcune modifiche che avevi annullato in {1} non possono essere ripetute.",
+  "Some earlier changes to {1} artboards can’t be undone.": "Alcune modifiche precedenti a {1} tavole non possono essere annullate.",
+  "Some changes you undid in {1} artboards can’t be redone.": "Alcune modifiche che avevi annullato in {1} tavole non possono essere ripetute."
 }

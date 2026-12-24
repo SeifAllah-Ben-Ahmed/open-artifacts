@@ -1957,5 +1957,13 @@
   "Preparing page {1} of {2}…": "பக்கம் {1}, மொத்தம் {2}, தயாராகிறது…",
   "Couldn’t add these images.": "இந்தப் படங்களைச் சேர்க்க முடியவில்லை.",
   "Couldn’t add the image.": "படத்தைச் சேர்க்க முடியவில்லை.",
-  "Preparing the {1} file…": "{1} கோப்பு தயாராகிறது…"
+  "Preparing the {1} file…": "{1} கோப்பு தயாராகிறது…",
+  "{1} was edited elsewhere, so your earlier changes to it can’t be undone.": "{1} வேறிடத்தில் திருத்தப்பட்டதால், அதில் நீங்கள் முன்பு செய்த மாற்றங்களைச் செயல்தவிர்க்க முடியாது.",
+  "{1} was edited elsewhere, so changes you undid in it can’t be redone.": "{1} வேறிடத்தில் திருத்தப்பட்டதால், அதில் நீங்கள் செயல்தவிர்த்த மாற்றங்களை மீண்டும் செய்ய முடியாது.",
+  "{1} artboards were edited elsewhere, so your earlier changes to them can’t be undone.": "{1} கலைப்பலகைகள் வேறிடத்தில் திருத்தப்பட்டதால், அவற்றில் நீங்கள் முன்பு செய்த மாற்றங்களைச் செயல்தவிர்க்க முடியாது.",
+  "{1} artboards were edited elsewhere, so changes you undid in them can’t be redone.": "{1} கலைப்பலகைகள் வேறிடத்தில் திருத்தப்பட்டதால், அவற்றில் நீங்கள் செயல்தவிர்த்த மாற்றங்களை மீண்டும் செய்ய முடியாது.",
+  "Some earlier changes to {1} can’t be undone.": "{1} இல் முன்பு செய்த சில மாற்றங்களைச் செயல்தவிர்க்க முடியாது.",
+  "Some changes you undid in {1} can’t be redone.": "{1} இல் நீங்கள் செயல்தவிர்த்த சில மாற்றங்களை மீண்டும் செய்ய முடியாது.",
+  "Some earlier changes to {1} artboards can’t be undone.": "{1} கலைப்பலகைகளில் முன்பு செய்த சில மாற்றங்களைச் செயல்தவிர்க்க முடியாது.",
+  "Some changes you undid in {1} artboards can’t be redone.": "{1} கலைப்பலகைகளில் நீங்கள் செயல்தவிர்த்த சில மாற்றங்களை மீண்டும் செய்ய முடியாது."
 }

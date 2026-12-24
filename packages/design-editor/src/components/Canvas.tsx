@@ -1884,7 +1884,7 @@ function DomWorld({ boards, notes, draw }: { boards: string[]; notes: string[]; 
               {snapshot && !(shown && frames[path]?.booted && !rests) ? (
                 <img data-board-snapshot="" src={snapshot} alt="" draggable={false} className="pointer-events-none absolute left-0 top-0 block select-none" style={{ width: entry.w, height: entry.h }} />
               ) : null}
-              {shown ? <BoardFrame path={path} mode={playing === path ? 'play' : 'edit'} onNavigate={playTarget} width={entry.w} height={entry.h} interactive={textEdit?.board === path || playing === path} hideUntilBooted={Boolean(snapshot)} hidden={rests} /> : null}
+              {shown ? <BoardFrame path={path} mode={playing === path ? 'play' : 'edit'} onNavigate={playTarget} width={entry.w} height={entry.h} interactive={textEdit?.board === path || playing === path} hideUntilBooted={Boolean(snapshot)} hidden={rests} tabSkips={playing !== path} /> : null}
             </div>
           );
         })}
@@ -1928,7 +1928,7 @@ function LiveBoard({ path, entry, interactive, playing }: { path: string; entry:
       className={cn('absolute left-0 top-0 origin-top-left overflow-hidden', !entry.frameless && BOARD_PAGE)}
       style={{ width: entry.w, height: entry.h, borderRadius: boardRadiusCss(entry.radius), ...(interactive ? { zIndex: 2, pointerEvents: 'auto' } : {}) }}
     >
-      <BoardFrame path={path} mode={playing ? 'play' : 'edit'} onNavigate={playTarget} width={entry.w} height={entry.h} interactive={interactive} />
+      <BoardFrame path={path} mode={playing ? 'play' : 'edit'} onNavigate={playTarget} width={entry.w} height={entry.h} interactive={interactive} tabSkips={!playing} />
     </div>
   );
 }

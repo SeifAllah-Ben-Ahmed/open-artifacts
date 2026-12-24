@@ -484,7 +484,7 @@ function PlayControl() {
     <>
       <Tip label={empty ? uiText('Add an artboard to play.') : uiText('Play')} shortcut={empty ? undefined : `${MOD}Enter`}>
         <span className="inline-flex">
-          <ChromeButton square disabled={empty} aria-label={uiText("Play")} data-play-control="play" data-testid="dc-play-now" onClick={enterPrototype}>
+          <ChromeButton square disabled={empty} aria-label={uiText("Play")} data-play-control="play" data-testid="dc-play-now" onClick={(event) => enterPrototype(event.detail === 0)}>
             <Play className="size-4" strokeWidth={1.7} />
           </ChromeButton>
         </span>

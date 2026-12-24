@@ -1957,5 +1957,13 @@
   "Preparing page {1} of {2}…": "পৃষ্ঠা {1}, মোট {2}, প্রস্তুত হচ্ছে…",
   "Couldn’t add these images.": "এই ছবিগুলো যোগ করা যায়নি।",
   "Couldn’t add the image.": "ছবিটি যোগ করা যায়নি।",
-  "Preparing the {1} file…": "{1} ফাইল প্রস্তুত হচ্ছে…"
+  "Preparing the {1} file…": "{1} ফাইল প্রস্তুত হচ্ছে…",
+  "{1} was edited elsewhere, so your earlier changes to it can’t be undone.": "{1} অন্যত্র সম্পাদনা করা হয়েছে, তাই এতে আপনার আগের পরিবর্তনগুলো আর পূর্বাবস্থায় ফেরানো যাবে না।",
+  "{1} was edited elsewhere, so changes you undid in it can’t be redone.": "{1} অন্যত্র সম্পাদনা করা হয়েছে, তাই এতে আপনার পূর্বাবস্থায় ফেরানো পরিবর্তনগুলো আর আবার করা যাবে না।",
+  "{1} artboards were edited elsewhere, so your earlier changes to them can’t be undone.": "{1}টি আর্টবোর্ড অন্যত্র সম্পাদনা করা হয়েছে, তাই সেগুলোতে আপনার আগের পরিবর্তনগুলো আর পূর্বাবস্থায় ফেরানো যাবে না।",
+  "{1} artboards were edited elsewhere, so changes you undid in them can’t be redone.": "{1}টি আর্টবোর্ড অন্যত্র সম্পাদনা করা হয়েছে, তাই সেগুলোতে আপনার পূর্বাবস্থায় ফেরানো পরিবর্তনগুলো আর আবার করা যাবে না।",
+  "Some earlier changes to {1} can’t be undone.": "{1}-এর আগের কিছু পরিবর্তন পূর্বাবস্থায় ফেরানো যাবে না।",
+  "Some changes you undid in {1} can’t be redone.": "{1}-এ আপনার পূর্বাবস্থায় ফেরানো কিছু পরিবর্তন আবার করা যাবে না।",
+  "Some earlier changes to {1} artboards can’t be undone.": "{1}টি আর্টবোর্ডের আগের কিছু পরিবর্তন পূর্বাবস্থায় ফেরানো যাবে না।",
+  "Some changes you undid in {1} artboards can’t be redone.": "{1}টি আর্টবোর্ডে আপনার পূর্বাবস্থায় ফেরানো কিছু পরিবর্তন আবার করা যাবে না।"
 }

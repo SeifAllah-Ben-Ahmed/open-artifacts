@@ -69,6 +69,8 @@ import { ALREADY_ALIGNED, alignInfo, alignOffsets, DISTRIBUTE, DISTRIBUTE_MIN, d
 import { retargetCopy } from '../lib/page-copy.ts';
 import { canAddNotes } from './canvas-room.ts';
 import { historyRoomMessage, stepChangesNothing, useDocument, type HistoryEntry } from '../state/document.ts';
+import { clearedNotice } from '../lib/cleared-notice.ts';
+import { isNotice } from '../lib/undo-steps.ts';
 import { pagesOfMove } from '../lib/board-arrange.ts';
 import { NO_SELECTION, useView, type ElementSelection } from '../state/view.ts';
 import { askAboutMissingFont } from './missing-font.ts';
@@ -1601,6 +1603,16 @@ function nextStepSkipped(dir: 'undo' | 'redo'): boolean {
   return entry ? stepChangesNothing(state, entry, dir === 'undo' ? 'before' : 'after') : false;
 }
 
+/** Says which artboards the step could not take back, if any; whether it did. */
+function sayCleared(entry: HistoryEntry, dir: 'undo' | 'redo'): boolean {
+  const notice = entry.scope === 'files' && entry.cleared ? clearedNotice(entry.cleared, dir, boardTitle) : null;
+  if (!notice) return false;
+  const { spoken, ...said } = notice;
+  toast.add({ type: 'warning', ...said });
+  announce(spoken);
+  return true;
+}
+
 function step(dir: 'undo' | 'redo'): void {
   const skipped = nextStepSkipped(dir);
   const doc = useDocument.getState();
@@ -1612,8 +1624,12 @@ function step(dir: 'undo' | 'redo'): void {
       return announce(title);
     }
   }
+  if (entry && isNotice(entry)) {
+    sayCleared(entry, dir);
+    return;
+  }
   if (entry && skipped) {
-    toast.add({ title: STEP_SKIPPED_MESSAGE });
+    if (!sayCleared(entry, dir)) toast.add({ title: STEP_SKIPPED_MESSAGE });
     return;
   }
   if (entry) {
@@ -1622,6 +1638,7 @@ function step(dir: 'undo' | 'redo'): void {
     dropVanishedSelection();
   }
   sayHistoryStep(entry, dir);
+  if (entry) sayCleared(entry, dir);
 }
 
 export function undo(): void {

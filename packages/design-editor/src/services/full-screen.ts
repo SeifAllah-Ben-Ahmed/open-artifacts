@@ -21,9 +21,10 @@ import { editorIsHidden, FULL_SCREEN_OFF, useFullScreen } from '../state/full-sc
 import { useView } from '../state/view.ts';
 import { announce, boardTitle } from './announce.ts';
 import { useComments } from './comments.ts';
+import { useEmbed } from './embed-surface.ts';
 import { frameOf } from './frames.ts';
-import { noteExpandOpener } from './expand-return.ts';
-import { exitPrototype, fitScreen, openScreen } from './prototype.ts';
+import { leaveFrame, noteExpandOpener } from './expand-return.ts';
+import { exitPrototype, fitScreen, openScreen, openScreenFromTitle, playScreen } from './prototype.ts';
 import { watchSwipes } from './swipe.ts';
 import { keepAwake } from './wake-lock.ts';
 
@@ -57,10 +58,10 @@ let start: Start = { origin: null, keyboard: false };
 let stop: (() => void) | null = null;
 /** Escape left full screen and is still down: its repeats do nothing. */
 let escapeHeld = false;
-const moved = new Set<() => void>();
+const moved = new Set<(y: number) => void>();
 
-/** Calls `listener` whenever the pointer moves in the playing artboard; returns the way to stop. */
-export function onScreenPointerMove(listener: () => void): () => void {
+/** Calls `listener` whenever the pointer moves in the playing artboard, with its height in the window; returns the way to stop. */
+export function onScreenPointerMove(listener: (y: number) => void): () => void {
   moved.add(listener);
   return () => moved.delete(listener);
 }
@@ -75,7 +76,7 @@ const commenting = (): boolean => {
   const { on, available } = useComments.getState();
   return on && available;
 };
-const popupOpen = (): boolean => document.querySelector(POPUP) !== null;
+export const popupOpen = (): boolean => document.querySelector(POPUP) !== null;
 const isStill = (path: string): boolean => useDocument.getState().canvas.boards[path]?.is_interactive !== true;
 
 /* ------------------------------- going in and out ------------------------------- */
@@ -108,16 +109,22 @@ function enter(options: { stepping: boolean; held: boolean } & Start): void {
 export function playFullScreen(path: string, keyboard: boolean): void {
   const view = useView.getState();
   const origin = view.screen ? null : { file: path, playing: view.playing === path };
-  openScreen(path);
-  if (playingScreen() === path && !commenting()) enter({ stepping: false, held: false, origin, keyboard });
+  if (playScreen(path) && !commenting()) enter({ stepping: false, held: false, origin, keyboard });
 }
 
-/** Plays the artboard full screen, or opens one that does not play full window. Call it from the click. */
+/**
+ * Plays the artboard full screen; one that does not play becomes the screen of
+ * Prototype view. A piece without a frame fills the window instead, and so does
+ * any on a canvas shown only to read, which has no way back from Prototype
+ * view. Call it from the click.
+ */
 export function openBoardAlone(path: string, keyboard = false): void {
   const entry = useDocument.getState().canvas.boards[path];
   if (!entry) return;
   if (playsInPrototype(entry, useView.getState().playing === path)) {
     playFullScreen(path, keyboard);
+  } else if (!entry.frameless && useEmbed.getState().surface !== 'view') {
+    openScreenFromTitle(path, keyboard);
   } else {
     noteExpandOpener(path, keyboard);
     useView.getState().focus(path);
@@ -160,7 +167,7 @@ export function leaveFullScreen(): void {
     if (file !== origin.file) focusNext(expandButton(file));
     return;
   }
-  blurFrame();
+  leaveFrame();
   focusNext(expandButton(origin.file));
 }
 
@@ -177,13 +184,6 @@ function focusNext(...selectors: string[]): void {
       if (document.activeElement === control) return;
     }
   }));
-}
-
-/** Takes the keyboard out of an artboard's frame. */
-function blurFrame(): void {
-  if (document.activeElement?.tagName !== 'IFRAME') return;
-  (document.activeElement as HTMLElement).blur();
-  window.focus();
 }
 
 /** Tells the end the person asked for from one the browser made, while full screen is on. */
@@ -463,8 +463,10 @@ function listenIn(path: string, frame: HTMLIFrameElement): () => void {
 
   let pointer = '';
   win.addEventListener('pointerdown', (event) => void (pointer = event.pointerType), { signal, capture: true });
-  win.addEventListener('pointermove', () => {
-    for (const listener of moved) listener();
+  win.addEventListener('pointermove', (event) => {
+    const { top, height } = frame.getBoundingClientRect();
+    const y = top + event.clientY * (height / (frame.offsetHeight || height));
+    for (const listener of moved) listener(y);
   }, { signal, capture: true, passive: true });
   win.addEventListener('click', (event) => {
     if (!event.isTrusted || event.defaultPrevented || pageKeeps(event, true)) return;

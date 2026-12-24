@@ -1957,5 +1957,13 @@
   "Preparing page {1} of {2}…": "{2}-ൽ {1}-ാം പേജ് തയ്യാറാക്കുന്നു…",
   "Couldn’t add these images.": "ഈ ചിത്രങ്ങൾ ചേർക്കാൻ കഴിഞ്ഞില്ല.",
   "Couldn’t add the image.": "ചിത്രം ചേർക്കാൻ കഴിഞ്ഞില്ല.",
-  "Preparing the {1} file…": "{1} ഫയൽ തയ്യാറാക്കുന്നു…"
+  "Preparing the {1} file…": "{1} ഫയൽ തയ്യാറാക്കുന്നു…",
+  "{1} was edited elsewhere, so your earlier changes to it can’t be undone.": "{1} മറ്റൊരിടത്ത് എഡിറ്റ് ചെയ്തതിനാൽ, അതിലെ നിങ്ങളുടെ മുമ്പത്തെ മാറ്റങ്ങൾ പഴയപടിയാക്കാൻ കഴിയില്ല.",
+  "{1} was edited elsewhere, so changes you undid in it can’t be redone.": "{1} മറ്റൊരിടത്ത് എഡിറ്റ് ചെയ്തതിനാൽ, അതിൽ നിങ്ങൾ പഴയപടിയാക്കിയ മാറ്റങ്ങൾ വീണ്ടും ചെയ്യാൻ കഴിയില്ല.",
+  "{1} artboards were edited elsewhere, so your earlier changes to them can’t be undone.": "{1} ആർട്ട്ബോർഡുകൾ മറ്റൊരിടത്ത് എഡിറ്റ് ചെയ്തതിനാൽ, അവയിലെ നിങ്ങളുടെ മുമ്പത്തെ മാറ്റങ്ങൾ പഴയപടിയാക്കാൻ കഴിയില്ല.",
+  "{1} artboards were edited elsewhere, so changes you undid in them can’t be redone.": "{1} ആർട്ട്ബോർഡുകൾ മറ്റൊരിടത്ത് എഡിറ്റ് ചെയ്തതിനാൽ, അവയിൽ നിങ്ങൾ പഴയപടിയാക്കിയ മാറ്റങ്ങൾ വീണ്ടും ചെയ്യാൻ കഴിയില്ല.",
+  "Some earlier changes to {1} can’t be undone.": "{1}-ലെ ചില മുൻ മാറ്റങ്ങൾ പഴയപടിയാക്കാൻ കഴിയില്ല.",
+  "Some changes you undid in {1} can’t be redone.": "{1}-ൽ നിങ്ങൾ പഴയപടിയാക്കിയ ചില മാറ്റങ്ങൾ വീണ്ടും ചെയ്യാൻ കഴിയില്ല.",
+  "Some earlier changes to {1} artboards can’t be undone.": "{1} ആർട്ട്ബോർഡുകളിലെ ചില മുൻ മാറ്റങ്ങൾ പഴയപടിയാക്കാൻ കഴിയില്ല.",
+  "Some changes you undid in {1} artboards can’t be redone.": "{1} ആർട്ട്ബോർഡുകളിൽ നിങ്ങൾ പഴയപടിയാക്കിയ ചില മാറ്റങ്ങൾ വീണ്ടും ചെയ്യാൻ കഴിയില്ല."
 }

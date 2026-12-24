@@ -1957,5 +1957,13 @@
   "Preparing page {1} of {2}…": "పేజీ {1}, మొత్తం {2}, సిద్ధం చేస్తున్నాం…",
   "Couldn’t add these images.": "ఈ చిత్రాలను జోడించలేకపోయాం.",
   "Couldn’t add the image.": "చిత్రాన్ని జోడించలేకపోయాం.",
-  "Preparing the {1} file…": "{1} ఫైల్ సిద్ధం చేస్తున్నాం…"
+  "Preparing the {1} file…": "{1} ఫైల్ సిద్ధం చేస్తున్నాం…",
+  "{1} was edited elsewhere, so your earlier changes to it can’t be undone.": "{1} మరెక్కడో సవరించబడింది, కాబట్టి అందులో మీ మునుపటి మార్పులను చర్యరద్దు చేయలేం.",
+  "{1} was edited elsewhere, so changes you undid in it can’t be redone.": "{1} మరెక్కడో సవరించబడింది, కాబట్టి అందులో మీరు చర్యరద్దు చేసిన మార్పులను మళ్లీ చేయలేం.",
+  "{1} artboards were edited elsewhere, so your earlier changes to them can’t be undone.": "{1} ఆర్ట్‌బోర్డ్‌లు మరెక్కడో సవరించబడ్డాయి, కాబట్టి వాటిలో మీ మునుపటి మార్పులను చర్యరద్దు చేయలేం.",
+  "{1} artboards were edited elsewhere, so changes you undid in them can’t be redone.": "{1} ఆర్ట్‌బోర్డ్‌లు మరెక్కడో సవరించబడ్డాయి, కాబట్టి వాటిలో మీరు చర్యరద్దు చేసిన మార్పులను మళ్లీ చేయలేం.",
+  "Some earlier changes to {1} can’t be undone.": "{1}లోని కొన్ని మునుపటి మార్పులను చర్యరద్దు చేయలేం.",
+  "Some changes you undid in {1} can’t be redone.": "{1}లో మీరు చర్యరద్దు చేసిన కొన్ని మార్పులను మళ్లీ చేయలేం.",
+  "Some earlier changes to {1} artboards can’t be undone.": "{1} ఆర్ట్‌బోర్డ్‌లలోని కొన్ని మునుపటి మార్పులను చర్యరద్దు చేయలేం.",
+  "Some changes you undid in {1} artboards can’t be redone.": "{1} ఆర్ట్‌బోర్డ్‌లలో మీరు చర్యరద్దు చేసిన కొన్ని మార్పులను మళ్లీ చేయలేం."
 }

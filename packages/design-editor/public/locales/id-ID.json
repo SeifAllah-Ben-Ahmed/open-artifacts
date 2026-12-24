@@ -1957,5 +1957,13 @@
   "Preparing page {1} of {2}…": "Menyiapkan halaman {1} dari {2}…",
   "Couldn’t add these images.": "Gagal menambahkan gambar-gambar ini.",
   "Couldn’t add the image.": "Gagal menambahkan gambar.",
-  "Preparing the {1} file…": "Menyiapkan file {1}…"
+  "Preparing the {1} file…": "Menyiapkan file {1}…",
+  "{1} was edited elsewhere, so your earlier changes to it can’t be undone.": "{1} telah diedit di tempat lain, jadi perubahan Anda sebelumnya di situ tidak dapat diurungkan.",
+  "{1} was edited elsewhere, so changes you undid in it can’t be redone.": "{1} telah diedit di tempat lain, jadi perubahan yang Anda urungkan di situ tidak dapat diulangi.",
+  "{1} artboards were edited elsewhere, so your earlier changes to them can’t be undone.": "{1} papan kerja telah diedit di tempat lain, jadi perubahan Anda sebelumnya di situ tidak dapat diurungkan.",
+  "{1} artboards were edited elsewhere, so changes you undid in them can’t be redone.": "{1} papan kerja telah diedit di tempat lain, jadi perubahan yang Anda urungkan di situ tidak dapat diulangi.",
+  "Some earlier changes to {1} can’t be undone.": "Beberapa perubahan sebelumnya pada {1} tidak dapat diurungkan.",
+  "Some changes you undid in {1} can’t be redone.": "Beberapa perubahan yang Anda urungkan di {1} tidak dapat diulangi.",
+  "Some earlier changes to {1} artboards can’t be undone.": "Beberapa perubahan sebelumnya pada {1} papan kerja tidak dapat diurungkan.",
+  "Some changes you undid in {1} artboards can’t be redone.": "Beberapa perubahan yang Anda urungkan di {1} papan kerja tidak dapat diulangi."
 }

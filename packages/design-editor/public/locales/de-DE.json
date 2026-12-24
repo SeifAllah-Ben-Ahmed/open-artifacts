@@ -1957,5 +1957,13 @@
   "Preparing page {1} of {2}…": "Seite {1} von {2} wird vorbereitet…",
   "Couldn’t add these images.": "Diese Bilder konnten nicht hinzugefügt werden.",
   "Couldn’t add the image.": "Bild konnte nicht hinzugefügt werden.",
-  "Preparing the {1} file…": "{1}-Datei wird vorbereitet…"
+  "Preparing the {1} file…": "{1}-Datei wird vorbereitet…",
+  "{1} was edited elsewhere, so your earlier changes to it can’t be undone.": "{1} wurde an anderer Stelle bearbeitet, daher lassen sich deine früheren Änderungen daran nicht rückgängig machen.",
+  "{1} was edited elsewhere, so changes you undid in it can’t be redone.": "{1} wurde an anderer Stelle bearbeitet, daher lassen sich die dort rückgängig gemachten Änderungen nicht wiederholen.",
+  "{1} artboards were edited elsewhere, so your earlier changes to them can’t be undone.": "{1} Zeichenflächen wurden an anderer Stelle bearbeitet, daher lassen sich deine früheren Änderungen daran nicht rückgängig machen.",
+  "{1} artboards were edited elsewhere, so changes you undid in them can’t be redone.": "{1} Zeichenflächen wurden an anderer Stelle bearbeitet, daher lassen sich die dort rückgängig gemachten Änderungen nicht wiederholen.",
+  "Some earlier changes to {1} can’t be undone.": "Einige frühere Änderungen an {1} lassen sich nicht rückgängig machen.",
+  "Some changes you undid in {1} can’t be redone.": "Einige Änderungen, die du in {1} rückgängig gemacht hast, lassen sich nicht wiederholen.",
+  "Some earlier changes to {1} artboards can’t be undone.": "Einige frühere Änderungen an {1} Zeichenflächen lassen sich nicht rückgängig machen.",
+  "Some changes you undid in {1} artboards can’t be redone.": "Einige Änderungen, die du in {1} Zeichenflächen rückgängig gemacht hast, lassen sich nicht wiederholen."
 }

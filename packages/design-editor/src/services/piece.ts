@@ -128,7 +128,7 @@ export function makePieces(board: string, items: readonly ElementSelection[], of
       });
       made.push(path);
     }
-  });
+  }, options.copy ? {} : { moves: { into: null } });
   if (refusal === 'locked') refuseLocked();
   else if (refusal) toast.add({ title: refusal });
   if (refusal) return false;

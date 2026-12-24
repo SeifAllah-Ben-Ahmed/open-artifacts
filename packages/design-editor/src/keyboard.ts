@@ -51,7 +51,7 @@ import { alignKeyAction, textAlignOfKey } from './lib/text-align-keys.ts';
 import { pasteToReplace, selectionHoldsWords } from './services/paste-replace.ts';
 import { unlockedObjects } from '@openartifactsai/design-core';
 import { altHeldAfter, spacePanAfter, type HeldKeyEvent } from './lib/held-keys.ts';
-import { DIALOG_SELECTOR, controlTakesKey, dialogKeepsKey } from './lib/dialog-keys.ts';
+import { DIALOG_SELECTOR, controlTakesKey, controlTakesTab, dialogKeepsKey } from './lib/dialog-keys.ts';
 import { spacePressesTarget } from '@openartifactsai/canvas-engine';
 import { pressAgainMessage } from './lib/card-exit.ts';
 import { cardExit } from './services/card-exit.ts';
@@ -149,7 +149,7 @@ export function runShortcut({ key, code, meta, shift, alt, repeat, ctrl }: KeyPr
   }
 
   if (meta && !alt && !shift && key === 'Enter') {
-    if (!repeat) enterPrototype();
+    if (!repeat) enterPrototype(true);
     return true;
   }
 
@@ -297,6 +297,7 @@ export function runShortcut({ key, code, meta, shift, alt, repeat, ctrl }: KeyPr
       deleteSelection();
       return true;
     case 'Tab':
+      if (view.selection.kind !== 'elements') return false;
       selectSibling(shift ? -1 : 1);
       return true;
     case 'Enter':
@@ -519,6 +520,7 @@ export function installKeyboard(): () => void {
         return;
       }
     }
+    if (!fromCard && controlTakesTab(event.key, event.target)) return;
     const handled = runShortcut(press);
     if (handled) event.preventDefault();
   };

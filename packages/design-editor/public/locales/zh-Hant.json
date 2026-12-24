@@ -1957,5 +1957,13 @@
   "Preparing page {1} of {2}…": "正在準備第 {1} 頁，共 {2} 頁…",
   "Couldn’t add these images.": "無法新增這些圖片。",
   "Couldn’t add the image.": "無法新增圖片。",
-  "Preparing the {1} file…": "正在準備 {1} 檔案…"
+  "Preparing the {1} file…": "正在準備 {1} 檔案…",
+  "{1} was edited elsewhere, so your earlier changes to it can’t be undone.": "{1}已在其他位置被編輯，因此你之前對它所做的更改無法撤銷。",
+  "{1} was edited elsewhere, so changes you undid in it can’t be redone.": "{1}已在其他位置被編輯，因此你在其中撤銷的更改無法重做。",
+  "{1} artboards were edited elsewhere, so your earlier changes to them can’t be undone.": "有 {1} 塊畫板已在其他位置被編輯，因此你之前對它們所做的更改無法撤銷。",
+  "{1} artboards were edited elsewhere, so changes you undid in them can’t be redone.": "有 {1} 塊畫板已在其他位置被編輯，因此你在其中撤銷的更改無法重做。",
+  "Some earlier changes to {1} can’t be undone.": "對{1}所做的部分早先更改無法撤銷。",
+  "Some changes you undid in {1} can’t be redone.": "你在{1}中撤銷的部分更改無法重做。",
+  "Some earlier changes to {1} artboards can’t be undone.": "對 {1} 塊畫板所做的部分早先更改無法撤銷。",
+  "Some changes you undid in {1} artboards can’t be redone.": "你在 {1} 塊畫板中撤銷的部分更改無法重做。"
 }

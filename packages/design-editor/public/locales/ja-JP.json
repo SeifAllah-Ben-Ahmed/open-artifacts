@@ -1957,5 +1957,13 @@
   "Preparing page {1} of {2}…": "ページを準備しています（{1}/{2}）…",
   "Couldn’t add these images.": "これらの画像を追加できませんでした。",
   "Couldn’t add the image.": "画像を追加できませんでした。",
-  "Preparing the {1} file…": "{1} ファイルを準備しています…"
+  "Preparing the {1} file…": "{1} ファイルを準備しています…",
+  "{1} was edited elsewhere, so your earlier changes to it can’t be undone.": "{1} は別の場所で編集されたため、以前の変更は元に戻せません。",
+  "{1} was edited elsewhere, so changes you undid in it can’t be redone.": "{1} は別の場所で編集されたため、元に戻した変更はやり直せません。",
+  "{1} artboards were edited elsewhere, so your earlier changes to them can’t be undone.": "{1} 個のアートボードが別の場所で編集されたため、それらへの以前の変更は元に戻せません。",
+  "{1} artboards were edited elsewhere, so changes you undid in them can’t be redone.": "{1} 個のアートボードが別の場所で編集されたため、それらで元に戻した変更はやり直せません。",
+  "Some earlier changes to {1} can’t be undone.": "{1} への以前の変更の一部は元に戻せません。",
+  "Some changes you undid in {1} can’t be redone.": "{1} で元に戻した変更の一部はやり直せません。",
+  "Some earlier changes to {1} artboards can’t be undone.": "{1} 個のアートボードへの以前の変更の一部は元に戻せません。",
+  "Some changes you undid in {1} artboards can’t be redone.": "{1} 個のアートボードで元に戻した変更の一部はやり直せません。"
 }

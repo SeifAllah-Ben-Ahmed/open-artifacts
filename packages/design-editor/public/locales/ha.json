@@ -1957,5 +1957,13 @@
   "Preparing page {1} of {2}…": "Ana shirya shafi {1} cikin {2}…",
   "Couldn’t add these images.": "Ba a iya ƙara waɗannan hotunan ba.",
   "Couldn’t add the image.": "Ba a iya ƙara hoton ba.",
-  "Preparing the {1} file…": "Ana shirya fayil ɗin {1}…"
+  "Preparing the {1} file…": "Ana shirya fayil ɗin {1}…",
+  "{1} was edited elsewhere, so your earlier changes to it can’t be undone.": "An gyara {1} a wani wuri, don haka ba za a iya soke canje-canjenka na baya a ciki ba.",
+  "{1} was edited elsewhere, so changes you undid in it can’t be redone.": "An gyara {1} a wani wuri, don haka ba za a iya sake yin canje-canjen da ka soke a ciki ba.",
+  "{1} artboards were edited elsewhere, so your earlier changes to them can’t be undone.": "An gyara allunan zane {1} a wani wuri, don haka ba za a iya soke canje-canjenka na baya a cikinsu ba.",
+  "{1} artboards were edited elsewhere, so changes you undid in them can’t be redone.": "An gyara allunan zane {1} a wani wuri, don haka ba za a iya sake yin canje-canjen da ka soke a cikinsu ba.",
+  "Some earlier changes to {1} can’t be undone.": "Ba za a iya soke wasu canje-canjen baya a {1} ba.",
+  "Some changes you undid in {1} can’t be redone.": "Ba za a iya sake yin wasu canje-canjen da ka soke a {1} ba.",
+  "Some earlier changes to {1} artboards can’t be undone.": "Ba za a iya soke wasu canje-canjen baya a allunan zane {1} ba.",
+  "Some changes you undid in {1} artboards can’t be redone.": "Ba za a iya sake yin wasu canje-canjen da ka soke a allunan zane {1} ba."
 }

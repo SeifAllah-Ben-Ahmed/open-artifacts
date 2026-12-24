@@ -1957,5 +1957,13 @@
   "Preparing page {1} of {2}…": "Підготовка сторінки {1} із {2}…",
   "Couldn’t add these images.": "Не вдалося додати ці зображення.",
   "Couldn’t add the image.": "Не вдалося додати зображення.",
-  "Preparing the {1} file…": "Підготовка файлу {1}…"
+  "Preparing the {1} file…": "Підготовка файлу {1}…",
+  "{1} was edited elsewhere, so your earlier changes to it can’t be undone.": "Монтажну область {1} змінено в іншому місці, тому ваші попередні зміни в ній не можна скасувати.",
+  "{1} was edited elsewhere, so changes you undid in it can’t be redone.": "Монтажну область {1} змінено в іншому місці, тому скасовані вами зміни в ній не можна повторити.",
+  "{1} artboards were edited elsewhere, so your earlier changes to them can’t be undone.": "Монтажні області, змінені в іншому місці: {1}. Ваші попередні зміни в них не можна скасувати.",
+  "{1} artboards were edited elsewhere, so changes you undid in them can’t be redone.": "Монтажні області, змінені в іншому місці: {1}. Скасовані вами зміни в них не можна повторити.",
+  "Some earlier changes to {1} can’t be undone.": "Деякі попередні зміни в монтажній області {1} не можна скасувати.",
+  "Some changes you undid in {1} can’t be redone.": "Деякі скасовані вами зміни в монтажній області {1} не можна повторити.",
+  "Some earlier changes to {1} artboards can’t be undone.": "Деякі попередні зміни не можна скасувати. Монтажних областей: {1}.",
+  "Some changes you undid in {1} artboards can’t be redone.": "Деякі скасовані вами зміни не можна повторити. Монтажних областей: {1}."
 }

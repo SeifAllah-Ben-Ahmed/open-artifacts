@@ -1957,5 +1957,13 @@
   "Preparing page {1} of {2}…": "Подготовка страницы {1} из {2}…",
   "Couldn’t add these images.": "Не удалось добавить эти изображения.",
   "Couldn’t add the image.": "Не удалось добавить изображение.",
-  "Preparing the {1} file…": "Подготовка файла {1}…"
+  "Preparing the {1} file…": "Подготовка файла {1}…",
+  "{1} was edited elsewhere, so your earlier changes to it can’t be undone.": "Монтажная область {1} изменена в другом месте, поэтому ваши прежние изменения в ней нельзя отменить.",
+  "{1} was edited elsewhere, so changes you undid in it can’t be redone.": "Монтажная область {1} изменена в другом месте, поэтому отменённые вами изменения в ней нельзя повторить.",
+  "{1} artboards were edited elsewhere, so your earlier changes to them can’t be undone.": "Монтажные области, изменённые в другом месте: {1}. Ваши прежние изменения в них нельзя отменить.",
+  "{1} artboards were edited elsewhere, so changes you undid in them can’t be redone.": "Монтажные области, изменённые в другом месте: {1}. Отменённые вами изменения в них нельзя повторить.",
+  "Some earlier changes to {1} can’t be undone.": "Некоторые прежние изменения в монтажной области {1} нельзя отменить.",
+  "Some changes you undid in {1} can’t be redone.": "Некоторые отменённые вами изменения в монтажной области {1} нельзя повторить.",
+  "Some earlier changes to {1} artboards can’t be undone.": "Некоторые прежние изменения нельзя отменить. Монтажных областей: {1}.",
+  "Some changes you undid in {1} artboards can’t be redone.": "Некоторые отменённые вами изменения нельзя повторить. Монтажных областей: {1}."
 }
