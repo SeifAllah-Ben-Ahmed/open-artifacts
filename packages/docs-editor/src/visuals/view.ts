@@ -22,7 +22,7 @@ interface Drawing {
   menuAt?: { left: number; top: number };
 }
 
-/** A drawing as an SVG of its own and the size it is drawn at, for a picture of it. */
+/** A drawing as an SVG of its own and the size a picture of it is drawn for: its own, or what it shows at when larger. */
 export interface DrawnPicture {
   svg: string;
   width: number;
@@ -78,6 +78,17 @@ function naturalWidth(content: SVGSVGElement | HTMLImageElement): number {
   if (content instanceof HTMLImageElement) return content.naturalWidth || 0;
   const box = content.viewBox.baseVal;
   return box && box.width > 0 ? box.width : Number.parseFloat(content.getAttribute('width') ?? '') || 0;
+}
+
+/**
+ * `picture` at the size `shown` draws it, when that is larger than its own (stretched to the text's width, or across the
+ * full page), so that its PNG, at twice this size, is never under twice what is on screen.
+ */
+function atShownSize(picture: DrawnPicture, shown: Element): DrawnPicture {
+  const box = shown.getBoundingClientRect();
+  // A drawing keeps its shape in a box of another one (a set height), so the tighter side says how large it is.
+  const zoom = Math.max(1, Math.min(box.width / picture.width, box.height / picture.height));
+  return { svg: picture.svg, width: picture.width * zoom, height: picture.height * zoom };
 }
 
 export const views = new WeakMap<HTMLElement, VisualView>();
@@ -230,19 +241,19 @@ export class VisualView implements NodeView {
     return !!item && !item.pending && (content instanceof SVGSVGElement || content instanceof HTMLImageElement);
   }
 
-  /** The drawing as it shows now, at its own size; null while it loads, waits for review or could not be drawn. */
+  /** The drawing as it shows now; null while it loads, waits for review or could not be drawn. */
   picture(): DrawnPicture | null {
     const { item } = this.store.getState();
     const content = this.frame.firstElementChild;
     if (!item || item.pending || !content) return null;
     if (content instanceof HTMLImageElement && item.drawing) {
       const { naturalWidth: width, naturalHeight: height } = content;
-      return width > 0 && height > 0 ? { svg: item.drawing.svg, width, height } : null;
+      return width > 0 && height > 0 ? atShownSize({ svg: item.drawing.svg, width, height }, content) : null;
     }
     if (!(content instanceof SVGSVGElement) || item.visual == null) return null;
     try {
       const { svg, width, height } = renderVisual(item.visual);
-      return width > 0 && height > 0 ? { svg: standaloneSvg(svg, displayOf(useDocs.getState().project?.display).textFont), width, height } : null;
+      return width > 0 && height > 0 ? atShownSize({ svg: standaloneSvg(svg, displayOf(useDocs.getState().project?.display).textFont), width, height }, content) : null;
     } catch {
       return null;
     }

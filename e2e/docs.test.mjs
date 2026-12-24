@@ -4627,6 +4627,40 @@ describe(`${TYPE} in Chrome: wide tables and folded sections`, { skip: skip() ||
     }
   });
 
+  it('Copy as image draws a small diagram at twice the width it is stretched to', T, async () => {
+    const root = path.join(tmpDir('docs-diagram-copy'), 'diagram');
+    const diagram = { svg: "<svg viewBox='0 0 360 180' aria-label='Two steps'><rect x='20' y='60' width='120' height='60' fill='#b7532c'/><rect x='220' y='60' width='120' height='60' fill='#666'/></svg>" };
+    const birth = {
+      name: 'Diagram',
+      batch: [{ verb: 'create', object: 'node', engine: 'widget', $lid: 'steps', payload: { parent: { object: 'file', id: '$lid:f' }, visual: diagram } }],
+      doc: { markdown: '# Diagram\n\n<?oa block steps?>', blocks: { steps: { type: 'embed', ref: 'node/$lid:steps' } } },
+    };
+    await ctx.cli.json(['create', root, JSON.stringify(birth)]);
+    const { url } = await ctx.cli.json(['open', root, '--json']);
+    const browser = await launch();
+    const svg = "document.querySelector('.doc-text .doc-embed svg')";
+    try {
+      const page = await browser.load(url, { ready: svg, settle: 1500, ignore: [/\/favicon\.ico$/] });
+      const shown = await inEditor(page, `${svg}?.getBoundingClientRect().width ?? null`);
+      assert.ok(shown > 500, `the diagram is not stretched to the text: ${shown}`);
+      await page.evaluateAll(`navigator.clipboard && (navigator.clipboard.write = async items => {
+        const bitmap = await createImageBitmap(await items[0].getType('image/png'));
+        window.copiedSize = [bitmap.width, bitmap.height];
+      })`);
+      await clickInEditor(page, svg);
+      await clickInEditor(page, `document.querySelector('[data-visual-bar] button[aria-label="More actions"]')`);
+      const row = `[...document.querySelectorAll('[role="menuitem"]')].find(row => row.textContent.trim() === 'Copy as image')`;
+      assert.ok(await page.waitFor(`!!${row}`, 5000), 'no Copy as image');
+      await clickInEditor(page, row);
+      let copied = null;
+      assert.ok(await until(async () => (copied = await inEditor(page, 'window.copiedSize ?? null')) !== null, 8000), 'nothing was copied');
+      assert.ok(Math.abs(copied[0] - shown * 2) <= 1 && Math.abs(copied[1] - shown) <= 1, `the copy of a ${shown} px wide diagram is ${copied}`);
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await browser.close();
+    }
+  });
+
   it('dots beside a chart open its menu, copy and download it as a PNG, and move it when dragged', T, async () => {
     const root = path.join(tmpDir('docs-widget-dots'), 'widgets');
     const chart = {
@@ -4694,7 +4728,7 @@ describe(`${TYPE} in Chrome: wide tables and folded sections`, { skip: skip() ||
       })()`);
       assert.equal(below, true, JSON.stringify(below));
 
-      // Copy as image puts a PNG of the chart, twice its drawn size, on the clipboard.
+      // Copy as image puts a PNG of the chart, twice its own size (here larger than it shows), on the clipboard.
       const width = await inEditor(page, `${svg}?.viewBox.baseVal.width || null`);
       const height = await inEditor(page, `${svg}?.viewBox.baseVal.height || null`);
       await page.evaluateAll(`navigator.clipboard && (navigator.clipboard.write = async items => {
@@ -4717,6 +4751,23 @@ describe(`${TYPE} in Chrome: wide tables and folded sections`, { skip: skip() ||
       assert.ok(await until(() => pngs().length === 1, 10000), `no PNG in ${downloads}: ${pngs()}`);
       assert.match(pngs()[0], / chart\.png$/);
       assert.deepEqual(sizeOfPng(fs.readFileSync(path.join(downloads, pngs()[0]))), [width * 2, height * 2]);
+
+      // Shown larger than its own size (full page width in a wide window), the picture is twice what shows.
+      await page.cdp('Emulation.setDeviceMetricsOverride', { width: 1800, height: 1000, mobile: false, deviceScaleFactor: 1 });
+      await openByDots();
+      await clickInEditor(page, row('Full page width'));
+      let shown = 0;
+      assert.ok(await until(async () => (shown = await inEditor(page, `${svg}?.getBoundingClientRect().width ?? null`)) > width, 8000), `the chart is not wider than its own ${width} px: ${shown}`);
+      await page.evaluateAll('window.copiedPng = null');
+      await openByDots();
+      await clickInEditor(page, row('Copy as image'));
+      assert.ok(await until(async () => (copied = await inEditor(page, 'window.copiedPng ?? null')) !== null, 8000), 'nothing was copied at full page width');
+      const wide = sizeOfPng(Buffer.from(copied.bytes));
+      assert.ok(Math.abs(wide[0] - shown * 2) <= 1 && Math.abs(wide[1] - shown * 2 * height / width) <= 1, `the copy of a ${shown} px wide chart is ${wide}`);
+      await openByDots();
+      await clickInEditor(page, row('Full page width'));
+      assert.ok(await until(async () => (await inEditor(page, `${svg}?.getBoundingClientRect().width ?? null`)) <= width, 8000), 'Full page width was not taken off');
+      await page.cdp('Emulation.clearDeviceMetricsOverride');
 
       // Set chart size › Small, from the dots' menu, saves the size.
       await openByDots();
