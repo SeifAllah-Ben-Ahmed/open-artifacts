@@ -12,7 +12,7 @@ import { after } from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
 import type { SqlDriver, SqlStatement, SqlValue } from '../src/core/types.ts';
 import { parseDatabaseEnv } from '../src/node/database-env.ts';
-import { openPostgres } from '../src/node/postgres.ts';
+import { openPostgres, type PostgresDriver } from '../src/node/postgres.ts';
 import { BOOLEAN_TYPE, fromPostgres, NUMBER_TYPES, postgresSql, toPostgres } from '../src/node/postgres-sql.ts';
 
 export interface SqliteDriver extends SqlDriver {
@@ -83,30 +83,53 @@ async function inProcess(): Promise<SqlDriver> {
   };
 }
 
-async function onServer(url: string): Promise<SqlDriver> {
-  const driver = openPostgres(parseDatabaseEnv({ OA_DATABASE_URL: await realDatabase(url) })!);
-  cleanups.unshift(() => driver.close());
-  return driver;
+/** A database of its own on the server, and the driver of those who have it open now. */
+interface OnServer {
+  url: Promise<string>;
+  driver: Promise<PostgresDriver> | null;
+  users: number;
 }
 
+/** With few connections, which end when the last one closes it: a server takes 100 as it comes, and many files run at once. */
+function onServer(base: OnServer): Promise<PostgresDriver> {
+  base.users++;
+  return (base.driver ??= base.url.then((url) => {
+    const driver = openPostgres(parseDatabaseEnv({ OA_DATABASE_URL: url })!, { readers: 2 });
+    cleanups.unshift(() => driver.close());
+    return driver;
+  }));
+}
+
+const servers = new Map<string, OnServer>();
 const opened = new Map<string, Promise<SqlDriver>>();
 
 /** The database of `path`, made on first use (the seam is asynchronous, `openSqlite` is not); `:memory:` is a new one each time. */
 export function openSqlite(path: string): SqliteDriver {
   const server = process.env.OA_TEST_DATABASE_URL;
-  let ready = path === ':memory:' ? undefined : opened.get(path);
-  if (!ready) {
-    ready = server ? onServer(server) : inProcess();
-    if (path !== ':memory:') opened.set(path, ready);
+  const kept = path !== ':memory:';
+  let made: Promise<SqlDriver>;
+  let close = (): void => undefined; // In this process, the file's tests share one Postgres, which ends after them.
+  if (server) {
+    const base = (kept ? servers.get(path) : undefined) ?? { url: realDatabase(server), driver: null, users: 0 };
+    if (kept) servers.set(path, base);
+    const driver = onServer(base);
+    made = driver;
+    close = () => {
+      close = () => undefined;
+      if (--base.users > 0) return;
+      base.driver = null;
+      void driver.then((one) => one.close()).catch(() => undefined);
+    };
+  } else {
+    made = (kept ? opened.get(path) : undefined) ?? inProcess();
+    if (kept) opened.set(path, made);
   }
-  const made = ready;
   return {
     db: { exec: () => undefined },
     all: async <T>(sql: string, params?: SqlValue[]) => (await made).all<T>(sql, params),
     get: async <T>(sql: string, params?: SqlValue[]) => (await made).get<T>(sql, params),
     run: async (sql, params) => (await made).run(sql, params),
     batch: async (statements) => (await made).batch(statements),
-    // The file's tests share the databases, which end after them.
-    close: () => undefined,
+    close: () => close(),
   };
 }

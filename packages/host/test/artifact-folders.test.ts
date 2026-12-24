@@ -199,6 +199,44 @@ describe('artifacts kept in an object store', () => {
     await until('and that it works again', () => lines.some((line) => /saved .* again/.test(line)));
   });
 
+  it('a store that was away for a moment does not slow down the saves after it', async () => {
+    const folders = host({ store: openBlobStore(server.settings, { pauseMs: 300 }) });
+    await make(folders, { 'a.txt': 'a' });
+    const change = async (text: string): Promise<void> => {
+      await writeFile(join(folders.rootOf(ID), 'a.txt'), text);
+      folders.changed(ID);
+    };
+    // Away for as long as a save tries by itself: that one takes a second or two, and gets through.
+    let left = 3;
+    server.fault = () => (left-- > 0 ? 503 : undefined);
+    await change('meanwhile');
+    await until('it is saved', () => index().files['a.txt']!.size === 9);
+    const from = Date.now();
+    await change('and then this');
+    await until('the next one is saved', () => index().files['a.txt']!.size === 13);
+    assert.ok(Date.now() - from < 1_500, `after ${Date.now() - from} ms`);
+  });
+
+  it('nor does the save that catches up after it', async () => {
+    const folders = host();
+    await make(folders, { 'a.txt': 'a' });
+    const change = async (text: string): Promise<void> => {
+      await writeFile(join(folders.rootOf(ID), 'a.txt'), text);
+      folders.changed(ID);
+    };
+    server.fault = () => 503;
+    await change('meanwhile');
+    await until('it is noticed', () => lines.some((line) => /is not saved/.test(line)));
+    // All that was held back goes now, which takes its time.
+    server.fault = ({ method, name }) => (method === 'PUT' && name.endsWith('index.json') ? sleep(600).then(() => undefined) : undefined);
+    await until('it is saved', () => index().files['a.txt']!.size === 9);
+    server.fault = null;
+    const from = Date.now();
+    await change('and then this');
+    await until('the next one is saved', () => index().files['a.txt']!.size === 13);
+    assert.ok(Date.now() - from < 1_500, `after ${Date.now() - from} ms`);
+  });
+
   it('a save whose answer was lost is known as its own', async () => {
     const folders = host({ onTakenOver: () => assert.fail('it was this host itself') });
     await make(folders, { 'a.txt': 'a' });

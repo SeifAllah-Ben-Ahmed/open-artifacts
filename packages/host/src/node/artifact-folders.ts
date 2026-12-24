@@ -193,7 +193,7 @@ interface Copy {
   usedAt: number;
   holds: number;
   timer: NodeJS.Timeout | null;
-  /** Saves that failed one after the other, and how long the last one that worked took, ms. */
+  /** Saves that failed one after the other, and how long the last one took that the store took at once, ms. */
   failures: number;
   tookMs: number;
 }
@@ -510,6 +510,7 @@ export function keptFolders(options: KeptFoldersOptions): KeptFolders {
   const save = async (copy: Copy): Promise<void> => {
     const { id } = copy;
     const started = Date.now();
+    const { retried } = store;
     const now = await look(rootOf(id), copy.kept.files);
     if (!now) {
       log(`The copy of artifact ${id} is gone from this disk; it is fetched again from ${store.place} when it is next opened.`);
@@ -593,7 +594,9 @@ export function keptFolders(options: KeptFoldersOptions): KeptFolders {
     copy.save = next;
     copy.tried = [];
     copy.kept = now;
-    copy.tookMs = Date.now() - started;
+    // What the artifact's saves cost, which sets how often there is one: not what waiting for the store came to, nor what
+    // had piled up meanwhile.
+    if (store.retried === retried && copy.failures === 0) copy.tookMs = Date.now() - started;
     await note();
     const named = new Set([...now.files.values()].map((file) => file.sha256));
     const stale = [...copy.stored].filter((hash) => !named.has(hash));

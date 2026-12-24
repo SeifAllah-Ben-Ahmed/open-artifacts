@@ -229,7 +229,7 @@ and its people publish again from their computers.
   artifact in constant change it can be 15 seconds.
 - **The database's port** is 5432. PgBouncer (6432) hands connections around, and the host's lock with them: do not use it.
 - **When the database restarts** for maintenance, the host ends and Azure starts it again. The site is away for about as
-  long as the database.
+  long as the database, and what people did on a page in the last second or so before it can be lost.
 - **Costs** go on around the clock: the container (it never scales to zero), the database, the registry, the logs, and a
   little storage.
 - **Several hosts at once** are not supported, and neither is S3.

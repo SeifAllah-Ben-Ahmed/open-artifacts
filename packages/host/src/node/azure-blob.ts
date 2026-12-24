@@ -130,6 +130,7 @@ export function openBlobStore(settings: BlobSettings, options: { env?: Record<st
   };
 
   /** Sends a request, again when it may work then; `expected` statuses are answered, any other refusal thrown. */
+  let retried = 0;
   const send = async <T>(method: string, url: URL, headers: Record<string, string>, body: Uint8Array | null, expected: readonly number[], read: (answer: Response, more: () => void) => Promise<T>): Promise<T> => {
     for (let attempt = 1; ; attempt++) {
       let failure: Error;
@@ -156,6 +157,7 @@ export function openBlobStore(settings: BlobSettings, options: { env?: Record<st
         time.end();
       }
       if (attempt >= ATTEMPTS) throw failure;
+      retried++;
       await sleep(wait);
     }
   };
@@ -173,6 +175,9 @@ export function openBlobStore(settings: BlobSettings, options: { env?: Record<st
 
   return {
     place,
+    get retried() {
+      return retried;
+    },
 
     async check() {
       try {

@@ -79,6 +79,8 @@ export interface PostgresDriver extends SqlDriver {
 
 export interface PostgresOptions {
   log?: (line: string) => void;
+  /** Connections that read at the same time, at most (default 8). One more writes. */
+  readers?: number;
   /** Where the managed identity is found (default `process.env`). */
   env?: Record<string, string | undefined>;
   tokens?: AzureTokens;
@@ -104,7 +106,7 @@ export function openPostgres(settings: PostgresSettings, options: PostgresOption
     types,
   };
 
-  const readers = new pg.Pool({ ...config, max: READERS, query_timeout: READ_MS });
+  const readers = new pg.Pool({ ...config, max: options.readers ?? READERS, query_timeout: READ_MS });
   // A reader that fails while idle is replaced at the next read.
   readers.on('error', (error) => log(`database: a reading connection ended: ${error.message}`));
 

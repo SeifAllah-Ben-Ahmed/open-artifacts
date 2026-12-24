@@ -5,6 +5,8 @@
 export interface ObjectStore {
   /** Where it is, for the log (no secret). */
   readonly place: string;
+  /** How many requests were sent again so far, because the store did not answer or was busy. */
+  readonly retried: number;
   /** Throws when the store cannot be used as it is set up. */
   check(): Promise<void>;
   /** An object's bytes and etag, or null when there is none. */
