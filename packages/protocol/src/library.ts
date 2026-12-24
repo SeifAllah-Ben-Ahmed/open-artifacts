@@ -70,6 +70,11 @@ export interface ArtifactRecord {
   restricted?: { by: 'template'; network: string[]; capabilities: string[] } | null;
   /** The session that owns it: comments wake this session. */
   owner: SessionRef | null;
+  /**
+   * The app the person last opened with this artifact's prompt filled in (`artifacts.start` with a `link:` starter),
+   * while no session took the artifact yet. Absent: none, or a session has it.
+   */
+  handedTo?: HandedTo | null;
   createdBy: Pick<SessionRef, 'harness' | 'session'> | null;
   title: string;
   /** File title seen when the person named a page or custom type. Absent until then, null for a file without a title. */
@@ -193,6 +198,16 @@ export interface ArtifactFlattenedFrom {
 /** Live state of the owner session. */
 export type OwnerStatus = 'idle' | 'running' | 'offline';
 
+/** An app that was opened with an artifact's prompt filled in, where the person still has to send it. */
+export interface HandedTo {
+  /** The starter (`link:<harness>:<link>`), as `GET harnesses` lists it in `starters[].id`. */
+  id: string;
+  /** Its name for the person (`Claude Desktop`). */
+  title: string;
+  /** When it was opened, ISO. */
+  at: string;
+}
+
 /** One artifact as lists show it (`GET /api/open-artifacts.artifacts`). */
 export interface ArtifactView {
   id: string;
@@ -255,6 +270,11 @@ export interface ArtifactView {
         wakes?: boolean;
       })
     | null;
+  /**
+   * Set by the daemon while no session owns it: the app that was opened with its prompt filled in, waiting for the
+   * person to send it there ({@link ArtifactRecord.handedTo}). Left out when there is none.
+   */
+  handedTo?: HandedTo;
   pinned: boolean;
   createdAt: string;
   updatedAt: string;
@@ -691,6 +711,11 @@ export interface StartSessionRequest {
 export interface StartSessionResult {
   artifact: ArtifactView;
   started: boolean;
+  /**
+   * The app was opened with the message filled in (a starter whose `mode` is `link`): `started` is `false`, and the
+   * person sends the message there. A start form's request still waits, for the session that then takes the artifact.
+   */
+  opened?: boolean;
   session?: string;
 }
 

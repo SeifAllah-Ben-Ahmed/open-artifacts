@@ -1,13 +1,15 @@
 /**
  * Templates (the gallery), the page's Templates tab (under its title and tabs, in place of the library, as the settings
- * are): a search with **Refresh** (every source read again now) and **+ Add marketplace** at its right; a chip for each
- * source with how many cards it shows for the search (All, Official for the official marketplace, Installed, each other
- * marketplace by its title, each connected site); the categories; and a card for each template and type (TemplateCard.tsx), which opens its details
- * (GalleryDetail.tsx). Under the cards, **Marketplaces**: a row for each (its title, Official or Third-party, where it
- * is, how many templates it lists and when it was read, or why it could not be read), with Refresh and, but for the
- * official one, Remove; **Add a marketplace by its repository address** (AddMarketplace.tsx, in two steps);
- * **Install from a file or GitHub** (Install type: a `.zip`, or a template's folder in a GitHub repository); and
- * **Make your own template** (MakeTemplate.tsx: a sentence for the person's agent, or the New type form).
+ * are): a search, the source the cards come from (one button with a menu: All sources, Official for the official
+ * marketplace, Installed, each other marketplace by its title, each connected site, each with how many cards it shows
+ * for the search), **Refresh** (every source read again now) and **+ Add marketplace**; **Used recently**
+ * (RecentTemplates.tsx), while nothing is searched or picked; and a card for each template and type (TemplateCard.tsx)
+ * under its heading and the categories. A card starts its template: its form's own link shows its details
+ * (GalleryDetail.tsx). The last card is **Make your own template** (MakeTemplate.tsx: a sentence for the person's
+ * agent, or the New type form). Under the cards, **Marketplaces**: a row for each (its title, Official or Third-party,
+ * where it is, how many templates it lists and when it was read, or why it could not be read), with Refresh and, but
+ * for the official one, Remove; **Add a marketplace by its repository address** (AddMarketplace.tsx, in two steps);
+ * and **Install from a file or GitHub** (Install type: a `.zip`, or a template's folder in a GitHub repository).
  *
  * Each source is read on its own (useGallery.ts): one that cannot be read, or is slow, says so where its cards would be,
  * with Retry, and the others show at once. What a publisher wrote is text; pictures come only through the daemon.
@@ -15,6 +17,8 @@
 import type { MarketplaceView, TypesSite } from '@openartifactsai/protocol';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Dialog } from '../components/Dialog.tsx';
+import { Menu } from '../components/Menu.tsx';
+import { useNarrow } from '../components/Panel.tsx';
 import type { Translate } from '../i18n.ts';
 import { Icon, ICON } from '../look.tsx';
 import { InstallTypeDialog, NewTypeDialog } from '../settings/TypeDialogs.tsx';
@@ -24,7 +28,9 @@ import { usePage } from '../store.ts';
 import { AddMarketplaceDialog } from './AddMarketplace.tsx';
 import { GalleryDetail } from './GalleryDetail.tsx';
 import { MakeTemplateDialog } from './MakeTemplate.tsx';
-import { cardAt, categoriesOf, categoryName, filterCards, galleryCards, removeAnswerOf, sourceChips, templateCardView, type GalleryTab, type SourceChip } from './logic.ts';
+import { startTakes } from '../start-form.ts';
+import { cardAt, cardStarts, cardStartView, categoriesOf, categoryName, filterCards, galleryCards, recentTemplates, removeAnswerOf, sourceChips, templateCardView, type GalleryCard, type GalleryTab, type SourceChip } from './logic.ts';
+import { RecentTemplates } from './RecentTemplates.tsx';
 import { OfficialMark, TemplateCard, templatesText } from './TemplateCard.tsx';
 import { useGalleryData, useSlow, type MarketState } from './useGallery.ts';
 
@@ -118,37 +124,94 @@ function RemoveMarketDialog({ market, onClose, onRemoved }: { market: Marketplac
   );
 }
 
-/** One source chip: its name (Official with its mark), how many cards it shows, and whether it is being read or failed. */
-function Chip({ chip, label, state, pressed, t, onPick }: { chip: SourceChip; label: string; state: string | undefined; pressed: boolean; t: Translate; onPick(): void }) {
+/** One source in the menu: its name, how many cards it shows, and whether it is being read or failed. */
+function SourceItem({ chip, label, state, on, t, onPick }: { chip: SourceChip; label: string; state: string | undefined; on: boolean; t: Translate; onPick(): void }) {
   const loading = state === 'loading';
   return (
     <button
       type="button"
-      className="oa-gchip"
+      className="oa-menu-item"
+      role="menuitemradio"
       data-testid="gallery-chip"
       data-source={chip.id}
       data-gallery-tab={chip.id}
       data-kind={chip.kind}
       data-count={String(chip.count)}
       data-state={state}
-      aria-pressed={pressed}
+      aria-checked={on}
       aria-label={t('gallery.chip', { name: label, templates: templatesText(t, chip.count) })}
       title={chip.kind === 'market' || chip.kind === 'site' ? label : undefined}
       onClick={onPick}
     >
-      {chip.kind === 'official' && (
-        <span className="oa-gchip-mark">
-          <Icon d={ICON.tick} size={12} />
-        </span>
-      )}
-      {chip.kind === 'site' && <Icon d={ICON.globe} size={12} />}
-      <span className="oa-gchip-label" dir="auto">
+      <span className="oa-gsources-label" dir="auto">
         {label}
       </span>
-      {!(loading && chip.count === 0) && <span className="oa-gchip-count">{chip.count}</span>}
+      {chip.kind === 'site' && <Icon d={ICON.globe} size={14} />}
+      {state === 'error' && <span className="oa-gproblem" aria-hidden="true" />}
       {loading && <span className="oa-spinner" aria-hidden="true" />}
-      {state === 'error' && <span className="oa-gchip-problem" aria-hidden="true" />}
+      {!(loading && chip.count === 0) && <span className="oa-menu-count">{chip.count}</span>}
+      <span className="oa-gsources-tick">{on && <Icon d={ICON.tick} />}</span>
     </button>
+  );
+}
+
+/** Which source the cards come from: one button that says it, with a red dot when a source could not be read, and the menu of them all. */
+function SourcePicker({ chips, on, unread, label, state, t, onPick }: {
+  chips: readonly SourceChip[];
+  on: GalleryTab;
+  /** What to say of the sources that could not be read; '' for none. */
+  unread: string;
+  label(chip: SourceChip): string;
+  state(id: GalleryTab): string | undefined;
+  t: Translate;
+  onPick(id: GalleryTab): void;
+}) {
+  const button = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const picked = label(chips.find((chip) => chip.id === on) ?? chips[0]!);
+  return (
+    <>
+      <button
+        ref={button}
+        type="button"
+        className="oa-gsource-pick"
+        data-testid="gallery-source"
+        data-source={on}
+        data-state={unread ? 'error' : undefined}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={t('gallery.sourceNamed', { name: picked })}
+        title={unread || undefined}
+        onClick={() => setOpen(!open)}
+      >
+        <span className="oa-gsource-pick-name" dir="auto">
+          {picked}
+        </span>
+        {unread && <span className="oa-gproblem" aria-hidden="true" />}
+        <Icon d={ICON.caret} />
+      </button>
+      {open && button.current && (
+        <Menu anchor={button.current} align="start" label={t('gallery.sources')} onClose={() => setOpen(false)}>
+          <div className="oa-gsources" data-testid="gallery-chips">
+            {chips.map((chip) => (
+              <SourceItem
+                key={chip.id}
+                chip={chip}
+                label={label(chip)}
+                state={state(chip.id)}
+                on={chip.id === on}
+                t={t}
+                onPick={() => {
+                  setOpen(false);
+                  onPick(chip.id);
+                  button.current?.focus();
+                }}
+              />
+            ))}
+          </div>
+        </Menu>
+      )}
+    </>
   );
 }
 
@@ -207,12 +270,17 @@ function MarketRow({ market, state, title, t, lang, onRefresh, onRemove }: {
   );
 }
 
-/** The view. `canCreate`: the page can start a session (a card's Use). */
+/** The view. `canCreate`: the page can start a session: a card starts its template. */
 export function GalleryView({ canCreate }: { canCreate: boolean }) {
   const { t, lang } = useSettings();
   const at = usePage((s) => s.gallery);
   const openGallery = usePage((s) => s.openGallery);
   const startTemplate = usePage((s) => s.startTemplate);
+  const startAgain = usePage((s) => s.startAgain);
+  const tiles = usePage((s) => s.types);
+  const artifacts = usePage((s) => s.artifacts);
+  const lastStarts = usePage((s) => s.lastStarts);
+  const narrow = useNarrow();
   const templateChanges = usePage((s) => s.templateChanges);
   const showToast = usePage((s) => s.showToast);
   const data = useGalleryData();
@@ -251,26 +319,33 @@ export function GalleryView({ canCreate }: { canCreate: boolean }) {
     query,
     categoryName: named,
   });
-  // A chip whose source is gone (a marketplace removed) gives way to All.
+  // A source that is gone (a marketplace removed) gives way to all of them.
   const shownTab: GalleryTab = chips.some((c) => c.id === tab) ? tab : 'all';
   const inTab = filterCards(cards, { tab: shownTab, query: '', category: '' });
   const categories = categoriesOf(inTab);
-  const shown = filterCards(cards, { tab: shownTab, query, category: categories.includes(category) ? category : '', categoryName: named });
+  const pickedCategory = categories.includes(category) ? category : '';
+  const shown = filterCards(cards, { tab: shownTab, query, category: pickedCategory, categoryName: named });
+  const tileOf = (card: GalleryCard) => (card.local ? tiles.find((tile) => tile.id === card.local!.id) : undefined);
+  const recent = useMemo(() => (canCreate ? recentTemplates(cards, artifacts, narrow ? 2 : 4) : []), [canCreate, cards, artifacts, narrow]);
+  const browsing = shownTab === 'all' && !query.trim() && !pickedCategory;
 
   const open = at ? cardAt(cards, at) : undefined;
   const settled = data.markets !== null && Object.values(data.entries).every((m) => m.status !== 'loading') && data.sites.loading === null && !data.types.loading;
   const missing = !!at && !open && settled;
-  const unread = markets.filter((m) => data.entries[m.name]?.status === 'error').length + sites.filter((s) => s.error).length;
+  const unreadCount = markets.filter((m) => data.entries[m.name]?.status === 'error').length + sites.filter((s) => s.error).length;
+  const unread = unreadCount === 0 ? '' : unreadCount === 1 ? t('gallery.unreadOne') : t('gallery.unread', { count: String(unreadCount) });
   // Only those with nothing listed yet: one read again keeps its cards where they are, and Refresh shows the reading.
   const loadingNames = markets.filter((m) => data.entries[m.name]?.status === 'loading' && !data.entries[m.name]!.entries.length).map((m) => marketTitle(m.name) ?? m.name);
   const reading = !data.listError && !settled;
 
   const market = shownTab.startsWith('market:') ? markets.find((m) => m.name === shownTab.slice('market:'.length)) : undefined;
   const marketState: MarketState | undefined = market ? data.entries[market.name] : undefined;
+  // Your own, beside everything and beside what is installed; one source's cards are only its own.
+  const own = shownTab === 'all' || shownTab === 'installed';
   const site = shownTab.startsWith('site:') ? sites.find((s) => s.remote === shownTab.slice('site:'.length)) : undefined;
 
   const chipLabel = (chip: SourceChip): string => {
-    if (chip.kind === 'all') return t('gallery.all');
+    if (chip.kind === 'all') return t('gallery.allSources');
     if (chip.kind === 'official') return t('gallery.official');
     if (chip.kind === 'installed') return t('gallery.installed');
     return chip.label;
@@ -286,7 +361,7 @@ export function GalleryView({ canCreate }: { canCreate: boolean }) {
   };
   const pick = (id: GalleryTab) => {
     setTab(id);
-    // Each source has its own categories: a chip starts at all of them, so it shows the count it says.
+    // Each source has its own categories: one starts at all of them, so it shows the count it says.
     setCategory('');
   };
 
@@ -302,6 +377,7 @@ export function GalleryView({ canCreate }: { canCreate: boolean }) {
             </button>
           )}
         </label>
+        <SourcePicker chips={chips} on={shownTab} unread={unread} label={chipLabel} state={chipState} t={t} onPick={pick} />
         <button type="button" className="oa-gallery-refresh" data-testid="gallery-refresh" title={t('gallery.refresh')} disabled={reading} aria-busy={reading} onClick={data.refreshAll}>
           {reading ? <span className="oa-spinner" aria-hidden="true" /> : <Icon d={ICON.refresh} size={14} />}
           <span className="oa-gallery-refresh-label">{t('gallery.refresh')}</span>
@@ -310,22 +386,6 @@ export function GalleryView({ canCreate }: { canCreate: boolean }) {
           <Icon d={ICON.plus} size={14} />
           {t('gallery.addMarket')}
         </button>
-      </div>
-      <div className="oa-gallery-filters">
-        <div className="oa-gallery-sources" role="group" aria-label={t('gallery.sources')} data-testid="gallery-chips">
-          {chips.map((chip) => (
-            <Chip key={chip.id} chip={chip} label={chipLabel(chip)} state={chipState(chip.id)} pressed={chip.id === shownTab} t={t} onPick={() => pick(chip.id)} />
-          ))}
-        </div>
-        {categories.length > 1 && (
-          <div className="oa-gallery-cats" role="group" aria-label={t('gallery.categories')}>
-            {['', ...categories].map((id) => (
-              <button key={id || 'any'} type="button" className="oa-gcat" data-gallery-category={id} aria-pressed={(categories.includes(category) ? category : '') === id} onClick={() => setCategory(id)}>
-                {id ? named(id) : t('gallery.anyCategory')}
-              </button>
-            ))}
-          </div>
-        )}
       </div>
       {data.listError && (
         <div className="oa-gsource-problem">
@@ -375,10 +435,25 @@ export function GalleryView({ canCreate }: { canCreate: boolean }) {
           t={t}
         />
       )}
-      {shownTab === 'all' && unread > 0 && (
+      {shownTab === 'all' && unread && (
         <p className="oa-gallery-status" data-testid="gallery-unread">
-          {unread === 1 ? t('gallery.unreadOne') : t('gallery.unread', { count: String(unread) })}
+          {unread}
         </p>
+      )}
+      {browsing && recent.length > 0 && <RecentTemplates items={recent} starts={lastStarts} tiles={tiles} t={t} onAgain={(item) => startAgain(item.card)} />}
+      {((!market && !site) || categories.length > 1) && (
+        <div className="oa-gallery-head">
+          {!market && !site && <h2>{shownTab === 'installed' ? t('gallery.installed') : t('gallery.allTemplates')}</h2>}
+          {categories.length > 1 && (
+            <div className="oa-gallery-cats" role="group" aria-label={t('gallery.categories')}>
+              {['', ...categories].map((id) => (
+                <button key={id || 'any'} type="button" className="oa-gcat" data-gallery-category={id} aria-pressed={pickedCategory === id} onClick={() => setCategory(id)}>
+                  {id ? named(id) : t('gallery.all')}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       )}
       {(shownTab === 'all' || shownTab === 'installed') && loadingNames.length > 0 && (
         <p className="oa-set-loading" role="status">
@@ -386,24 +461,40 @@ export function GalleryView({ canCreate }: { canCreate: boolean }) {
           {t('gallery.loadingSource', { name: loadingNames.join(', ') })}
         </p>
       )}
-      {shown.length ? (
-        <ul className="oa-gallery-grid" data-testid="gallery-cards">
-          {shown.map((card) => (
-            <TemplateCard
-              key={card.key}
-              card={card}
-              view={templateCardView(card, marketTitle)}
-              t={t}
-              canUse={canCreate}
-              onOpen={() => openGallery(card.key)}
-              onUse={() => startTemplate(card, { marketTitle: card.source.kind === 'marketplace' ? marketTitle(card.source.name) : null })}
-            />
-          ))}
-        </ul>
-      ) : (
+      {!shown.length && (
         <p className="oa-gallery-empty" data-testid="gallery-empty">
           {inTab.length ? t('gallery.noMatch') : t('gallery.empty')}
         </p>
+      )}
+      {(shown.length > 0 || own) && (
+        <ul className="oa-gallery-grid" data-testid="gallery-cards">
+          {shown.map((card) => {
+            const tile = tileOf(card);
+            const starts = cardStarts(card, tile, canCreate);
+            const form = cardStartView(card, tile, lang);
+            return (
+              <TemplateCard
+                key={card.key}
+                card={card}
+                view={templateCardView(card, marketTitle)}
+                takes={startTakes(form)}
+                gives={form.about || card.summary}
+                starts={starts}
+                t={t}
+                onPick={() => (starts ? startTemplate(card, { marketTitle: card.source.kind === 'marketplace' ? marketTitle(card.source.name) : null }) : openGallery(card.key))}
+              />
+            );
+          })}
+          {own && (
+            <li className="oa-gmake">
+              <strong>{t('gallery.makeOwn')}</strong>
+              <p>{t('gallery.makeOwnAbout')}</p>
+              <button type="button" className="oa-btn" data-testid="gallery-make-own" aria-label={t('gallery.makeOwn')} onClick={() => setMaking('describe')}>
+                {t('gallery.makeStart')}
+              </button>
+            </li>
+          )}
+        </ul>
       )}
       <section className="oa-gallery-foot" aria-labelledby="oa-gallery-markets" data-testid="gallery-markets">
         <div className="oa-gallery-foot-head">
@@ -411,9 +502,6 @@ export function GalleryView({ canCreate }: { canCreate: boolean }) {
           <span className="oa-gallery-foot-links">
             <button type="button" className="oa-glink" data-testid="gallery-install-file" onClick={() => setInstalling(true)}>
               {t('gallery.installFile')}
-            </button>
-            <button type="button" className="oa-glink" data-testid="gallery-make-own" onClick={() => setMaking('describe')}>
-              {t('gallery.makeOwn')}
             </button>
           </span>
         </div>

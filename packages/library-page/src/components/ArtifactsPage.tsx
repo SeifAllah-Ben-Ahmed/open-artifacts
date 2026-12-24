@@ -961,6 +961,8 @@ export function ArtifactsPage({ canCreate, theme, platform, searchButton = true,
   const types = usePage((s) => s.types);
   const starting = usePage((s) => s.starting);
   const startFill = usePage((s) => s.startFill);
+  const startChoice = usePage((s) => s.startChoice);
+  const start = usePage((s) => s.start);
   const templateDialogs = useTemplateDialogs();
   const error = usePage((s) => s.error);
   const opening = usePage((s) => s.opening);
@@ -2155,11 +2157,10 @@ export function ArtifactsPage({ canCreate, theme, platform, searchButton = true,
           key={starting.id}
           tile={starting}
           initial={startFill}
+          choice={startChoice}
+          details={hasGallery && !isBuiltin(starting)}
           onClose={endStart}
-          onStart={(start) => {
-            endStart();
-            create(starting.id, start);
-          }}
+          onStart={(request, to) => start(starting.id, request, to)}
         />
       )}
       {hasFolders && <MoveSaid />}

@@ -62,7 +62,8 @@ export function startFormView(tile: TypeTile, lang: string): StartFormView {
   const prompts = localizedStartPrompts(startPromptsOf({ templates: tile.templates }), words).map((p) => ({ ...p, name: clip(p.name, TEMPLATE_LIMITS.templateName) || p.id }));
   return {
     name: clip(words.name ?? words.title ?? tile.title, TEMPLATE_LIMITS.title) || tile.id,
-    about: clip(words.summary ?? tile.summary ?? words.description ?? tile.description, TEMPLATE_LIMITS.summary),
+    // The gallery's line first, as its card has it: one sentence for what it gives, wherever it is said.
+    about: clip(words.gallery?.summary ?? words.summary ?? tile.gallery?.summary ?? tile.summary ?? words.description ?? tile.description, TEMPLATE_LIMITS.summary),
     fields,
     prompts,
     bases: (tile.base ?? []).filter((b) => typeof b === 'string' && b !== ''),
@@ -127,6 +128,11 @@ export function startFormLayout(view: StartFormView): StartFormLayout {
   if (!main.length) main = rest.filter((field) => field.type !== 'select' && field.type !== 'boolean').slice(0, 1);
   const base = view.bases.length < 2 ? null : view.prompts.some((p) => p.base && view.bases.includes(p.base)) ? 'more' : 'main';
   return { main, language, more: rest.filter((field) => !main.includes(field)), base, bare: !view.fields.length && view.prompts.length < 2 };
+}
+
+/** What to give it, in one label ("Source text"): the first thing the form opens on that is written, pasted or added; '' for a form of choices only, or none. */
+export function startTakes(view: StartFormView): string {
+  return startFormLayout(view).main.find((field) => field.type !== 'select' && field.type !== 'boolean')?.label ?? '';
 }
 
 /** Whether the start prompt picked leaves the base to the agent (`startPromptLeavesBase`): the form then opens on no base, and offers that as a choice. */

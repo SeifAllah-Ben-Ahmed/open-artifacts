@@ -6,6 +6,7 @@
 
 import { create } from 'zustand';
 import type { ArtifactDetail, ArtifactUsageSummary, ArtifactView, ChromeExportItem, ChromeReport, DeviceCapability, DeviceConsentUnit, GrantAskEvent, GrantsListResponse, MediaListResponse, ModelsListResponse, SampleUsedEvent, ShareFacts, ShareView, SharesView, ShellBoot, SiteProbe, SiteSignInStart, SyncMode, WebShareAccountView, WebShareFacts, WebShareSignInStart, WebShareStatusView } from '@openartifactsai/protocol';
+import type { StartNote } from '../home/start-note.ts';
 import type { DataPublishInfo } from '../lib/api.ts';
 import type { CloudInfo, ConnectStart, RemoteInfo } from '../lib/publish.ts';
 import type { FailureAction } from '../lib/share-targets.ts';
@@ -222,6 +223,8 @@ export interface ShellState {
   sent: SentMessage[];
   /** The ask pane's status line. */
   askStatus: string;
+  /** How the start from the home page's form went, which this page was opened to say (`home/start-note.ts`); null: nothing. */
+  startNote: StartNote | null;
   /** The title is being renamed in place. */
   renaming: boolean;
   /** The delete confirmation is open. */
@@ -361,6 +364,7 @@ export const useShell = create<ShellState & ShellActions>()((set, get) => ({
   askByPerson: false,
   sent: [],
   askStatus: '',
+  startNote: null,
   renaming: false,
   confirmingDelete: false,
   grantAsks: [],

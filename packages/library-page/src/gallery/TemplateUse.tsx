@@ -2,14 +2,13 @@
  * What a template's Use opens when it is not on this computer yet (the store's `startTemplate`, `templateFlow` in
  * logic.ts):
  *
- * - An official template: one dialog that says what installs first (its name and version, from the official
- *   marketplace, what it reaches and uses), then its start form as its marketplace lists it (`entryTile`, drawn as an
- *   installed type's is). Install and start reads the package (`types.preview {entry}`), installs those bytes
- *   (`types.install {sha256}`) and starts: with the values filled in, or, when the installed type asks otherwise, its
- *   own form with the values that still apply (the store's `startInstalled`). A failure stays in the dialog with what
- *   was typed. The form ends in the prompt it makes, as an installed template's does (StartDialog.tsx): Install and
- *   copy installs it the same way and copies that prompt for the person's agent; Install and start sends it. Over the
- *   buttons, when the install adds one to the template's public count, one line that says so.
+ * - An official template: its start form as its marketplace lists it (`entryTile`), in the same frame as an installed
+ *   type's (components/StartFrame.tsx), with a line at the foot on what installs first (its name and version, what it
+ *   reaches and uses, and that it adds one to the template's public count). Start reads the package (`types.preview
+ *   {entry}`), installs those bytes (`types.install {sha256}`) and starts: with the values filled in, handed to who was
+ *   picked, or, when the installed type asks otherwise, its own form with the values and the choice that still apply
+ *   (the store's `startInstalled`). A failure stays in the dialog with what was typed. A host that only makes the
+ *   artifact has a second button, Install and copy: it installs it the same way and copies the form's prompt.
  * - A third party's (another marketplace's entry, a connected site's type), from its card: what it would install, all
  *   of it read from its files (`types.preview`): where it comes from, what it makes, the sites it reaches, the
  *   capabilities it uses, its files (whether they are the ones its marketplace lists) and its SKILL.md, since nothing of
@@ -24,9 +23,11 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from '
 import type { SettingsApi } from '../api.ts';
 import { Dialog } from '../components/Dialog.tsx';
 import { PanelBar, useNarrow } from '../components/Panel.tsx';
-import { CopyPrompt } from '../components/PromptBox.tsx';
+import { lastStartFrom } from '../last-start.ts';
 import { sentences } from '../narrow.ts';
-import { StartFields, useStartForm } from '../components/StartDialog.tsx';
+import { useStartForm } from '../components/StartFields.tsx';
+import { StartFrame } from '../components/StartFrame.tsx';
+import { useStartTarget } from '../components/StartTarget.tsx';
 import { isKey, type Translate } from '../i18n.ts';
 import { errorCode } from '../library/routes.ts';
 import { Icon, ICON } from '../look.tsx';
@@ -88,153 +89,99 @@ function InstallStart({ card, onClose }: { card: GalleryCard; onClose(): void })
   const templatesChanged = usePage((s) => s.templatesChanged);
   const openGallery = usePage((s) => s.openGallery);
   const copyPrompt = usePage((s) => s.copyPrompt);
-  const narrow = useNarrow();
+  const rememberStart = usePage((s) => s.rememberStart);
   const tile = useMemo(() => entryTile(card.entry!), [card]);
   const view = useMemo(() => startFormView(tile, lang), [tile, lang]);
   const form = useStartForm(view, cardTypeUrl(card) ?? tileTypeUrl(tile), t);
+  const to = useStartTarget();
   const root = useRef<HTMLFormElement>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<'' | 'install' | 'start'>('');
   const [error, setError] = useState('');
   const counted = useInstallCounted(card.source.kind === 'marketplace' && card.source.official, card.standing);
   // Installed already by an earlier try: a retry only starts.
-  const installed = useRef<string | null>(null);
+  const [installed, setInstalled] = useState<string | null>(null);
 
-  // The keyboard starts in the form's first field, past what the dialog has above it.
-  useEffect(() => {
-    root.current?.querySelector<HTMLElement>('[data-input], [data-testid=start-note]')?.focus();
-  }, []);
+  /** Installs it unless an earlier try did; null once that has failed, with the reason on screen. */
+  const install = async (): Promise<string | null> => {
+    if (installed) return installed;
+    setBusy('install');
+    try {
+      const { id } = await installCard(api, card, null, counted);
+      setInstalled(id);
+      templatesChanged();
+      return id;
+    } catch (failure) {
+      setError(t('couldNotInstall', { error: errorText(failure) }));
+      return null;
+    }
+  };
 
   const submit = async () => {
     if (busy || !form.send(root.current)) return;
-    setBusy(true);
     setError('');
-    try {
-      const id = installed.current ?? (await installCard(api, card, null, counted)).id;
-      installed.current = id;
-      templatesChanged();
-      onClose();
-      await startInstalled(id, { view, state: form.state, request: form.prompt }, card);
-    } catch (failure) {
-      setError(t('couldNotInstall', { error: errorText(failure) }));
-      setBusy(false);
+    to?.keep();
+    const id = await install();
+    if (id) {
+      rememberStart(id, lastStartFrom(view, form.state, to?.target));
+      setBusy('start');
+      const problem = await startInstalled(id, { view, state: form.state, request: form.prompt, to: to?.to() ?? undefined, choice: to?.choice() }, card);
+      if (!problem) return onClose();
+      setError(t('start.failed', { error: problem }));
     }
+    setBusy('');
   };
 
-  /** Install and copy: installs it, then copies the form's prompt for the person's agent. */
+  /** Install and copy, on a host with no one to pick: installs it, then copies the form's prompt for the person's agent. */
   const installAndCopy = async (text: string): Promise<boolean> => {
     if (busy) return false;
-    setBusy(true);
     setError('');
-    try {
-      installed.current = installed.current ?? (await installCard(api, card, null, counted)).id;
-      templatesChanged();
-      if (await copyPrompt(text)) {
-        onClose();
-        return true;
-      }
-      setBusy(false);
-      return false;
-    } catch (failure) {
-      setError(t('couldNotInstall', { error: errorText(failure) }));
-      setBusy(false);
-      return false;
-    }
+    const done = (await install()) !== null && (await copyPrompt(text));
+    if (done) onClose();
+    else setBusy('');
+    return done;
   };
 
-  const title = t('template.startTitle', { name: card.name });
-  const makes = makesText(card.base, t);
-  const line = [t('gallery.official'), card.base ? basedOnText(card.base, t) : '', makes ? t('template.makesLine', { makes }) : ''].filter(Boolean).join(' · ');
   const what = [card.name, card.version].filter(Boolean).join(' ');
-  const network = card.network.length ? t('template.bannerReaches', { list: card.network.join(', ') }) : t('template.bannerOffline');
-  const capabilities = card.capabilities.length ? t('template.bannerCaps', { list: card.capabilities.join(', ') }) : t('template.bannerNoCaps');
-
-  const banner = (
-    <div className="oa-gstart-banner" data-testid="template-start-banner">
-      <Icon d={ICON.download} size={14} />
-      <span>
-        <Rich text={t('template.startBanner', { what: hole(0), network, capabilities })} nodes={[<b key="what" dir="auto">{what}</b>]} />{' '}
-        <button type="button" className="oa-glink" data-testid="template-start-details" onClick={() => openGallery(card.key)}>
-          {t('template.seeDetails')}
-        </button>
-      </span>
-    </div>
-  );
-  const countLine = counted && <InstallCounted t={t} />;
-  const failure = error && (
-    <SettingsNote tone="danger" data-testid="template-start-error">
-      {error}
-    </SettingsNote>
-  );
-  const submitButton = (
-    <button type="submit" className="oa-btn" data-primary="true" data-testid="template-start-submit" disabled={busy}>
-      {busy ? t('template.installing') : t('template.installAndStart')}
-    </button>
-  );
-  const copyButton = <CopyPrompt text={form.prompt} label={t('template.installAndCopy')} disabled={busy} t={t} onCopy={installAndCopy} />;
-  const fields = <StartFields form={form} t={t} hint={t('start.promptHintInstall')} />;
+  const reaches = card.network.length ? t('template.bannerReaches', { list: card.network.join(', ') }) : '';
+  const uses = card.capabilities.length ? t('template.bannerCaps', { list: card.capabilities.join(', ') }) : '';
 
   return (
-    <Dialog label={title} onClose={onClose} wide panel={narrow} testId="template-start-install">
-      <form
-        ref={root}
-        className="oa-start oa-gstart"
-        noValidate
-        data-gallery-start={card.key}
-        onSubmit={(event) => {
-          event.preventDefault();
-          void submit();
-        }}
-      >
-        {narrow ? (
-          <>
-            <PanelBar title={card.name} onBack={onClose} t={t} mark={<OfficialMark t={t} />} />
-            <div className="oa-pbody">
-              <div className="oa-ppic">
-                <CardArt card={card} size={40} />
-              </div>
-              <p className="oa-pline" data-testid="panel-line" dir="auto">
-                {sentences([card.summary, t('template.lineNotInstalled', { based: basedOnText(card.base, t) })])}
-              </p>
-              {banner}
-              {fields}
-              {failure}
-            </div>
-            <footer className="oa-pfoot">
-              {countLine}
-              <div className="oa-pfoot-row">
-                {copyButton}
-                {submitButton}
-              </div>
-            </footer>
-          </>
-        ) : (
-          <>
-            <header className="oa-gstart-head">
-              <span className="oa-gstart-pic">
-                <CardArt card={card} size={18} />
-              </span>
-              <span className="oa-gstart-titles">
-                <h2 dir="auto">{title}</h2>
-                <span className="oa-gstart-line">{line}</span>
-              </span>
-            </header>
-            <div className="oa-start-body">
-              {banner}
-              {fields}
-            </div>
-            {failure}
-            {countLine}
-            <div className="oa-dialog-actions">
-              <button type="button" className="oa-btn" onClick={onClose}>
-                {t('dialog.cancel')}
-              </button>
-              {copyButton}
-              {submitButton}
-            </div>
-          </>
-        )}
-      </form>
-    </Dialog>
+    <StartFrame
+      form={form}
+      to={to}
+      t={t}
+      label={t('template.startTitle', { name: card.name })}
+      testId="template-start-install"
+      submitId="template-start-submit"
+      root={root}
+      cardKey={card.key}
+      name={card.name}
+      line={[t('gallery.official'), card.base ? basedOnText(card.base, t) : ''].filter(Boolean).join(' · ')}
+      panelLine={sentences([card.summary, t('template.lineNotInstalled', { based: basedOnText(card.base, t) })])}
+      mark={<OfficialMark t={t} />}
+      picture={(size) => <CardArt card={card} size={size} />}
+      type={card.key}
+      onDetails={() => openGallery(card.key)}
+      foot={
+        !installed && (
+          <div className="oa-start-install">
+            <p data-testid="template-start-banner">{sentences([t('template.firstUse', { what }), reaches, uses])}</p>
+            {counted && <InstallCounted t={t} />}
+          </div>
+        )
+      }
+      busy={busy === 'install' ? t('template.installing') : busy ? t('start.starting') : ''}
+      error={
+        error && (
+          <SettingsNote tone="danger" data-testid="template-start-error">
+            {error}
+          </SettingsNote>
+        )
+      }
+      only={{ copy: t('template.installAndCopy'), submit: t('template.installAndStart'), hint: t('start.promptHintInstall'), onCopy: installAndCopy }}
+      onSubmit={() => void submit()}
+      onClose={onClose}
+    />
   );
 }
 
@@ -267,11 +214,13 @@ type Read = { status: 'loading' } | { status: 'ready'; preview: TypePackagePrevi
  * What a third party's template would install, for the person to confirm: everything read from its files now
  * (`types.preview`; `initial`, one read already). Cancel, Install only, and Install and use (`canUse`).
  */
-export function TemplateConfirm({ card, marketTitle, initial, canUse, onCancel, onInstalled }: {
+export function TemplateConfirm({ card, marketTitle, initial, canUse, onDetails, onCancel, onInstalled }: {
   card: GalleryCard;
   marketTitle: string | null;
   initial?: TypePackagePreview | null;
   canUse: boolean;
+  /** Opens its details; left out where they are on screen already. */
+  onDetails?(): void;
   onCancel(): void;
   /** It is installed (`use`: the person also asked to start from it now). */
   onInstalled(preview: TypePackagePreview, use: boolean): void;
@@ -323,6 +272,11 @@ export function TemplateConfirm({ card, marketTitle, initial, canUse, onCancel, 
   const content = (
     <>
       {facts && <FromLine facts={facts} t={t} />}
+      {onDetails && (
+        <button type="button" className="oa-glink oa-start-details" data-no-autofocus="" data-testid="template-confirm-details" onClick={onDetails}>
+          {t('start.details')}
+        </button>
+      )}
       {!official && (
         <div className="oa-gconfirm-warn" data-testid="template-confirm-unreviewed">
           <Icon d={ICON.shield} size={14} />
@@ -447,6 +401,7 @@ export function TemplateUseDialog({ canCreate }: { canCreate: boolean }) {
   const startInstalled = usePage((s) => s.startInstalled);
   const templatesChanged = usePage((s) => s.templatesChanged);
   const showToast = usePage((s) => s.showToast);
+  const openGallery = usePage((s) => s.openGallery);
   const narrow = useNarrow();
   if (!use) return null;
   if (use.step === 'start' && use.card.entry) return <InstallStart key={use.card.key} card={use.card} onClose={end} />;
@@ -456,6 +411,7 @@ export function TemplateUseDialog({ canCreate }: { canCreate: boolean }) {
         card={use.card}
         marketTitle={use.marketTitle}
         canUse={canCreate}
+        onDetails={() => openGallery(use.card.key)}
         onCancel={end}
         onInstalled={(preview, start) => {
           templatesChanged();

@@ -7,7 +7,9 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { PAGE_CSS, UPDATE_CSS } from '@openartifactsai/library-page/styles';
 import type { HomeToHost, RuntimeStatus } from '@openartifactsai/protocol';
+import type { StartTo } from '@openartifactsai/library-page';
 import { noteOpening, openingFolder, takeOpening } from '../src/home/folder-address.ts';
+import { leaveStartNote, takeStartNote } from '../src/home/start-note.ts';
 import {
   appOf,
   browserAddress,
@@ -327,6 +329,159 @@ describe('library page: host', () => {
     assert.deepEqual(went, ['/a/art_6']);
   });
 
+  describe('a start form handed to someone', () => {
+    const MADE = { id: 'art_5', title: 'Untitled Talk', typeTitle: 'Slides', files: ['sources/notes.md'], prompt: 'Adopt art_5.' };
+    const FILE = () => new File(['one'], 'notes.md');
+    /** The host in a tab of its own: what it leaves for the artifact's page, says and copies. */
+    const tab = (fetcher: typeof fetch, app: LibraryHostApp | null = null) => {
+      const host = hostEnv(fetcher, app);
+      const left: unknown[][] = [];
+      const said: string[] = [];
+      const copies: string[] = [];
+      Object.assign(host.env, {
+        leave: (...args: unknown[]) => left.push(args),
+        said: (message: string) => said.push(message),
+        copy: async (text: string) => void copies.push(text),
+        words: (key: string, params?: Record<string, string>) => [key, ...Object.values(params ?? {})].join(' '),
+      });
+      const start = (to?: StartTo) => Promise.resolve(libraryHost(host.env).create({ id: 'talk-kit', title: 'Talk' }, null, { values: {}, files: [FILE()] }, to));
+      return { ...host, left, said, copies, start };
+    };
+    const routes = (calls: Call[]) => calls.map((c) => c.url.replace('/api/open-artifacts.', '').replace(/\?.*/, ''));
+
+    it('starts it in an app once its files are in, with the model picked and no message of its own', async () => {
+      const { fetcher, calls } = fakeFetch({ 'artifacts.create': MADE, 'artifacts.source': {}, 'artifacts.start': { started: true, session: 's1', artifact: MADE } });
+      const { start, left, went } = tab(fetcher);
+      await start({ kind: 'app', adapter: 'profile:antigravity', label: 'Antigravity', model: 'm1', effort: 'high' });
+      assert.deepEqual(routes(calls), ['artifacts.create', 'artifacts.source', 'artifacts.start']);
+      assert.deepEqual(bodyOf(calls[2]!), { id: 'art_5', adapter: 'profile:antigravity', model: 'm1', effort: 'high' });
+      assert.deepEqual(left, [['art_5', { message: 'startedSession Antigravity', failed: false }]]);
+      assert.deepEqual(went, ['/a/art_5']);
+    });
+
+    it('gives it to a session that is open, and says when an app was opened for the person to send', async () => {
+      const assigned = fakeFetch({ 'artifacts.create': MADE, 'artifacts.source': {}, 'artifacts.assign': { artifact: MADE } });
+      const one = tab(assigned.fetcher);
+      await one.start({ kind: 'session', key: 'claude-code:s1', label: 'Claude Code · Talk' });
+      assert.deepEqual(bodyOf(assigned.calls[2]!), { id: 'art_5', session: 'claude-code:s1' });
+      assert.deepEqual(one.left, [['art_5', { message: 'assigned Claude Code · Talk', failed: false }]]);
+      const opened = fakeFetch({ 'artifacts.create': MADE, 'artifacts.source': {}, 'artifacts.start': { started: false, opened: true, artifact: MADE } });
+      const two = tab(opened.fetcher);
+      await two.start({ kind: 'link', adapter: 'link:codex:codex', label: 'Codex' });
+      assert.deepEqual(bodyOf(opened.calls[2]!), { id: 'art_5', adapter: 'link:codex:codex' });
+      assert.deepEqual(two.left, [['art_5', { message: 'openedApp Codex', failed: false }]]);
+    });
+
+    it('copies the words that have an agent adopt it, before the files are written', async () => {
+      const { fetcher, calls } = fakeFetch({ 'artifacts.create': MADE, 'artifacts.source': {} });
+      const { env, start, left, copies } = tab(fetcher);
+      const copy = env.copy;
+      env.copy = async (text) => {
+        assert.deepEqual(routes(calls), ['artifacts.create']);
+        await copy(text);
+      };
+      await start({ kind: 'copy' });
+      assert.deepEqual(copies, ['Adopt art_5.']);
+      assert.deepEqual(routes(calls), ['artifacts.create', 'artifacts.source']);
+      assert.deepEqual(left, [['art_5', { message: 'promptCopied', failed: false }]]);
+      const refused = tab(fetcher);
+      refused.env.copy = async () => Promise.reject(new Error('no clipboard'));
+      await refused.start({ kind: 'copy' });
+      assert.deepEqual(refused.left, [['art_5', { message: 'startNotCopied', failed: true }]]);
+    });
+
+    it('goes to the artifact when the hand-over or a file did not work, and leaves its page to say so: it is not made twice', async () => {
+      const { fetcher, calls } = fakeFetch({ 'artifacts.create': MADE });
+      const { start, left, went, failures } = tab(fetcher);
+      await start({ kind: 'link', adapter: 'link:codex:codex', label: 'Codex' });
+      assert.deepEqual(routes(calls), ['artifacts.create', 'artifacts.source', 'artifacts.start']);
+      assert.deepEqual(left, [['art_5', { message: 'Not added to Untitled Talk: notes.md: no artifacts.source couldNotOpenApp Codex no artifacts.start', failed: true }]]);
+      assert.deepEqual([went, failures], [['/a/art_5'], []]);
+    });
+
+    it('says it on this page while an app shows the artifact beside it, and leaves nothing without anyone picked', async () => {
+      const { fetcher } = fakeFetch({ 'artifacts.create': MADE, 'artifacts.source': {}, 'artifacts.start': { started: true, artifact: MADE } });
+      const beside = tab(fetcher, APP);
+      await beside.start({ kind: 'app', adapter: 'ad_1', label: 'Pi' });
+      assert.deepEqual([beside.said, beside.left, beside.sent.length], [['startedSessionAdopts Pi'], [], 1]);
+      const alone = tab(fetcher);
+      await alone.start();
+      assert.deepEqual(alone.left, [['art_5', null]], 'nothing of an earlier start stays');
+    });
+
+    it('beside a conversation, puts the words that have its agent adopt it there with the artifact, once its files are in', async () => {
+      const { fetcher, calls } = fakeFetch({ 'artifacts.create': MADE, 'artifacts.source': {} });
+      const panel = tab(fetcher, { ...APP, caps: { artifacts: true, message: true } });
+      assert.equal(libraryHost(panel.env).targets!.here!(), true);
+      await panel.start({ kind: 'here' });
+      assert.deepEqual(routes(calls), ['artifacts.create', 'artifacts.source']);
+      assert.deepEqual(panel.sent.map((s) => s.message), [
+        { openArtifacts: 'open_artifact', url: 'open-artifacts://artifact/art_5', id: 'art_5', title: 'Untitled Talk', type: 'Slides', message: 'Adopt art_5.' },
+      ]);
+      // The panel shows the artifact in this page's place: its own page says how it went.
+      assert.deepEqual([panel.left, panel.said, panel.copies], [[['art_5', { message: '', failed: false, here: true }]], [], []]);
+      const short = tab(fakeFetch({ 'artifacts.create': MADE }).fetcher, { ...APP, caps: { artifacts: true, message: true } });
+      await short.start({ kind: 'here' });
+      assert.deepEqual(short.left, [['art_5', { message: 'Not added to Untitled Talk: notes.md: no artifacts.source', failed: true, here: true }]]);
+      // An app that shows artifacts but takes no messages, and no app at all: the picker stays.
+      for (const app of [APP, { ...APP, caps: { message: true } }, null]) assert.equal(libraryHost(tab(fetcher, app).env).targets!.here!(), false);
+    });
+
+    it('fails, showing nothing, when no artifact was made', async () => {
+      const { fetcher } = fakeFetch({});
+      const { start, went, left, failures } = tab(fetcher);
+      await assert.rejects(start({ kind: 'copy' }), /no artifacts.create/);
+      assert.deepEqual([went, left, failures], [[], [], []]);
+    });
+
+    it('lists who there is, without the apps that would open on another computer, and an app\'s models', async () => {
+      const info = {
+        harnesses: [],
+        adapters: [],
+        sessions: [],
+        platform: 'darwin',
+        starters: [
+          { id: 'link:codex:codex', harness: 'codex', title: 'Codex', mode: 'link' },
+          { id: 'profile:antigravity', harness: 'antigravity', title: 'Antigravity', models: true },
+        ],
+      };
+      const { fetcher, calls } = fakeFetch({ harnesses: info, 'harnesses.models': { models: [{ id: 'm1', label: 'M1' }], default: { model: 'm1' } } });
+      const { env } = hostEnv(fetcher, null);
+      const names = async () => {
+        const choices = await libraryHost(env).targets!.choices();
+        return [choices.apps.map((a) => a.label), choices.links.map((a) => a.label)];
+      };
+      assert.deepEqual(await names(), [['Antigravity'], ['Codex']]);
+      env.platform = () => 'darwin';
+      assert.deepEqual(await names(), [['Antigravity'], ['Codex']]);
+      env.platform = () => 'win32';
+      assert.deepEqual(await names(), [['Antigravity'], []]);
+      assert.deepEqual(await libraryHost(env).targets!.models('profile:antigravity'), { models: [{ id: 'm1', label: 'M1' }], default: { model: 'm1' } });
+      assert.equal(calls.at(-1)!.url, '/api/open-artifacts.harnesses.models?adapter=profile%3Aantigravity');
+      assert.deepEqual(await libraryHost(hostEnv(fakeFetch({}).fetcher, null).env).targets!.models('x'), { models: [] });
+    });
+  });
+
+  it('leaves how a start went for the page of that artifact, once and for a minute', () => {
+    let raw: string | null = null;
+    const win = { sessionStorage: { getItem: () => raw, setItem: (_: string, value: string) => void (raw = value), removeItem: () => void (raw = null) } } as unknown as Window;
+    const note = { message: 'Copied', failed: false };
+    leaveStartNote(win, 'art_1', note, 1000);
+    assert.deepEqual(takeStartNote(win, 'art_1', 2000), note);
+    assert.equal(takeStartNote(win, 'art_1', 2000), null, 'said once');
+    leaveStartNote(win, 'art_1', note, 1000);
+    assert.equal(takeStartNote(win, 'art_2', 2000), null, "another artifact's");
+    leaveStartNote(win, 'art_1', note, 1000);
+    assert.equal(takeStartNote(win, 'art_1', 62_000), null, 'an old one');
+    leaveStartNote(win, 'art_1', { message: '', failed: false, here: true }, 1000);
+    assert.deepEqual(takeStartNote(win, 'art_1', 2000), { message: '', failed: false, here: true }, 'started in the conversation beside it');
+    leaveStartNote(win, 'art_1', note, 1000);
+    leaveStartNote(win, 'art_1', null);
+    assert.equal(raw, null);
+    raw = 'not json';
+    assert.equal(takeStartNote(win, 'art_1'), null);
+  });
+
   it('says a failed create where the person sees it', async () => {
     const { fetcher } = fakeFetch({});
     const { env, failures, sent } = hostEnv(fetcher, APP);
@@ -434,6 +589,7 @@ describe('library page: host', () => {
     );
     assert.equal(appOf({ openArtifacts: 'home_ready' }, 'https://app.example'), null);
     // An app on an older harness-kit keys its hello `openArtifact` only.
+    assert.deepEqual(appOf({ openArtifacts: 'host_hello', protocol: 1, caps: { artifacts: true, message: true } }, 'https://app.example')?.caps, { artifacts: true, message: true });
     assert.deepEqual(appOf({ openArtifact: 'host_hello', protocol: 1, caps: { artifacts: true } }, 'https://app.example')?.caps, { artifacts: true });
     assert.equal(appOf('host_hello', 'https://app.example'), null);
   });

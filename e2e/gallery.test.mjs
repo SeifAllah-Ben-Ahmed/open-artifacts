@@ -45,7 +45,10 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFklEQVR
 const GALLERY = "!!document.querySelector('[data-testid=gallery]')";
 const card = key => `[data-gallery-card=${JSON.stringify(key)}]`;
 const chip = id => `[data-testid=gallery-chip][data-source=${JSON.stringify(id)}]`;
-/** The chips on screen: each one's source and count. */
+/** The source the cards come from, as its button in the row on top has it. */
+const SOURCE = '[data-testid=gallery-source]';
+const sourceIs = id => `document.querySelector('${SOURCE}')?.dataset.source === ${JSON.stringify(id)}`;
+/** The sources in the open menu: each one's id and count. */
 const CHIPS = "[...document.querySelectorAll('[data-testid=gallery-chip]')].map(c => [c.dataset.source, Number(c.dataset.count)])";
 const shots = screenshots();
 
@@ -134,6 +137,21 @@ describe("the daemon's home page: Templates", { skip: skip() }, () => {
       return last;
     })()`);
     await page.click(...at);
+  };
+  /** Picks a source in the sources' menu. */
+  const pick = async (page, id) => {
+    await clickOn(page, SOURCE);
+    await clickOn(page, chip(id));
+    assert.ok(await page.waitFor(`${sourceIs(id)} && !document.querySelector('[role=menu]')`, 5000), `${id} is not the source picked`);
+  };
+  /** What the sources' menu has: each one's id and count. */
+  const sources = async (page) => {
+    await clickOn(page, SOURCE);
+    assert.ok(await page.waitFor("!!document.querySelector('[data-testid=gallery-chips]')", 5000), 'the sources did not open');
+    const listed = await page.evaluate(CHIPS);
+    await page.press('Escape');
+    assert.ok(await page.waitFor("!document.querySelector('[role=menu]')", 5000), 'the sources did not close');
+    return listed;
   };
   const text = (page, selector) => page.evaluate(`document.querySelector(${JSON.stringify(selector)})?.textContent ?? null`);
   const address = page => page.evaluate('location.pathname + location.hash');
@@ -227,29 +245,35 @@ describe("the daemon's home page: Templates", { skip: skip() }, () => {
       assert.ok(await page.waitFor(GALLERY, 10000), 'Templates did not open');
       assert.equal(await address(page), '/#templates');
       assert.ok(await page.waitFor(`!!document.querySelector('${card('memo-deck@team')}') && !!document.querySelector('${card('poll@team')}')`, 20000), `no team cards: ${await page.evaluate('document.body.innerText.slice(0, 800)')}`);
-      // A card: its name, its line, the type it is based on, its marketplace, and Use beside it (not inside it).
+      // A card: its name, what it gives, its marketplace; one button, which starts it.
       const deck = card('memo-deck@team');
       assert.equal(await text(page, `${deck} .oa-gcard-name`), 'Memo deck');
       assert.equal(await text(page, `${deck} .oa-gcard-line`), 'Five slides from a memo, in the team style.');
-      assert.equal(await text(page, `${deck} [data-testid=template-card-base]`), 'Based on Slides');
       assert.equal(await text(page, `${deck} [data-testid=template-card-from]`), 'Team kits');
       assert.equal(await page.evaluate(`document.querySelector('${deck}').dataset.standing`), 'new');
       assert.equal(await page.evaluate(`!!document.querySelector('${deck} [data-testid=gallery-card-standing]')`), false, 'nothing said while not installed');
-      assert.equal(await page.evaluate(`document.querySelector('${deck} [data-testid=template-use]')?.closest('.oa-gcard-open')`), null, 'Use is a button of its own');
+      assert.equal(await page.evaluate(`document.querySelectorAll('${deck} button').length`), 1, 'the card is one button');
       assert.equal(await page.evaluate(`document.querySelector('${deck} [data-testid=template-use]').getAttribute('aria-label')`), 'Use Memo deck');
-      assert.equal(await text(page, `${card('poll@team')} [data-testid=template-card-base]`), 'Own page');
       assert.equal(await page.evaluate(`document.querySelector('${deck} [data-testid=template-official]')`), null, 'no Official mark on a marketplace that is not the official one');
       // Its first picture comes through the daemon, never from the marketplace's own address.
       assert.ok(await page.waitFor(`document.querySelector('${deck} img')?.naturalWidth > 0`, 10000), 'the picture did not load');
       assert.equal(await page.evaluate(`document.querySelector('${deck} img').getAttribute('src')`), '/api/open-artifacts.marketplaces.image?name=team&slug=memo-deck&path=preview%2F1.png');
-      // The broken marketplace: the others show; its chip is marked and says why with Retry.
-      assert.ok(await page.waitFor(`document.querySelector('${chip('market:broken')}')?.dataset.state === 'error'`, 20000), 'the broken marketplace is not marked');
-      assert.match(await text(page, '[data-testid=gallery-unread]'), /^One source couldn’t be read\. Pick the one marked in red/);
-      // A chip for each source with its count: All, Installed, then each marketplace by its title (or its name).
+      // The broken marketplace: the others show; the sources' button is marked, and so is it in their menu, whose pick says why with Retry.
+      assert.ok(await page.waitFor(`document.querySelector('${SOURCE}')?.dataset.state === 'error'`, 20000), 'the broken marketplace is not marked');
+      assert.match(await text(page, '[data-testid=gallery-unread]'), /^One source couldn’t be read\. Pick the one marked in red in the source menu above/);
+      // The menu has each source with its count: All, Installed, then each marketplace by its title (or its name).
+      assert.equal(await text(page, SOURCE), 'All sources');
+      assert.equal(await page.evaluate(`document.querySelector('${SOURCE}').getAttribute('aria-label')`), 'Source: All sources');
+      await clickOn(page, SOURCE);
+      assert.ok(await page.waitFor("!!document.querySelector('[role=menu] [data-testid=gallery-chips]')", 5000), 'the sources did not open');
+      assert.equal(await page.evaluate(`document.querySelector('${chip('market:broken')}').dataset.state`), 'error');
       assert.deepEqual(await page.evaluate(CHIPS), [['all', 3], ['installed', 0], ['market:team', 3], ['market:broken', 0]]);
       assert.equal(await page.evaluate(`document.querySelector('${chip('market:team')}').textContent`), 'Team kits3');
       assert.equal(await page.evaluate(`document.querySelector('${chip('market:team')}').getAttribute('aria-label')`), 'Team kits, 3 templates');
-      assert.equal(await page.evaluate(`document.querySelector('${chip('all')}').getAttribute('aria-pressed')`), 'true');
+      assert.equal(await page.evaluate(`document.querySelector('${chip('all')}').getAttribute('aria-checked')`), 'true');
+      await shots(page, 'templates-sources.png');
+      await page.press('Escape');
+      assert.ok(await page.waitFor("!document.querySelector('[role=menu]') && document.activeElement?.dataset.testid === 'gallery-source'", 5000), 'Escape did not close the sources');
       assert.equal(await page.evaluate("document.querySelector('[data-testid=gallery-search]').placeholder"), 'Search templates: translation, weekly report, slides…');
       // Marketplaces, under the cards: a row for each, Third-party, where it is, how many and when read (or why not).
       assert.ok(await page.waitFor("document.querySelectorAll('[data-testid=market-row]').length === 2", 10000));
@@ -260,10 +284,11 @@ describe("the daemon's home page: Templates", { skip: skip() }, () => {
       assert.match(await text(page, '[data-gallery-market-row=broken] [data-testid=market-row-line]'), /· couldn’t be read: /);
       assert.equal(await page.evaluate(`!!document.querySelector('${team} [data-testid=gallery-market-remove]')`), true, 'a third party’s has Remove');
       assert.equal(await text(page, '[data-testid=gallery-add-market]'), 'Add a marketplace by its repository address');
-      assert.equal(await text(page, '[data-testid=gallery-make-own]'), 'Make your own template');
+      // After the cards, one of your own.
+      assert.equal(await page.evaluate("document.querySelector('[data-testid=gallery-cards] > li:last-child [data-testid=gallery-make-own]')?.getAttribute('aria-label')"), 'Make your own template');
       await page.evaluate("document.querySelector('[data-testid=gallery-markets]').scrollIntoView({ block: 'center' })");
       await shots(page, 'templates-marketplaces.png');
-      await clickOn(page, chip('market:broken'));
+      await pick(page, 'market:broken');
       assert.ok(await page.waitFor("!!document.querySelector('[data-gallery-market=broken] [data-testid=gallery-retry]')", 10000), 'no Retry in its tab');
       assert.match(await text(page, '[data-gallery-market=broken] [data-testid=gallery-source-error]'), /Couldn’t read broken: /);
       assert.equal(await page.evaluate('document.querySelectorAll("[data-gallery-card]").length'), 0);
@@ -273,9 +298,9 @@ describe("the daemon's home page: Templates", { skip: skip() }, () => {
       await build(ctx.broken);
       await clickOn(page, '[data-gallery-market=broken] [data-testid=gallery-retry]');
       assert.ok(await page.waitFor(`!!document.querySelector('${card('standup@broken')}')`, 20000), `Retry did not read it: ${await text(page, '[data-gallery-market=broken]')}`);
-      assert.equal(await page.evaluate(`document.querySelector('${chip('market:broken')}').dataset.state`), 'ready');
-      assert.deepEqual(await page.evaluate(CHIPS), [['all', 4], ['installed', 0], ['market:team', 3], ['market:broken', 1]]);
-      await clickOn(page, chip('all'));
+      assert.ok(await page.waitFor(`document.querySelector('${SOURCE}').dataset.state === undefined`, 5000), 'still marked');
+      assert.deepEqual(await sources(page), [['all', 4], ['installed', 0], ['market:team', 3], ['market:broken', 1]]);
+      await pick(page, 'all');
       await shots(page, 'templates.png');
       assert.deepEqual(page.problems, []);
     } finally {
@@ -283,24 +308,24 @@ describe("the daemon's home page: Templates", { skip: skip() }, () => {
     }
   });
 
-  it('search and the categories narrow the cards; the chips count for the search, not the category', T, async () => {
+  it('search and the categories narrow the cards; the sources count for the search, not the category', T, async () => {
     const page = await ctx.browser.load(`${ctx.daemon.origin}/#templates`, { ready: `!!document.querySelector('${card('weekly@team')}')`, ignore: IGNORE });
     try {
       const shown = () => page.evaluate("[...document.querySelectorAll('[data-gallery-card]')].map(e => e.dataset.galleryCard).sort()");
       await clickOn(page, '[data-gallery-category=presentations]');
       assert.deepEqual(await shown(), ['memo-deck@team']);
-      assert.equal(await page.evaluate(`document.querySelector('${chip('market:team')}').dataset.count`), '3', 'a chip shows every category');
-      // A chip starts at All categories: it shows what it counts.
-      await clickOn(page, chip('market:team'));
-      assert.ok(await page.waitFor(`document.querySelector('${chip('market:team')}').getAttribute('aria-pressed') === 'true'`, 5000));
+      assert.equal(new Map(await sources(page)).get('market:team'), 3, 'a source counts every category');
+      // A source starts at every category: it shows what it counts.
+      await pick(page, 'market:team');
       assert.equal(await page.evaluate("document.querySelector('[data-gallery-category=\"\"]').getAttribute('aria-pressed')"), 'true');
       assert.equal((await shown()).length, 3);
-      await clickOn(page, chip('all'));
+      await pick(page, 'all');
       await clickOn(page, '[data-testid=gallery-search]');
       await page.type('weekly report');
       assert.ok(await page.waitFor("document.querySelectorAll('[data-gallery-card]').length === 1", 5000));
       assert.deepEqual(await shown(), ['weekly@team']);
-      assert.deepEqual(await page.evaluate(CHIPS), [['all', 1], ['installed', 0], ['market:team', 1], ['market:broken', 0]], 'the counts follow the search');
+      assert.deepEqual(await sources(page), [['all', 1], ['installed', 0], ['market:team', 1], ['market:broken', 0]], 'the counts follow the search');
+      await clickOn(page, '[data-testid=gallery-search]');
       await page.type(' nothing-like-it');
       assert.ok(await page.waitFor("!!document.querySelector('[data-testid=gallery-empty]')", 5000));
       assert.equal(await text(page, '[data-testid=gallery-empty]'), 'No templates match.');
@@ -328,8 +353,10 @@ describe("the daemon's home page: Templates", { skip: skip() }, () => {
   it("a card's details: pictures, publisher, source, SKILL.md; Install and Uninstall beside the name act at once", T, async () => {
     const page = await ctx.browser.load(`${ctx.daemon.origin}/#templates`, { ready: `!!document.querySelector('${card('memo-deck@team')}')`, ignore: IGNORE });
     try {
+      // A click on a third party's asks to install it, with its details one click away.
       await clickOn(page, card('memo-deck@team'));
-      assert.ok(await page.waitFor("!!document.querySelector('[data-testid=gallery-detail]')", 10000), 'the details did not open');
+      await clickOn(page, '[data-testid=template-confirm-details]');
+      assert.ok(await page.waitFor("!!document.querySelector('[data-testid=gallery-detail]') && !document.querySelector('[data-testid=template-confirm-dialog]')", 10000), 'the details did not open');
       assert.equal(await address(page), '/#templates/memo-deck%40team');
       assert.ok(await page.waitFor("!!document.querySelector('[data-testid=gallery-skill]')", 20000), `no SKILL.md: ${await text(page, '[data-testid=gallery-detail]')}`);
       assert.equal(await text(page, '[data-testid=gallery-skill]'), fs.readFileSync(path.join(ctx.team, 'types', 'memo-deck', 'SKILL.md'), 'utf8'));
@@ -389,8 +416,8 @@ describe("the daemon's home page: Templates", { skip: skip() }, () => {
       await clickOn(page, '[data-testid=gallery-detail-close]');
       assert.ok(await page.waitFor("!document.querySelector('[data-testid=gallery-detail]')", 5000));
       assert.equal(await address(page), '/#templates');
-      // The Installed chip has it.
-      await clickOn(page, chip('installed'));
+      // Installed has it.
+      await pick(page, 'installed');
       assert.ok(await page.waitFor(`!!document.querySelector('${card('memo-deck@team')}') && !document.querySelector('${card('weekly@team')}')`, 5000));
       assert.deepEqual(page.problems, []);
     } finally {
@@ -622,11 +649,11 @@ describe("the daemon's home page: Templates", { skip: skip() }, () => {
       await clickOn(page, '[data-testid=market-add-submit]');
       assert.ok(await page.waitFor("!document.querySelector('[data-testid=gallery-add-dialog]')", 20000), `not added: ${await text(page, '[data-testid=gallery-add-dialog]')}`);
       assert.equal(added()?.source.path, ctx.second);
-      // Its chip, chosen, with its entry; its row under the cards.
-      assert.ok(await page.waitFor(`document.querySelector('${chip('market:second')}')?.getAttribute('aria-pressed') === 'true'`, 10000), 'its chip is not chosen');
+      // It is the source picked, with its entry; its row under the cards.
+      assert.ok(await page.waitFor(sourceIs('market:second'), 10000), 'it is not the source picked');
       assert.ok(await page.waitFor(`!!document.querySelector('${card('standup@second')}')`, 20000), 'its entry is not shown');
       assert.equal(await text(page, '[data-gallery-market=second] h3'), 'Second shelf');
-      assert.equal(await page.evaluate(`document.querySelector('${chip('market:second')}').dataset.count`), '1');
+      assert.equal(new Map(await sources(page)).get('market:second'), 1);
       assert.ok(await page.waitFor("!!document.querySelector('[data-gallery-market-row=second]')", 5000), 'not listed under the cards');
       assert.ok(await page.waitFor("document.querySelector('.oa-toast-text')?.textContent === 'Added Second shelf, with 1 template.'", 5000), `no word that it was added: ${await text(page, '.oa-toast-text')}`);
       assert.deepEqual(page.problems, []);
@@ -656,7 +683,7 @@ describe("the daemon's home page: Templates", { skip: skip() }, () => {
       assert.equal(await page.evaluate(`document.querySelector('${icon}').getAttribute('src')`), '/api/open-artifacts.type.icon?id=memo-deck');
       assert.equal(await text(page, '[data-testid=home-templates-end]'), 'Browse all templates');
       await shots(page, 'templates-shelf.png');
-      // The card opens its details: the team marketplace's entry it was installed from.
+      // It asks for nothing to start with, so its card opens its details: the team marketplace's entry it was installed from.
       await clickOn(page, `${deck} .oa-shelf-open`);
       assert.ok(await page.waitFor("document.querySelector('[data-testid=gallery-detail] [data-gallery-detail]')?.dataset.galleryDetail === 'memo-deck@team'", 20000), 'the card did not open its details');
       await clickOn(page, '[data-testid=gallery-detail-close]');

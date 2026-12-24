@@ -187,6 +187,10 @@ test('readToml reads the tables Codex and Grok keep', () => {
   assert.deepEqual(tomlTable(tables, 'marketplaces', 'open-artifacts'), { source_type: 'local', source: 'C:\\Users\\me\\plugins' });
   assert.deepEqual(tomlTable(tables, 'plugins', 'open-artifacts@open-artifacts'), { enabled: true });
   assert.deepEqual(tomlTable(tables, 'plugins'), { enabled: ['a', 'b'] });
+  // Codex writes a list of tables right after a plugin's: what is in it is not the plugin's.
+  const listed = readToml('[plugins."open-artifacts@open-artifacts"]\nenabled = true\n\n[[skills.config]] # one of several\npath = "/x/SKILL.md"\nenabled = false\n\n[tui]\ntheme = "dark"\n');
+  assert.deepEqual(tomlTable(listed, 'plugins', 'open-artifacts@open-artifacts'), { enabled: true });
+  assert.deepEqual(tomlTable(listed, 'tui'), { theme: 'dark' });
 });
 
 test('every code has an English sentence; arguments fill it', () => {

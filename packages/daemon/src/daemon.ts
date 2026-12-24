@@ -48,6 +48,7 @@ import {
   LOCAL_SITE,
   SHARE_ROLES_WIDEST_FIRST,
   OpenArtifactsError,
+  LINK_STARTER_PREFIX,
   PROFILE_STARTER_PREFIX,
   SHELL_FRAME_NAME,
   SHELL_PARAMS,
@@ -147,6 +148,7 @@ import {
   parseProviderRef,
   type SampleLibraryEvent,
   type PageMcpLibraryEvent,
+  type RecentSessionInfo,
   declaredMcpServers,
   type TypeApiSampleRequest,
   type TypeApiMediaRequest,
@@ -191,6 +193,7 @@ import { nudgeableSession, nudgeReady, nudgeSession } from './nudge.ts';
 import { antigravitySubagent } from './session-info.ts';
 import { startOf } from './harness-profiles.ts';
 import { profileSessionModels, profileStarterHarness, profileStarters, startProfileSession } from './session-starter.ts';
+import { AppLinks, linkMessage } from './app-links.ts';
 import { HostStarters, hostStarterOf } from './host-starters.ts';
 import { openPageInOrca } from './orca-open.ts';
 import { OrcaKindProbe, orcaPaneKey } from './orca-cli.ts';
@@ -717,6 +720,8 @@ export interface DaemonOptions {
   harnessCli?: () => Promise<CliSource[]>;
   /** The agents of the apps that host several (Paseo, Orca) the daemon can start a session of (default: the real ones). */
   hostStarters?: HostStarters;
+  /** The apps the daemon can open with a message filled in (default: the profiles' links, this computer's apps). */
+  appLinks?: AppLinks;
   /**
    * Waking idle agents in Orca terminals (`orca-wake.ts`), over the real Orca, screen and clock (tests): Orca's command
    * line and how it runs, whether this computer has a screen, timers and timings.
@@ -838,6 +843,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
   readonly mcpSampling = new McpSampling();
   /** The agents of Paseo and Orca that can start a session for an artifact (`host:<host>:<agent>`, host-starters.ts). */
   readonly hostStarters: HostStarters;
+  readonly appLinks: AppLinks;
   /** Wakes idle agents in Orca terminals by typing a line, where no Orca plugin does (`orca-wake.ts`). */
   readonly orcaWaker: OrcaWaker;
   /** Which Orca the sessions' Orca terminals belong to: a server, seen from a paired desktop, or the app here. */
@@ -929,6 +935,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
       ...(options.harnessCli ? { cli: options.harnessCli } : {}),
     });
     this.hostStarters = options.hostStarters ?? new HostStarters({ log });
+    this.appLinks = options.appLinks ?? new AppLinks({ log });
     this.models = new ModelService({
       harnesses: this.harnessSources,
       emit: (event) => this.libraryEvent(event),
@@ -2067,6 +2074,53 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
   }
 
   /**
+   * Whether an app opened here comes up in front of the person who makes this request: not for one signed in from
+   * another device, nor behind a forward that gives the daemon another port. (A forward that keeps the port looks the
+   * same from here: the page leaves these apps out when its browser is on another system.)
+   */
+  private opensAppsFor(req: IncomingMessage): boolean {
+    return !this.ownerRequests.has(req) && isLoopback(req.socket.remoteAddress) && this.hosts.has(req.headers.host ?? '');
+  }
+
+  /**
+   * Opens an app with the message that hands it the artifact filled in (`link:<harness>:<link>`), for
+   * `artifacts.start`: the person sends it there. So nothing here changes hands yet. The artifact keeps its owner (or
+   * none), and a start form's request stays in the inbox until a session adopts the artifact, as its message says. The
+   * record says which app was opened, so the page can wait for it and offer another way meanwhile.
+   */
+  private async startByLink(req: IncomingMessage, record: ArtifactRecord, id: string, body: Partial<StartSessionRequest>, none: () => OpenArtifactsError): Promise<StartSessionResult> {
+    // Checked again here, not only where the apps are listed: a page elsewhere must not open one on this screen.
+    const link = this.opensAppsFor(req) ? await this.appLinks.find(id) : null;
+    if (!link) throw none();
+    if (body.model || body.effort) {
+      throw new OpenArtifactsError('invalid_argument', `${link.title} is opened by a link, which does not take a model.`, { fix: 'Leave model and effort out: the person picks them in the app.' });
+    }
+    const view = this.artifactView(record, req);
+    const typed = body.text === undefined || body.text === null ? '' : askRequestText(body.text);
+    const attachments = askAttachments(record.root, body.attachments);
+    const waits = !record.owner && !!waitingStartRequest(this.inbox, record.id);
+    const takeOver = waits ? startedTakeOverPrompt(record, view.typeTitle) : handOverPrompt(record, view.typeTitle, this.bootOf(record).empty);
+    const text = linkMessage({ type: view.template?.name ?? view.typeTitle, title: record.title }, [
+      typed,
+      attachments.length ? attachmentLines(attachments).join('\n') : null,
+      typed.includes(view.url) ? null : takeOver,
+    ]);
+    const max = AppLinks.maxChars(link);
+    if (text.length > max) {
+      throw new OpenArtifactsError('too_large', `${link.title} takes at most ${max} characters in a link, and this message has ${text.length}.`, { fix: 'Copy the prompt from the artifact\'s page and paste it into the app.', status: 413 });
+    }
+    if (!(await this.appLinks.open(link, text))) {
+      throw new OpenArtifactsError('unavailable', `${link.title} could not be opened.`, { fix: 'Copy the prompt from the artifact\'s page and paste it into the app.', status: 502 });
+    }
+    markAskAttachmentsSent(attachments);
+    this.log(`audit: opened ${link.title} (${id}) with the prompt for ${record.id} filled in, asked by ${this.askedBy(req, LIBRARY_ROUTES.start)}`);
+    // Meanwhile a session may have taken it: then nobody is waited for.
+    const now = this.store.require(record.id);
+    const next = now.owner ? now : this.store.update(record.id, { handedTo: { id, title: link.title, at: new Date().toISOString() }, updatedAt: now.updatedAt });
+    return { artifact: this.artifactView(next, req), started: false, opened: true };
+  }
+
+  /**
    * Who asked for a publishing or site change, for the daemon's log (`audit:` lines): a page of this daemon's origin
    * (the Shell or the home page, in this computer's browser), or a process holding the daemon token, which says what it
    * is with `X-Open-Artifacts-Client` (`cli`) and, inside an agent's session, `X-Open-Artifacts-Agent`. Those headers are
@@ -2758,6 +2812,11 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
     return subagent;
   }
 
+  /** The unattached sessions an artifact can be handed to: those seen lately that a nudge reaches, and those whose hook waits. */
+  private recentSessions(): RecentSessionInfo[] {
+    return this.harnesses.recentSessions((harness) => nudgeReady(harness), Date.now(), (key) => this.idleWaits.has(key));
+  }
+
   /** Whether a turn can be started in an unattached `target` session now (its own idle wait, Orca terminal or profile `nudge`). */
   private wakesSession(target: SessionRef | null | undefined): boolean {
     if (!target) return false;
@@ -2810,6 +2869,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
             ...(wakes ? { wakes: true } : {}),
           }
         : null,
+      ...(record.handedTo && !record.owner ? { handedTo: record.handedTo } : {}),
       pinned: !!record.pinnedAt,
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
@@ -4928,11 +4988,17 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         const info = this.harnesses.info();
         const own = new Set(info.adapters.filter((a) => a.caps.sessions?.start === true && !a.polling).map((a) => a.harness));
         // And the agents of the apps on this computer that host several (Paseo, Orca), each its own choice.
-        const starters = [...profileStarters(own), ...(await this.hostStarters.starters())];
+        const profiled = profileStarters(own);
+        // And the apps it can only open with the message filled in, for the person to send: not one that starts a
+        // session by itself, nor for a page seen on another device, where the app would open out of sight.
+        const heard = new Set(info.sessions.map((s) => s.harness));
+        const [hosted, linked] = await Promise.all([this.hostStarters.starters(), this.opensAppsFor(req) ? this.appLinks.starters(new Set([...own, ...profiled.map((s) => s.harness)]), heard) : []]);
+        const starters = [...profiled, ...hosted, ...linked];
         // And the sessions seen lately that it can still wake through their app's own command line (a profile's
-        // `nudge`), though none is attached: the person can hand an artifact to one of those too.
-        const recent = this.harnesses.recentSessions((harness) => nudgeReady(harness));
-        return sendJson(res, 200, { ...info, ...(starters.length ? { starters } : {}), ...(recent.length ? { recent } : {}) });
+        // `nudge`), or whose hook waits for messages, though none is attached: the person can hand an artifact to one
+        // of those too.
+        const recent = this.recentSessions();
+        return sendJson(res, 200, { ...info, ...(starters.length ? { starters } : {}), ...(linked.length ? { platform: process.platform } : {}), ...(recent.length ? { recent } : {}) });
       }
       case R.sessionModels: {
         // The models a new session of a connected app can run on, for the person to pick before "New session": the
@@ -5303,7 +5369,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         const live = key ? this.harnesses.sessions.get(key) : undefined;
         if (!live?.conn || !live.ref.session) {
           // Not attached: one seen lately whose app the daemon can ask to start a turn in it (`recent`).
-          const recent = key ? this.harnesses.recentSessions((harness) => nudgeReady(harness)).find((s) => s.key === key) : undefined;
+          const recent = key ? this.recentSessions().find((s) => s.key === key) : undefined;
           if (!recent) {
             throw new OpenArtifactsError('not_found', `No session ${key || '(none given)'} is online now.`, {
               fix: `Pick one of the sessions ${R.harnesses} lists with live: true, or one it lists as recent (its key).`,
@@ -5312,6 +5378,13 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
           const owner: SessionRef = { harness: recent.harness, session: recent.session, workspace: recent.workspace ?? this.harnesses.workspaceOf({ harness: recent.harness, session: recent.session, workspace: null }) };
           const app = recent.harnessTitle ?? recent.harness;
           const view = this.artifactView(record, req);
+          // One whose hook waits for messages starts its turn itself once what waited here is in its inbox.
+          if (recent.waiting) {
+            const next = this.store.update(record.id, { owner });
+            this.log(`audit: assigned ${record.id} to the session ${key}, whose background hook waits${from}, asked by ${this.askedBy(req, name)}`);
+            const moved = this.wake.handOff(record.id, owner, 'assign');
+            return sendJson(res, 200, { artifact: this.artifactView(next, req), delivered: moved.map(() => ({ via: 'inbox' })) } satisfies AssignArtifactResult);
+          }
           // Its turn is started first, with how to take the artifact over: a session that is gone, or an app that
           // refuses, leaves the artifact as it was, for the person to pick another. What waited is in its inbox right
           // after, where the turn's hook (or its first tool call, the adopt it is told to make) finds it.
@@ -5373,7 +5446,9 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
           });
         // Either a connected adapter that starts sessions (`session.start`), an app the daemon starts itself with
         // the command its profile names (`profile:<harness>`, session-starter.ts), or an agent of an app that hosts
-        // several, started with that app's command line (`host:<host>:<agent>`, host-starters.ts).
+        // several, started with that app's command line (`host:<host>:<agent>`, host-starters.ts). An app that can only
+        // be opened with the message filled in (`link:<harness>:<link>`, app-links.ts) goes its own way.
+        if (adapterId.startsWith(LINK_STARTER_PREFIX)) return sendJson(res, 200, await this.startByLink(req, record, adapterId, body, noStarter));
         const hosted = hostStarterOf(adapterId);
         const profiled = hosted ? null : profileStarterHarness(adapterId);
         const starter = adapterId && !profiled && !hosted ? this.harnesses.sessionStarter(adapterId) : null;

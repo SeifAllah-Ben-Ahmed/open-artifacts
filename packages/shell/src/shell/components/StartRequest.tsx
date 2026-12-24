@@ -37,8 +37,11 @@ export function StartRequestText({ text }: { text: string }) {
   );
 }
 
-/** The Ask pane's card: the request, where it stands, and (while it waits) the prompt to copy into any agent session. */
-export function StartRequestCard() {
+/**
+ * The Ask pane's card: the request, where it stands, and (while it waits) the prompt to copy into any agent session.
+ * `handed`: an app was opened with the message filled in, whose notice above says the rest.
+ */
+export function StartRequestCard({ handed = false }: { handed?: boolean }) {
   const start = useStartRequest();
   const boot = useBoot();
   const [status, setStatus] = useState('');
@@ -46,10 +49,10 @@ export function StartRequestCard() {
   const prompt = boot.prompt ?? '';
   return (
     <section data-testid="start-request-card" data-waiting={start.waiting || undefined} className="mb-3.5">
-      <p className="mb-1.5 mt-0 text-xs font-medium">{t('startRequestLabel')}</p>
+      <p className="mb-1.5 mt-0 text-xs font-medium">{t(handed && start.waiting ? 'handedToHas' : 'startRequestLabel')}</p>
       <StartRequestText text={start.text} />
-      <p className="mb-0 mt-1.5 text-xs text-fg-muted">{t(start.waiting ? 'startRequestWaiting' : 'startRequestSent')}</p>
-      {start.waiting && prompt ? (
+      {handed && start.waiting ? null : <p className="mb-0 mt-1.5 text-xs text-fg-muted">{t(start.waiting ? 'startRequestWaiting' : 'startRequestSent')}</p>}
+      {start.waiting && prompt && !handed ? (
         <div className="mt-1.5 flex items-center gap-2">
           <Button size="md" data-testid="start-request-copy" icon={<Copy className="size-3.5" />} onClick={async () => setStatus(t((await copyText(prompt)) ? 'promptCopied' : 'promptNotCopied'))}>
             {t('startRequestCopy')}

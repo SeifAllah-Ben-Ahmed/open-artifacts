@@ -295,6 +295,8 @@ describe('marketplaces on the home page', { skip: browserOff || !findChrome() ? 
   const IGNORE = [/favicon\.ico/, /HTTP (403|404): .*open-artifacts\.marketplaces\.add/, /HTTP 409: .*open-artifacts\.marketplaces\.add/];
   const card = key => `[data-gallery-card=${JSON.stringify(key)}]`;
   const chip = id => `[data-testid=gallery-chip][data-source=${JSON.stringify(id)}]`;
+  const SOURCE = '[data-testid=gallery-source]';
+  const sourceIs = id => `document.querySelector('${SOURCE}')?.dataset.source === ${JSON.stringify(id)}`;
   const CHIPS = "[...document.querySelectorAll('[data-testid=gallery-chip]')].map(c => [c.dataset.source, Number(c.dataset.count)])";
   const text = (page, selector) => page.evaluate(`document.querySelector(${JSON.stringify(selector)})?.textContent ?? null`);
   const settings = () => JSON.parse(fs.readFileSync(path.join(ctx.c.home, 'settings.json'), 'utf8'));
@@ -316,6 +318,21 @@ describe('marketplaces on the home page', { skip: browserOff || !findChrome() ? 
       return last;
     })()`);
     await page.click(...at);
+  };
+  /** Picks a source in the sources' menu. */
+  const pick = async (page, id) => {
+    await clickOn(page, SOURCE);
+    await clickOn(page, chip(id));
+    assert.ok(await page.waitFor(`${sourceIs(id)} && !document.querySelector('[role=menu]')`, 5000), `${id} is not the source picked`);
+  };
+  /** What the sources' menu has: each one's id and count. */
+  const sources = async (page) => {
+    await clickOn(page, SOURCE);
+    assert.ok(await page.waitFor("!!document.querySelector('[data-testid=gallery-chips]')", 5000), 'the sources did not open');
+    const listed = await page.evaluate(CHIPS);
+    await page.press('Escape');
+    assert.ok(await page.waitFor("!document.querySelector('[role=menu]')", 5000), 'the sources did not close');
+    return listed;
   };
   /** Types `value` in place of what the field `selector` holds. */
   const fill = async (page, selector, value) => {
@@ -380,15 +397,16 @@ describe('marketplaces on the home page', { skip: browserOff || !findChrome() ? 
     removeTmp();
   });
 
-  it('Templates: a chip for each source with its count, the official one as Official; its row has no Remove', T, async () => {
+  it('Templates: a menu of the sources, each with its count, the official one as Official; its row has no Remove', T, async () => {
     const page = await open();
     try {
       assert.ok(await page.waitFor(`!!document.querySelector('${card('talk@open-artifacts')}')`, 20000));
-      assert.deepEqual(await page.evaluate(CHIPS), [['all', 2], ['market:open-artifacts', 2], ['installed', 0]]);
+      assert.deepEqual(await sources(page), [['all', 2], ['market:open-artifacts', 2], ['installed', 0]]);
+      await clickOn(page, SOURCE);
       assert.equal(await text(page, chip('market:open-artifacts')), 'Official2', 'named Official, not by its title');
       assert.equal(await page.evaluate(`document.querySelector('${chip('market:open-artifacts')}').dataset.kind`), 'official');
       await clickOn(page, chip('market:open-artifacts'));
-      assert.ok(await page.waitFor(`document.querySelector('${chip('market:open-artifacts')}').getAttribute('aria-pressed') === 'true'`, 5000));
+      assert.ok(await page.waitFor(sourceIs('market:open-artifacts'), 5000));
       assert.equal(await page.evaluate('document.querySelectorAll("[data-gallery-card]").length'), 2);
       // Its row: Official, where it is, how many and when read; Refresh, and no Remove.
       const row = '[data-testid=market-row][data-gallery-market-row=open-artifacts]';
@@ -428,12 +446,12 @@ describe('marketplaces on the home page', { skip: browserOff || !findChrome() ? 
       await clickOn(page, '[data-testid=market-add-submit]');
       assert.ok(await page.waitFor("!document.querySelector('[data-testid=gallery-add-dialog]')", 20000), `not added: ${await text(page, '[data-testid=gallery-add-dialog]')}`);
       assert.deepEqual(settings().marketplaces.awesome.source, { source: 'github', repo: 'jim/awesome-templates' });
-      // Its chip is chosen, with its cards; the counts take it in; its row is a third party's, with Remove.
-      assert.ok(await page.waitFor(`document.querySelector('${chip('market:awesome')}')?.getAttribute('aria-pressed') === 'true'`, 10000), 'its chip is not chosen');
+      // It is the source picked, with its cards; the counts take it in; its row is a third party's, with Remove.
+      assert.ok(await page.waitFor(`${sourceIs('market:awesome')}`, 10000), 'it is not the source picked');
       assert.ok(await page.waitFor(`!!document.querySelector('${card('weekly@awesome')}') && !!document.querySelector('${card('okr@awesome')}')`, 20000), 'its cards are not shown');
       assert.equal(await page.evaluate('document.querySelectorAll("[data-gallery-card]").length'), 2);
-      assert.deepEqual(await page.evaluate(CHIPS), [['all', 4], ['market:open-artifacts', 2], ['installed', 0], ['market:awesome', 2]]);
-      assert.equal(await text(page, chip('market:awesome')), 'Awesome Templates2');
+      assert.deepEqual(await sources(page), [['all', 4], ['market:open-artifacts', 2], ['installed', 0], ['market:awesome', 2]]);
+      assert.equal(await text(page, SOURCE), 'Awesome Templates');
       const row = '[data-gallery-market-row=awesome]';
       assert.equal(await text(page, `${row} [data-testid=market-row-third-party]`), 'Third-party');
       assert.match(await text(page, `${row} [data-testid=market-row-line]`), /^jim\/awesome-templates · 2 templates · read /);
@@ -487,7 +505,7 @@ describe('marketplaces on the home page', { skip: browserOff || !findChrome() ? 
       assert.equal(await submitOff(page), true);
       await shots(page, 'marketplaces-added-already.png');
       await clickOn(page, '[data-testid=market-add-show]');
-      assert.ok(await page.waitFor(`!document.querySelector('[data-testid=gallery-add-dialog]') && document.querySelector('${chip('market:open-artifacts')}')?.getAttribute('aria-pressed') === 'true'`, 10000), 'Show it did not show its chip');
+      assert.ok(await page.waitFor(`!document.querySelector('[data-testid=gallery-add-dialog]') && ${sourceIs('market:open-artifacts')}`, 10000), 'Show it did not pick it');
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();
@@ -497,7 +515,7 @@ describe('marketplaces on the home page', { skip: browserOff || !findChrome() ? 
   it('a name taken: which source has it and a free one to use, also when the daemon refuses one the page did not know', T, async () => {
     const page = await open();
     try {
-      assert.ok(await page.waitFor(`!!document.querySelector('${chip('market:awesome')}')`, 10000), 'the marketplace added before is not here');
+      assert.ok(await page.waitFor(`!!document.querySelector('[data-gallery-market-row=awesome]')`, 10000), 'the marketplace added before is not here');
       // Lee's is also called awesome: a free name is filled in, and said why.
       assert.equal(await read(page, 'lee/awesome'), 'preview');
       assert.equal(await page.evaluate("document.querySelector('[data-testid=market-add-name]').value"), 'awesome-lee');
@@ -514,10 +532,11 @@ describe('marketplaces on the home page', { skip: browserOff || !findChrome() ? 
       assert.equal(await page.evaluate("document.querySelector('[data-testid=market-add-name]').value"), 'awesome-lee');
       assert.equal(await submitOff(page), false);
       await clickOn(page, '[data-testid=market-add-submit]');
-      assert.ok(await page.waitFor(`!document.querySelector('[data-testid=gallery-add-dialog]') && document.querySelector('${chip('market:awesome-lee')}')?.getAttribute('aria-pressed') === 'true'`, 20000), `not added: ${await text(page, '[data-testid=gallery-add-dialog]')}`);
+      assert.ok(await page.waitFor(`!document.querySelector('[data-testid=gallery-add-dialog]') && ${sourceIs('market:awesome-lee')}`, 20000), `not added: ${await text(page, '[data-testid=gallery-add-dialog]')}`);
       assert.ok(await page.waitFor(`!!document.querySelector('${card('retro@awesome-lee')}')`, 20000));
       assert.deepEqual(settings().marketplaces['awesome-lee'].source, { source: 'github', repo: 'lee/awesome' });
-      assert.equal(await text(page, chip('market:awesome-lee')), 'Lee’s templates1');
+      assert.equal(await text(page, SOURCE), 'Lee’s templates');
+      assert.equal(new Map(await sources(page)).get('market:awesome-lee'), 1);
 
       // The daemon refuses a name the page did not know was taken: said the same way, and the list is read again.
       assert.equal(await read(page, 'jim/kits/templates'), 'preview');
@@ -534,7 +553,7 @@ describe('marketplaces on the home page', { skip: browserOff || !findChrome() ? 
       assert.equal(settings().marketplaces.kits.source.path, ctx.localKits, 'the other one stays');
       await clickOn(page, '[data-testid=market-add-suggestion]');
       await clickOn(page, '[data-testid=market-add-submit]');
-      assert.ok(await page.waitFor(`document.querySelector('${chip('market:kits-jim')}')?.getAttribute('aria-pressed') === 'true'`, 20000), `not added: ${await text(page, '[data-testid=gallery-add-dialog]')}`);
+      assert.ok(await page.waitFor(`${sourceIs('market:kits-jim')}`, 20000), `not added: ${await text(page, '[data-testid=gallery-add-dialog]')}`);
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();
@@ -562,15 +581,18 @@ describe('marketplaces on the home page', { skip: browserOff || !findChrome() ? 
     }
   });
 
-  it('below 720 px wide nothing spills sideways: the chips wrap, the rows and the add dialog fit', T, async () => {
+  it('below 720 px wide nothing spills sideways: the menu of sources, the rows and the add dialog fit', T, async () => {
     const page = await open();
     try {
       await page.cdp('Emulation.setDeviceMetricsOverride', { width: 600, height: 900, deviceScaleFactor: 1, mobile: false });
-      assert.ok(await page.waitFor(`!!document.querySelector('${chip('market:kits-jim')}')`, 20000));
+      assert.ok(await page.waitFor("!!document.querySelector('[data-gallery-market-row=kits-jim]')", 20000));
       const spill = () => page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth");
       assert.equal(await spill(), 0, 'the page scrolls sideways');
       const inside = sel => page.evaluate(`[...document.querySelectorAll(${JSON.stringify(sel)})].every(e => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= document.documentElement.clientWidth + 0.5; })`);
-      assert.equal(await inside('[data-testid=gallery-chip]'), true, 'a chip is out of sight');
+      await clickOn(page, SOURCE);
+      assert.ok(await page.waitFor(`!!document.querySelector('${chip('market:kits-jim')}')`, 5000));
+      assert.equal(await inside('[data-testid=gallery-chip]'), true, 'a source is out of sight');
+      await page.press('Escape');
       assert.equal(await inside('[data-testid=market-row] .oa-set-btn'), true, 'a row’s button is out of sight');
       await page.evaluate("document.querySelector('[data-testid=gallery-markets]').scrollIntoView({ block: 'center' })");
       await shots(page, 'marketplaces-narrow.png');
@@ -588,8 +610,11 @@ describe('marketplaces on the home page', { skip: browserOff || !findChrome() ? 
     const zh = await launch({ width: 1200, height: 900, args: ['--lang=zh-CN', '--accept-lang=zh-CN'] });
     try {
       const page = await open(zh);
-      assert.ok(await page.waitFor(`!!document.querySelector('${chip('market:kits-jim')}')`, 20000));
-      assert.deepEqual(await page.evaluate("[...document.querySelectorAll('[data-testid=gallery-chip] .oa-gchip-label')].slice(0, 3).map(e => e.textContent)"), ['全部', '官方', '已安装']);
+      assert.ok(await page.waitFor("!!document.querySelector('[data-gallery-market-row=kits-jim]')", 20000));
+      await clickOn(page, SOURCE);
+      assert.ok(await page.waitFor("!!document.querySelector('[data-testid=gallery-chips]')", 5000));
+      assert.deepEqual(await page.evaluate("[...document.querySelectorAll('[data-testid=gallery-chip] .oa-gsources-label')].slice(0, 3).map(e => e.textContent)"), ['全部来源', '官方', '已安装']);
+      await page.press('Escape');
       assert.equal(await page.evaluate("document.querySelector('[data-testid=gallery-search]').placeholder"), '搜索模板：翻译、周报、幻灯片…');
       assert.equal(await text(page, '[data-gallery-market-row=awesome] [data-testid=market-row-third-party]'), '第三方');
       assert.equal(await text(page, '[data-testid=gallery-add-market]'), '用仓库地址添加市场');

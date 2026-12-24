@@ -12,7 +12,8 @@
  *
  * Nothing here touches the DOM when imported, so the tests run it in Node.
  */
-import type { ChangelogReader, PageApi, PageHost, PageUpdates, SettingsApi, SettingsCall, StartRequest, UpdateState, UpdateWord } from '@openartifactsai/library-page';
+import type { ChangelogReader, PageApi, PageHost, PageUpdates, SettingsApi, SettingsCall, StartRequest, StartTo, UpdateState, UpdateWord } from '@openartifactsai/library-page';
+import { handOverChoices, opensAppsHere } from '@openartifactsai/library-page/hand-over';
 import {
   artifactList,
   deleteAnswer,
@@ -43,16 +44,21 @@ import {
   shellPath,
   type ArtifactView,
   type FolderView,
+  type HarnessesResponse,
   type HomeToHost,
   type HostCaps,
   type HostLibraryFilter,
   type RuntimeStatus,
+  type SessionModelsResult,
+  type StartSessionResult,
   type TypeView,
 } from '@openartifactsai/protocol';
 import { listenLibraryStream, type LibraryStreamOptions } from '../../lib/api.ts';
+import type { MessageKey } from '../../lib/i18n.ts';
 import { chosenLanguage } from '../../lib/language.ts';
 import { syncFolderAddress, type FolderAddress, type FolderStore } from '../folder-address.ts';
 import { forHost } from '../model.ts';
+import type { StartNote } from '../start-note.ts';
 
 /** A Library API route's address on the daemon's own origin. */
 export const routeUrl = (name: string, query?: Record<string, string>): string =>
@@ -258,6 +264,14 @@ export interface LibraryHostEnv {
   opening?(id: string, from?: string): void;
   /** Says a failure where the person sees it. */
   failed(message: string): void;
+  /** Says something that went well there. */
+  said?(message: string): void;
+  /** Leaves how a start went (null: nothing to say) for the artifact's page, which takes this one's place. */
+  leave?(id: string, note: StartNote | null): void;
+  /** The words of how a start went, which the artifact's page uses too (lib/i18n.ts). */
+  words?(key: MessageKey, params?: Record<string, string>): string;
+  /** The system this browser runs on, as Node names it; null when it cannot be told. */
+  platform?(): string | null;
   copy(text: string): Promise<void>;
   visible(): boolean;
   storage: Pick<Storage, 'getItem' | 'setItem'> | null;
@@ -269,12 +283,15 @@ export interface LibraryHostEnv {
   home?: string;
 }
 
-/** Shows an artifact: in the app that frames the page when it shows artifacts, else its Shell in the page's place. */
-function showArtifact(env: LibraryHostEnv, artifact: { id: string; title: string; type: string }, from?: string, share = false): void {
+/**
+ * Shows an artifact: in the app that frames the page when it shows artifacts, else its Shell in the page's place.
+ * `message`: what such an app puts into its conversation with it.
+ */
+function showArtifact(env: LibraryHostEnv, artifact: { id: string; title: string; type: string }, from?: string, share = false, message = ''): void {
   const app = env.app();
   if (app?.caps.artifacts) {
     env.toApp(
-      { openArtifacts: 'open_artifact', url: `open-artifacts://artifact/${artifact.id}`, id: artifact.id, title: artifact.title, type: artifact.type },
+      { openArtifacts: 'open_artifact', url: `open-artifacts://artifact/${artifact.id}`, id: artifact.id, title: artifact.title, type: artifact.type, ...(message ? { message } : {}) },
       app.origin,
     );
   } else {
@@ -293,10 +310,10 @@ export function libraryHost(env: LibraryHostEnv): PageHost {
   return {
     canCreate: () => true,
     // Made on a folder's page, the artifact is filed in that folder as it is made.
-    create(type, into, start) {
+    create(type, into, start, to) {
       if (!type) return;
       // From a type's start form: made with what was filled in, its files written into it, then shown.
-      if (start) return void createStarted(fetcher, env, type, into, start);
+      if (start) return createStarted(fetcher, env, type, into, start, to);
       const blank = builtinStartOf(type.id) === 'blank';
       void libraryCall<Partial<ArtifactView>>(fetcher, LIBRARY_ROUTES.create, {
         body: { type: type.id, title: env.untitled(type.title), ...(blank ? { blank: true } : {}), ...(into ? { folderId: into } : {}) },
@@ -306,6 +323,18 @@ export function libraryHost(env: LibraryHostEnv): PageHost {
         },
         (error: unknown) => env.failed(error instanceof Error ? error.message : String(error)),
       );
+    },
+    targets: {
+      async choices() {
+        const info = await libraryCall<Partial<HarnessesResponse>>(fetcher, LIBRARY_ROUTES.harnesses, {});
+        const listed = { ...info, harnesses: info.harnesses ?? [], adapters: info.adapters ?? [], sessions: info.sessions ?? [] };
+        return handOverChoices(listed, opensAppsHere(info.platform, env.platform?.() ?? null));
+      },
+      async models(adapter) {
+        const listed = await libraryCall<Partial<SessionModelsResult>>(fetcher, LIBRARY_ROUTES.sessionModels, { query: { adapter } }).catch(() => ({}) as Partial<SessionModelsResult>);
+        return { models: Array.isArray(listed.models) ? listed.models : [], ...(listed.default ? { default: listed.default } : {}) };
+      },
+      here: () => takesMessages(env),
     },
     away: () => false,
     pendingWindow: () => null,
@@ -328,26 +357,71 @@ export function libraryHost(env: LibraryHostEnv): PageHost {
   };
 }
 
+/** The app that frames the page shows artifacts beside a conversation, and puts what the person starts into it. */
+function takesMessages(env: LibraryHostEnv): boolean {
+  const caps = env.app()?.caps;
+  return !!caps?.artifacts && !!caps.message;
+}
+
+/** What `artifacts.create` answers for a start: the artifact, its files' names, and the words that have an agent adopt it. */
+type StartedArtifact = Partial<ArtifactView> & { files?: unknown; prompt?: unknown };
+
 /**
  * Makes an artifact from a type's start form (`artifacts.create` with its start), writes the files the person added
- * into it (`artifacts.source`, under the names the create answered), and shows it. A file that could not be written is
- * said (the artifact and the request are there; the person can add it from the artifact's folder).
+ * into it (`artifacts.source`, under the names the create answered), hands it to the one picked (`to`), and shows it.
+ * It fails only when no artifact was made. Anything later that did not work (a file, the hand-over) is said on the
+ * artifact's page, where its request waits and can be handed to anyone: starting over would make a second one.
+ *
+ * `here` hands nothing over: the words that have an agent adopt the artifact go into the conversation beside the page,
+ * with the artifact shown there, once its files are in it.
  */
-async function createStarted(fetcher: typeof fetch, env: LibraryHostEnv, type: { id: string; title: string }, into: string | null | undefined, start: StartRequest): Promise<void> {
-  let made: Partial<ArtifactView> & { files?: unknown };
-  try {
-    made = await libraryCall<Partial<ArtifactView> & { files?: unknown }>(fetcher, LIBRARY_ROUTES.create, { body: startedCreateBody(type.id, env.untitled(type.title), into, start) });
-  } catch (error) {
-    return env.failed(error instanceof Error ? error.message : String(error));
-  }
-  if (typeof made.id !== 'string') return;
-  const failed: string[] = [];
+async function createStarted(fetcher: typeof fetch, env: LibraryHostEnv, type: { id: string; title: string }, into: string | null | undefined, start: StartRequest, to?: StartTo): Promise<void> {
+  const made = await libraryCall<StartedArtifact>(fetcher, LIBRARY_ROUTES.create, { body: startedCreateBody(type.id, env.untitled(type.title), into, start) });
+  if (typeof made.id !== 'string') throw new Error('The library answered no artifact.');
+  // Copied before the files are written: a browser takes a copy only shortly after the click.
+  const copied = to?.kind === 'copy' ? await handStarted(fetcher, env, made, to) : null;
+  const missing: string[] = [];
   for (const { file, name } of startFileUploads(start.files ?? [], made.files)) {
     const response = await fetcher(startFileRoute(made.id, name), { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file }).catch(() => null);
-    if (!response?.ok) failed.push(`${file.name}${response ? `: ${((await response.json().catch(() => ({}))) as { message?: string }).message ?? `HTTP ${response.status}`}` : ''}`);
+    if (!response?.ok) missing.push(`${file.name}${response ? `: ${((await response.json().catch(() => ({}))) as { message?: string }).message ?? `HTTP ${response.status}`}` : ''}`);
   }
-  if (failed.length) env.failed(`Not added to ${made.title || type.title}: ${failed.join('; ')}`);
-  showArtifact(env, { id: made.id, title: made.title || type.title, type: made.typeTitle || type.title }, into ?? undefined);
+  const here = to?.kind === 'here' && typeof made.prompt === 'string' ? made.prompt : '';
+  const handed = copied ?? (to && to.kind !== 'copy' && to.kind !== 'here' ? await handStarted(fetcher, env, made, to) : null);
+  const notes = [...(missing.length ? [{ message: `Not added to ${made.title || type.title}: ${missing.join('; ')}`, failed: true }] : []), ...(handed ? [handed] : [])];
+  const note: StartNote | null = notes.length || here ? { message: notes.map((n) => n.message).join(' '), failed: notes.some((n) => n.failed), ...(here ? { here: true } : {}) } : null;
+  // An app that shows the artifact itself leaves this page on screen, which says it; else the artifact's page does. The
+  // view beside a conversation shows it in this page's place.
+  if (env.leave && (here || !env.app()?.caps.artifacts)) env.leave(made.id, note);
+  else if (note) (note.failed || !env.said ? env.failed : env.said)(note.message);
+  showArtifact(env, { id: made.id, title: made.title || type.title, type: made.typeTitle || type.title }, into ?? undefined, false, here);
+}
+
+/**
+ * Hands a started artifact to `to`, and answers what to say of it. No message goes with it: its request already waits
+ * in it, and the daemon gives a new session (or an app it opens) the words that have it adopt the artifact.
+ */
+async function handStarted(fetcher: typeof fetch, env: LibraryHostEnv, made: StartedArtifact, to: Exclude<StartTo, { kind: 'here' }>): Promise<StartNote | null> {
+  const say = (key: MessageKey, params: Record<string, string> = {}): string => env.words?.(key, params) ?? Object.values(params).join(': ');
+  if (to.kind === 'copy') {
+    const prompt = typeof made.prompt === 'string' ? made.prompt : '';
+    const done = !!prompt && (await env.copy(prompt).then(
+      () => true,
+      () => false,
+    ));
+    return { message: say(done ? 'promptCopied' : 'startNotCopied'), failed: !done };
+  }
+  try {
+    if (to.kind === 'session') {
+      await libraryCall(fetcher, LIBRARY_ROUTES.assign, { body: { id: made.id, session: to.key } });
+      return { message: say('assigned', { session: to.label }), failed: false };
+    }
+    const on = to.kind === 'app' && to.model ? { model: to.model, ...(to.effort ? { effort: to.effort } : {}) } : {};
+    const out = await libraryCall<Partial<StartSessionResult>>(fetcher, LIBRARY_ROUTES.start, { body: { id: made.id, adapter: to.adapter, ...on } });
+    return { message: say(out.opened ? 'openedApp' : out.session ? 'startedSession' : 'startedSessionAdopts', { app: to.label }), failed: false };
+  } catch (error) {
+    const key: MessageKey = to.kind === 'session' ? 'couldNotAssign' : to.kind === 'link' ? 'couldNotOpenApp' : 'couldNotStart';
+    return { message: say(key, { app: to.label, error: error instanceof Error ? error.message : String(error) }), failed: true };
+  }
 }
 
 /** Takes a `host_hello` from the frame's parent: the app, or null when the message is none. */

@@ -205,8 +205,8 @@ absolute path or on `PATH` (Codex's `nudge`) is not looked for under it. `helper
 the preload when running a daemon test file by hand. `session-starter.test.ts` checks that the variable hides an app
 running in the person's home.
 
-`scripts/test-env.mjs` also sets `OPEN_ARTIFACTS_PASEO`, `OPEN_ARTIFACTS_ORCA` and `OPEN_ARTIFACTS_RELEASE_NOTES` to
-`off` unless they are set, and so does `e2e/lib/target.mjs` (`helpers.ts` always sets Paseo and Orca): a
+`scripts/test-env.mjs` also sets `OPEN_ARTIFACTS_PASEO`, `OPEN_ARTIFACTS_ORCA`, `OPEN_ARTIFACTS_APP_LINKS` (the apps
+opened by their links: `app-links.ts`) and `OPEN_ARTIFACTS_RELEASE_NOTES` to `off` unless they are set, and so does `e2e/lib/target.mjs` (`helpers.ts` always sets Paseo and Orca): a
 daemon under test does not look for the command lines of Paseo and Orca, apps that host several agents, so it never
 offers or starts a session in one running on the machine (`hostProgram` in `packages/daemon/src/host-starters.ts`), nor
 does it fetch release notes from the web. A test that needs one gives the daemon a stand-in

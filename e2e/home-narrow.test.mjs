@@ -377,18 +377,16 @@ describe("the daemon's home page in a narrow panel", { skip: skip() }, () => {
       await whole(page, 'template-start-install');
       const install = '[data-testid=template-start-install]';
       // The bar: back, the name and Official; then its picture, what it is and what it is based on, the fields and the
-      // prompt they make, and at the foot the two ways on, side by side.
+      // prompt they make, and at the foot what starting installs, who takes the work and the one button.
       assert.equal(await text(page, `${install} .oa-pbar h2`), 'Talk brief');
       assert.equal(await text(page, `${install} .oa-pbar [data-testid=template-official]`), 'Official');
       assert.ok(await page.evaluate(`!!document.querySelector('${install} .oa-pbody .oa-ppic :is(img, .oa-gcard-art)')`), 'no picture');
       assert.equal(await text(page, `${install} [data-testid=panel-line]`), 'Give your material, get a one-page brief for the talk. Based on Docs, not installed yet.');
-      assert.ok(await page.evaluate(`!!document.querySelector('${install} .oa-pbody [data-testid=template-start-banner]') && !!document.querySelector('${install} .oa-pbody textarea[data-input=material]')`), 'no banner or fields');
+      assert.ok(await page.evaluate(`!!document.querySelector('${install} .oa-pfoot [data-testid=template-start-banner]') && !!document.querySelector('${install} .oa-pbody textarea[data-input=material]')`), 'no banner or fields');
       assert.ok(await page.evaluate(`!!document.querySelector('${install} .oa-pbody [data-testid=start-prompt-text]')`), 'no prompt');
       const button = await page.evaluate(boxOf(`${install} .oa-pfoot [data-testid=template-start-submit]`));
-      const copy = await page.evaluate(boxOf(`${install} .oa-pfoot [data-testid=template-prompt-copy]`));
-      assert.ok(Math.abs(button.w - copy.w) < 1 && button.w + copy.w >= button.W - 44 && button.h >= 40 && copy.h >= 40, `the buttons do not share the footer: ${JSON.stringify([copy, button])}`);
-      assert.equal(await text(page, `${install} [data-testid=template-prompt-copy]`), 'Install and copy');
-      assert.equal(await text(page, `${install} [data-testid=template-start-submit]`), 'Install and start');
+      const target = await page.evaluate(boxOf(`${install} .oa-pfoot [data-testid=start-target]`));
+      assert.ok(button.w >= button.W - 44 && button.h >= 40 && target.h >= 40, `the footer: ${JSON.stringify([target, button])}`);
       // The keyboard starts in the first field, not on back.
       assert.equal(await page.evaluate('document.activeElement?.dataset.input'), 'material');
       await fits(page, 'install-and-start');
@@ -418,8 +416,7 @@ describe("the daemon's home page in a narrow panel", { skip: skip() }, () => {
       assert.equal(await text(page, `${start} .oa-pbar [data-testid=template-official]`), 'Official');
       assert.ok(await page.evaluate(`!!document.querySelector('${start} .oa-ppic img')`), "no picture of the template's");
       assert.equal(await text(page, `${start} [data-testid=panel-line]`), 'Give your material, get a one-page brief for the talk. Based on Docs, installed.');
-      assert.equal(await text(page, `${start} .oa-pfoot [data-testid=template-prompt-copy]`), 'Copy prompt');
-      assert.equal(await text(page, `${start} .oa-pfoot [data-testid=start-submit]`), 'Start');
+      assert.ok(await page.evaluate(`!!document.querySelector('${start} .oa-pfoot [data-testid=start-target]') && !!document.querySelector('${start} .oa-pfoot [data-testid=start-submit]')`), 'no target or button at the foot');
       assert.equal(await page.evaluate("document.activeElement?.matches('[data-panel-back]')"), false, 'the keyboard is on back');
       await fits(page, 'the start form');
       await shots(page, 'narrow-start-420.png');
@@ -435,7 +432,7 @@ describe("the daemon's home page in a narrow panel", { skip: skip() }, () => {
     try {
       await clickOn(page, '[data-testid=narrow-templates-all]');
       assert.ok(await page.waitFor("document.querySelector('[data-testid=narrow-title]')?.textContent === 'Templates' && document.querySelectorAll('[data-testid=gallery-cards] [data-testid=template-card]').length === 6", 15000), 'Templates did not open with its six cards');
-      // One column of cards, the chips wrapping.
+      // One column of cards.
       assert.equal(await page.evaluate("new Set([...document.querySelectorAll('[data-testid=gallery-cards] .oa-gcard')].map(c => Math.round(c.getBoundingClientRect().left))).size"), 1, 'the cards are not one column');
       await fits(page, 'Templates');
       await shots(page, 'narrow-templates-420.png');
@@ -467,8 +464,10 @@ describe("the daemon's home page in a narrow panel", { skip: skip() }, () => {
       await back(page, 'template-confirm-dialog');
       assert.equal(installedVersion('memo'), null);
 
-      // A template's details: the bar names it; its buttons at the foot.
-      await clickOn(page, '[data-testid=template-card][data-gallery-card^="tech-talk@"] .oa-gcard-open');
+      // A template's details, from its form: the bar names it; its buttons at the foot.
+      await clickOn(page, '[data-testid=template-card][data-gallery-card^="tech-talk@"] [data-testid=template-use]');
+      await whole(page, 'template-start-install');
+      await clickOn(page, '[data-testid=template-start-install] [data-testid=start-details]');
       await whole(page, 'gallery-detail');
       assert.equal(await text(page, '[data-testid=gallery-detail] .oa-pbar h2'), 'Tech talk slides');
       assert.ok(await page.evaluate("!!document.querySelector('[data-testid=gallery-detail] .oa-pfoot [data-testid=gallery-start]') && !document.querySelector('[data-testid=gallery-detail-close]')"), 'no Use at the foot, or a close button still');

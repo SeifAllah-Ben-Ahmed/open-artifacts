@@ -1,12 +1,12 @@
 /**
- * A template's card, in Templates' grid and in the home page's row of official templates: its picture (its first
- * preview through the daemon, else the look of the type it is built on), its name (marked Official for the official
- * marketplace's entries only), two lines of what it does, and a footer: the built-in type it is based on, where a third
- * party's comes from, how it stands here (installed, an update waiting), and how often an official one was installed.
- * Then Use.
+ * A template's card in Templates' grid, and the parts of it other places draw too: its picture (its first preview
+ * through the daemon, else the look of the type it is built on), its name (marked Official for the official
+ * marketplace's entries only), what to give it and what it gives, and, in small, where a third party's comes from and
+ * how it stands here (installed, an update waiting).
  *
- * The card opens its details; Use is a button of its own beside it (never a button in a button), so the keyboard and a
- * screen reader reach both. Everything a publisher wrote is text.
+ * The whole card is one button: it starts the template (its form, whose own link shows the details), or shows the
+ * details where a click cannot start it (`cardStarts`, logic.ts). What it is built on and how often it was installed
+ * are in its details. Everything a publisher wrote is text.
  */
 import { useId } from 'react';
 import { isKey, type Translate } from '../i18n.ts';
@@ -81,20 +81,30 @@ function stateText(card: GalleryCard, view: TemplateCardView, t: Translate): str
   return standingText(card, t);
 }
 
-export function TemplateCard({ card, view, t, canUse, onOpen, onUse }: {
+export function TemplateCard({ card, view, takes, gives, starts, t, onPick }: {
   card: GalleryCard;
   view: TemplateCardView;
+  /** What to give it (`startTakes`); '' when it asks for nothing to be written or added. */
+  takes: string;
+  /** What it gives: the sentence its form says too. */
+  gives: string;
+  /** Clicking it starts it (`cardStarts`); else it shows its details. */
+  starts: boolean;
   t: Translate;
-  /** The page can start from it: Use shows. */
-  canUse: boolean;
-  onOpen(): void;
-  onUse(): void;
+  onPick(): void;
 }) {
   const id = useId();
   const state = stateText(card, view, t);
   return (
-    <li className="oa-gcard" data-gallery-card={card.key} data-standing={card.standing} data-testid="template-card" {...(canUse ? { 'data-use': 'true' } : {})}>
-      <button type="button" className="oa-gcard-open" aria-describedby={`${id}-about`} onClick={onOpen}>
+    <li className="oa-gcard" data-gallery-card={card.key} data-standing={card.standing} data-testid="template-card">
+      <button
+        type="button"
+        className="oa-gcard-open"
+        data-testid={starts ? 'template-use' : 'template-open'}
+        aria-label={starts ? t('template.useNamed', { name: card.name }) : undefined}
+        aria-describedby={`${id}-about`}
+        onClick={onPick}
+      >
         <span className="oa-gcard-pic">
           <CardArt card={card} />
         </span>
@@ -106,33 +116,43 @@ export function TemplateCard({ card, view, t, canUse, onOpen, onUse }: {
             {view.official && <OfficialMark t={t} />}
           </span>
           <span id={`${id}-about`} className="oa-gcard-about">
-            <span className="oa-gcard-line" dir="auto">
-              {card.summary}
-            </span>
-            <InstallCount installs={card.installs} t={t} />
-            <span className="oa-gcard-foot">
-              <span className="oa-gcard-base" data-testid="template-card-base">
-                {basedOnText(card.base, t)}
+            {takes ? (
+              <span className="oa-gcard-facts">
+                <span className="oa-gcard-fact">{t('start.takes')}</span>
+                <span className="oa-gcard-takes" data-testid="template-card-takes" dir="auto">
+                  {takes}
+                </span>
+                {gives && (
+                  <>
+                    <span className="oa-gcard-fact">{t('start.gives')}</span>
+                    <span className="oa-gcard-line" dir="auto">
+                      {gives}
+                    </span>
+                  </>
+                )}
               </span>
-              {view.from && (
-                <span className="oa-gcard-from" data-testid="template-card-from" dir="auto">
-                  {view.from}
-                </span>
-              )}
-              {state && (
-                <span className="oa-gcard-state" data-testid="gallery-card-standing" data-state={view.state ?? undefined}>
-                  {state}
-                </span>
-              )}
-            </span>
+            ) : (
+              <span className="oa-gcard-line" dir="auto">
+                {gives}
+              </span>
+            )}
+            {(view.from || state) && (
+              <span className="oa-gcard-foot">
+                {view.from && (
+                  <span className="oa-gcard-from" data-testid="template-card-from" dir="auto">
+                    {view.from}
+                  </span>
+                )}
+                {state && (
+                  <span className="oa-gcard-state" data-testid="gallery-card-standing" data-state={view.state ?? undefined}>
+                    {state}
+                  </span>
+                )}
+              </span>
+            )}
           </span>
         </span>
       </button>
-      {canUse && (
-        <button type="button" className="oa-gcard-use" data-testid="template-use" aria-label={t('template.useNamed', { name: card.name })} onClick={onUse}>
-          {t('template.use')}
-        </button>
-      )}
     </li>
   );
 }

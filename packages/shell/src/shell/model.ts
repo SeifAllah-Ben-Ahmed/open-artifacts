@@ -3,7 +3,7 @@
  * store, so it runs under `node --test`.
  */
 
-import { ASK_ATTACHMENT_MAX, BOARD_PAGE_FRAGMENT, DASHBOARD_PIECES, isDashboardAnchor, DESIGN_PART_FRAGMENT, DESIGN_PLACE_FRAGMENT, DESIGN_PREVIEW_FRAGMENT, ELEMENT_FRAGMENT, FILM_PLACE_FRAGMENT, GROUP_FRAGMENT, INLINE_VIEW_FRAGMENT, LEGACY_SHELL_PARAMS, PAGE_FRAGMENT, SLIDE_FRAGMENT, TAKE_OVER_OTHER_HOME, VIEW_TICKET_PARAM, adoptLegacyEnvelope, hostToShellOf, type ArtifactRequest, type RequestState, type SessionModelChoice, type SessionModelsResult, type TypeView } from '@openartifactsai/protocol';
+import { ASK_ATTACHMENT_MAX, BOARD_PAGE_FRAGMENT, DASHBOARD_PIECES, isDashboardAnchor, DESIGN_PART_FRAGMENT, DESIGN_PLACE_FRAGMENT, DESIGN_PREVIEW_FRAGMENT, ELEMENT_FRAGMENT, FILM_PLACE_FRAGMENT, GROUP_FRAGMENT, INLINE_VIEW_FRAGMENT, LEGACY_SHELL_PARAMS, PAGE_FRAGMENT, SLIDE_FRAGMENT, TAKE_OVER_OTHER_HOME, VIEW_TICKET_PARAM, adoptLegacyEnvelope, hostToShellOf, type ArtifactRequest, type RequestState, type TypeView } from '@openartifactsai/protocol';
 import {
   CHROME_PEER_KEY,
   FRAME_DENIED_REASONS,
@@ -21,7 +21,6 @@ import {
   type ChromeToastPlace,
   type ChromeWhy,
   type FrameDeniedReason,
-  type HarnessesResponse,
   type HostCaps,
   type HostDestination,
   type HostTheme,
@@ -35,44 +34,8 @@ import {
 } from '@openartifactsai/protocol';
 import { isCloudShared } from '../lib/cloud.ts';
 
-/** A session the person can hand an artifact no session owns to (the Ask pane). */
-export interface AssignableSession {
-  /** Its key, for `artifacts.assign`. */
-  key: string;
-  /** Its app's name and the session's title (or id). */
-  label: string;
-  running: boolean;
-  /** When the daemon last heard from it: only for one that is not online and is woken to take the artifact. */
-  seenAt?: string;
-}
-
-/**
- * The sessions seen lately that are not online but that the daemon can wake (`recent`): the app's name, then the
- * session's title, else the folder it works in, else the start of its id. In the daemon's order: the latest first.
- */
-export function recentSessions(info: Pick<HarnessesResponse, 'harnesses' | 'recent'> | null | undefined): AssignableSession[] {
-  if (!info?.recent) return [];
-  const titles = new Map(info.harnesses.map((h) => [h.name, h.title || h.name]));
-  return info.recent
-    .filter((s) => !!s?.key && !!s.session && !!s.harness)
-    .map((s) => {
-      const folder = (s.workspace ?? '').split(/[\\/]/).filter(Boolean).pop();
-      return { key: s.key, label: `${s.harnessTitle || titles.get(s.harness) || s.harness} · ${s.title || folder || s.session.slice(0, 8)}`, running: false, seenAt: s.seenAt };
-    });
-}
-
-/**
- * The sessions online now (`live`) that an artifact can be handed to, the busy ones first, then by name. A session
- * without an id (one known by its folder only) is not one to pick.
- */
-export function assignableSessions(info: Pick<HarnessesResponse, 'harnesses' | 'sessions'> | null | undefined): AssignableSession[] {
-  if (!info) return [];
-  const titles = new Map(info.harnesses.map((h) => [h.name, h.title || h.name]));
-  return info.sessions
-    .filter((s) => s.live && !!s.session && !!s.key)
-    .map((s) => ({ key: s.key, label: `${titles.get(s.harness) ?? s.harness} · ${s.title || s.session}`, running: s.status === 'running' }))
-    .sort((a, b) => Number(b.running) - Number(a.running) || a.label.localeCompare(b.label));
-}
+// Who an artifact can be handed to, and on what model: the same on the home page's start form.
+export { assignableSessions, handOverChoices, handOverPick, handOverValue, keepLastModel, lastModels, modelGroups, modelPick, offersAppDefault, offersHandOver, opensAppsHere, recentSessions, type AssignableSession, type HandOverChoices, type ModelPick, type StartableApp } from '@openartifactsai/library-page/hand-over';
 
 /**
  * What the person pastes into an agent session to have it take over an artifact no session owns. It ends with
@@ -90,127 +53,6 @@ export function withBrief(brief: string, prompt: string): string {
   const said = brief.trim();
   return said ? `${said}\n\n${prompt}` : prompt;
 }
-
-/**
- * An app that can start a new session for an artifact: a connected one whose adapter said `caps.sessions.start`, or
- * one the daemon starts itself (`starters`).
- */
-export interface StartableApp {
-  /** Its adapter connection, or its `starters[].id`: what `artifacts.start` takes as `adapter`. */
-  adapter: string;
-  /** The app's harness name: what the person's last model choice there is kept under. */
-  harness: string;
-  /** The app's name. */
-  label: string;
-  /** It lists the models a new session can run on (`caps.sessions.models`): the person picks one, and its effort. */
-  models: boolean;
-}
-
-/**
- * Who an artifact no session owns can be handed to now: the sessions online, the connected apps that can start a new
- * session for it, the sessions seen lately that the daemon can wake (`recent`), and the names of the connected agent
- * apps that offer none of these (one with a session online or a way to start one is not among them): the person
- * starts a session there and pastes the prompt.
- */
-export interface HandOverChoices {
-  sessions: AssignableSession[];
-  apps: StartableApp[];
-  recent: AssignableSession[];
-  idle: string[];
-}
-
-/** {@link HandOverChoices} from what the daemon lists (`GET harnesses`). An app with two windows connected shows once. */
-export function handOverChoices(info: Pick<HarnessesResponse, 'harnesses' | 'adapters' | 'sessions' | 'starters' | 'recent'> | null | undefined): HandOverChoices {
-  const sessions = assignableSessions(info);
-  if (!info) return { sessions, apps: [], recent: [], idle: [] };
-  const titles = new Map(info.harnesses.map((h) => [h.name, h.title || h.name]));
-  const online = new Set(info.sessions.filter((s) => s.live && !!s.session && !!s.key).map((s) => s.harness));
-  const apps: StartableApp[] = [];
-  const idle: string[] = [];
-  const seen = new Set<string>();
-  for (const adapter of info.adapters ?? []) {
-    if (!adapter?.id || !adapter.harness || seen.has(adapter.harness)) continue;
-    const starts = adapter.caps?.sessions?.start === true && !adapter.polling;
-    // An agent app says how its agent reaches the tools; a host that only shows pages (a viewer app) says none.
-    if (!starts && (adapter.caps?.tools === undefined || online.has(adapter.harness))) continue;
-    seen.add(adapter.harness);
-    const label = titles.get(adapter.harness) ?? adapter.harness;
-    if (starts) apps.push({ adapter: adapter.id, harness: adapter.harness, label, models: adapter.caps?.sessions?.models === true });
-    else idle.push(label);
-  }
-  // Apps the daemon starts a session of itself (their own command line): offered like the others, once per app, and
-  // an app offered this way is not also named as one to paste the prompt into.
-  for (const starter of info.starters ?? []) {
-    if (!starter?.id || !starter.harness || apps.some((app) => app.harness === starter.harness)) continue;
-    const label = starter.title || titles.get(starter.harness) || starter.harness;
-    apps.push({ adapter: starter.id, harness: starter.harness, label, models: starter.models === true });
-    const named = idle.indexOf(titles.get(starter.harness) ?? starter.harness);
-    if (named >= 0) idle.splice(named, 1);
-  }
-  const byName = (a: string, b: string): number => a.localeCompare(b);
-  return { sessions, apps: apps.sort((a, b) => byName(a.label, b.label)), recent: recentSessions(info), idle: idle.sort(byName) };
-}
-
-/** The value of a hand-over choice in the picker: a session's key, or an app that starts a new session. */
-export const handOverValue = (choice: { session: string } | { adapter: string }): string => ('session' in choice ? `session:${choice.session}` : `app:${choice.adapter}`);
-
-/**
- * Default to the first session online, then the first app, then the session seen last. Never substitute another
- * recipient for an explicit choice that is no longer offered.
- */
-export function handOverPick(choices: HandOverChoices, chosen: string): string {
-  const values = [
-    ...choices.sessions.map((s) => handOverValue({ session: s.key })),
-    ...choices.apps.map((a) => handOverValue({ adapter: a.adapter })),
-    ...choices.recent.map((s) => handOverValue({ session: s.key })),
-  ];
-  if (!chosen) return values[0] ?? '';
-  return values.includes(chosen) ? chosen : '';
-}
-
-/** The model a new session runs on and its reasoning effort, as the picker holds them (`''`: none to say). */
-export interface ModelPick {
-  model: string;
-  effort: string;
-}
-
-/**
- * Whether the picker offers "the app's default" beside the listed models: the app lists models and names none of them
- * as its default, so only the app knows what a session starts on when no model is sent.
- */
-export const offersAppDefault = (list: SessionModelsResult | null | undefined): boolean => !!list?.models.length && !list.default?.model;
-
-/**
- * The model and effort the picker holds for a new session, from what the app lists. The model: `chosen` while the app
- * still lists it, else the app's default; an app that names no default starts on its own (no model is sent, see
- * {@link offersAppDefault}), and one whose default is not in its list on the first listed. The effort: `chosen` while
- * that model offers it, else the app's default effort when the model is its default model, else the model's own
- * default, else its first; none for a model that offers none. Nothing listed: nothing to say, and the session starts
- * on the app's default.
- */
-export function modelPick(list: SessionModelsResult | null | undefined, chosen: Partial<ModelPick> = {}): ModelPick {
-  const models = list?.models ?? [];
-  const model = models.find((m) => m.id === chosen.model) ?? models.find((m) => m.id === list?.default?.model) ?? (offersAppDefault(list) ? undefined : models[0]);
-  if (!model) return { model: '', effort: '' };
-  const offers = (id: string | undefined): id is string => !!id && (model.efforts ?? []).some((e) => e.id === id);
-  const effort = [chosen.model === model.id ? chosen.effort : undefined, list?.default?.model === model.id ? list.default.effort : undefined, model.defaultEffort, model.efforts?.[0]?.id].find(offers);
-  return { model: model.id, effort: effort ?? '' };
-}
-
-/** The listed models under their headings, in the order listed; one group without a heading when none has one. */
-export function modelGroups(list: SessionModelsResult | null | undefined): Array<{ group: string; models: SessionModelChoice[] }> {
-  const groups: Array<{ group: string; models: SessionModelChoice[] }> = [];
-  for (const model of list?.models ?? []) {
-    const name = model.group ?? '';
-    const group = groups.find((g) => g.group === name);
-    if (group) group.models.push(model);
-    else groups.push({ group: name, models: [model] });
-  }
-  return groups;
-}
-
-/** Where the Shell keeps the model and effort the person last started a session with, per app (`localStorage`, JSON). */
-export const START_MODEL_KEY = 'open-artifacts-start-model';
 
 /** The viewport width, px, from which the Ask pane shows beside the page; narrower, it lies over the page (`md`). */
 export const ASK_BESIDE_MIN = 768;

@@ -473,6 +473,12 @@ export interface EmbedLibraryOptions {
   theme?: HostTheme;
   /** Show this artifact (sets caps `artifacts`: the page sends it instead of navigating). */
   onOpenArtifact?(artifact: LibraryArtifact): void;
+  /**
+   * The person started a template from its form: put `message` into the conversation the page is shown beside, in their
+   * name; `onOpenArtifact` got the artifact just before. With both, the form starts it in that conversation and offers
+   * no other agent (caps `message`). Leave it out where no conversation is beside the page.
+   */
+  onMessage?(message: string, artifact: LibraryArtifact): void;
   onOpenSession?(request: { session: string | null; harness: string }): void;
   onNewSession?(request: { prompt: string; artifact: string }): void;
   /** The home page took the host's answer. */
@@ -505,6 +511,7 @@ export function embedLibrary(iframe: EmbedFrame, options: EmbedLibraryOptions = 
     const caps: HostCaps = {};
     if (options.onOpenSession || options.onNewSession) caps.sessions = true;
     if (options.onOpenArtifact) caps.artifacts = true;
+    if (options.onOpenArtifact && options.onMessage) caps.message = true;
     const library: HostLibraryFilter = {};
     if (options.harness) library.harness = options.harness;
     if (options.workspace) library.workspace = options.workspace;
@@ -549,7 +556,10 @@ export function embedLibrary(iframe: EmbedFrame, options: EmbedLibraryOptions = 
         break;
       case 'open_artifact': {
         const artifact: LibraryArtifact = { url: text(data.url, 200), id: text(data.id, 100), title: text(data.title, 500), type: text(data.type, 100) };
-        if (artifact.url) safely(() => options.onOpenArtifact?.(artifact));
+        if (!artifact.url) break;
+        safely(() => options.onOpenArtifact?.(artifact));
+        const message = text(data.message, 8000);
+        if (message) safely(() => options.onMessage?.(message, artifact));
         break;
       }
       case 'open_session':

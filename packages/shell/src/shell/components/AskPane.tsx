@@ -36,7 +36,7 @@ import { StartRequestCard, useStartRequest } from './StartRequest.tsx';
 import { useBoot, useShell } from '../store.ts';
 import { AskEdge, useAskWidth } from './AskEdge.tsx';
 import { AddAskImages, AskImageTray, useAskImages, type AskImages } from './AskImages.tsx';
-import { HandOverPicker, IdleApps, offersHandOver, useHandOverChoices, useHandOverDraft } from './HandOver.tsx';
+import { HandedToNotice, HandOverPicker, IdleApps, offersHandOver, useHandedTo, useHandOverChoices, useHandOverDraft, useStartedHere } from './HandOver.tsx';
 import { OwnerSessionCard } from './OwnerSession.tsx';
 
 const DELIVERY: Record<Delivery, MessageKey> = { delivered: 'viaDelivered', drafted: 'viaDrafted', inbox: 'viaInbox', failed: 'viaFailed' };
@@ -226,8 +226,11 @@ function OpenAskPane({ text, setText, draft, images, clearSent }: {
   const picks = local && !!choices && (!!draft.chosen || offersHandOver(choices));
   const handsOver = picks && !owner;
   const { state, note } = useStateLines(agent, handsOver);
+  // An app was opened with the message filled in: what the person does there comes before anything else here.
+  const handedTo = useHandedTo();
+  const startedHere = useStartedHere();
   // A cloud host's agent: its own words for the dot, and "waiting for the agent" (there is no session to wait for).
-  const badgeLabel = cloudAgent && ownerStatus !== 'working' ? t(cloudAgent.state === 'online' ? 'statusConnected' : cloudAgent.state === 'none' ? 'statusNoAgent' : 'statusOffline') : undefined;
+  const badgeLabel = cloudAgent && ownerStatus !== 'working' ? t(cloudAgent.state === 'online' ? 'statusConnected' : cloudAgent.state === 'none' ? 'statusNoAgent' : 'statusOffline') : handedTo || startedHere ? t('statusWaiting') : undefined;
   const statusId = useId();
   const input = useRef<HTMLTextAreaElement>(null);
   /** The picker's Hand over, for the Enter key in the box. */
@@ -329,11 +332,22 @@ function OpenAskPane({ text, setText, draft, images, clearSent }: {
         <IconButton label={t('hideAsk')} icon={<X className="size-4" />} size="lg" onClick={() => showAsk(false)} />
       </div>
       <div className="min-h-0 flex-1 overflow-auto p-3.5">
-        <p className="mb-1 mt-0 font-medium">{state}</p>
-        {note ? <p className="mb-3.5 mt-0 text-xs text-fg-muted">{note}</p> : <div className="mb-3.5" />}
+        {handedTo && !boot.empty ? (
+          <HandedToNotice
+            prompt={boot.startRequest && boot.prompt ? boot.prompt : takeOverText(boot)}
+            className="mb-3.5"
+            onOther={picks ? () => pane.current?.querySelector<HTMLElement>('[data-testid=assign-session]')?.focus() : undefined}
+          />
+        ) : (
+          <>
+            {/* The empty artifact's page says the rest itself, beside this pane. */}
+            <p className="mb-1 mt-0 font-medium">{handedTo ? t('handedToState', { app: handedTo.title }) : startedHere ? t('startedHereTitle') : state}</p>
+            {startedHere || (note && !handedTo) ? <p className="mb-3.5 mt-0 text-xs text-fg-muted">{startedHere ? t('startedHere') : note}</p> : <div className="mb-3.5" />}
+          </>
+        )}
         {cloudAgent ? null : <OwnerSessionCard />}
-        {cloudAgent ? null : <StartRequestCard />}
-        {assignable && choices && !handsOver && !boot.empty ? <TakeOverPrompt choices={choices} /> : null}
+        {cloudAgent ? null : <StartRequestCard handed={!!handedTo} />}
+        {assignable && choices && !handsOver && !startedHere && !boot.empty ? <TakeOverPrompt choices={choices} /> : null}
         <ol ref={log} className="m-0 flex list-none flex-col gap-2.5 p-0">
           {sent.map((message, index) => (
             <Fragment key={message.id ?? `${message.at}-${index}`}>

@@ -3,8 +3,8 @@
  * the templates on this computer (installed ones and the person's own types, the ones used last first), then the
  * official marketplace's templates not installed yet (`templateShelf`). Each is a small card: its picture, its name,
  * its line, how it stands (with Official for the official marketplace's entries, and how often one was installed),
- * and Use. The card opens its
- * details in Templates; Use starts it (installs an official one first, in the same dialog).
+ * and Use. The card and Use both start it (installing an official one first, in the same dialog); where a click on the
+ * card cannot (`cardStarts`, logic.ts), it shows the details in Templates instead.
  *
  *   Templates  4 installed · 6 more official              [‹] [›]  Browse all templates →
  *   [▣ Podcast digest  Use] [▣ Translate  Use] [▣ Book cards  Use] [▣ Tech talk deck  Use] │ [▣ …
@@ -28,9 +28,10 @@ import { usePageEnv } from '../env.tsx';
 import type { Translate } from '../i18n.ts';
 import { Icon, ICON, isKnownType, tileLook, TypeIcon, typeStyle } from '../look.tsx';
 import { installsText } from '../statistics-view.ts';
+import { needsStartForm } from '../start-form.ts';
 import { usePage } from '../store.ts';
 import { GalleryImage } from './GalleryImage.tsx';
-import { entriesAnswerOf, marketplacesOf, officialCards, rowColumns, type GalleryCard, type ShelfItem } from './logic.ts';
+import { cardStarts, entriesAnswerOf, marketplacesOf, officialCards, rowColumns, type GalleryCard, type ShelfItem } from './logic.ts';
 import { basedOnText, InstallCount, OfficialMark } from './TemplateCard.tsx';
 
 /** The official marketplace's cards for the home page; null while unread, and when there are none to show. */
@@ -72,16 +73,15 @@ export function useOfficialTemplates(api: SettingsApi | undefined, enabled: bool
   return { cards, title: read?.marketplace?.title ?? null };
 }
 
-/** What a shelf item's card and row do: open its details, start it. */
-function useShelfActs(title: string | null) {
+/** What a shelf item's card and row do at a click, and its Use. */
+function useShelfActs(title: string | null, canCreate: boolean) {
   const openGallery = usePage((s) => s.openGallery);
   const startTemplate = usePage((s) => s.startTemplate);
   const begin = usePage((s) => s.begin);
-  return {
-    open: (item: ShelfItem) => openGallery(item.key),
-    // An official one (installed or not) goes the way its card's Use goes; a type of this computer's starts as its tile did.
-    use: (item: ShelfItem) => (item.card ? startTemplate(item.card, { marketTitle: title }) : item.tile && begin(item.tile.id)),
-  };
+  // An official one (installed or not) goes the way its card goes; a type of this computer's starts as its tile did.
+  const use = (item: ShelfItem) => (item.card ? startTemplate(item.card, { marketTitle: title }) : item.tile && begin(item.tile.id));
+  const starts = (item: ShelfItem) => (item.card ? cardStarts(item.card, item.tile ?? undefined, canCreate) : canCreate && !!item.tile && needsStartForm(item.tile));
+  return { use, open: (item: ShelfItem) => (starts(item) ? use(item) : openGallery(item.key)) };
 }
 
 /** The built-in type a shelf item is drawn as: the first it is built on, else its tile's look. */
@@ -175,7 +175,7 @@ const SHELF_GAP = 12;
 /** The shelf. */
 export function HomeTemplates({ installed, official, title, t, canCreate }: { installed: ShelfItem[]; official: ShelfItem[]; title: string | null; t: Translate; canCreate: boolean }) {
   const openGallery = usePage((s) => s.openGallery);
-  const acts = useShelfActs(title);
+  const acts = useShelfActs(title, canCreate);
   const scroller = useRef<HTMLDivElement>(null);
   const [columns, setColumns] = useState(4);
   const [edges, setEdges] = useState<Edges>({ start: false, end: false });
@@ -267,7 +267,7 @@ export const HOME_ROWS = 4;
 /** The shelf on a narrow page: "Templates", All templates ›, and a row for each of the first ones. */
 export function HomeTemplateRows({ items, title, t, canCreate }: { items: ShelfItem[]; title: string | null; t: Translate; canCreate: boolean }) {
   const openGallery = usePage((s) => s.openGallery);
-  const acts = useShelfActs(title);
+  const acts = useShelfActs(title, canCreate);
   return (
     <section className="oa-nsection" data-testid="narrow-templates" aria-labelledby="oa-narrow-templates-title">
       <div className="oa-nsection-head">

@@ -279,9 +279,9 @@ describe("the daemon's home page: a template's Use", { skip: skip() }, () => {
       const before = ctx.daemon.store.list().length;
       await clickOn(page, `[data-testid=home-templates] ${card('talk-brief@open-artifacts')} [data-testid=template-use]`);
       assert.ok(await page.waitFor("!!document.querySelector('[data-testid=template-start-install] form')", 10000), 'the dialog did not open');
-      assert.equal(await text(page, '[data-testid=template-start-install] h2'), 'Start with Talk brief');
-      assert.equal(await text(page, '.oa-gstart-line'), 'Official · Based on Docs · Makes a doc');
-      assert.match(await text(page, '[data-testid=template-start-banner]'), /^Starting installs Talk brief 1\.0\.0 first, from the official marketplace: no network access, no extra capabilities\. See details$/);
+      assert.equal(await text(page, '[data-testid=template-start-install] h2'), 'Talk brief');
+      assert.equal(await text(page, '.oa-start-line'), 'Official · Based on Docs');
+      assert.match(await text(page, '[data-testid=template-start-banner]'), /^Not installed yet: Talk brief 1\.0\.0 is installed first, from the official marketplace\.$/);
       assert.deepEqual(await texts(page, '[data-testid=template-start-install] .oa-start-field .oa-field-label'), ['What the talk is about (required)', 'What to make', 'Language', 'Anything else', 'Time slot', 'Audience', 'More files']);
       assert.equal(await page.evaluate("document.querySelector('[data-testid=template-start-install] [data-testid=start-more]').open"), false);
       // Nothing filled in: it says so, and nothing is installed.
@@ -311,6 +311,46 @@ describe("the daemon's home page: a template's Use", { skip: skip() }, () => {
       assert.equal(request, shown, 'the first request is the prompt the dialog showed');
       assert.match(request, /^Use the Open Artifacts template “Talk brief” \(open-artifacts:\/\/type\/talk-brief@open-artifacts\)\.\n\n- What to make: Just the outline \[outline\]\n- What the talk is about: Moving our builds to a shared cache\n/);
       assert.match(request, /\n- Time slot: 45\n- Audience: platform engineers$/);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('Templates: a card says what it takes and gives, and starts it; one used here is offered again with its choices', T, async () => {
+    const page = await ctx.browser.load(`${ctx.daemon.origin}/#templates`, { ready: `!!document.querySelector('${card('talk-brief@open-artifacts')}')`, ignore: IGNORE, timeout: 40000 });
+    try {
+      const brief = card('talk-brief@open-artifacts');
+      assert.equal(await text(page, `${brief} [data-testid=template-card-takes]`), 'What the talk is about');
+      assert.equal(await text(page, `${brief} .oa-gcard-line`), 'Give your material, get a one-page brief for the talk.');
+      // The one the last case made something with leads the page: with what it was started with, but nothing written.
+      assert.ok(await page.waitFor("!!document.querySelector('[data-testid=gallery-recent]')", 10000), 'nothing is used recently');
+      assert.deepEqual(await page.evaluate("[...document.querySelectorAll('[data-testid=recent-template]')].map(e => e.dataset.template)"), ['talk-brief']);
+      assert.match(await text(page, '[data-testid=recent-line]'), /^Last .* · Just the outline · 45$/);
+      assert.equal(await page.evaluate("localStorage.getItem('open-artifacts.last-start').includes('shared cache')"), false, 'what was written is kept');
+      await shots(page, 'template-use-recent.png');
+      const dialog = '[data-testid=start-dialog]';
+      const filled = () =>
+        page.evaluate(`(() => {
+          const value = s => document.querySelector('${dialog} ' + s)?.value;
+          return [value('[data-testid=start-prompts]'), value('[data-input=length]'), value('[data-input=material]'), value('[data-input=audience]')];
+        })()`);
+      await clickOn(page, '[data-testid=recent-use]');
+      assert.ok(await page.waitFor(`!!document.querySelector('${dialog} form.oa-start')`, 10000), 'its form did not open');
+      assert.deepEqual(await filled(), ['outline', '45', '', '']);
+      await page.press('Escape');
+      assert.ok(await page.waitFor(`!document.querySelector('${dialog}')`, 5000));
+      // The card itself starts anew, and the form has a link to the details.
+      await clickOn(page, `${brief} .oa-gcard-open`);
+      assert.ok(await page.waitFor(`!!document.querySelector('${dialog} form.oa-start')`, 10000), 'the card did not start it');
+      assert.deepEqual(await filled(), ['brief', '20', '', '']);
+      await clickOn(page, `${dialog} [data-testid=start-details]`);
+      assert.ok(await page.waitFor(`!document.querySelector('${dialog}') && document.querySelector('[data-testid=gallery-detail] [data-gallery-detail]')?.dataset.galleryDetail === 'talk-brief@open-artifacts'`, 10000), 'the details did not open');
+      await clickOn(page, '[data-testid=gallery-detail-close]');
+      // Looking for something, the ones used recently are out of the way.
+      await clickOn(page, '[data-testid=gallery-search]');
+      await page.type('brief');
+      assert.ok(await page.waitFor("!document.querySelector('[data-testid=gallery-recent]')", 5000), 'still there while searching');
+      assert.deepEqual(page.problems, []);
     } finally {
       await page.close();
     }
@@ -404,13 +444,15 @@ describe("the daemon's home page: a template's Use", { skip: skip() }, () => {
     const page = await ctx.browser.load(`${ctx.daemon.origin}/#templates`, { ready: `!!document.querySelector('${card('talk-brief@open-artifacts')}')`, ignore: IGNORE, timeout: 40000 });
     try {
       await catchCopies(page);
-      // Its start form: the keyboard in the first field, the prompt under the fields, Copy and Start side by side.
+      // Its start form: the keyboard in the first field, the prompt closed under the fields, and one button.
       await clickOn(page, `${card('talk-brief@open-artifacts')} [data-testid=template-use]`);
       const dialog = '[data-testid=start-dialog]';
       assert.ok(await page.waitFor(`!!document.querySelector('${dialog} [data-testid=start-prompt-text]')`, 10000), 'no prompt in the start form');
       assert.equal(await prompt(page, dialog), brief('', RULE));
       assert.equal(await page.evaluate('document.activeElement?.dataset.input'), 'material', 'the keyboard is not in the first field');
-      assert.deepEqual(await texts(page, `${dialog} .oa-dialog-actions .oa-btn`), ['Cancel', 'Copy prompt', 'Start']);
+      assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('${dialog} .oa-start-go > .oa-btn')].map(b => b.dataset.testid)`), ['start-submit']);
+      await clickOn(page, `${dialog} [data-testid=start-prompt] > summary`);
+      assert.ok(await page.waitFor(`document.querySelector('${dialog} [data-testid=start-prompt]').open`, 5000), 'the prompt did not open');
       // Copy waits for nothing: with the required field empty, the prompt has the agent ask for it.
       await clickOn(page, `${dialog} [data-testid=template-prompt-copy]`);
       assert.ok(await page.waitFor('window.copied.length === 1', 5000), 'nothing was copied');
@@ -458,8 +500,8 @@ describe("the daemon's home page: a template's Use", { skip: skip() }, () => {
     assert.equal(missing.current.available[0].entry, 'one-pager@open-artifacts');
     assert.equal(installedVersion('one-pager'), null);
 
-    // The link opens its details, with the box (in the language picked last) and Install; its Use dialog's Install and
-    // copy installs it and copies the prompt of its form.
+    // The link opens its details, with the box (in the language picked last) and Install; its Use dialog
+    // copies the prompt of its form without installing, and its button installs it.
     const ONE = '请用 Open Artifacts 模板「One-pager」（open-artifacts://type/one-pager@open-artifacts）。\n除非我另有指定，整份作品和回复都用简体中文。\n我的需求：';
     const details = await ctx.browser.load(link, { ready: "!!document.querySelector('[data-testid=gallery-detail] [data-testid=template-prompt]')", ignore: IGNORE, timeout: 40000 });
     try {
@@ -477,7 +519,7 @@ describe("the daemon's home page: a template's Use", { skip: skip() }, () => {
       const one = (...lines) => ['Use the Open Artifacts template “One-pager” (open-artifacts://type/one-pager@open-artifacts).', '', ...lines].join('\n');
       assert.deepEqual(await texts(details, `${install} .oa-start-field .oa-field-label`), ['What to make', 'Language']);
       assert.equal(await prompt(details, install), one('- Language: 简体中文, for the entire artifact and your reply', '- Not given yet, ask me first: What to make'));
-      assert.deepEqual(await texts(details, `${install} .oa-dialog-actions .oa-btn`), ['Cancel', 'Install and copy', 'Install and start']);
+      assert.deepEqual(await details.evaluate(`[...document.querySelectorAll('${install} .oa-start-go > .oa-btn')].map(b => b.dataset.testid)`), ['template-start-submit']);
       assert.equal(await details.evaluate('document.activeElement?.dataset.testid'), 'start-note', 'the keyboard is not in the first field');
       await details.type('Our hiring plan');
       await chooseLanguage(details, install, '');
@@ -485,10 +527,14 @@ describe("the daemon's home page: a template's Use", { skip: skip() }, () => {
       assert.equal(await prompt(details, install), automatic);
       assert.equal(await details.evaluate("localStorage.getItem('open-artifacts.template-prompt.language')"), null);
       await shots(details, 'template-use-prompt-install.png');
+      await clickOn(details, `${install} [data-testid=start-prompt] > summary`);
       await clickOn(details, `${install} [data-testid=template-prompt-copy]`);
-      assert.ok(await details.waitFor(`!document.querySelector('${install}') && window.copied.length === 2`, 30000), `not installed and copied: ${await text(details, '[data-testid=template-start-error]')}`);
-      assert.equal(installedVersion('one-pager'), '1.0.0');
+      assert.ok(await details.waitFor('window.copied.length === 2', 5000), 'nothing was copied');
       assert.deepEqual(await copied(details), [ONE, automatic]);
+      assert.equal(installedVersion('one-pager'), null, 'copying installs nothing');
+      await clickOn(details, `${install} [data-testid=template-start-submit]`);
+      assert.ok(await details.waitFor("location.pathname.startsWith('/a/')", 30000), `not installed and started: ${await text(details, '[data-testid=template-start-error]')}`);
+      assert.equal(installedVersion('one-pager'), '1.0.0');
       assert.deepEqual(details.problems, []);
     } finally {
       await details.close();

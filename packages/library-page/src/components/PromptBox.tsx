@@ -16,7 +16,7 @@ import { Icon, ICON } from '../look.tsx';
 const COPIED_MS = 2000;
 
 /** Copies `text`, and says Copied for a moment, or until the text is another. */
-export function CopyPrompt({ text, label, disabled, t, onCopy }: { text: string; label: string; disabled?: boolean; t: Translate; onCopy(text: string): Promise<boolean> }) {
+export function CopyPrompt({ text, label, disabled, t, onCopy, testId = 'template-prompt-copy' }: { text: string; label: string; disabled?: boolean; t: Translate; onCopy(text: string): Promise<boolean>; testId?: string }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => setCopied(false), [text]);
   useEffect(() => {
@@ -28,7 +28,7 @@ export function CopyPrompt({ text, label, disabled, t, onCopy }: { text: string;
     <button
       type="button"
       className="oa-btn"
-      data-testid="template-prompt-copy"
+      data-testid={testId}
       data-copied={copied || undefined}
       disabled={disabled || text.trim() === ''}
       onClick={() => void onCopy(text).then((done) => done && setCopied(true))}

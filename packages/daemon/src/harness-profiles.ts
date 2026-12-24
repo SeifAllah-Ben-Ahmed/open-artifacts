@@ -9,7 +9,7 @@
  *      is laid over the shipped profile, and never overwrites a file of the person's;
  *   3. the profile shipped with the daemon (`harnesses/` beside `src/`).
  *
- * An adapter's profile is data only: whatever could make the daemon run a command (`nudge`, `generate`, `mcp`), write somewhere
+ * An adapter's profile is data only: whatever could make the daemon run a command (`nudge`, `generate`, `mcp`), open an app (`link`), write somewhere
  * (`skillsDir`) or read its files (`sessionWorkspace`) is dropped, and so is every field that does not have the expected shape.
  */
 
@@ -27,6 +27,7 @@ import {
   type ActionKind,
   type AdapterCaps,
   type HarnessGenerate,
+  type HarnessLink,
   type HarnessModelList,
   type HarnessModelListOutput,
   type HarnessNudge,
@@ -95,7 +96,7 @@ const HOOK_EVENTS = new Set(['SessionStart', 'UserPromptSubmit', 'Stop']);
 const HOOK_DIALECTS = new Set(['claude-code', 'cursor', 'copilot', 'antigravity', 'grok', 'kimi']);
 const ACTION_KINDS = new Set<ActionKind>(['read', 'write', 'ui', 'remove', 'person']);
 /** Fields an adapter may never set. */
-const NEVER_FROM_ADAPTER = new Set(['nudge', 'start', 'generate', 'mcp', 'cli', 'skillsDir', 'sessionWorkspace', 'sessionInfo', 'source', 'name']);
+const NEVER_FROM_ADAPTER = new Set(['nudge', 'start', 'link', 'generate', 'mcp', 'cli', 'skillsDir', 'sessionWorkspace', 'sessionInfo', 'source', 'name']);
 /** At most this many entries in each list an adapter reports. */
 const LIST_MAX = 32;
 /** Longest `cli`, in characters. */
@@ -456,7 +457,48 @@ export function startOf(name: string, log?: (line: string) => void): HarnessStar
   return shipped?.start === undefined ? null : validStart(shipped.start);
 }
 
-/** The harnesses with a profile file on disk, shipped or in the person's home: the ones that may have a `start`. */
+/** A link's name in its profile. */
+export const HARNESS_LINK_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
+/** An address of an app's own scheme, with the message once in its query and nothing that is not plain address text. */
+const LINK_URL = /^([a-z][a-z0-9+.-]{0,63}):\/\/[A-Za-z0-9._~\/-]*\?(?:[A-Za-z0-9._~%=&-]*&)?[A-Za-z0-9._~-]+=\$\{text\}(?:&[A-Za-z0-9._~%=&-]*)?$/;
+/** Schemes the browser or the system opens itself, and this product's own: never an app's link to a new conversation. */
+const NOT_APP_SCHEMES = new Set(['http', 'https', 'ws', 'wss', 'ftp', 'file', 'data', 'blob', 'about', 'javascript', 'vbscript', 'view-source', 'mailto', 'tel', 'sms', 'ssh', 'smb', 'afp', 'nfs', 'vnc', 'ms-settings', 'search-ms', 'open-artifacts', 'open-artifact']);
+
+/** The scheme of a {@link HarnessLink}'s address, or `null` when it is not an app's link with the message in its query. */
+export function linkScheme(url: string): string | null {
+  const scheme = LINK_URL.exec(url)?.[1];
+  return scheme && !NOT_APP_SCHEMES.has(scheme) ? scheme : null;
+}
+
+/** A profile's `link`, kept when every link in it has the expected shape; else `null`. */
+export function validLinks(value: unknown): HarnessLink[] | null {
+  if (!Array.isArray(value) || !value.length || value.length > LIST_MAX) return null;
+  const links: HarnessLink[] = [];
+  for (const link of value) {
+    if (!isObject(link) || typeof link.id !== 'string' || !HARNESS_LINK_ID.test(link.id) || links.some((l) => l.id === link.id)) return null;
+    if (!shortString(link.title, 100) || !shortString(link.url, 500) || !linkScheme(link.url)) return null;
+    const max = link.maxChars;
+    if (max !== undefined && !(typeof max === 'number' && Number.isInteger(max) && max >= 500 && max <= 100_000)) return null;
+    links.push({ id: link.id, title: link.title, url: link.url, ...(max !== undefined ? { maxChars: max } : {}) });
+  }
+  return links;
+}
+
+/**
+ * The links that open a harness's app with a message filled in (`link`): like {@link nudgeOf}, only from the person's
+ * own profile file or the shipped one, never from a profile an adapter reported (one found there is ignored, and said
+ * in `log`). None when there are none, or they do not have the expected shape.
+ */
+export function linksOf(name: string, log?: (line: string) => void): HarnessLink[] {
+  if (!HARNESS_NAME.test(name)) return [];
+  const own = readProfile(homeProfileFile(name));
+  if (own && own.source !== 'adapter') return (own.link === undefined ? null : validLinks(own.link)) ?? [];
+  if (own?.link !== undefined) log?.(`harness ${name}: the profile its adapter reported has links, which are never opened`);
+  const shipped = readProfile(join(shippedProfilesDir(), `${name}.json`));
+  return (shipped?.link === undefined ? null : validLinks(shipped.link)) ?? [];
+}
+
+/** The harnesses with a profile file on disk, shipped or in the person's home: the ones that may have a `start` or a `link`. */
 export function profiledHarnesses(): string[] {
   const names = new Set<string>();
   for (const dir of [shippedProfilesDir(), files.harnesses()]) {

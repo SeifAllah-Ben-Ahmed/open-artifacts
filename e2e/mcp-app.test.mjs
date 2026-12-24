@@ -287,6 +287,8 @@ describe('the MCP App view in a host on a public address', { skip: skip() }, () 
     fs.mkdirSync(type, { recursive: true });
     fs.writeFileSync(path.join(type, 'artifact-type.json'), JSON.stringify({ name: 'Linked', description: 'A static page.', when: 'Never.' }));
     fs.writeFileSync(path.join(type, 'index.html'), '<!doctype html><meta charset="utf-8"><title>One</title><h1>One</h1>\n');
+    // A template with a start form, for the library's Templates shelf.
+    fs.cpSync(path.join(repoRoot, 'e2e', 'fixtures', 'template-start', 'talk-brief'), path.join(tmp, 'types', 'talk-brief'), { recursive: true });
     const root = path.join(tmp, 'artifact');
     fs.mkdirSync(root);
     for (const name of ['OPEN_ARTIFACTS_EXTRA_TYPES', 'OPEN_ARTIFACTS_SHELL_DIR', 'OPEN_ARTIFACTS_HOME_DIR', 'OPEN_ARTIFACTS_REMOTE', 'OPEN_ARTIFACTS_REMOTE_TOKEN', 'OPEN_ARTIFACTS_HARNESS', 'OPEN_ARTIFACTS_SESSION']) delete process.env[name];
@@ -788,6 +790,52 @@ describe('the MCP App view in a host on a public address', { skip: skip() }, () 
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();
+    }
+  });
+
+  it('starts a template in the conversation beside the library, with nothing to copy, and shows the words when the host refuses them', { ...T, skip: LIBRARY_BUILT ? false : 'the library page is not built (npm run build)' }, async () => {
+    await permit('granted');
+    const inLibrary = "location.pathname === '/_open-artifacts/home/library/'";
+    const card = '[data-testid=home-templates] [data-gallery-card="local:talk-brief"]';
+    for (const how of [null, { message: 'refused' }]) {
+      const page = await openHost('ok', `${IN_LIBRARY} && !!document.querySelector('${card} [data-testid=template-use]')`, [], '', 'library', how);
+      try {
+        // The page has the view's hello: it knows that what is started goes into the conversation.
+        assert.ok(await page.waitFor(`${inLibrary} && document.documentElement.dataset.theme === 'light'`, 5000), 'the library page did not take the view theme');
+        const had = new Set(ctx.daemon.store.list().map(a => a.id));
+        await page.evaluateAll(`${inLibrary} ? (document.querySelector('${card} [data-testid=template-use]').click(), true) : undefined`);
+        assert.ok(await page.waitFor(`${inLibrary} && !!document.querySelector('[data-testid=start-submit]:not(:disabled)')`, 10000), 'the start form did not open');
+        const form = (await page.evaluateAll(`${inLibrary} ? { submit: document.querySelector('[data-testid=start-submit]').textContent, picker: !!document.querySelector('[data-testid=start-target]'), note: document.querySelector('[data-testid=start-target-note]')?.textContent ?? '' } : undefined`)).find(Boolean);
+        assert.deepEqual([form.submit, form.picker], ['Start in this conversation', false], JSON.stringify(form));
+        await page.evaluateAll(`${inLibrary} ? (() => {
+          const field = document.querySelector('textarea[data-input=material]');
+          Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, 'Tides & the moon');
+          field.dispatchEvent(new Event('input', { bubbles: true }));
+          return true;
+        })() : undefined`);
+        if (!how && process.env.OA_E2E_SHOTS) await page.screenshot(path.join(process.env.OA_E2E_SHOTS, 'panel-form.png'));
+        await page.evaluateAll(`${inLibrary} ? (document.querySelector('[data-testid=start-submit]').click(), true) : undefined`);
+        assert.ok(await page.waitFor('window.sent.length === 1', 20000), `nothing went into the conversation: ${page.problems.join('; ')}`);
+        const made = ctx.daemon.store.list().filter(a => !had.has(a.id));
+        assert.equal(made.length, 1, 'one artifact is made');
+        const [said] = await page.evaluate('window.sent');
+        assert.ok(said.includes(`open-artifacts://artifact/${made[0].id}`), said);
+        assert.ok(await page.waitFor(`${inShell(made[0].id)} && !!document.querySelector('header')`, 20000), 'the artifact does not show in the view');
+        if (how) {
+          assert.ok(await page.waitFor(`${IN_VIEW} && !document.getElementById('notice').hidden`, 5000), 'the refused words are not offered');
+          assert.equal((await viewState(page)).addr, said);
+        } else {
+          await sleep(HELLO_MS + 500);
+          assert.equal((await viewState(page)).notice, false, 'the view says something went wrong');
+          assert.ok(await page.waitFor(`${inShell(made[0].id)} && document.body.innerText.includes('Tides & the moon')`, 5000), 'the page does not show what was asked');
+          assert.ok(await page.waitFor(`${inShell(made[0].id)} && document.body.innerText.includes('Waiting for the agent in this conversation')`, 5000), 'the page does not say whom it waits for');
+          assert.equal((await page.evaluateAll(`${inShell(made[0].id)} ? document.body.innerText.includes('No session') : undefined`)).includes(true), false, 'the page says that no session has it');
+          if (process.env.OA_E2E_SHOTS) await page.screenshot(path.join(process.env.OA_E2E_SHOTS, 'panel-started.png'));
+        }
+        assert.deepEqual(page.problems, []);
+      } finally {
+        await page.close();
+      }
     }
   });
 

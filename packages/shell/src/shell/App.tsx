@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect } from 'react';
 import { Button, EmptyState } from '@openartifactsai/ui';
 import { t } from '../lib/i18n.ts';
 import { takeOpening } from '../home/folder-address.ts';
+import { takeStartNote } from '../home/start-note.ts';
 import { isCloud, ownsOnSite } from '../lib/cloud.ts';
 import { goToSite } from '../lib/portal.ts';
 import { cloudMayExport, loadHomeScreen, loadLibrary, openAskByItself, refreshArtifact, restoreSent, startEvents } from './actions.ts';
@@ -50,7 +51,17 @@ function Shell() {
     const params = new URLSearchParams(location.search);
     const store = useShell.getState();
     if (snapshotOf(store.boot)) return;
-    if (!embedded && store.boot && !store.boot.typeServer && !store.boot.cloud) takeOpening(window, store.boot.id);
+    if (store.boot && !store.boot.typeServer && !store.boot.cloud) {
+      if (!embedded) takeOpening(window, store.boot.id);
+      // In an app's frame too: the library page that left it was in that frame before.
+      const startNote = takeStartNote(window, store.boot.id);
+      if (startNote) {
+        useShell.setState({ startNote });
+        if (startNote.message) store.setAskStatus(startNote.message);
+        // The empty artifact's page says it; one that has its first files already only has the pane to say it in.
+        if (!store.boot.empty) store.setAskOpen(true);
+      }
+    }
     if (params.get('chat') === '1' || params.get('ask') === '1') store.setAskOpen(true, { byPerson: true });
     else if (params.get('ask') !== '0') openAskByItself(params.get('toolbar') === '0' || (!!store.boot && inlineView(store.boot, location.href, embedded)));
   }, []);

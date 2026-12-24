@@ -18,11 +18,13 @@ import {
   askedOf,
   cardAt,
   cardOffer,
+  cardStarts,
   cardStartView,
   confirmFacts,
   categoriesOf,
   categoryName,
   entriesAnswerOf,
+  entryCard,
   entryTile,
   filesOf,
   filterCards,
@@ -40,6 +42,7 @@ import {
   plainBlock,
   plainText,
   previewBody,
+  recentTemplates,
   removalOf,
   removeAnswerOf,
   rowColumns,
@@ -211,6 +214,15 @@ describe('gallery: what the daemon answers, read as text', () => {
     const form = startFormView(entryTile(read), 'zh-CN');
     assert.deepEqual([form.name, form.fields[0]!.label, form.fields[0]!.optionNames, form.prompts[0]!.name, form.bases], ['简报', '语气', { plain: '平实' }, '开始', ['slides']]);
     assert.equal(startFormView(entryTile(read), 'en').fields[0]!.label, 'Tone');
+  });
+
+  it('what an entry gives is one sentence, on its card and in its form, in each language', () => {
+    const read = entry('memo', { summary: 'In the team style.', i18n: { 'zh-CN': { summary: '做成幻灯片。', gallery: { summary: '用团队风格做成幻灯片。' } }, fr: { summary: 'Des diapositives.' } } });
+    for (const lang of ['en', 'zh-CN', 'fr']) assert.equal(startFormView(entryTile(read), lang).about, entryCard(read, undefined, lang).summary, lang);
+    assert.equal(startFormView(entryTile(read), 'zh-CN').about, '用团队风格做成幻灯片。');
+    // Installed, the type's own words say the same.
+    const tile = { id: 'memo', title: 'Memo', description: 'Slides.', summary: 'Five slides.', gallery: { summary: 'In the team style.' }, i18n: read.i18n };
+    assert.deepEqual(['en', 'zh-CN', 'fr'].map((lang) => startFormView(tile, lang).about), ['In the team style.', '用团队风格做成幻灯片。', 'Des diapositives.']);
   });
 
   it('keeps how many files an entry has and their size when the daemon says, never a 0 or a guess', () => {
@@ -663,6 +675,37 @@ describe('templates: the card, the home page’s shelf, Use', () => {
       [installed, update, official, team, clash, onSite, published, localCard(localType('mine'))].map((c) => templateFlow(c!)),
       ['begin', 'begin', 'install-start', 'confirm', 'details', 'confirm', 'begin', 'begin'],
     );
+  });
+
+  it('a click on the card does the same, but for what it cannot start and what Use would make at once: those show their details', () => {
+    const asks = { inputs: [{ id: 'topic', label: 'Topic', type: 'text' as const }] };
+    const [official] = cardsOf([entry('deck', {}, 'open-artifacts')], true);
+    const [team] = cardsOf([entry('deck')]);
+    const [clash] = cardsOf([entry('deck', { standing: 'clash', local: { id: 'deck', version: null, scope: 'user' }, ...asks })]);
+    const [installed] = cardsOf([entry('deck', { standing: 'installed', local: installedLocal })]);
+    assert.deepEqual([official, team, clash].map((c) => cardStarts(c!, undefined, true)), [true, true, false]);
+    assert.equal(cardStarts(installed!, asks, true), true, 'its installed type has a form');
+    assert.equal(cardStarts({ ...installed!, inputs: [], templates: [] }, undefined, true), false, 'nothing to ask: a click would make an artifact');
+    assert.deepEqual([official, team, installed].map((c) => cardStarts(c!, asks, false)), [false, false, false], 'a page that cannot make one');
+  });
+
+  it('used recently: the installed cards an artifact was made with, the last first, each once', () => {
+    const cards = [
+      ...cardsOf([entry('deck', { standing: 'update', local: installedLocal }, 'open-artifacts'), entry('brief', {}, 'open-artifacts')], true),
+      ...cardsOf([entry('deck', { standing: 'installed', local: installedLocal })]),
+      ...cardsOf([entry('taken', { standing: 'clash', local: { id: 'mine', version: null, scope: 'user' } })]),
+      localCard(localType('mine')),
+      localCard(localType('never')),
+    ];
+    const made = (type: string, createdAt: string, slug?: string) => ({ type, createdAt, ...(slug ? { template: { slug } } : {}) }) as Parameters<typeof recentTemplates>[1][number];
+    const artifacts = [made('slides', '2026-12-01T00:00:00Z', installedLocal.id), made('mine', '2026-12-03T00:00:00Z'), made('slides', '2026-12-02T00:00:00Z', installedLocal.id), made('brief', '2026-12-04T00:00:00Z')];
+    const recent = recentTemplates(cards, artifacts, 4);
+    assert.deepEqual(recent.map((r) => [r.id, r.card.key, r.used]), [
+      ['mine', 'local:mine', Date.parse('2026-12-03T00:00:00Z')],
+      [installedLocal.id, 'deck@open-artifacts', Date.parse('2026-12-02T00:00:00Z')],
+    ]);
+    assert.equal(recentTemplates(cards, artifacts, 1).length, 1);
+    assert.deepEqual(recentTemplates(cards, [], 4), []);
   });
 
   it('the home page shows the official marketplace’s entries only while it is here and listing some', () => {

@@ -24,21 +24,21 @@ export function menuKeys(event: ReactKeyboardEvent<HTMLElement>, close: () => vo
   items[(at + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus();
 }
 
-/** A menu that hangs from the button that opened it, right edges together, or above it when there is no room below. */
-export function Menu({ anchor, label, onClose, onKey, children }: { anchor: HTMLElement; label: string; onClose(): void; onKey?(key: string): boolean; children: ReactNode }) {
+/** A menu that hangs from the button that opened it, right edges together (left ones with `align="start"`), or above it when there is no room below. */
+export function Menu({ anchor, label, align = 'end', onClose, onKey, children }: { anchor: HTMLElement; label: string; align?: 'start' | 'end'; onClose(): void; onKey?(key: string): boolean; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<CSSProperties>({ visibility: 'hidden' });
   useLayoutEffect(() => {
     const box = anchor.getBoundingClientRect();
     const height = ref.current?.offsetHeight ?? 0;
     const width = ref.current?.offsetWidth ?? 0;
-    const right = Math.max(8, window.innerWidth - box.right);
+    const right = Math.max(8, window.innerWidth - (align === 'start' ? box.left + width : box.right));
     const fits = box.bottom + 6 + height <= window.innerHeight - 8;
     setPlace({
       right: window.innerWidth - right - width < 8 ? window.innerWidth - width - 8 : right,
       ...(fits ? { top: box.bottom + 6 } : { bottom: Math.max(8, window.innerHeight - box.top + 6) }),
     });
-  }, [anchor]);
+  }, [anchor, align]);
   // It can grow while open (the filter menu's "Folder from project" once a project is picked): kept inside the window,
   // moved as little as it needs, not flipped to the anchor's other side under the pointer.
   useLayoutEffect(() => {

@@ -36,7 +36,7 @@ const NOTE_TAG = 'request';
 const LINE_MAX = 200;
 
 /** Whether a value goes after the list: one of several lines, or longer than a line reads well. An address stays in its line. */
-const isLong = (text: string): boolean => text.includes('\n') || (text.length > LINE_MAX && !/^https?:\/\/\S+$/i.test(text));
+export const isLong = (text: string): boolean => text.includes('\n') || (text.length > LINE_MAX && !/^https?:\/\/\S+$/i.test(text));
 
 /** The prompt of `view` filled in as `state`, for the template at `url`. */
 export function startPromptText(t: Translate, view: StartFormView, state: StartFormState, url: string): string {

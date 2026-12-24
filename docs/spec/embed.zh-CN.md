@@ -22,10 +22,10 @@
 
 | 消息 | 字段 | |
 | --- | --- | --- |
-| `host_hello` | `caps`（`sessions?`、`toolbar?`、`artifacts?`、`switcher?`、`home?`、`browser?`）、`agentName?`、`harness?`、`protocol?`、`theme?`（`scheme`、`accent?`）、`destinations?`（`id`、`label`；最多 8 个）、`library?`（`harness?`、`workspace?`）、`sidebar?`（`true` 显示，`false` 收起） | 对 `shell_hello` 或 `home_hello` 的回答；主题变化（不带 `accent` 的主题会收回之前主题设的 accent）或你的侧栏打开、收起时再发一次 |
+| `host_hello` | `caps`（`sessions?`、`toolbar?`、`artifacts?`、`message?`、`switcher?`、`home?`、`browser?`）、`agentName?`、`harness?`、`protocol?`、`theme?`（`scheme`、`accent?`）、`destinations?`（`id`、`label`；最多 8 个）、`library?`（`harness?`、`workspace?`）、`sidebar?`（`true` 显示，`false` 收起） | 对 `shell_hello` 或 `home_hello` 的回答；主题变化（不带 `accent` 的主题会收回之前主题设的 accent）或你的侧栏打开、收起时再发一次 |
 | `goto` | `hash` | 显示这个位置；Shell 用 `place` 回答 |
 
-`caps.sessions`：你能新建和打开会话。`caps.toolbar`：你画自己的工具栏，所以 Shell 隐藏它的关闭按钮。`caps.switcher`：你的应用自己列出和切换作品，所以 Shell 的标题菜单里没有“Switch artifact”（连同“All artifacts”）。`caps.home`：你的应用有可以回去的首页（它的作品库），所以 Shell 顶栏的标题左边多一个首页按钮，右边不再有关闭按钮；首页按钮发送 `close`，和关闭按钮一样（离开会丢失工作时先问人）。有 `caps.toolbar` 时它被忽略。`caps.browser`：你在电脑的浏览器里打开页面，你的视图自己不开标签页，所以标题菜单用“在浏览器中打开”（Open in browser）代替“在新标签页打开”（Open in new tab），选它发送 `open_browser`。`caps.artifacts`（仅首页）：点击作品发送 `open_artifact`，而不是跳转。`library`（仅首页）：只列出该 harness 的作品（按所属会话的 harness），或该目录的作品：所属会话在这个目录里工作，作品的文件夹在它之下，或者作品是为包含这个目录、或位于这个目录之内的项目创建的（所以放在用户 Open Artifacts 文件夹里的作品，仍然列在它的项目下）。
+`caps.sessions`：你能新建和打开会话。`caps.toolbar`：你画自己的工具栏，所以 Shell 隐藏它的关闭按钮。`caps.message`（只对首页，和 `artifacts` 一起用）：页面开在一个对话旁边，你会把消息放进这个对话；这时开始表单只提供**在这个对话里开始**，不列别的 agent。`caps.switcher`：你的应用自己列出和切换作品，所以 Shell 的标题菜单里没有“Switch artifact”（连同“All artifacts”）。`caps.home`：你的应用有可以回去的首页（它的作品库），所以 Shell 顶栏的标题左边多一个首页按钮，右边不再有关闭按钮；首页按钮发送 `close`，和关闭按钮一样（离开会丢失工作时先问人）。有 `caps.toolbar` 时它被忽略。`caps.browser`：你在电脑的浏览器里打开页面，你的视图自己不开标签页，所以标题菜单用“在浏览器中打开”（Open in browser）代替“在新标签页打开”（Open in new tab），选它发送 `open_browser`。`caps.artifacts`（仅首页）：点击作品发送 `open_artifact`，而不是跳转。`library`（仅首页）：只列出该 harness 的作品（按所属会话的 harness），或该目录的作品：所属会话在这个目录里工作，作品的文件夹在它之下，或者作品是为包含这个目录、或位于这个目录之内的项目创建的（所以放在用户 Open Artifacts 文件夹里的作品，仍然列在它的项目下）。
 
 ## Shell → 宿主
 
@@ -73,7 +73,7 @@ Motion 可接收 `#page-<id>`、`#version-<id>`、`#watch` 和 `#t2.5` 这样的
 | --- | --- |
 | `home_hello` | —（加载时发给 `*`） |
 | `home_ready` | — |
-| `open_artifact` | `url`、`id`、`title`、`type` |
+| `open_artifact` | `url`、`id`、`title`、`type`、`message?`（只在有 `caps.message` 时，最多 8,000 个字符，`MAX_HOST_TEXT`：用户点了**在这个对话里开始**；显示作品，并以用户的名义把这段话放进对话） |
 | `open_session`、`new_session` | 与 Shell 发的相同 |
 
 ## 作品页面 → Shell：初始视图与保存

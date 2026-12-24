@@ -248,8 +248,9 @@ function scheme() {
   return window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 const greet = (origin, caps) => $('page').contentWindow?.postMessage({openArtifacts:'host_hello', caps, protocol:1, theme:{scheme:scheme()}}, origin);
-/* The library page's host_hello: it shows artifacts here (open_artifact), in this view's theme. */
-function helloLibrary() { if (libOrigin) greet(libOrigin, {artifacts:true}); }
+/* The library page's host_hello: it shows artifacts here (open_artifact), with a message for the conversation when the
+   person starts one from a template's form, in this view's theme. */
+function helloLibrary() { if (libOrigin) greet(libOrigin, {artifacts:true, message:true}); }
 /* The Shell of an artifact: its title menu opens the page in the browser through this view (caps.browser). Under a
    library its bar starts with a home button (caps.home: its close comes back here); a card has a bar of its own. */
 function helloShell() { if (shellOrigin) greet(shellOrigin, home ? {home:true, browser:true} : {toolbar:true, browser:true}); }
@@ -393,6 +394,13 @@ function open(d) {
   show({url:kept.url, view_url:new URL('/a/' + artifactId(kept.url), home.view_url).href, title:String(kept.title || ''), type:String(kept.type || '')}, undefined, typeof kept.place === 'string' ? kept.place : '');
 }
 function linkFailed() { linkOff = true; render(); }
+/* Puts what the person started into the conversation, as Send comments does; when the host does not take it, shows it to
+   copy, over the artifact it is about. */
+function say(text) {
+  const about = data.url;
+  ask('ui/message', {role:'user', content:[{type:'text', text}]}, 60000)
+    .catch(() => { if (data.url === about) { refused = text; linkOff = false; render(); } });
+}
 /* Asks the host to open the page (or url, the Shell's address at its place); when it says no, fails, or does not answer,
    shows the address to copy. */
 function openPage(url) {
@@ -440,6 +448,7 @@ function fromPage(m, origin) {
       if (!library || !isId(m.id)) return;
       show({url:'open-artifacts://artifact/' + m.id, view_url:new URL('/a/' + m.id, data.view_url).href, title:words(m.title), type:words(m.type)});
       looked();
+      if (words(m.message).trim()) say(m.message.slice(0, 8000));
       return;
   }
   if (library || origin !== shellOrigin) return;

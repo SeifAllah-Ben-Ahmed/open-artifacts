@@ -13,6 +13,8 @@ import {
   handOverChoices,
   ownerSessionOf,
   handOverPick,
+  offersHandOver,
+  opensAppsHere,
   modelGroups,
   modelPick,
   recentSessions,
@@ -753,9 +755,9 @@ describe('the Ask pane for an artifact no session owns', () => {
       ],
     });
     assert.deepEqual(listed, [
-      { key: 'claude-code:busy', label: 'Claude Code · busy', running: true },
-      { key: 'claude-code:a', label: 'Claude Code · Landing page', running: false },
-      { key: 'myide:b', label: 'myide · b', running: false },
+      { key: 'claude-code:busy', label: 'Claude Code · busy', app: 'Claude Code', name: 'busy', running: true },
+      { key: 'claude-code:a', label: 'Claude Code · Landing page', app: 'Claude Code', name: 'Landing page', running: false },
+      { key: 'myide:b', label: 'myide · b', app: 'myide', name: 'b', running: false },
     ]);
     assert.deepEqual(assignableSessions(null), []);
     assert.deepEqual(assignableSessions({ harnesses: [], sessions: [] }), []);
@@ -786,8 +788,9 @@ describe('the Ask pane for an artifact no session owns', () => {
       sessions: [{ key: 'copilot:a', harness: 'copilot', session: 'a', workspace: null, live: true, status: 'idle', title: 'Landing page' }],
     });
     assert.deepEqual(choices, {
-      sessions: [{ key: 'copilot:a', label: 'GitHub Copilot · Landing page', running: false }],
+      sessions: [{ key: 'copilot:a', label: 'GitHub Copilot · Landing page', app: 'GitHub Copilot', name: 'Landing page', running: false }],
       apps: [{ adapter: 'c2', harness: 'dsh', label: 'DeepSeek Harness', models: true }],
+      links: [],
       recent: [],
       idle: ['Cursor', 'poller'],
     });
@@ -808,9 +811,34 @@ describe('the Ask pane for an artifact no session owns', () => {
       { adapter: 'c2', harness: 'dsh', label: 'dsh', models: false },
     ]);
     assert.deepEqual(withStarters.idle, []);
-    assert.deepEqual(handOverChoices(null), { sessions: [], apps: [], recent: [], idle: [] });
+    // Apps that are only opened with the message filled in: each of one app's links is a choice, after those that start
+    // a session by themselves; none where the app would open on another computer.
+    const linked = {
+      harnesses: [{ name: 'codex', title: 'Codex', agentName: 'Codex', connected: false, sessions: [] }],
+      adapters: [adapter('c2', 'dsh', { tools: 'native', sessions: { start: true } }), adapter('c4', 'codex', { tools: 'mcp' })],
+      sessions: [],
+      starters: [
+        { id: 'link:claude-code:desktop', harness: 'claude-code', title: 'Claude Desktop', models: false, mode: 'link' as const },
+        { id: 'link:claude-code:terminal', harness: 'claude-code', title: 'Terminal', models: false, mode: 'link' as const },
+        { id: 'link:codex:desktop', harness: 'codex', title: 'Codex', models: false, mode: 'link' as const },
+        { id: 'link:dsh:desktop', harness: 'dsh', title: 'DSH', models: false, mode: 'link' as const },
+      ],
+    };
+    const withLinks = handOverChoices(linked);
+    assert.deepEqual(withLinks.links.map((l) => l.adapter), ['link:claude-code:desktop', 'link:claude-code:terminal', 'link:codex:desktop']);
+    assert.deepEqual([withLinks.apps.map((a) => a.adapter), withLinks.idle], [['c2'], []]);
+    assert.equal(handOverPick(withLinks, ''), 'app:c2');
+    assert.equal(handOverPick({ ...withLinks, apps: [] }, ''), 'app:link:claude-code:desktop');
+    assert.equal(offersHandOver({ ...withLinks, apps: [] }), true);
+    const elsewhere = handOverChoices(linked, false);
+    assert.deepEqual([elsewhere.links, elsewhere.idle], [[], ['Codex']]);
+    assert.equal(opensAppsHere('darwin', 'darwin'), true);
+    assert.equal(opensAppsHere('linux', 'darwin'), false);
+    assert.equal(opensAppsHere(undefined, 'darwin'), true);
+    assert.equal(opensAppsHere('darwin', null), true);
+    assert.deepEqual(handOverChoices(null), { sessions: [], apps: [], links: [], recent: [], idle: [] });
     // An older daemon lists no adapters.
-    assert.deepEqual(handOverChoices({ harnesses: [], sessions: [] } as never), { sessions: [], apps: [], recent: [], idle: [] });
+    assert.deepEqual(handOverChoices({ harnesses: [], sessions: [] } as never), { sessions: [], apps: [], links: [], recent: [], idle: [] });
     // Sessions seen lately that the daemon can wake, in its order: named by the app, then the session's title, else
     // the folder it works in, else the start of its id.
     const withRecent = handOverChoices({
@@ -825,11 +853,13 @@ describe('the Ask pane for an artifact no session owns', () => {
       ],
     });
     assert.deepEqual(withRecent.recent, [
-      { key: 'antigravity:c1', label: 'Antigravity · site', running: false, seenAt: '2026-12-03T10:00:00.000Z' },
-      { key: 'antigravity:0123456789ab', label: 'Antigravity · 01234567', running: false, seenAt: '2026-12-03T09:00:00.000Z' },
-      { key: 'codex:t1', label: 'Codex · Fix the header', running: false, seenAt: '2026-12-03T08:00:00.000Z' },
+      { key: 'antigravity:c1', label: 'Antigravity · site', app: 'Antigravity', name: 'site', running: false, seenAt: '2026-12-03T10:00:00.000Z' },
+      { key: 'antigravity:0123456789ab', label: 'Antigravity · 01234567', app: 'Antigravity', name: '01234567', running: false, seenAt: '2026-12-03T09:00:00.000Z' },
+      { key: 'codex:t1', label: 'Codex · Fix the header', app: 'Codex', name: 'Fix the header', running: false, seenAt: '2026-12-03T08:00:00.000Z' },
     ]);
     assert.deepEqual(recentSessions({ harnesses: [], recent: [{ key: 'x:1', harness: 'x', session: '1', workspace: 'C:\\work\\app', seenAt: '' }] })[0]!.label, 'x · app');
+    // One that waits for messages is there now: no time tells how long ago it was seen.
+    assert.deepEqual(recentSessions({ harnesses: [], recent: [{ key: 'x:1', harness: 'x', session: '1', workspace: '/w/app', seenAt: '2026-12-03T10:00:00.000Z', waiting: true }] }), [{ key: 'x:1', label: 'x · app', app: 'x', name: 'app', running: false }]);
 
     // The picker holds the first session online, else the first app, else the session seen last, and keeps the
     // person's choice while it is offered.
@@ -837,10 +867,10 @@ describe('the Ask pane for an artifact no session owns', () => {
     assert.equal(handOverPick(choices, 'app:c2'), 'app:c2');
     assert.equal(handOverPick(choices, 'session:gone'), '', 'a draft must not go to another session');
     assert.equal(handOverPick(choices, 'app:gone'), '', 'a draft must not go to another app');
-    assert.equal(handOverPick({ sessions: [], apps: choices.apps, recent: withRecent.recent, idle: [] }, ''), 'app:c2');
-    assert.equal(handOverPick({ sessions: [], apps: choices.apps, recent: withRecent.recent, idle: [] }, 'session:codex:t1'), 'session:codex:t1');
-    assert.equal(handOverPick({ sessions: [], apps: [], recent: withRecent.recent, idle: [] }, ''), 'session:antigravity:c1');
-    assert.equal(handOverPick({ sessions: [], apps: [], recent: [], idle: [] }, 'app:c2'), '');
+    assert.equal(handOverPick({ sessions: [], apps: choices.apps, links: [], recent: withRecent.recent, idle: [] }, ''), 'app:c2');
+    assert.equal(handOverPick({ sessions: [], apps: choices.apps, links: [], recent: withRecent.recent, idle: [] }, 'session:codex:t1'), 'session:codex:t1');
+    assert.equal(handOverPick({ sessions: [], apps: [], links: [], recent: withRecent.recent, idle: [] }, ''), 'session:antigravity:c1');
+    assert.equal(handOverPick({ sessions: [], apps: [], links: [], recent: [], idle: [] }, 'app:c2'), '');
   });
 
   it('picks a new session\'s model and effort: the person\'s while still listed, else the app\'s default, else the first', () => {

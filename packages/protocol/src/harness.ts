@@ -465,6 +465,42 @@ export const HOST_STARTER_PREFIX = 'host:';
 export const SESSION_HOSTS = ['paseo', 'orca'] as const;
 export type SessionHost = (typeof SESSION_HOSTS)[number];
 
+/**
+ * A link that opens an app with a new conversation whose first message is filled in, for the person to send there (one
+ * of a profile's `link`): how the person hands an artifact to an app that offers no way to start a session of it from
+ * outside. Nothing is sent by the link itself. Only read from a profile file on disk that is shipped or the person's
+ * own, and offered only while this computer has an app for the link's scheme.
+ */
+export interface HarnessLink {
+  /** Its name within the profile: lower-case letters, digits and hyphens (`desktop`, `terminal`). */
+  id: string;
+  /** What the person picks it by (`Claude Desktop`). */
+  title: string;
+  /**
+   * The link, of a scheme the app registered (never `http:`, `https:` or another the browser or the system opens
+   * itself). `${text}`, once and in the query, is the message, URL-encoded: `claude://code/new?q=${text}`.
+   */
+  url: string;
+  /** The longest message the app takes, characters (default {@link HARNESS_LINK_MAX_CHARS}): a longer one is not opened. */
+  maxChars?: number;
+}
+
+/** {@link HarnessLink.maxChars} when the profile says none. */
+export const HARNESS_LINK_MAX_CHARS = 4_000;
+
+/**
+ * What `artifacts.start` takes as `adapter` for an app opened by one of its profile's links
+ * (`link:<harness>:<link>`, such as `link:claude-code:desktop`): the app opens with the message filled in, and the
+ * person sends it there.
+ */
+export const LINK_STARTER_PREFIX = 'link:';
+
+/** How long the daemon keeps which link schemes this computer has an app for before looking again, ms. */
+export const LINK_STARTERS_TTL_MS = 60_000;
+
+/** How long `GET harnesses` waits to learn which schemes have an app when it has no answer kept yet, ms. */
+export const LINK_STARTERS_WAIT_MS = 1_500;
+
 /** How long the daemon keeps what a {@link SessionHost} said (its agents, an agent's models) before asking again, ms. */
 export const HOST_STARTERS_TTL_MS = 60_000;
 
@@ -473,12 +509,13 @@ export const HOST_STARTERS_WAIT_MS = 1_500;
 
 /**
  * An app the daemon can start a session of: by its profile's `start` ({@link PROFILE_STARTER_PREFIX}), or one agent of
- * an app that hosts several ({@link HOST_STARTER_PREFIX}), as `GET harnesses` lists it.
+ * an app that hosts several ({@link HOST_STARTER_PREFIX}), or one it can only open with the message filled in
+ * ({@link LINK_STARTER_PREFIX}, {@link SessionStarterInfo.mode} `link`), as `GET harnesses` lists it.
  */
 export interface SessionStarterInfo {
   /**
    * What `artifacts.start` and `harnesses.models` take as `adapter`: {@link PROFILE_STARTER_PREFIX} and the harness,
-   * or {@link HOST_STARTER_PREFIX}, the host and its agent.
+   * or {@link HOST_STARTER_PREFIX}, the host and its agent, or {@link LINK_STARTER_PREFIX}, the harness and its link.
    */
   id: string;
   /** The harness, or `<host>:<agent>` for an agent of a host: what the person's last model choice is kept under. */
@@ -487,6 +524,16 @@ export interface SessionStarterInfo {
   title: string;
   /** It lists models to pick from (`harnesses.models`). */
   models: boolean;
+  /**
+   * How it starts. `auto` (also when left out): the session starts and works by itself. `link`: the app opens with the
+   * first message filled in and the person sends it there, so `artifacts.start` answers `opened`, not `started`.
+   */
+  mode?: 'auto' | 'link';
+  /**
+   * Of a `link`: the app was found without the Open Artifacts plugin (or skill), so its agent could not take the
+   * artifact over. It can still be opened: the person may have added it in a way the daemon does not see.
+   */
+  pluginMissing?: true;
 }
 
 /**
@@ -1066,6 +1113,11 @@ export interface HarnessProfile {
    */
   start?: HarnessStart;
   /**
+   * The links that open the app with a new conversation's first message filled in, for the person to send. Only read
+   * from a profile file on disk, never from one an adapter reports.
+   */
+  link?: HarnessLink[];
+  /**
    * The command that writes text for a page's `sample` call with the harness's own command line. Only read from a
    * profile file on disk, never from one an adapter reports.
    */
@@ -1128,6 +1180,11 @@ export interface HarnessesResponse {
    */
   starters?: SessionStarterInfo[];
   /**
+   * The system the daemon's computer runs (Node's `process.platform`), with starters that open an app there (`mode`
+   * `link`): a page in a browser on another system, through a forwarded port, does not offer them.
+   */
+  platform?: string;
+  /**
    * The sessions that are not attached now but that the daemon can still start a turn in: ones it saw lately
    * ({@link RECENT_SESSION_WINDOW_MS}) of an app whose profile has a `nudge` that can run now (the program is there
    * and the app runs). The most recently seen first, at most {@link RECENT_SESSIONS_MAX} an app. The person can hand
@@ -1155,4 +1212,6 @@ export interface RecentSessionInfo {
   title?: string;
   /** When the daemon last heard from it (a hook, a tool call), ISO. */
   seenAt: string;
+  /** It is idle and a hook of its app waits for messages: one starts a turn in it, with no command of the app to run. */
+  waiting?: boolean;
 }

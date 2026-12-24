@@ -295,6 +295,24 @@ describe('embedLibrary', () => {
     assert.deepEqual(opened, ['art_aaaaaaaaaa']);
   });
 
+  it('passes on what a template form starts, with its artifact shown first, only for an app that takes both', () => {
+    const win = new FakeWindow();
+    const frame = fakeFrame();
+    const got: string[] = [];
+    embedLibrary(frame, { url: `${SHELL}/`, window: win, onOpenArtifact: (a) => got.push(`show ${a.id}`), onMessage: (text, a) => got.push(`say ${text} (${a.id})`) });
+    win.dispatch({ openArtifacts: 'home_hello' }, SHELL, frame.contentWindow);
+    assert.deepEqual(frame.sent[0]!.message.caps, { artifacts: true, message: true });
+    const open = { openArtifacts: 'open_artifact', url: ART, id: 'art_aaaaaaaaaa', title: 'Deck', type: 'slides' };
+    win.dispatch({ ...open, message: 'Adopt it' }, SHELL, frame.contentWindow);
+    win.dispatch({ ...open, message: 7 }, SHELL, frame.contentWindow);
+    win.dispatch(open, SHELL, frame.contentWindow);
+    assert.deepEqual(got, ['show art_aaaaaaaaaa', 'say Adopt it (art_aaaaaaaaaa)', 'show art_aaaaaaaaaa', 'show art_aaaaaaaaaa']);
+    const alone = fakeFrame();
+    embedLibrary(alone, { url: `${SHELL}/`, window: win, onMessage: () => {} });
+    win.dispatch({ openArtifacts: 'home_hello' }, SHELL, alone.contentWindow);
+    assert.deepEqual(alone.sent[0]!.message.caps, {});
+  });
+
   it('takes the messages of a home page from before the rename (keyed openArtifact only)', () => {
     const win = new FakeWindow();
     const frame = fakeFrame();

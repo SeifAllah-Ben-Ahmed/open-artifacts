@@ -791,6 +791,11 @@ export interface HostCaps {
   /** The home page only: the host shows artifacts itself, so a click on one sends `open_artifact` instead of navigating. */
   artifacts?: boolean;
   /**
+   * The home page only, with `artifacts`: the page is shown in a conversation, and the host puts the `message` of an
+   * `open_artifact` into it in the person's name. A template's start form then hands the work to that conversation.
+   */
+  message?: boolean;
+  /**
    * The host has its own way between artifacts (its own library, tabs or windows): the Shell hides "Switch artifact" and
    * "All artifacts", which would navigate its view away from this artifact.
    */
@@ -965,8 +970,12 @@ const CHROME_SAVED: readonly ChromeSaved[] = ['saved', 'saving', 'unsaved', 'rec
 export type HomeToHost =
   | { openArtifacts: 'home_hello' }
   | { openArtifacts: 'home_ready' }
-  /** Show this artifact (sent instead of navigating when the host's caps have `artifacts`). The verb "open artifact". */
-  | { openArtifacts: 'open_artifact'; url: string; id: string; title: string; type: string }
+  /**
+   * Show this artifact (sent instead of navigating when the host's caps have `artifacts`). The verb "open artifact".
+   * `message` (only when the caps have `message`; at most {@link MAX_HOST_TEXT} characters): put it into the
+   * conversation too, as the person's words. The person pressed Start for it.
+   */
+  | { openArtifacts: 'open_artifact'; url: string; id: string; title: string; type: string; message?: string }
   | Extract<ShellToHost, { openArtifacts: 'open_session' | 'new_session' }>;
 
 const hostText = (value: unknown, max = MAX_HOST_TEXT): string => (typeof value === 'string' ? value.slice(0, max) : '');
@@ -1188,6 +1197,7 @@ export function hostToShellOf(received: unknown): HostToShell | null {
       ...(caps.sessions === true ? { sessions: true } : {}),
       ...(caps.toolbar === true ? { toolbar: true } : {}),
       ...(caps.artifacts === true ? { artifacts: true } : {}),
+      ...(caps.message === true ? { message: true } : {}),
       ...(caps.switcher === true ? { switcher: true } : {}),
       ...(caps.home === true ? { home: true } : {}),
       ...(caps.browser === true ? { browser: true } : {}),

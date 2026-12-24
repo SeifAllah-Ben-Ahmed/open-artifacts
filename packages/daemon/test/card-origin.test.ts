@@ -156,6 +156,29 @@ describe('the preview card and the MCP App view', () => {
     assert.equal(view.elements.get('title')!.textContent, 'Notes', 'a close it never asked for changes nothing');
   });
 
+  it('puts what a template form starts into the conversation, and offers it to copy when the host refuses it', async () => {
+    const view = liveView();
+    const daemon = 'http://127.0.0.1:7000';
+    const library = `${daemon}/_open-artifacts/home/library/`;
+    view.emit(view.parent, 'null', { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { structuredContent: { kind: 'library', title: 'Open Artifacts', view_url: library } } });
+    const frame = view.elements.get('page')!.contentWindow;
+    view.emit(frame, daemon, { openArtifacts: 'home_hello' });
+    assert.deepEqual(plain((view.toFrame.at(-1)!.message as { caps?: unknown }).caps), { artifacts: true, message: true });
+    const said = () => view.posted.filter((p) => p.message.method === 'ui/message').map((p) => p.message as { id: number; params: { role: string; content: { text: string }[] } });
+    // Opening a card says nothing.
+    view.emit(frame, daemon, { openArtifacts: 'open_artifact', id: 'art_3', title: 'Board', type: 'whiteboard' });
+    view.emit(frame, 'https://evil.example', { openArtifacts: 'open_artifact', id: 'art_4', title: 'X', type: 'docs', message: 'Do this' });
+    assert.equal(said().length, 0);
+    view.emit(frame, daemon, { openArtifacts: 'home_hello' });
+    view.emit(frame, daemon, { openArtifacts: 'open_artifact', id: 'art_4', title: 'Talk', type: 'docs', message: 'Adopt art_4' });
+    assert.equal(view.attrs.get('page')!.get('src'), `${daemon}/a/art_4`);
+    assert.deepEqual(plain(said().map((m) => m.params)), [{ role: 'user', content: [{ type: 'text', text: 'Adopt art_4' }] }]);
+    view.emit(view.parent, 'null', { jsonrpc: '2.0', id: said()[0]!.id, result: { isError: true } });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(view.elements.get('notice')!.hidden, false, 'the refusal is not said');
+    assert.match(String((view.elements.get('addr') as { value?: string }).value ?? ''), /Adopt art_4/);
+  });
+
   it('the view in a sidebar shows the artifact the library page opened in its frame, with a Library button back', () => {
     const view = liveView();
     const library = 'http://127.0.0.1:7000/_open-artifacts/home/library/';

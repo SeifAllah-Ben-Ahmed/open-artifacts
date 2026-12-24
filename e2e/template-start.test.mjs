@@ -167,9 +167,15 @@ describe('starting from a template on the home page', { skip: skip() }, () => {
           more: d.querySelector('[data-testid=start-more]').open + ' ' + d.querySelector('[data-testid=start-more-now]').textContent,
           prompts: [...d.querySelectorAll('[data-testid=start-prompts] option')].map(o => o.textContent),
           html: d.querySelectorAll('.oa-start-body script, .oa-start-body img').length,
+          command: d.querySelector('[data-testid=start-command-text]').textContent,
+          closed: !d.querySelector('[data-testid=start-prompt]').open,
+          buttons: [...d.querySelectorAll('.oa-start-go > .oa-btn')].map(b => b.dataset.testid),
         };
       })()`);
       assert.equal(form.name, 'Talk brief');
+      assert.match(form.command, /talk-brief/, 'the line for any conversation names the template');
+      assert.equal(form.closed, true, 'the whole prompt waits behind its line');
+      assert.deepEqual(form.buttons, ['start-submit'], 'one button goes on');
       assert.deepEqual(form.labels, ['What the talk is about (required)', 'What to make', 'Language', 'Anything else', 'Time slot', 'Audience', 'More files']);
       assert.deepEqual(form.under, ['Time slot', 'Audience', 'More files'], 'what has a default, or may stay empty, waits under More options');
       assert.equal(form.more, 'false Time slot: 20 · Audience · More files', 'closed, it says what it is set to');
@@ -270,6 +276,16 @@ describe('starting from a template on the home page', { skip: skip() }, () => {
       assert.ok(await page.waitFor("document.querySelectorAll('.oa-start-files li').length === 3", 5000), 'the dropped files are not listed');
       await changed('the files');
       assert.match(await page.evaluate("document.querySelector('[data-testid=start-prompt-hint]').textContent"), /^Copying leaves the files behind/);
+      // The line for any conversation follows the form too, and says that it leaves the files behind.
+      const command = await page.evaluate("document.querySelector('[data-testid=start-command-text]').textContent");
+      assert.ok(command.includes('Moving our builds to a shared cache') && command.includes('platform engineers'), command);
+      assert.ok(await page.evaluate("!!document.querySelector('[data-testid=start-command-files]')"), 'nothing says that the files stay behind');
+      await clickOn(page, '[data-testid=start-command-copy]');
+      assert.ok(await page.waitFor('!!window.copied', 5000), 'the line was not copied');
+      assert.equal(await page.evaluate('window.copied'), command);
+      await page.evaluate('window.copied = null');
+      await clickOn(page, '[data-testid=start-prompt] > summary');
+      assert.ok(await page.waitFor("document.querySelector('[data-testid=start-prompt]').open", 5000), 'the prompt did not open');
       const shown = (ctx.shown = await prompt());
       // Copy copies what is shown, and Start, below, sends the same.
       await clickOn(page, '[data-testid=start-dialog] [data-testid=template-prompt-copy]');
@@ -398,7 +414,8 @@ describe('starting from a template on the home page', { skip: skip() }, () => {
       // Cancel keeps it.
       const cancel = await page.evaluate(`(() => { const b = [...${dialog}.querySelectorAll('button')].find(b => b.textContent.trim() === 'Cancel'); const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
       await page.click(...cancel);
-      assert.ok(await page.waitFor(`!${dialog}`, 5000));
+      // Asked of the top page only: the artifact's frame never has the dialog, and a press while it fades hits its scrim.
+      assert.ok(await page.waitFor(`window === top && !${dialog}`, 5000));
       assert.ok(ctx.daemon.store.require(ctx.id).restricted, 'Cancel lifted it');
       await clickOn(page, '[data-testid=restricted-lift]');
       assert.ok(await page.waitFor(`!!${buttonNamed('Lift restriction')}`, 5000));
@@ -505,6 +522,65 @@ describe('starting from a template on the home page', { skip: skip() }, () => {
       assert.match(request.note, /^The person left it to you what to make this as\. .*base: "page", title\}/);
       assert.deepEqual(page.problems.filter((p) => !IGNORE.some((re) => re.test(p))), []);
     } finally {
+      await page.close();
+    }
+  });
+
+  it('Claude Desktop picked: Start opens its link with the message filled in, and the artifact’s page waits for Return there', { ...T, skip: process.platform === 'win32' }, async () => {
+    const opened = path.join(ctx.tmp, 'opened.txt');
+    const opener = path.join(ctx.tmp, 'opener.sh');
+    fs.writeFileSync(opener, '#!/bin/sh\nprintf "%s\\n" "$1" >> "$(dirname "$0")/opened.txt"\n', { mode: 0o755 });
+    const before = process.env.OPEN_ARTIFACTS_APP_LINKS;
+    process.env.OPEN_ARTIFACTS_APP_LINKS = opener;
+    const page = await loadHome();
+    try {
+      await page.evaluate("localStorage.setItem('open-artifacts.start-target', 'copy')");
+      await clickOn(page, USE);
+      assert.ok(await page.waitFor("!!document.querySelector('[data-testid=start-target]')", 10000), 'the start form did not open');
+      // The one used last is the one it is on; the apps that can be opened are in the menu.
+      assert.equal(await page.evaluate("document.querySelector('[data-testid=start-target]').dataset.target"), 'copy');
+      await clickOn(page, '[data-testid=start-target]');
+      assert.ok(await page.waitFor("!!document.querySelector('[data-testid=start-target-option][data-target=\"link:claude-code:desktop\"]')", 10000), 'Claude Desktop is not in the menu');
+      assert.deepEqual(await page.evaluate("[...document.querySelectorAll('[data-testid=start-target-option]')].map(o => o.dataset.target).filter(id => !id.startsWith('app:'))"), ['link:claude-code:desktop', 'link:claude-code:terminal', 'link:codex:desktop', 'copy']);
+      // The apps' folder here is empty, so the menu and the line under the picker say what Claude Desktop lacks. It is no refusal.
+      assert.match(await page.evaluate("document.querySelector('[data-testid=start-target-option][data-target=\"link:claude-code:desktop\"]').innerText"), /Needs the plugin first/);
+      if (process.env.OA_E2E_SHOTS) await page.screenshot(path.join(process.env.OA_E2E_SHOTS, 'target-no-plugin-menu.png'));
+      await clickOn(page, '[data-testid=start-target-option][data-target="link:claude-code:desktop"]');
+      assert.match(await page.evaluate("document.querySelector('[data-testid=start-target-note]').textContent"), /^Claude Desktop doesn’t seem to have the Open Artifacts plugin/);
+      assert.match(await page.evaluate("document.querySelector('[data-testid=start-add-plugin]').href"), /#quick-start$/);
+      if (process.env.OA_E2E_SHOTS) await page.screenshot(path.join(process.env.OA_E2E_SHOTS, 'target-no-plugin.png'));
+      assert.equal(await page.evaluate("document.querySelector('[data-testid=start-submit]').textContent"), 'Start');
+      await clickOn(page, 'textarea[data-input=material]');
+      await page.type('Tides & the moon: 100% of them');
+      await clickOn(page, '[data-testid=start-submit]');
+      assert.ok(await page.waitFor("location.pathname.startsWith('/a/')", 30000), `not on the artifact's page: ${await page.evaluate('location.href')}`);
+      const id = await page.evaluate("location.pathname.split('/')[2]");
+      assert.ok(await until(() => fs.existsSync(opened), 10000), 'nothing was opened');
+      const urls = fs.readFileSync(opened, 'utf8').trim().split('\n');
+      assert.equal(urls.length, 1, urls.join('\n'));
+      assert.match(urls[0], /^claude:\/\/code\/new\?q=/);
+      const said = decodeURIComponent(urls[0].slice(urls[0].indexOf('=') + 1));
+      assert.match(said, /^Open Artifacts · /);
+      assert.ok(said.includes(id), said);
+      // The person's words wait with the artifact, whatever the link could carry.
+      assert.ok(waitingFor(id)[0].source.requests[0].text.includes('Tides & the moon: 100% of them'));
+      assert.equal(ctx.daemon.store.require(id).handedTo?.title, 'Claude Desktop');
+      // The page says whom it waits for and what to do there, in place of the words for a page with no session.
+      assert.ok(await page.waitFor("!!document.querySelector('[data-testid=handed-to]')", 10000), 'the page does not say who it waits for');
+      assert.match(await page.evaluate("document.querySelector('[data-testid=handed-to]').innerText"), /Claude Desktop/);
+      for (const button of ['handed-to-again', 'handed-to-other', 'handed-to-copy']) assert.ok(await page.evaluate(`!!document.querySelector('[data-testid=${button}]')`), `no ${button}`);
+      await clickOn(page, '[data-testid=handed-to-again]');
+      assert.ok(await until(() => fs.readFileSync(opened, 'utf8').trim().split('\n').length === 2, 10000), 'Open again opened nothing');
+      // The first line names the artifact, which has its page's title by now: the words for the agent are the same.
+      const words = url => decodeURIComponent(url.slice(url.indexOf('=') + 1)).split('\n').slice(1).join('\n');
+      assert.equal(words(fs.readFileSync(opened, 'utf8').trim().split('\n')[1]), words(urls[0]), 'other words the second time');
+      assert.equal(waitingFor(id).length, 1, 'the request is queued twice');
+      assert.deepEqual(page.problems.filter((p) => !IGNORE.some((re) => re.test(p))), []);
+      assert.equal(await page.evaluate("localStorage.getItem('open-artifacts.start-target')"), 'link:claude-code:desktop', 'the next form does not open on it');
+      if (process.env.OA_E2E_SHOTS) await page.screenshot(path.join(process.env.OA_E2E_SHOTS, 'handed-to.png'));
+    } finally {
+      process.env.OPEN_ARTIFACTS_APP_LINKS = before;
+      await page.evaluate("localStorage.removeItem('open-artifacts.start-target')").catch(() => {});
       await page.close();
     }
   });

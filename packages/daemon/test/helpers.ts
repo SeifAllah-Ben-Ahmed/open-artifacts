@@ -45,6 +45,8 @@ process.env.OPEN_ARTIFACTS_DESKTOP_LAUNCH = 'off';
 // Paseo's and Orca's command lines: a daemon under test never offers or starts a session in an app running here.
 process.env.OPEN_ARTIFACTS_PASEO = 'off';
 process.env.OPEN_ARTIFACTS_ORCA = 'off';
+// Agent apps installed here (Claude, Codex) are never opened by their links; a test of them brings its own opener.
+process.env.OPEN_ARTIFACTS_APP_LINKS = 'off';
 // Runtime updates (runtime.ts) never reach the network or this computer's policy: a registry nothing listens on
 // (tests that update start their own), no machine policy file, no user .npmrc.
 process.env.OPEN_ARTIFACTS_REGISTRY = 'http://127.0.0.1:9/';

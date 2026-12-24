@@ -1159,7 +1159,7 @@ export async function ask(text: string, agent: string, images?: SentImages): Pro
  * Who the person hands the artifact to: a session online now, or a connected app that starts a new session, on the
  * `model` and reasoning `effort` they picked where the app lists its models.
  */
-export type HandOverTo = { session: string; label: string } | { adapter: string; label: string; model?: string; effort?: string };
+export type HandOverTo = { session: string; label: string } | { adapter: string; label: string; model?: string; effort?: string; /** Only opened, with the message filled in: the person sends it there. */ link?: boolean };
 
 /** The request that waits after a hand-over failed past it: the next try does not send it a second time. */
 let waitingRequest: string | null = null;
@@ -1194,6 +1194,12 @@ export async function handOver(to: HandOverTo, text: string | null, shown?: stri
   try {
     if ('adapter' in to) {
       const out = await api.start(id, to.adapter, body ?? undefined, { model: to.model, effort: to.effort, move, ...(attachments ? { attachments } : {}) });
+      if (out.opened) {
+        // Nobody has it yet: the person sends the message in the app, and a session then takes the artifact over.
+        owned(out.artifact);
+        store.setAskStatus(t('openedApp', { app: to.label }));
+        return null;
+      }
       if (body) logHandOver(shown || body, 'delivered', undefined, images);
       owned(out.artifact);
       store.setAskStatus(t(out.session ? 'startedSession' : 'startedSessionAdopts', { app: to.label }));
@@ -1222,7 +1228,7 @@ export async function handOver(to: HandOverTo, text: string | null, shown?: stri
       store.setAskStatus(t('assigned', { session: to.label }));
     }
   } catch (error) {
-    return t('adapter' in to ? 'couldNotStart' : 'couldNotAssign', { app: to.label, error: errorText(error) });
+    return t('adapter' in to ? (to.link ? 'couldNotOpenApp' : 'couldNotStart') : 'couldNotAssign', { app: to.label, error: errorText(error) });
   }
   if (!useShell.getState().barHidden && window.innerWidth >= ASK_BESIDE_MIN) useShell.getState().setAskOpen(true);
   return null;

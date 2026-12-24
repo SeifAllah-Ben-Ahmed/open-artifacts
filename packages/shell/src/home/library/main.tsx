@@ -35,7 +35,9 @@ import {
   startRuntimeUpdate,
   useRuntimeUpdate,
 } from '../components/RuntimeUpdate.tsx';
+import { browserPlatform } from '../../shell/export-place.ts';
 import { noteOpening } from '../folder-address.ts';
+import { leaveStartNote } from '../start-note.ts';
 import { appOf, browserAddress, daemonApi, daemonChangelog, daemonSettings, libraryHost, runtimeUpdates, syncFolderHash, syncSettingsHash, type LibraryHostApp } from './page.ts';
 import { TOKEN_CSS } from './tokens.ts';
 
@@ -90,6 +92,10 @@ const store = createPageStore({
       if (window.parent === window) noteOpening(window, id, from);
     },
     failed: (message) => store.getState().showToast(message, 'error'),
+    said: (message) => store.getState().showToast(message),
+    leave: (id, note) => leaveStartNote(window, id, note),
+    words: homeWords,
+    platform: () => browserPlatform(navigator.userAgent),
     copy: copyText,
     visible: () => document.visibilityState === 'visible',
     storage,

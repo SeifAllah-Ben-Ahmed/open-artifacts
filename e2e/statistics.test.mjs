@@ -335,9 +335,9 @@ describe('the anonymous statistics on the home page', { skip: skip() }, () => {
     await installed.close();
     const team = await load('#templates', `!!document.querySelector('[data-gallery-card="secret-memo@team"]')`);
     try {
-      await whole(team);
+      // Templates' own cards leave the count to the details.
+      assert.deepEqual(await texts(team, testid('template-installs')), []);
       await looks(team, 'templates');
-      assert.equal(await has(team, `[data-gallery-card="secret-memo@team"] ${testid('template-installs')}`), false);
       await clickOn(team, `[data-gallery-card="secret-memo@team"] ${testid('template-use')}`);
       assert.ok(await team.waitFor(`document.querySelector('${testid('template-confirm')}')?.dataset.state === 'ready'`, 20000), 'its files were not read');
       assert.equal(await has(team, testid('template-counted')), false);

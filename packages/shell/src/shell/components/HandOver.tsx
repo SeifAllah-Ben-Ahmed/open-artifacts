@@ -1,38 +1,31 @@
 /**
  * Handing an artifact no session owns to an agent: the sessions online now, the apps that can start a new session for
- * it, and the sessions seen lately that the daemon can wake through their app, in one picker (`artifacts.assign`,
- * `artifacts.start`). For a new session the person also picks
+ * it, the apps that open with the message filled in for the person to send, and the sessions seen lately that the
+ * daemon can wake through their app, in one picker (`artifacts.assign`, `artifacts.start`). For a new session the person also picks
  * the model and its reasoning effort, where the app lists them (`harnesses.models`). The empty artifact's page and the
  * Ask pane both show it.
  */
 
-import type { SessionModelsResult } from '@openartifactsai/protocol';
-import { Send, UserCheck } from 'lucide-react';
+import type { HandedTo, SessionModelsResult } from '@openartifactsai/protocol';
+import { Copy, ExternalLink, Send, UserCheck } from 'lucide-react';
 import { useEffect, useState, type MutableRefObject } from 'react';
 import { Button } from '@openartifactsai/ui';
 import { api } from '../../lib/api.ts';
-import { ago } from '../../lib/format.ts';
+import { ago, copyText } from '../../lib/format.ts';
 import { t } from '../../lib/i18n.ts';
 import { handOver, type HandOverTo, type SentImages } from '../actions.ts';
-import { START_MODEL_KEY, handOverChoices, handOverPick, handOverValue, modelGroups, modelPick, offersAppDefault, type HandOverChoices, type ModelPick, type StartableApp } from '../model.ts';
-import { useShell } from '../store.ts';
+import { browserPlatform } from '../export-place.ts';
+import { handOverChoices, handOverPick, handOverValue, keepLastModel, lastModels, modelGroups, modelPick, offersAppDefault, opensAppsHere, type HandOverChoices, type ModelPick, type StartableApp } from '../model.ts';
+import { useBoot, useShell } from '../store.ts';
 
-/** The model and effort the person last started a session with in each app, by harness name. */
-function lastModels(): Record<string, Partial<ModelPick>> {
-  try {
-    const kept: unknown = JSON.parse(localStorage.getItem(START_MODEL_KEY) ?? '{}');
-    return kept && typeof kept === 'object' && !Array.isArray(kept) ? (kept as Record<string, Partial<ModelPick>>) : {};
-  } catch {
-    return {};
-  }
-}
+export { offersHandOver } from '../model.ts';
 
-/** Keeps the person's choice for the app's next new session. */
-function keepLastModel(harness: string, pick: ModelPick): void {
+/** Where the person's last model in each app is kept, when the browser lets a page keep anything. */
+function kept(): Storage | null {
   try {
-    localStorage.setItem(START_MODEL_KEY, JSON.stringify({ ...lastModels(), [harness]: pick }));
+    return localStorage;
   } catch {
-    // No storage: the choice lasts this page.
+    return null;
   }
 }
 
@@ -60,26 +53,24 @@ function useSessionModels(app: StartableApp | null): SessionModelsResult | null 
  */
 export function useHandOverChoices(on = true): HandOverChoices | null {
   const artifact = useShell((state) => state.artifact);
+  const computer = useShell((state) => state.boot?.computer?.platform);
   const [choices, setChoices] = useState<HandOverChoices | null>(null);
   useEffect(() => {
     if (!on) return;
     let live = true;
     api.harnesses().then(
-      (info) => live && setChoices(handOverChoices(info)),
+      (info) => live && setChoices(handOverChoices(info, opensAppsHere(computer, browserPlatform(navigator.userAgent)))),
       () => live && setChoices(handOverChoices(null)),
     );
     return () => {
       live = false;
     };
-  }, [artifact, on]);
+  }, [artifact, on, computer]);
   return on ? choices : null;
 }
 
 /** The picker's value for the session that owns the artifact (`stay`). */
 const STAY = 'stay';
-
-/** There is someone to hand it to: a session online, an app that starts one, or a session the daemon can wake. */
-export const offersHandOver = (choices: HandOverChoices | null): choices is HandOverChoices => !!choices && choices.sessions.length + choices.apps.length + choices.recent.length > 0;
 
 /** The connected agent apps with no session to pick: what to do to use one of them. */
 export function IdleApps({ choices }: { choices: HandOverChoices | null }) {
@@ -89,6 +80,69 @@ export function IdleApps({ choices }: { choices: HandOverChoices | null }) {
       {t('appsNoSession', { apps: choices.idle.join(', ') })}
     </p>
   );
+}
+
+/**
+ * The app that was opened with the message filled in, while no session has the artifact: the person still has to send it
+ * there. Null once a session has it, and where the page is not this computer's.
+ */
+export function useHandedTo(): HandedTo | null {
+  const boot = useBoot();
+  const handedTo = useShell((state) => (state.artifact && !state.artifact.owner ? state.artifact.handedTo : undefined));
+  return handedTo && !boot.cloud && !boot.typeServer ? handedTo : null;
+}
+
+/**
+ * What the person does next while it waits there ({@link useHandedTo}): which app and when, a way to open it again, and
+ * the prompt to copy, always: nothing here can tell whether the app came up. `prompt`: what is copied and filled in
+ * again. `onOther`: shows who else can take it. `page`: it leads the empty artifact's page, not a card in the pane.
+ */
+export function HandedToNotice({ prompt, onOther, page = false, className = '' }: { prompt: string; onOther?: () => void; page?: boolean; className?: string }) {
+  const handedTo = useHandedTo();
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState('');
+  if (!handedTo) return null;
+  const size = page ? 'lg' : 'md';
+  const again = async (): Promise<void> => {
+    setBusy(true);
+    setStatus(t('openingApp', { app: handedTo.title }));
+    const failure = await handOver({ adapter: handedTo.id, label: handedTo.title, link: true }, prompt);
+    setStatus(failure ?? useShell.getState().askStatus);
+    setBusy(false);
+  };
+  return (
+    <section data-testid="handed-to" className={`${page ? '' : 'rounded-lg border border-line bg-surface-2 px-3 py-2.5'} ${className}`}>
+      {page ? <h2 className="mb-2 mt-0 text-base font-semibold">{t('handedToTitle', { app: handedTo.title })}</h2> : <p className="mb-0 mt-0 text-[13px] font-medium">{t('handedToTitle', { app: handedTo.title })}</p>}
+      <p className={page ? 'mb-0 mt-0 text-fg-muted' : 'mb-0 mt-1 text-xs text-fg-muted'}>
+        {t('handedToBody', { app: handedTo.title })} <span className="whitespace-nowrap">{ago(handedTo.at)}</span>
+      </p>
+      <div className={`flex flex-wrap items-center gap-2 ${page ? 'mt-3' : 'mt-2'}`}>
+        <Button size={size} data-testid="handed-to-again" disabled={busy} icon={<ExternalLink className="size-3.5" />} onClick={() => void again()}>
+          {t('handedToAgain')}
+        </Button>
+        {onOther ? (
+          <Button size={size} data-testid="handed-to-other" icon={<UserCheck className="size-3.5" />} onClick={onOther}>
+            {t('handedToOther')}
+          </Button>
+        ) : null}
+        <Button size={size} data-testid="handed-to-copy" icon={<Copy className="size-3.5" />} onClick={async () => setStatus(t((await copyText(prompt)) ? 'promptCopied' : 'promptNotCopied'))}>
+          {t('handedToCopy')}
+        </Button>
+      </div>
+      <p role="status" className="mb-0 mt-1.5 text-xs text-fg-muted empty:hidden">
+        {status}
+      </p>
+    </section>
+  );
+}
+
+/**
+ * The artifact was just started in the conversation beside this page, whose agent has not taken it yet: its words are
+ * there, so there is no one to pick, and the prompt to copy is only for when nothing happens.
+ */
+export function useStartedHere(): boolean {
+  const boot = useBoot();
+  return useShell((state) => !!state.startNote?.here && !!state.artifact && !state.artifact.owner) && !boot.cloud && !boot.typeServer;
 }
 
 /** Keep the destination with the draft. Lists of available sessions and models are fetched only by visible pickers. */
@@ -106,7 +160,8 @@ export function useHandOverDraft() {
  * `testid` names its parts for tests (`<testid>-box`, `-session`, `-button`; `-models`, `-model`, `-effort` for a new
  * session in an app that lists its models). `disabled`: what the person wrote cannot go as it is. `onDone`: it was
  * handed over (or a session was started for it). `submitRef` is given the button's action, for a box beside the picker
- * whose Enter key hands over too.
+ * whose Enter key hands over too. An app that is only opened (`choices.links`) has nothing yet: what the person wrote
+ * stays in the box, and `onDone` is not called.
  *
  * `stay`: the artifact has an owner session. It is the picker's first choice and the one it starts on; with it picked
  * the button is the form's own Send (`stay.button`, a submit button) and `stay.send` runs. Any other choice moves the
@@ -124,11 +179,12 @@ export function HandOverPicker({ draft, choices, request, testid, size = 'md', d
   stay?: { key: string | null; label: string; button: string; send: () => void; disabled: boolean; status: string };
 }) {
   const { chosen, setChosen, busy, setBusy, status, setStatus, picked, setPicked } = draft;
-  const [defaults] = useState(lastModels);
+  const [defaults] = useState(() => lastModels(kept()));
   // An explicit choice of "current session" identifies that session even if the owner changes while hidden.
   const current = stay?.key ? handOverValue({ session: stay.key }) : STAY;
   const pick = stay && (!chosen || chosen === current) ? STAY : handOverPick(choices, chosen);
   const app = choices.apps.find((a) => handOverValue({ adapter: a.adapter }) === pick) ?? null;
+  const link = choices.links.find((a) => handOverValue({ adapter: a.adapter }) === pick) ?? null;
   const models = useSessionModels(app);
   const selected = app && picked[app.harness];
   const on = modelPick(models, app ? selected ?? defaults[app.harness] : undefined);
@@ -153,6 +209,7 @@ export function HandOverPicker({ draft, choices, request, testid, size = 'md', d
   const target = (): HandOverTo | null => {
     const session = [...choices.sessions, ...choices.recent].find((s) => handOverValue({ session: s.key }) === pick);
     if (session) return { session: session.key, label: session.label };
+    if (link) return { adapter: link.adapter, label: link.label, link: true };
     return app ? { adapter: app.adapter, label: app.label, ...(on.model ? { model: on.model, ...(on.effort ? { effort: on.effort } : {}) } : {}) } : null;
   };
   // Not while the app's models are still asked for: the session starts on what the person sees picked.
@@ -160,16 +217,16 @@ export function HandOverPicker({ draft, choices, request, testid, size = 'md', d
   const submit = async (): Promise<void> => {
     const to = target();
     if (!to || !canSubmit) return;
-    if (app && models.models.length) keepLastModel(app.harness, on);
+    if (app && models.models.length) keepLastModel(kept(), app.harness, on);
     setBusy(true);
-    setStatus(t('adapter' in to ? 'startingSession' : 'assigning', { app: to.label }));
+    setStatus(t(link ? 'openingApp' : 'adapter' in to ? 'startingSession' : 'assigning', { app: to.label }));
     const said = request?.();
     // Done, the artifact has its owner and this picker goes: the Ask pane says what happened. A new session that
     // takes the artifact over itself leaves the picker up meanwhile, so it says so here too.
     const failure = await handOver(to, said?.text ?? null, said?.shown, !!stay, said?.images);
     setStatus(failure ?? ('adapter' in to ? useShell.getState().askStatus : ''));
     setBusy(false);
-    if (failure === null) {
+    if (failure === null && !link) {
       // Moved: the picker is back on the owner, which is the one picked now.
       setChosen('');
       onDone?.();
@@ -187,13 +244,18 @@ export function HandOverPicker({ draft, choices, request, testid, size = 'md', d
       {t('assignNewSession', { app: a.label })}
     </option>
   ));
+  const links = choices.links.map((a) => (
+    <option key={a.adapter} value={handOverValue({ adapter: a.adapter })}>
+      {t(a.pluginMissing ? 'assignOpenAppNoPlugin' : 'assignOpenApp', { app: a.label })}
+    </option>
+  ));
   // A session that is not online has no title the person gave it everywhere: when it was last heard from tells them apart.
   const recent = choices.recent.map((s) => (
     <option key={s.key} value={handOverValue({ session: s.key })}>
       {s.seenAt ? `${s.label} · ${ago(s.seenAt)}` : s.label}
     </option>
   ));
-  const kinds = [sessions, apps, recent].filter((kind) => kind.length > 0).length + (stay ? 1 : 0);
+  const kinds = [sessions, apps, links, recent].filter((kind) => kind.length > 0).length + (stay ? 1 : 0);
   return (
     <div data-testid={`${testid}-box`}>
       <div className="flex items-center gap-2">
@@ -213,12 +275,14 @@ export function HandOverPicker({ draft, choices, request, testid, size = 'md', d
             <>
               {sessions.length ? <optgroup label={t('assignGroupSessions')}>{sessions}</optgroup> : null}
               {apps.length ? <optgroup label={t('assignGroupApps')}>{apps}</optgroup> : null}
+              {links.length ? <optgroup label={t('assignGroupLinks')}>{links}</optgroup> : null}
               {recent.length ? <optgroup label={t('assignGroupRecent')}>{recent}</optgroup> : null}
             </>
           ) : (
             <>
               {sessions}
               {apps}
+              {links}
               {recent}
             </>
           )}
@@ -228,8 +292,8 @@ export function HandOverPicker({ draft, choices, request, testid, size = 'md', d
             {stay.button}
           </Button>
         ) : (
-          <Button size={size} variant="primary" data-testid={`${testid}-button`} disabled={!canSubmit} icon={<UserCheck className="size-3.5" />} onClick={() => void submit()}>
-            {t('assignButton')}
+          <Button size={size} variant="primary" data-testid={`${testid}-button`} disabled={!canSubmit} icon={link ? <ExternalLink className="size-3.5" /> : <UserCheck className="size-3.5" />} onClick={() => void submit()}>
+            {t(link ? 'openAppButton' : 'assignButton')}
           </Button>
         )}
       </div>
@@ -281,6 +345,7 @@ export function HandOverPicker({ draft, choices, request, testid, size = 'md', d
           )}
         </div>
       )}
+      {link ? <p className="mb-0 mt-1.5 text-xs text-fg-muted">{t('openAppHint', { app: link.label })}</p> : null}
       <p role="status" className="mb-0 mt-1.5 text-xs text-fg-muted">
         {pick === STAY && stay ? stay.status : status}
       </p>

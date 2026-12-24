@@ -29,20 +29,21 @@ artifact as `open-artifact://artifact/<id>`.
 
 | Message | Fields | |
 | --- | --- | --- |
-| `host_hello` | `caps` (`sessions?`, `toolbar?`, `artifacts?`, `switcher?`, `home?`, `browser?`), `agentName?`, `harness?`, `protocol?`, `theme?` (`scheme`, `accent?`), `destinations?` (`id`, `label`; at most 8), `library?` (`harness?`, `workspace?`), `sidebar?` (`true` shown, `false` hidden) | the answer to `shell_hello` or `home_hello`; send it again when the theme changes (a theme without `accent` takes back the accent an earlier one set) or your sidebar opens or closes |
+| `host_hello` | `caps` (`sessions?`, `toolbar?`, `artifacts?`, `message?`, `switcher?`, `home?`, `browser?`), `agentName?`, `harness?`, `protocol?`, `theme?` (`scheme`, `accent?`), `destinations?` (`id`, `label`; at most 8), `library?` (`harness?`, `workspace?`), `sidebar?` (`true` shown, `false` hidden) | the answer to `shell_hello` or `home_hello`; send it again when the theme changes (a theme without `accent` takes back the accent an earlier one set) or your sidebar opens or closes |
 | `goto` | `hash` | show this place; the Shell answers with `place` |
 
 `caps.sessions`: you can start and open sessions. `caps.toolbar`: you draw your own toolbar, so the Shell hides its
-close button. `caps.switcher`: your app lists and switches artifacts itself, so the Shell's title menu has no
-"Switch artifact" (with "All artifacts"). `caps.home`: your app has a home to go back to (its library), so the Shell's
-bar starts with a home button left of the title and has no close button at the right; the home button sends `close`,
-as the close button does (asking first when leaving loses work). It is ignored with `caps.toolbar`. `caps.browser`: you
-open pages in the computer's browser and your view opens no tabs of its own, so the title menu offers "Open in
-browser", which sends `open_browser`, in place of "Open in new tab". `caps.artifacts` (home page only): a click on an
-artifact sends `open_artifact` instead of navigating.
-`library` (home page only): list only that harness's artifacts (by the owner session's harness), or that folder's: the
-owner session works in it, the artifact's folder is under it, or the artifact was made for a project the folder is in
-or holds (so an artifact kept in the person's Open Artifacts folder is still listed for its project).
+close button. `caps.message` (the home page only, with `artifacts`): the page is shown beside a conversation, and you
+put a message into it; the start form then offers **Start in this conversation** and no other agent. `caps.switcher`:
+your app lists and switches artifacts itself, so the Shell's title menu has no "Switch artifact" (with "All artifacts").
+`caps.home`: your app has a home to go back to (its library), so the Shell's bar starts with a home button left of the
+title and has no close button at the right; the home button sends `close`, as the close button does (asking first when
+leaving loses work). It is ignored with `caps.toolbar`. `caps.browser`: you open pages in the computer's browser and
+your view opens no tabs of its own, so the title menu offers "Open in browser", which sends `open_browser`, in place of
+"Open in new tab". `caps.artifacts` (home page only): a click on an artifact sends `open_artifact` instead of
+navigating. `library` (home page only): list only that harness's artifacts (by the owner session's harness), or that
+folder's: the owner session works in it, the artifact's folder is under it, or the artifact was made for a project the
+folder is in or holds (so an artifact kept in the person's Open Artifacts folder is still listed for its project).
 
 ## Shell → host
 
@@ -113,7 +114,7 @@ declared host, the Shell shows that notice over the top of the page instead.
 | --- | --- |
 | `home_hello` | — (sent to `*` on load) |
 | `home_ready` | — |
-| `open_artifact` | `url`, `id`, `title`, `type` |
+| `open_artifact` | `url`, `id`, `title`, `type`, `message?` (only with `caps.message`, at most 8,000 characters, `MAX_HOST_TEXT`: the person pressed **Start in this conversation**; show the artifact and put this into the conversation in their name) |
 | `open_session`, `new_session` | as from the Shell |
 
 ## Artifact page → Shell: initial view and saving

@@ -139,6 +139,8 @@ export function cleanEnv(profile: TestProfile, port: number, extra: NodeJS.Proce
     // Never this computer's browser, and never Open Artifacts Desktop started by its link, from a test's daemon.
     OPEN_ARTIFACTS_BROWSER: 'none',
     OPEN_ARTIFACTS_DESKTOP_LAUNCH: 'off',
+    // Nor an agent app installed here, by its link.
+    OPEN_ARTIFACTS_APP_LINKS: 'off',
     ...extra,
   };
 }

@@ -84,8 +84,11 @@ https://<site>/t/<id>` installs one from its page on a site, through that site's
 `marketplace add` adds a list of types someone keeps, whose entries `types search` finds and `types install
 <slug>@<marketplace>` installs: [Marketplaces](../docs/custom-types.md#marketplaces)).
 
-On the home page, a template's start form shows the prompt it makes of what the person filled in (**Copy prompt**), and
-its details have **Ask your agent**, a prompt with the template and the language only. Either names a marketplace's
+On the home page, a template's start form makes the artifact and hands it to the agent the person picks (**Hand to**): an
+open session, a new one, or the app opened with the message typed in (Claude Desktop, Claude Code in a terminal, Codex).
+In the app's side panel it posts the message into the conversation (**Start in this conversation**). The form also shows
+the prompt it makes of what the person filled in (**Copy prompt**), and a template's details have **Ask your agent**, a
+prompt with the template and the language only. Either names a marketplace's
 template by its address `open-artifacts://type/<slug>@<marketplace>`. The agent creates with that exact `type_url`.
 For a missing template it gets `type_missing` with `current.install_url`, the home page link where the person installs
 it. The prompt also says the language of the artifact and reply. With **Auto**, the agent follows the

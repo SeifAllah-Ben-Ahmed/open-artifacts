@@ -6,7 +6,7 @@
 // OPEN_ARTIFACTS_DOWNLOADS  set to `folder` here unless you set it: see below
 // OPEN_ARTIFACTS_GITHUB_API, OPEN_ARTIFACTS_GITHUB_RAW  set to a port nobody listens on unless you set them: see below
 // OPEN_ARTIFACTS_HOME_WORKSPACE, OPEN_ARTIFACTS_APP_HOME  empty temporary folders unless you set them: see below
-// OPEN_ARTIFACTS_PASEO, OPEN_ARTIFACTS_ORCA, OPEN_ARTIFACTS_RELEASE_NOTES  `off` unless you set them: see below
+// OPEN_ARTIFACTS_PASEO, OPEN_ARTIFACTS_ORCA, OPEN_ARTIFACTS_APP_LINKS, OPEN_ARTIFACTS_RELEASE_NOTES  `off` unless you set them: see below
 // OPEN_ARTIFACTS_STATISTICS  always `off`: see below
 //
 // These are set here, which every suite imports, rather than in run.mjs: a suite run by hand
@@ -75,6 +75,8 @@ processDir('OPEN_ARTIFACTS_HOME_WORKSPACE', 'open-artifacts-e2e-home-workspace-'
 processDir('OPEN_ARTIFACTS_APP_HOME', 'open-artifacts-e2e-app-home-');
 process.env.OPEN_ARTIFACTS_PASEO ??= 'off';
 process.env.OPEN_ARTIFACTS_ORCA ??= 'off';
+// Nor is an app installed here opened by its link (`claude://…`, `codex://…`): a suite that tests it names a script.
+process.env.OPEN_ARTIFACTS_APP_LINKS ??= 'off';
 
 export const typePath = type => path.join(target, type);
 

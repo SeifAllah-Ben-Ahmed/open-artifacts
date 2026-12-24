@@ -150,17 +150,20 @@ describe('the types on the connected sites, on the local home page in Chrome', {
     return { home, types, installed, state, cli, log: () => log };
   }
 
-  /** The home page of `computer` (the library page), on Templates at the site's tab. */
+  /** The home page of `computer` (the library page), on Templates with the site picked in the sources' menu. */
   async function siteTab(computer) {
     const page = await ctx.browser.load(`${computer.state.url}/#templates`, { ready: "!!document.querySelector('[data-testid=gallery]')", ignore: IGNORE });
-    assert.ok(await page.waitFor("!!document.querySelector('[data-gallery-tab=\"site:cloud\"]')", 20000), `no tab for the site: ${await page.evaluate('document.body.innerText.slice(0, 600)')}`);
+    await clickOn(page, '[data-testid=gallery-source]');
+    assert.ok(await page.waitFor("!!document.querySelector('[data-gallery-tab=\"site:cloud\"]')", 20000), `the site is not in the menu: ${await page.evaluate('document.body.innerText.slice(0, 600)')}`);
     await clickOn(page, '[data-gallery-tab="site:cloud"]');
     return page;
   }
   const CARD = '[data-gallery-card="site:cloud/team-poll"]';
-  /** Opens the card's details. */
+  /** Opens the card's details: a click on it asks to install it, or starts it, with a link to them. */
   async function details(page) {
     await clickOn(page, CARD);
+    assert.ok(await page.waitFor("!!document.querySelector('[data-testid=gallery-detail], .oa-start-details')", 10000), 'the card did nothing');
+    if (await page.evaluate("!!document.querySelector('.oa-start-details')")) await clickOn(page, '.oa-start-details');
     assert.ok(await page.waitFor("!!document.querySelector('[data-testid=gallery-detail] [data-step=info]')", 10000), 'the details did not open');
   }
 

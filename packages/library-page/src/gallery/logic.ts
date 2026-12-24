@@ -40,7 +40,7 @@ import {
   type TypeView,
 } from '@openartifactsai/protocol';
 import { errorCode, errorReason, type PageArtifact, type TypeTile } from '../library/routes.ts';
-import { startFormView, type StartFormView } from '../start-form.ts';
+import { needsStartForm, startFormView, type StartFormView } from '../start-form.ts';
 
 /** How long each publisher-written field may be on a card or in the details (longer is cut, with an ellipsis). */
 export const GALLERY_TEXT_LIMITS = Object.freeze({ name: 80, summary: 200, description: 1000, tag: 40, tags: 12, author: 120, title: 120, note: 500 });
@@ -752,6 +752,17 @@ export function templateFlow(card: Pick<GalleryCard, 'standing' | 'local' | 'sou
   return 'details';
 }
 
+/**
+ * Whether clicking a card starts it, as Use does (its form, or a third party's confirmation). Else the click shows its
+ * details: a page that cannot start one, an id that is another type's here, and an installed type with nothing to ask,
+ * which Use would make an artifact of at once: that takes a button that says so.
+ */
+export function cardStarts(card: Pick<GalleryCard, 'standing' | 'local' | 'source' | 'entry' | 'site' | 'inputs' | 'templates'>, tile: Pick<TypeTile, 'inputs' | 'templates'> | undefined, canCreate: boolean): boolean {
+  if (!canCreate) return false;
+  const flow = templateFlow(card);
+  return flow === 'begin' ? needsStartForm(tile ?? card) : flow !== 'details';
+}
+
 /** How long the official marketplace's list stands before opening Templates reads it again. */
 export const MARKET_STALE_MS = 24 * 60 * 60_000;
 /** The same after a read that failed. */
@@ -879,6 +890,25 @@ export function lastUsed(artifacts: readonly Pick<PageArtifact, 'type' | 'create
     note(a.type, at);
   }
   return out;
+}
+
+/** A card used before on this computer, and when (ms). */
+export interface RecentTemplate {
+  card: GalleryCard;
+  id: string;
+  used: number;
+}
+
+/** The installed cards an artifact was made with, the ones used last first, each installed type once, at most `max`. */
+export function recentTemplates(cards: readonly GalleryCard[], artifacts: readonly Pick<PageArtifact, 'type' | 'createdAt' | 'template'>[], max: number): RecentTemplate[] {
+  const used = lastUsed(artifacts);
+  const out = new Map<string, RecentTemplate>();
+  for (const card of cards) {
+    const id = isInstalledCard(card) ? card.local!.id : '';
+    const at = used.get(id);
+    if (at !== undefined && !out.has(id)) out.set(id, { card, id, used: at });
+  }
+  return [...out.values()].sort((a, b) => b.used - a.used).slice(0, Math.max(0, max));
 }
 
 /**

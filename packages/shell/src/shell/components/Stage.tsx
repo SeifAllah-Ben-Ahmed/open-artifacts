@@ -19,7 +19,7 @@ import { alignSpin } from '../preboot.ts';
 import { pageBehindDialog } from '../page-inert.ts';
 import { snapshotOf } from '../snapshot.ts';
 import { useBoot, useShell } from '../store.ts';
-import { HandOverPicker, IdleApps, offersHandOver, useHandOverChoices, useHandOverDraft } from './HandOver.tsx';
+import { HandedToNotice, HandOverPicker, IdleApps, offersHandOver, useHandedTo, useHandOverChoices, useHandOverDraft, useStartedHere } from './HandOver.tsx';
 import { RestrictedNotice } from './RestrictedNotice.tsx';
 import { StartRequestText, useStartRequest } from './StartRequest.tsx';
 
@@ -179,6 +179,11 @@ export function EmptyArtifact() {
   // the artifact, which hands it that request.
   const [brief, setBrief] = useState('');
   const start = useStartRequest();
+  const startNote = useShell((state) => state.startNote);
+  const handedTo = useHandedTo();
+  const startedHere = useStartedHere();
+  // The person wants another agent for it than the app that was opened: who there is shows as before.
+  const [other, setOther] = useState(false);
   const prompt = start ? (boot.prompt ?? '') : withBrief(brief, boot.prompt ?? '');
   // A session has it: its first file may land at any moment, and the page then takes this state's place.
   useEffect(() => {
@@ -223,6 +228,39 @@ export function EmptyArtifact() {
     );
   }
   const offered = offersHandOver(choices);
+  // The app that was opened is said by its own notice.
+  const noted = startNote?.message && (startNote.failed || !handedTo) ? (
+    <p data-testid="start-note" role={startNote.failed ? 'alert' : 'status'} className={`mb-3 mt-0 flex items-start gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2.5 text-[13px] ${startNote.failed ? 'text-fg' : 'text-fg-muted'}`}>
+      {startNote.failed ? <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-warning" /> : null}
+      <span className="min-w-0 break-words">{startNote.message}</span>
+    </p>
+  ) : null;
+  if ((handedTo || startedHere) && !other) {
+    return (
+      <div data-testid="empty-artifact" data-handed="" className="max-w-2xl px-8 py-10">
+        {handedTo ? (
+          <HandedToNotice page prompt={prompt} onOther={() => setOther(true)} className="mb-6" />
+        ) : (
+          <section data-testid="started-here" className="mb-6">
+            <h2 className="mb-2 mt-0 text-base font-semibold">{t('startedHereTitle')}</h2>
+            <p className="mb-3 mt-0 text-fg-muted">{t('startedHere')}</p>
+            <Button size="lg" icon={<Copy className="size-3.5" />} onClick={async () => setStatus(t((await copyText(prompt)) ? 'promptCopied' : 'promptNotCopied'))}>
+              {t('handedToCopy')}
+            </Button>
+            {said}
+          </section>
+        )}
+        {noted}
+        {start ? (
+          <>
+            <p className="mb-1.5 mt-0 text-sm font-medium">{t('handedToHas')}</p>
+            <StartRequestText text={start.text} />
+          </>
+        ) : null}
+        <p className="mb-0 mt-4 text-xs text-fg-muted">{t('handedToFoot')}</p>
+      </div>
+    );
+  }
   return (
     <div data-testid="empty-artifact" className="max-w-2xl px-8 py-10">
       {start ? (
@@ -252,6 +290,8 @@ export function EmptyArtifact() {
           />
         </>
       )}
+      {noted}
+      <HandedToNotice prompt={prompt} className="mb-3" />
       {offered ? (
         <>
           <p className="mb-1.5 mt-0 text-sm font-medium">{t('assignTo')}</p>

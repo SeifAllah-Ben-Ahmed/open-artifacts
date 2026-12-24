@@ -7,7 +7,7 @@ import { tempDir } from './helpers.ts';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import type { DaemonState, SessionRef } from '@openartifactsai/protocol';
+import type { DaemonState, HarnessesResponse, SessionRef } from '@openartifactsai/protocol';
 import { readDaemon } from '../src/client.ts';
 import { startDaemon, type Daemon } from '../src/daemon.ts';
 import { IdleWaits } from '../src/idle-wait.ts';
@@ -121,4 +121,28 @@ test('a request from the page ends the idle wait of the session that owns the ar
   const { messages } = await call<{ messages: string[] }>('hook', { event: 'UserPromptSubmit', harness: ref.harness, session: ref.session, workspace, pids: [] });
   assert.equal(messages.length, 1);
   assert.match(messages[0]!, /Second/);
+});
+
+test('a session whose hook waits is listed as one to hand an artifact to, and one handed to it starts its turn', async () => {
+  const ref: SessionRef = { harness: 'claude-code', session: 'idle-hand', workspace };
+  const key = 'claude-code:idle-hand';
+  daemon.harnesses.remember(ref);
+  daemon.store.create({ root: join(workspace, 'its-own'), type: 'page', owner: ref, title: 'Its own' });
+  const listed = async () => ((await (await fetch(`${state.url}/api/open-artifacts.harnesses`, { headers: { authorization: `Bearer ${state.token}` } })).json()) as HarnessesResponse).recent?.find((s) => s.key === key);
+  assert.equal((await listed())?.waiting, undefined, 'nothing waits yet');
+
+  const waiting = idle(ref);
+  await until(() => (daemon as unknown as { idleWaits: IdleWaits }).idleWaits.has(key));
+  const row = await listed();
+  assert.deepEqual([row?.waiting, row?.session, row?.workspace], [true, 'idle-hand', workspace]);
+
+  const record = daemon.store.create({ root: join(workspace, 'handed'), type: 'page', owner: null, title: 'Handed' });
+  await call('artifacts.ask', { id: record.id, text: 'Make this one' });
+  const out = await call<{ artifact: { owner: SessionRef | null }; delivered: unknown[] }>('artifacts.assign', { id: record.id, session: key });
+  assert.deepEqual([out.artifact.owner?.session, out.delivered], ['idle-hand', [{ via: 'inbox' }]]);
+  assert.deepEqual(await waiting, { end: 'messages', artifacts: [{ url: `open-artifacts://artifact/${record.id}`, title: 'Handed' }] });
+  const { messages } = await call<{ messages: string[] }>('hook', { event: 'UserPromptSubmit', harness: ref.harness, session: ref.session, workspace, pids: [] });
+  assert.equal(messages.length, 1);
+  assert.match(messages[0]!, /Make this one/);
+  assert.equal(daemon.inbox.peek('unowned').filter((m) => m.artifactId === record.id).length, 0);
 });

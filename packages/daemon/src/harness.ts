@@ -1043,9 +1043,10 @@ export class HarnessHub extends EventEmitter<{ changed: []; info: [] }> {
   /**
    * The sessions seen lately (`sessions.json`, {@link RECENT_SESSION_WINDOW_MS}) that are not attached now, of the
    * harnesses `ready` says can be nudged now: the most recently seen first, at most {@link RECENT_SESSIONS_MAX} a
-   * harness. `ready` is asked once a harness.
+   * harness. `ready` is asked once a harness. One that `waits` for messages now (idle-wait.ts) is listed whatever its
+   * app can be told, and says so.
    */
-  recentSessions(ready: (harness: string) => boolean, now = Date.now()): RecentSessionInfo[] {
+  recentSessions(ready: (harness: string) => boolean, now = Date.now(), waits: (key: string) => boolean = () => false): RecentSessionInfo[] {
     const can = new Map<string, boolean>();
     const count = new Map<string, number>();
     const out: RecentSessionInfo[] = [];
@@ -1055,12 +1056,15 @@ export class HarnessHub extends EventEmitter<{ changed: []; info: [] }> {
       .sort((a, b) => b.at - a.at);
     for (const { key, s } of seen) {
       if (!nudgeableSession(s.session) || s.harness === 'mcp' || s.harness === 'unknown' || this.sessions.get(key)?.conn) continue;
-      if (!can.has(s.harness)) can.set(s.harness, ready(s.harness));
-      const listed = count.get(s.harness) ?? 0;
-      if (!can.get(s.harness) || listed >= RECENT_SESSIONS_MAX) continue;
-      count.set(s.harness, listed + 1);
+      const waiting = waits(key);
+      if (!waiting) {
+        if (!can.has(s.harness)) can.set(s.harness, ready(s.harness));
+        const listed = count.get(s.harness) ?? 0;
+        if (!can.get(s.harness) || listed >= RECENT_SESSIONS_MAX) continue;
+        count.set(s.harness, listed + 1);
+      }
       const harnessTitle = this.titleOf(s.harness);
-      out.push({ key, harness: s.harness, ...(harnessTitle ? { harnessTitle } : {}), session: s.session, workspace: s.workspace || null, ...(s.title ? { title: s.title } : {}), seenAt: s.seenAt });
+      out.push({ key, harness: s.harness, ...(harnessTitle ? { harnessTitle } : {}), session: s.session, workspace: s.workspace || null, ...(s.title ? { title: s.title } : {}), seenAt: s.seenAt, ...(waiting ? { waiting } : {}) });
     }
     return out;
   }

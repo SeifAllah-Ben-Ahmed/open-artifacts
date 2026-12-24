@@ -261,7 +261,10 @@ export class ArtifactStore extends EventEmitter<{ changed: [StoreChange]; owner:
       const homeProblem = homeRootProblem(patch.root);
       if (homeProblem) throw new OpenArtifactsError('invalid_argument', homeProblem);
     }
-    const next = this.save({ ...record, ...patch, updatedAt: patch.updatedAt ?? new Date().toISOString() });
+    const merged: ArtifactRecord = { ...record, ...patch, updatedAt: patch.updatedAt ?? new Date().toISOString() };
+    // A session has it: the app the person was waiting for (`handedTo`) is no longer waited for.
+    if (merged.owner || merged.handedTo === null) delete merged.handedTo;
+    const next = this.save(merged);
     // Said here, the one place an owner changes, so nothing that follows an artifact depends on each caller saying it.
     if (sessionKeyOf(next.owner) !== sessionKeyOf(record.owner)) this.emit('owner', next, record.owner ?? null);
     return next;

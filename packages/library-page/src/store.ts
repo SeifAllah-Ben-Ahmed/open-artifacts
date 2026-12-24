@@ -19,9 +19,13 @@ import {
   type FolderMovePreview,
   type FolderShareProgress,
   type FolderShareStatus,
+  type SessionModelsResult,
   type StartValues,
   type StatisticsView,
 } from '@openartifactsai/protocol';
+import type { HandOverChoices } from './hand-over.ts';
+import { lastStartForm, readLastStarts, saveLastStart, type LastStart } from './last-start.ts';
+import type { StartChoice, StartTo } from './start-target.ts';
 import { artifactActs, folderActs } from './access.ts';
 import type { PageApi, PendingWindow } from './api.ts';
 import { NO_FILTERS, projectName, siteLabel, type Filters } from './filters.ts';
@@ -156,6 +160,12 @@ export interface PageState {
    * null for a tile's form.
    */
   startCard: GalleryCard | null;
+  /** Who the start form is to hand the artifact to, picked before it opened (in the template's form before its install); null: not yet. */
+  startChoice: StartChoice | null;
+  /** What each template was started with last, by its id: who took it, and the choices made (last-start.ts). */
+  lastStarts: ReadonlyMap<string, LastStart>;
+  /** Who a start form can hand the artifact to ({@link PageHost.targets}), and where the choice is kept; null: this host only makes it. */
+  startTargets: StartTargets | null;
   /**
    * A template's Use under way, while its dialog is open ({@link PageActions.startTemplate}): `start`, the dialog that
    * installs an official template and starts it; `confirm`, what a third party's would install, to confirm first.
@@ -258,6 +268,12 @@ export interface PageActions {
    */
   create(typeId?: string, start?: StartRequest): void;
   /**
+   * Makes the artifact from a filled-in start form and hands it to whom the person picked (`to`,
+   * {@link PageHost.targets}). Answers the words of what went wrong, for the form to show, and '' once it is made: what
+   * became of the hand-over is then the host's to say. A host without `targets` makes it as {@link create} does.
+   */
+  start(typeId: string, start: StartRequest, to?: StartTo): Promise<string>;
+  /**
    * What a type's tile or gallery card does: a type that asks for something at its start ({@link needsStartForm})
    * opens its start form (`starting`), with `fill` when something was filled in already; any other makes the artifact
    * at once ({@link create}).
@@ -271,15 +287,20 @@ export interface PageActions {
    * to confirm first; one whose id is another type's here opens its details. `marketTitle`: its marketplace's title.
    */
   startTemplate(card: GalleryCard, o?: { marketTitle?: string | null }): void;
+  /** Use again: an installed card's form with the choices it was started with last, and nothing written in. Otherwise as {@link startTemplate}. */
+  startAgain(card: GalleryCard): void;
+  /** Remembers what `id`'s form was sent with, for {@link startAgain}. */
+  rememberStart(id: string, last: LastStart): void;
   /** Closes the template's dialog. */
   endTemplate(): void;
   /**
    * After a template's install: the library is read again until it lists the type, then it starts. `filled`: what its
    * form was filled in with before the install, and the prompt it showed (`request`); when the installed type's form
    * asks the same, the artifact is made with exactly that at once, else its own form opens with the values that still
-   * apply. Without it, as {@link begin}. `card`: the template's card, which its form shows ({@link PageState.startCard}).
+   * apply, handed to the same one (`choice`). Without it, as {@link begin}. `card`: the template's card, which its form
+   * shows ({@link PageState.startCard}). Answers as {@link start}.
    */
-  startInstalled(id: string, filled?: { view: StartFormView; state: StartFormState; request: string }, card?: GalleryCard): Promise<void>;
+  startInstalled(id: string, filled?: { view: StartFormView; state: StartFormState; request: string; to?: StartTo; choice?: StartChoice }, card?: GalleryCard): Promise<string>;
   /** A template dialog installed something: the cards read how they stand again. */
   templatesChanged(): void;
   /** The anonymous statistics were read, or changed: the notice opens when the person was not told yet. */
@@ -397,6 +418,21 @@ export interface StartRequest {
   request?: string;
 }
 
+/** Who a start form can hand the new artifact to, as it asks the host. */
+export interface StartTargets {
+  /** The open sessions and the apps there are now. */
+  choices(): Promise<HandOverChoices>;
+  /** The models a new session of an app runs on, for one that lists them (`apps[].models`), by its `adapter`. */
+  models(adapter: string): Promise<SessionModelsResult>;
+  /**
+   * The page is shown in a conversation that takes the work itself (a side panel whose host says so): the form asks for
+   * no one, and `create` gets `{kind: 'here'}`. Asked as the form draws: the host may say so after the page loaded.
+   */
+  here?(): boolean;
+  /** Where the one picked last is kept between visits. */
+  storage: PageHost['storage'];
+}
+
 /** A template's Use under way ({@link PageState.templateUse}): the card, the dialog, and its marketplace's title. */
 export interface TemplateUse {
   card: GalleryCard;
@@ -413,7 +449,13 @@ export interface PageHost {
    * the new artifact belongs (a host that makes the artifact itself files it there; one that cannot, ignores it).
    * From a start form (`start`), a host that says no failure of its own answers a promise, whose failure the page says.
    */
-  create(type?: { id: string; title: string }, into?: string | null, start?: StartRequest): void | Promise<void>;
+  create(type?: { id: string; title: string }, into?: string | null, start?: StartRequest, to?: StartTo): void | Promise<void>;
+  /**
+   * Who a start form can hand the new artifact to. With it, the form asks, and `create` with a `start` takes the answer
+   * (`to`), hands the artifact over once it is made and filled, and says how that went: its promise fails only when no
+   * artifact was made. Without it, the form only makes the artifact.
+   */
+  targets?: Omit<StartTargets, 'storage'>;
   /** A folder's link, for its Copy link; none (or null) where the host has none. */
   folderLink?(id: string): string | null;
   /**
@@ -677,6 +719,14 @@ export function createPageStore({ api, host, t, eventDelayMs = 300 }: PageStoreO
       })();
     };
 
+    /** The folder a new artifact goes in: the one on screen, where the person may add to it (null: the top level). */
+    const placeFor = (): string | null => {
+      const at = api.folders ? get().folder : null;
+      const here = at === null ? undefined : get().folders.find((f) => f.id === at);
+      return here !== undefined && !here.can.includes('add_artifact') ? null : at;
+    };
+    const typeOf = (id: string) => ({ id, title: get().types.find((tile) => tile.id === id)?.title || id });
+
     return {
       status: 'loading',
       artifacts: [],
@@ -686,6 +736,9 @@ export function createPageStore({ api, host, t, eventDelayMs = 300 }: PageStoreO
       starting: null,
       startFill: null,
       startCard: null,
+      startChoice: null,
+      lastStarts: readLastStarts(host.storage),
+      startTargets: host.targets ? { ...host.targets, storage: host.storage } : null,
       templateUse: null,
       templateChanges: 0,
       statistics: null,
@@ -799,11 +852,11 @@ export function createPageStore({ api, host, t, eventDelayMs = 300 }: PageStoreO
 
       begin(typeId, fill) {
         const tile = get().types.find((t) => t.id === typeId);
-        if (tile && needsStartForm(tile)) set({ starting: tile, startFill: fill ?? null, startCard: null });
+        if (tile && needsStartForm(tile)) set({ starting: tile, startFill: fill ?? null, startCard: null, startChoice: null });
         else get().create(typeId);
       },
 
-      endStart: () => set({ starting: null, startFill: null, startCard: null }),
+      endStart: () => set({ starting: null, startFill: null, startCard: null, startChoice: null }),
 
       startTemplate(card, o) {
         const flow = templateFlow(card);
@@ -820,6 +873,21 @@ export function createPageStore({ api, host, t, eventDelayMs = 300 }: PageStoreO
         set({ templateUse: { card, step: flow === 'install-start' ? 'start' : 'confirm', marketTitle: o?.marketTitle ?? null }, menuFor: null });
       },
 
+      startAgain(card) {
+        const tile = card.local && get().types.find((one) => one.id === card.local!.id);
+        const last = tile && get().lastStarts.get(tile.id);
+        if (!tile || !last || !needsStartForm(tile)) return get().startTemplate(card);
+        set({
+          starting: tile,
+          startFill: lastStartForm(startFormView(tile, t('time.locale')), last),
+          startCard: card,
+          startChoice: last.target ? { target: last.target, models: {}, again: true } : null,
+          menuFor: null,
+        });
+      },
+
+      rememberStart: (id, last) => set({ lastStarts: saveLastStart(host.storage, get().lastStarts, id, last) }),
+
       endTemplate: () => set({ templateUse: null }),
 
       templatesChanged: () => set({ templateChanges: get().templateChanges + 1 }),
@@ -834,26 +902,41 @@ export function createPageStore({ api, host, t, eventDelayMs = 300 }: PageStoreO
           await get().reload();
           tile = get().types.find((t) => t.id === id);
         }
-        if (!tile) return filled ? get().create(id, startRequestOf(filled.view, filled.state, filled.request)) : get().create(id);
-        if (!filled) {
-          get().begin(id);
+        if (!tile && filled) return get().start(id, startRequestOf(filled.view, filled.state, filled.request), filled.to);
+        if (!tile || !filled) {
+          if (tile) get().begin(id);
+          else get().create(id);
           if (card && get().starting?.id === id) set({ startCard: card });
-          return;
+          return '';
         }
         const view = startFormView(tile, t('time.locale'));
         const state = carryStartForm(filled.view, filled.state, view);
         // The form the person filled in is the installed type's: made with it now. Else its own form, as filled in as it can be.
-        if (sameStartForm(filled.view, view) && Object.keys(startFormProblems(view, state)).length === 0) return get().create(id, startRequestOf(view, state, filled.request));
-        set({ starting: tile, startFill: state, startCard: card ?? null });
+        if (sameStartForm(filled.view, view) && Object.keys(startFormProblems(view, state)).length === 0) return get().start(id, startRequestOf(view, state, filled.request), filled.to);
+        // In place of the dialog it was filled in in, in one step: the keyboard goes from one form to the other.
+        set({ starting: tile, startFill: state, startCard: card ?? null, startChoice: filled.choice ?? null, templateUse: null });
+        return '';
+      },
+
+      async start(typeId, start, to) {
+        if (!host.targets) {
+          get().create(typeId, start);
+          return '';
+        }
+        if (!host.canCreate()) return '';
+        try {
+          await host.create(typeOf(typeId), placeFor(), start, to);
+          return '';
+        } catch (error) {
+          return error instanceof Error ? error.message : String(error);
+        }
       },
 
       create(typeId, start) {
         if (!host.canCreate()) return;
-        const at = api.folders ? get().folder : null;
-        const here = at === null ? undefined : get().folders.find((f) => f.id === at);
-        const into = here !== undefined && !here.can.includes('add_artifact') ? null : at;
+        const into = placeFor();
         if (typeId === undefined) return into === null ? host.create() : host.create(undefined, into);
-        const type = { id: typeId, title: get().types.find((tile) => tile.id === typeId)?.title || typeId };
+        const type = typeOf(typeId);
         if (start) void host.create(type, into, start)?.catch(failed);
         else if (into === null) host.create(type);
         else host.create(type, into);
@@ -983,7 +1066,7 @@ export function createPageStore({ api, host, t, eventDelayMs = 300 }: PageStoreO
 
       openSettings: (section) => set({ settings: section ?? '', gallery: null, galleryInstall: false, menuFor: null, dialog: null, importDialog: null }),
       closeSettings: () => set({ settings: null }),
-      openGallery: (entry, o) => set({ gallery: entry ?? '', galleryInstall: !!(entry && o?.install), settings: null, menuFor: null, dialog: null, importDialog: null, templateUse: null }),
+      openGallery: (entry, o) => set({ gallery: entry ?? '', galleryInstall: !!(entry && o?.install), settings: null, menuFor: null, dialog: null, importDialog: null, templateUse: null, starting: null, startFill: null, startCard: null, startChoice: null }),
       closeGallery: () => set({ gallery: null, galleryInstall: false }),
 
       openImport(link) {
