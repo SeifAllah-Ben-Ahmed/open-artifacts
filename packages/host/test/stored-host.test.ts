@@ -133,7 +133,7 @@ describe('a host whose artifacts are in an object store', () => {
   after(async () => {
     await stop();
     await blobs.stop();
-    await rm(dir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('a published artifact is in the store before the computer is told so', async () => {

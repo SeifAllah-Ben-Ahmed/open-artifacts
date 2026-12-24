@@ -21,6 +21,18 @@ async function until(what: string, check: () => boolean | Promise<boolean>, ms =
   }
 }
 
+/** Puts a file in another's place. Windows refuses while either is open, as it is when a save reads it: again, then. */
+async function replace(from: string, to: string): Promise<void> {
+  for (let left = 200; ; left--) {
+    try {
+      return await rename(from, to);
+    } catch (error) {
+      if (process.platform !== 'win32' || left === 0 || !['EPERM', 'EACCES', 'EBUSY'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
+      await sleep(5);
+    }
+  }
+}
+
 describe('artifacts kept in an object store', () => {
   let dir: string;
   let server: BlobServer;
@@ -31,7 +43,8 @@ describe('artifacts kept in an object store', () => {
   before(async () => {
     dir = await mkdtemp(join(tmpdir(), 'open-artifacts-folders-'));
   });
-  after(() => rm(dir, { recursive: true, force: true }));
+  // Windows lets go of a deleted file a little later than it says.
+  after(() => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   beforeEach(async () => {
     server = await startBlobServer();
     lines = [];
@@ -586,7 +599,7 @@ describe('artifacts kept in an object store', () => {
     const root = folders.rootOf(ID);
     for (let i = 1; i <= 60; i++) {
       await writeFile(join(root, `f${i % 7}.tmp`), String(i).repeat(1 + (i % 5)));
-      await rename(join(root, `f${i % 7}.tmp`), join(root, `f${i % 7}.txt`));
+      await replace(join(root, `f${i % 7}.tmp`), join(root, `f${i % 7}.txt`));
       if (i % 9 === 0) await rm(join(root, `f${(i + 3) % 7}.txt`), { force: true });
       folders.changed(ID);
       await sleep(2);

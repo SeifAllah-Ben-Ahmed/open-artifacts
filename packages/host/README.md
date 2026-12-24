@@ -395,6 +395,8 @@ The first start makes the tables. The certificate is checked for any server outs
 - While the store does not answer, open artifacts keep working and are saved once it is back. Others say that their
   files cannot be reached right now.
 - Give each site a container, or a folder in one, of its own.
+- Run such a host on Linux or macOS. Windows does not let a file be replaced while it is read for the store, so a change
+  made at that moment can fail there.
 - On a disk that outlives its host, a copy is deleted only when the store is known to have what it holds. One with changes
   that were never saved while the artifact moved on, or whose artifact is gone from the store, is moved to
   `<OA_DATA_DIR>/set-aside/`, and the log says so. Nothing there is used again: look at it, and delete it yourself.
@@ -403,8 +405,8 @@ Moving an existing site takes one start for the artifacts: set `OA_ARTIFACTS_URL
 data folder (the log says when it is done). There is no such step for the catalog: a site starts with an empty
 Postgres database.
 
-**Checked here** on Postgres 17 and with a stand-in for Blob Storage, and against Azurite, Microsoft's emulator.
-**Not on Azure itself.**
+**Checked here** on Postgres 17 and with a stand-in for Blob Storage, and against Azurite, Microsoft's emulator; the image
+too, in containers. **Not on Azure itself.**
 
 ## Sign-in
 
