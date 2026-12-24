@@ -32,7 +32,10 @@ export interface ManifestTemplate {
   id: string;
   name: string;
   prompt: string;
-  /** The base type this start prompt makes (one of the template's {@link ArtifactTypeManifest.base}s). */
+  /**
+   * The base type this start prompt makes (one of the template's {@link ArtifactTypeManifest.base}s). Left out while
+   * another start prompt names one: the agent chooses, once it has seen the material (`startPromptLeavesBase`).
+   */
   base?: string;
 }
 

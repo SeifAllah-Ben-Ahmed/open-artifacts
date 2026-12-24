@@ -16,6 +16,7 @@ import {
   START_FILE_LIMITS,
   startFileNames,
   startFilePath,
+  startPromptLeavesBase,
   startPromptsOf,
   TEMPLATE_LIMITS,
   type ManifestInput,
@@ -72,7 +73,7 @@ export function startFormView(tile: TypeTile, lang: string): StartFormView {
 export interface StartFormState {
   /** The start prompt picked (its id); null when the type has none. */
   prompt: string | null;
-  /** The base picked; null when the type has one or none. */
+  /** The base picked; null when the type has one or none, and while it is left to the agent ({@link baseLeftToAgent}). */
   base: string | null;
   /** Each input's value: text (a choice's value) or a boolean. */
   values: Record<string, string | boolean>;
@@ -128,7 +129,19 @@ export function startFormLayout(view: StartFormView): StartFormLayout {
   return { main, language, more: rest.filter((field) => !main.includes(field)), base, bare: !view.fields.length && view.prompts.length < 2 };
 }
 
-/** The form as it opens: the first start prompt and base (honoring the prompt's own base when listed), each input's default (a choice's first when it must have one). */
+/** Whether the start prompt picked leaves the base to the agent (`startPromptLeavesBase`): the form then opens on no base, and offers that as a choice. */
+export function baseLeftToAgent(view: StartFormView, promptId: string | null): boolean {
+  return startPromptLeavesBase(view.bases, view.prompts, view.prompts.find((p) => p.id === promptId));
+}
+
+/** The base a start prompt opens the form on: its own when the template lists it, none while it leaves it to the agent, else `otherwise`. */
+function baseOfPrompt(view: StartFormView, prompt: ManifestTemplate | null | undefined, otherwise: string | null): string | null {
+  if (view.bases.length < 2) return null;
+  if (prompt?.base && view.bases.includes(prompt.base)) return prompt.base;
+  return startPromptLeavesBase(view.bases, view.prompts, prompt) ? null : otherwise;
+}
+
+/** The form as it opens: the first start prompt and the base it picks (else the first), each input's default (a choice's first when it must have one). */
 export function initialStartForm(view: StartFormView): StartFormState {
   const values: Record<string, string | boolean> = {};
   for (const field of view.fields) {
@@ -140,15 +153,12 @@ export function initialStartForm(view: StartFormView): StartFormState {
     } else values[field.id] = typeof field.default === 'string' ? field.default : '';
   }
   const first = view.prompts[0] ?? null;
-  const base = view.bases.length > 1 ? (first?.base && view.bases.includes(first.base) ? first.base : view.bases[0]!) : null;
-  return { prompt: first?.id ?? null, base, values, files: {}, language: '', note: '' };
+  return { prompt: first?.id ?? null, base: baseOfPrompt(view, first, view.bases[0] ?? null), values, files: {}, language: '', note: '' };
 }
 
-/** Switches to a start prompt; if that prompt names one of the template's bases, switches `base` to match. */
+/** Switches to a start prompt, and `base` with it: to the one it names, or to none when it leaves that to the agent. */
 export function selectStartPrompt(view: StartFormView, state: StartFormState, promptId: string): StartFormState {
-  const picked = view.prompts.find((p) => p.id === promptId);
-  const base = view.bases.length > 1 && picked?.base && view.bases.includes(picked.base) ? picked.base : state.base;
-  return { ...state, prompt: promptId, base };
+  return { ...state, prompt: promptId, base: baseOfPrompt(view, view.prompts.find((p) => p.id === promptId), state.base) };
 }
 
 /** Why a field keeps the form from being sent: a key of the page's words. */

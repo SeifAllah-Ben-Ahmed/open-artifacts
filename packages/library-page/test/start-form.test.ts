@@ -13,7 +13,7 @@ import { pageView, SETTINGS_ROUTES, startedCreateBody, startFileRoute, startFile
 import type { PageApi } from '../src/api.ts';
 import { en, fill, zh, type Key, type Translate } from '../src/i18n.ts';
 import { isAutoLanguage, languageCode, readPromptLanguage, rememberedLanguageOption, saveLanguageOption, savePromptLanguage } from '../src/languages.ts';
-import { carryStartForm, initialStartForm, languageFieldOf, needsStartForm, selectStartPrompt, startFilesOf, startFormLayout, startFormProblems, startFormView, startRequestOf } from '../src/start-form.ts';
+import { baseLeftToAgent, carryStartForm, initialStartForm, languageFieldOf, needsStartForm, selectStartPrompt, startFilesOf, startFormLayout, startFormProblems, startFormView, startRequestOf, type StartFormState } from '../src/start-form.ts';
 import { startPromptText } from '../src/start-prompt.ts';
 import { createPageStore, type PageHost } from '../src/store.ts';
 
@@ -122,13 +122,20 @@ describe('the start form', () => {
       },
       'en',
     );
+    // One that names none beside it leaves the base to the agent.
     const s0 = initialStartForm(withBase);
-    assert.equal(s0.base, 'slides');
+    assert.equal(s0.base, null);
+    assert.equal(baseLeftToAgent(withBase, 'talk'), true);
     const s1 = selectStartPrompt(withBase, s0, 'doc');
     assert.equal(s1.prompt, 'doc');
     assert.equal(s1.base, 'docs');
-    // Switching back to a prompt with no base keeps the current base.
-    assert.equal(selectStartPrompt(withBase, s1, 'talk').base, 'docs');
+    assert.equal(baseLeftToAgent(withBase, 'doc'), false);
+    assert.equal(selectStartPrompt(withBase, s1, 'talk').base, null);
+    assert.equal('base' in startRequestOf(withBase, s0), false, 'nothing is picked for the person');
+    // No start prompt names a base: the form asks for it, and a prompt keeps the one picked.
+    const asked = startFormView(tile, 'en');
+    assert.equal(baseLeftToAgent(asked, 'talk'), false);
+    assert.equal(selectStartPrompt(asked, { ...initialStartForm(asked), base: 'docs' }, 'walk').base, 'docs');
     // When the first prompt names a base, the form opens on it.
     const opensOnDocs = startFormView({ ...tile, templates: [{ id: 'doc', name: 'Write', prompt: 'x', base: 'docs' }] }, 'en');
     assert.equal(initialStartForm(opensOnDocs).base, 'docs');
@@ -287,6 +294,21 @@ describe('the prompt a start form makes', () => {
     // The start's own words asked for by a template with no fields: the same.
     const bare = startFormView({ id: 'b', title: 'Blank', description: '' }, 'en');
     assert.match(startPromptText(words(en), bare, { ...initialStartForm(bare), note: 'One\nTwo' }, url), /\n- What to make: in <request> below\n[^]*\n\n<request>\nOne\nTwo\n<\/request>$/);
+  });
+
+  it('a start prompt that leaves the base to the agent says so, with the ones to choose from; a base the person picks is said', () => {
+    const open = { ...tile, templates: [{ id: 'auto', name: 'Auto', prompt: 'Whatever fits {{material}}.' }, { id: 'doc', name: 'Write it up', prompt: 'Write up {{material}}.', base: 'docs' }] };
+    const line = (table: Record<Key, string>, state: Partial<StartFormState> = {}) => {
+      const view = startFormView(open, table === zh ? 'zh-CN' : 'en');
+      return startPromptText(words(table), view, { ...initialStartForm(view), ...state }, url).split('\n').slice(2, 4);
+    };
+    assert.deepEqual(line(en), ['- What to make: Auto [auto]', '- Make it as: you decide, once you have read the template’s instructions and the material: Slides (base: slides) / Docs (base: docs)']);
+    assert.deepEqual(line(zh), ['- 做什么：Auto [auto]', '- 做成：读过模板说明和素材后由你决定：幻灯片 (base: slides) / 文档 (base: docs)']);
+    assert.equal(line(en, { base: 'docs' })[1], '- Make it as: Docs (base: docs)');
+    // The base a person picked under it is kept when the form is drawn again; one left to the agent stays so.
+    const view = startFormView(open, 'en');
+    assert.equal(carryStartForm(view, initialStartForm(view), view).base, null);
+    assert.equal(carryStartForm(view, { ...initialStartForm(view), base: 'docs' }, view).base, 'docs');
   });
 
   it("the template's own language field is the language: its choice, or the rule when it leaves it to the agent", () => {

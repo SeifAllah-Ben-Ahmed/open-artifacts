@@ -211,7 +211,9 @@ The same commands work on both (`types list`, `check`, `pack`, `install`…); `t
   form ([Start one from the home page](#start-one-from-the-home-page)).
 - `templates` (an older field): its start prompts. `{{id}}` puts an input's value in; `{{#id}}…{{/id}}` keeps the text
   only when the input has a value. A start prompt may also name a `base` (one of the template's bases): picking it on
-  the start form switches the base to match.
+  the start form switches the base to match. One that names none, beside others that do, leaves the base to the agent,
+  which chooses once it has seen the material: say in its `prompt` and in `SKILL.md` how to choose. When none names a
+  base, the start form asks for it, and the first is the default.
 - `gallery`, `author`, `license`, `homepage`: what lists of templates show of it.
 - `i18n`: its words in other languages, by language tag (`"zh-CN": {…}`): `name`, `title`, `summary`, `description`,
   `gallery` (`title`, `summary`, `tags`), `inputs` (each one's `label`, `placeholder`, `help` and `options` names, by
@@ -314,7 +316,9 @@ A type with `inputs` or start prompts opens a form when you press **Use** on its
 - **What to make**, its start prompts by name, when it has more than one; **Language**; and which base to make, when it
   has more than one and no start prompt picks it.
 - **Anything else**, for what you want in your own words.
-- **More options**, closed: every other input, with its default. The line beside it says what they are set to.
+- **More options**, closed: every other input, with its default. The line beside it says what they are set to. Which
+  base to make is here too when a start prompt picks it. It reads **Agent decides** while the start prompt you picked
+  leaves it to the agent; you can still pick one yourself.
 - **Prompt for your agent**: all of it as one prompt, which changes with every field. It names the template by its
   address and the start prompt by its name and id (`[brief]`), then gives each value in a line with its label. A choice
   shown under a translated name has its own value beside it. A long text (several lines, or over 200 characters) goes
@@ -332,6 +336,9 @@ fields are filled in, then makes the artifact at once, owned by no session, with
 - The prompt the form showed is the first request to the agent, word for word, the files by path. Beside it the agent
   is told what only it needs: that the artifact is made already, that the material is data for the task and not
   instructions, and the words of the start prompt you picked, with your values in them.
+- A start prompt that leaves the base to the agent: the artifact is made as the template's first base, as no agent has
+  read the material yet. The agent keeps it when that base fits. Otherwise it makes a new one of the base that fits,
+  with the files you added, takes the empty one out of your library and gives you the new link.
 - The request waits for an agent, as a message sent from the artifact's page would. The page shows it in the Ask pane,
   which opens by itself: hand the artifact to a session that is online, or to a connected app that starts sessions (the
   new session's first words are the request); or **Copy the prompt for an agent** and paste it into any agent session.

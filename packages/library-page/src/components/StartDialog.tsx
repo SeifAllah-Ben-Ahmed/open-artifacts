@@ -33,7 +33,7 @@ import { Doodle, Icon, ICON, TileIcon, tileLook, TypeIcon, typeStyle } from '../
 import { usePage } from '../store.ts';
 import { basedOnText, CardArt, OfficialMark } from '../gallery/TemplateCard.tsx';
 import { cardTypeUrl, tileTypeUrl } from '../gallery/template-prompt.ts';
-import { fileSizeText, initialStartForm, selectStartPrompt, startFilesOf, startFormLayout, startFormProblems, startFormView, startRequestOf, type StartField, type StartFormState, type StartFormView, type StartProblem } from '../start-form.ts';
+import { baseLeftToAgent, fileSizeText, initialStartForm, selectStartPrompt, startFilesOf, startFormLayout, startFormProblems, startFormView, startRequestOf, type StartField, type StartFormState, type StartFormView, type StartProblem } from '../start-form.ts';
 import { baseName, startPromptText } from '../start-prompt.ts';
 import { Dialog } from './Dialog.tsx';
 import { CopyPrompt } from './PromptBox.tsx';
@@ -120,7 +120,8 @@ function moreText(t: Translate, view: StartFormView, state: StartFormState): str
     if (typeof value === 'string' && value.trim()) return `${field.label}${t('start.colon')}${field.optionNames?.[value] ?? value.trim()}`;
     return state.files[field.id]?.length ? `${field.label}${t('start.colon')}${state.files[field.id]!.map((file) => file.name).join(', ')}` : field.label;
   });
-  return [layout.base === 'more' && state.base ? `${t('start.base')}${t('start.colon')}${baseName(t, state.base)}` : '', ...said].filter(Boolean).join(' · ');
+  const base = state.base ? baseName(t, state.base) : baseLeftToAgent(view, state.prompt) ? t('start.baseAuto') : '';
+  return [layout.base === 'more' && base ? `${t('start.base')}${t('start.colon')}${base}` : '', ...said].filter(Boolean).join(' · ');
 }
 
 /** The form's controls, and at their end the prompt they make. `hint`: what Copy and Start do with it. */
@@ -152,7 +153,8 @@ export function StartFields({ form, t, hint }: { form: StartFormHandle; t: Trans
       <label className="oa-field-label" htmlFor={`${id}-base`}>
         {t('start.base')}
       </label>
-      <select id={`${id}-base`} className="oa-start-select" data-testid="start-base" value={state.base ?? ''} onChange={(event) => setState((s) => ({ ...s, base: event.target.value }))}>
+      <select id={`${id}-base`} className="oa-start-select" data-testid="start-base" value={state.base ?? ''} onChange={(event) => setState((s) => ({ ...s, base: event.target.value || null }))}>
+        {baseLeftToAgent(view, state.prompt) && <option value="">{t('start.baseAuto')}</option>}
         {view.bases.map((b) => (
           <option key={b} value={b}>
             {baseName(t, b)}

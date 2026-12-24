@@ -5154,8 +5154,9 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         // Started from the type's form: its values are checked (and the request to the agent written) before anything is made.
         const startType = body.start !== undefined ? this.types.get(typeId, caller.workspace) : null;
         if (body.start !== undefined && !startType) throw new OpenArtifactsError('type_missing', `No type ${typeId} is installed.`);
-        const started = startType ? startRequestFor(startType, body.start) : null;
-        const createBase = typeof body.base === 'string' && body.base ? body.base : startType ? startPromptBaseOf(startType, body.start) : undefined;
+        const askedBase = typeof body.base === 'string' && body.base ? body.base : undefined;
+        const started = startType ? startRequestFor(startType, body.start, { base: askedBase, folderId }) : null;
+        const createBase = askedBase ?? (startType ? startPromptBaseOf(startType, body.start) : undefined);
         const made = await this.tools.call(
           'Artifact',
           {

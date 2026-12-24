@@ -147,6 +147,16 @@ export function startPromptsOf(manifest: Pick<ArtifactTypeManifest, 'templates'>
   return out;
 }
 
+/**
+ * Whether the start prompt `picked` (`null`: none) leaves it to the agent which of the template's `bases` to make: the
+ * template has several, another of its start prompts names one of them, and `picked` names none. When no start prompt
+ * names a base, the start form asks for it, and the first is the default.
+ */
+export function startPromptLeavesBase(bases: readonly string[], prompts: readonly ManifestTemplate[], picked: Pick<ManifestTemplate, 'base'> | null | undefined): boolean {
+  const names = (p: Pick<ManifestTemplate, 'base'>): boolean => p.base !== undefined && bases.includes(p.base);
+  return bases.length > 1 && !!picked && !names(picked) && prompts.some(names);
+}
+
 /** The gallery fields of a manifest, its top-level `title`, `summary` and `category` under its own, cut to the limits. */
 export function galleryOf(manifest: ArtifactTypeManifest | null | undefined): Required<Pick<ManifestGallery, 'tags' | 'preview' | 'needs' | 'related'>> & Pick<ManifestGallery, 'title' | 'summary' | 'category' | 'series'> {
   const g: ManifestGallery = manifest?.gallery && typeof manifest.gallery === 'object' ? manifest.gallery : {};

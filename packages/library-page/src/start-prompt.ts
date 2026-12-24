@@ -15,7 +15,7 @@
 import type { Translate } from './i18n.ts';
 import { isKey } from './i18n.ts';
 import { isAutoLanguage, PROMPT_LANGUAGES } from './languages.ts';
-import { startFilePaths, startFormLayout, startFormProblems, type StartField, type StartFormState, type StartFormView } from './start-form.ts';
+import { baseLeftToAgent, startFilePaths, startFormLayout, startFormProblems, type StartField, type StartFormState, type StartFormView } from './start-form.ts';
 
 /** A built-in type's name in the page's words, else its id. */
 export function baseName(t: Translate, id: string): string {
@@ -82,7 +82,9 @@ export function startPromptText(t: Translate, view: StartFormView, state: StartF
   const prompt = view.prompts.length > 1 ? view.prompts.find((p) => p.id === state.prompt) : undefined;
   if (prompt) put(t('start.prompt'), `${prompt.name} [${prompt.id}]`);
   // The agent that makes the artifact gives the base itself, before it reads what the start prompt picks.
-  if (state.base) put(t('start.base'), `${baseName(t, state.base)} (base: ${state.base})`);
+  const named = (base: string): string => `${baseName(t, base)} (base: ${base})`;
+  if (state.base) put(t('start.base'), named(state.base));
+  else if (baseLeftToAgent(view, state.prompt)) put(t('start.base'), t('start.baseLeft', { bases: view.bases.map(named).join(' / ') }));
   if (layout.bare) say(t('start.what'), NOTE_TAG, note);
   for (const f of layout.main) field(f);
   if (layout.language) {

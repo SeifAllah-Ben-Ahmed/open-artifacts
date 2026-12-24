@@ -1616,7 +1616,11 @@ when its controller is released, another replaces it or the page reloads.
   `startRequestFor` checks the start before anything is made. The request is `request` word for word (at most
   `TEMPLATE_LIMITS.request`), with a `note` apart from it (`WakeSourceRequest.note`: the artifact is made already, and
   the start prompt's words) that the message's text and `artifacts.start` add after the person's words and the page does
-  not show; without `request` it is `startRequestText` (the files as `- Files:`) and no note. `artifacts.create` puts it in the `unowned` inbox (`stageStartRequest`: a wake whose request id starts with
+  not show; without `request` it is `startRequestText` (the files as `- Files:`) and no note. A start prompt that names
+  no base beside one that does leaves it to the agent (`startPromptLeavesBase` in protocol's `template.ts`): the form
+  sends no `base` and its prompt says so (`baseLeftToAgent`, `start.baseLeft`), the artifact is made as the first base,
+  and the note (`openBaseNote`, with or without `request`) has the agent keep it or make the other one, copy `sources/`
+  and delete this one. `artifacts.create` puts it in the `unowned` inbox (`stageStartRequest`: a wake whose request id starts with
   `START_REQUEST_PREFIX`, `start_`, its text with URLs as written) and answers `prompt: startedTakeOverPrompt` (adopt,
   no title, so the page's copy stays the one `artifacts.ask` knows) and `files`. `artifacts.source` is the person's
   only (`originRefusal`, the agent header), at most `START_FILE_LIMITS` (10 files, 25 MB each), and `saveStartFile`

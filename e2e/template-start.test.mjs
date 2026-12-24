@@ -9,7 +9,8 @@
 // beside it with Copy, which copies the prompt that has an agent adopt it; a connected app that starts sessions is
 // offered, and its new session's first words are the request. The page says it runs restricted and to which site; Lift
 // restriction asks first, and the daemon refuses it from an agent. The card's menu names the template, and "Save as
-// template…" makes a template from the artifact and says to check it next.
+// template…" makes a template from the artifact and says to check it next. A second template, on Docs and Page, leaves the
+// base to the agent with its first start prompt.
 //
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -450,6 +451,59 @@ describe('starting from a template on the home page', { skip: skip() }, () => {
       assert.ok(fs.existsSync(path.join(dir, 'starter', 'index.html')), 'the page is its starter');
       assert.ok(fs.existsSync(path.join(dir, 'SKILL.md')));
       assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('a start prompt that names no base, beside one that does, leaves it to the agent: the form and its prompt say so, and Start tells the agent how to change it', T, async () => {
+    const packed = await cli(['types', 'pack', path.join(path.dirname(FIXTURE), 'open-brief'), '--out', path.join(ctx.tmp, 'open-brief.zip')]);
+    assert.equal(packed.code, 0, packed.stderr);
+    const installed = await cli(['types', 'install', packed.json.file, '--yes']);
+    assert.equal(installed.code, 0, installed.stderr);
+    const use = USE.replace('talk-brief', 'open-brief');
+    const page = await loadHome();
+    try {
+      assert.ok(await page.waitFor(`!!document.querySelector('${use}')`, 10000), 'no Use for the template on the Templates shelf');
+      await clickOn(page, use);
+      assert.ok(await page.waitFor("!!document.querySelector('[data-testid=start-dialog] form.oa-start')", 10000), 'the start form did not open');
+      const form = () => page.evaluate(`(() => {
+        const base = document.querySelector('[data-testid=start-base]');
+        return {
+          more: document.querySelector('[data-testid=start-more-now]').textContent,
+          base: base.value,
+          bases: [...base.options].map(o => o.value + '=' + o.textContent),
+          line: document.querySelector('[data-testid=start-prompt-text]').textContent.split('\\n').find(l => l.startsWith('- Make it as')),
+        };
+      })()`);
+      const LEFT = '- Make it as: you decide, once you have read the template’s instructions and the material: Docs (base: docs) / Page (free HTML pages) (base: page)';
+      const docs = 'docs=Docs';
+      const web = 'page=Page (free HTML pages)';
+      assert.deepEqual(await form(), { more: 'Make it as: Agent decides', base: '', bases: ['=Agent decides', docs, web], line: LEFT });
+      // The start prompt that names a base picks it, and leaves nothing to decide; back to the first, it is open again.
+      const PROMPTS = "document.querySelector('[data-testid=start-prompts]')";
+      await page.evaluate(pickIn(PROMPTS, 'web'));
+      assert.ok(await page.waitFor("document.querySelector('[data-testid=start-base]').value === 'page'", 5000), 'the start prompt did not pick its base');
+      assert.deepEqual(await form(), { more: 'Make it as: Page (free HTML pages)', base: 'page', bases: [docs, web], line: '- Make it as: Page (free HTML pages) (base: page)' });
+      await page.evaluate(pickIn(PROMPTS, 'auto'));
+      assert.ok(await page.waitFor("document.querySelector('[data-testid=start-base]').value === ''", 5000), 'the base is not left open again');
+      // The person may still pick one under it, or take that back.
+      const BASE = "document.querySelector('[data-testid=start-base]')";
+      await page.evaluate(pickIn(BASE, 'docs'));
+      assert.ok(await page.waitFor("document.querySelector('[data-testid=start-more-now]').textContent === 'Make it as: Docs'", 5000), 'the base picked is not said');
+      assert.equal((await form()).line, '- Make it as: Docs (base: docs)');
+      await page.evaluate(pickIn(BASE, ''));
+      assert.ok(await page.waitFor("document.querySelector('[data-testid=start-more-now]').textContent === 'Make it as: Agent decides'", 5000), 'it is not left open again');
+      await clickOn(page, 'textarea[data-input=material]');
+      await page.type('https://example.com/moving');
+      await clickOn(page, '[data-testid=start-submit]');
+      assert.ok(await page.waitFor("location.pathname.startsWith('/a/')", 30000), `not on the artifact's page: ${await page.evaluate('location.href')}`);
+      const id = await page.evaluate("location.pathname.split('/')[2]");
+      assert.equal(ctx.daemon.store.require(id).type, 'docs', "the template's first base, until the agent has read the material");
+      const request = waitingFor(id)[0].source.requests[0];
+      assert.ok(request.text.includes(LEFT), request.text);
+      assert.match(request.note, /^The person left it to you what to make this as\. .*base: "page", title\}/);
+      assert.deepEqual(page.problems.filter((p) => !IGNORE.some((re) => re.test(p))), []);
     } finally {
       await page.close();
     }

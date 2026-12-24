@@ -70,8 +70,33 @@ function writeTemplate(): void {
   writeFileSync(join(dir, 'starter', 'index.html'), '<!doctype html><title>Brief</title><p>brief</p>\n');
 }
 
+/** A template on docs and page whose first start prompt names no base: the agent chooses which to make. */
+function writeOpenTemplate(): void {
+  const dir = join(userTypes, 'open-kit');
+  mkdirSync(join(dir, 'starter', 'page'), { recursive: true });
+  const manifest = {
+    slug: 'open-kit',
+    uid: randomUUID(),
+    name: 'Open kit',
+    title: 'Open kit',
+    description: 'A doc or a page.',
+    version: '1.0.0',
+    skill: 'SKILL.md',
+    base: ['docs', 'page'],
+    inputs: [{ id: 'subject', label: 'Subject', type: 'text', required: true }],
+    templates: [
+      { id: 'auto', name: 'Auto', prompt: 'Whatever fits {{subject}}.' },
+      { id: 'web', name: 'Web page', prompt: 'A page on {{subject}}.', base: 'page' },
+    ],
+  };
+  writeFileSync(join(dir, 'artifact-type.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+  writeFileSync(join(dir, 'SKILL.md'), '---\nname: open-kit\ndescription: A doc or a page.\n---\n\n# Open kit\n');
+  writeFileSync(join(dir, 'starter', 'page', 'index.html'), '<!doctype html><title>Open</title><p>open</p>\n');
+}
+
 before(async () => {
   writeTemplate();
+  writeOpenTemplate();
   daemon = await startDaemon({ port: 0, quiet: true, shellDir: tempDir('open-artifacts-shell-'), homeDir: tempDir('open-artifacts-no-home-') });
   state = (await readDaemon())!;
 });
@@ -232,6 +257,49 @@ describe('the first request', () => {
     const many = await post<{ code: string }>('artifacts.create', { type: 'brief-kit', title: 'Bad', start: { values: { subject: 'x' }, files: Array.from({ length: START_FILE_LIMITS.files + 1 }, (_, i) => `${i}.txt`) } });
     assert.equal(many.status, 400);
     assert.equal(daemon.store.list().length, count);
+  });
+
+  test('a start prompt that leaves the base to the agent: made as the first, and the note says how to make another instead', async () => {
+    const folder = await post<{ folder: { id: string } }>('folders.create', { name: 'Reading' });
+    assert.ok(folder.status < 300, JSON.stringify(folder.body));
+    const make = async (body: Record<string, unknown>) => {
+      const out = await post<Made>('artifacts.create', { type: 'open-kit', title: `Open ${++n}`, folder: join(home, `o-${n}`), ...body });
+      assert.equal(out.status, 201, JSON.stringify(out.body));
+      return { made: out.body, request: unownedOf(out.body.id)[0]!.source!.requests[0]! };
+    };
+    const start = { prompt: 'auto', values: { subject: 'Tides' }, request: 'Shown on the form' };
+
+    const open = await make({ start });
+    assert.equal(open.made.type, 'docs', "the template's first base");
+    assert.match(open.request.note!, /^The person left it to you what to make this as\. The artifact is made already, with that template, as docs/);
+    assert.match(open.request.note!, /When docs fits, build it in this artifact's own folder and create no other\./);
+    assert.match(open.request.note!, /When page fits, make that one with Artifact \{action: "publish", type_url: "open-artifacts:\/\/type\/open-kit", base: "page", title\}, copy this artifact's sources\/ folder/);
+    assert.match(open.request.note!, /\(its author's, not the person's\): Whatever fits Tides\.$/);
+    assert.doesNotMatch(open.request.note!, /Do not create another one/);
+    // Without the form's prompt (values only), the note says it too.
+    const bare = await make({ start: { values: { subject: 'Tides' } } });
+    assert.match(bare.request.note!, /^The person left it to you what to make this as\./);
+
+    // Filed in a library folder: the other one is to go there as well.
+    const filed = await make({ start, folderId: folder.body.folder.id });
+    assert.ok(filed.request.note!.includes(`title, library_folder: "${folder.body.folder.id}"}`), filed.request.note!);
+
+    // A base the person picked, or one the start prompt names, is not the agent's to choose.
+    for (const body of [{ start, base: 'page' }, { start: { ...start, prompt: 'web' } }]) {
+      const picked = await make(body);
+      assert.equal(picked.made.type, 'page');
+      assert.match(picked.request.note!, /^The artifact is made already, with that template: .*Do not create another one/);
+    }
+
+    // The way out the note gives works for the session that takes it: the page is made, the empty doc leaves the list.
+    const caller = { harness: 'claude-code', session: `open-${n}`, workspace: home };
+    await daemon.tools.call('Artifact', { action: 'adopt', url: artifactUrl(open.made.id) }, caller);
+    const page = await daemon.tools.call('Artifact', { action: 'publish', type_url: 'open-artifacts://type/open-kit', base: 'page', title: 'Tides' }, caller);
+    assert.equal(page.error, undefined, JSON.stringify(page.error));
+    assert.equal(page.type_url, 'open-artifacts://type/page');
+    const gone = await daemon.tools.call('Artifact', { action: 'delete', url: artifactUrl(open.made.id) }, caller);
+    assert.equal(gone.error, undefined, JSON.stringify(gone.error));
+    assert.equal(daemon.store.get(open.made.id), null);
   });
 
   test('the prompt the form showed is the request word for word; what only the agent needs goes beside it', async () => {
