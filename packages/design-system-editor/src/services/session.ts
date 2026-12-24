@@ -16,6 +16,7 @@ import type {
   Viewer,
 } from '@openartifactsai/runtime';
 import { connectHost, sessionSlot } from '@openartifactsai/editor-kit';
+import { inArtifact } from '../lib/embedded.ts';
 
 export { artifactPath, projectPath } from '@openartifactsai/editor-kit';
 
@@ -51,5 +52,5 @@ export async function startSession(): Promise<Session> {
   const { artifact, ...rest } = caps;
   if (!artifact) throw new Error(uiText('This page could not reach its artifact. Open it again from your agent.'));
   // The owner alone may ask the agent and save on the sharing computer.
-  return slot.set({ artifact, ...rest, viewer, canEdit: abilities.canEdit, canRemoveComments: abilities.canRemoveComments, isOwner: abilities.canAsk && abilities.canSaveToHost, shell });
+  return slot.set({ artifact, ...rest, comments: inArtifact() ? null : rest.comments, viewer, canEdit: abilities.canEdit, canRemoveComments: abilities.canRemoveComments, isOwner: abilities.canAsk && abilities.canSaveToHost, shell });
 }

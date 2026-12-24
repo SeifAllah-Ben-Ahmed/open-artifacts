@@ -74,7 +74,6 @@
   "Changes since last sync": "पिछले सिंक के बाद के बदलाव",
   "Resync requested": "सिंक का अनुरोध भेजा",
   "Resync from code": "कोड से फिर सिंक करें",
-  "Setup can replace existing files. Review the changes before sharing.": "सेटअप मौजूदा फ़ाइलें बदल सकता है। शेयर करने से पहले बदलाव जाँचें।",
   "Sent to the agent": "एजेंट को भेजा",
   "Finish setting up": "सेटअप पूरा करें",
   "No sync from code is in the history yet.": "इतिहास में अभी तक कोड से कोई सिंक नहीं है।",
@@ -761,5 +760,18 @@
   "Files with no extension can’t be downloaded here": "बिना एक्सटेंशन वाली फ़ाइलें यहाँ डाउनलोड नहीं की जा सकतीं",
   "Files with no extension can’t be downloaded here yet": "बिना एक्सटेंशन वाली फ़ाइलें यहाँ अभी डाउनलोड नहीं की जा सकतीं",
   "The save didn’t go through. Try Download again now or in a minute": "सेव नहीं हो सका। अभी या एक मिनट बाद फिर से डाउनलोड करके देखें",
-  "{1} ({2} MB) is too large to download here.": "{1} ({2} MB) यहाँ डाउनलोड करने के लिए बहुत बड़ी है।"
+  "{1} ({2} MB) is too large to download here.": "{1} ({2} MB) यहाँ डाउनलोड करने के लिए बहुत बड़ी है।",
+  "This can’t be undone, and custom pages may move or stop working. To keep a copy, duplicate or export this design system first.": "इसे पूर्ववत नहीं किया जा सकता, और कस्टम पेज अपनी जगह से हट सकते हैं या काम करना बंद कर सकते हैं। कॉपी रखने के लिए, पहले इस डिज़ाइन सिस्टम को डुप्लिकेट या एक्सपोर्ट करें।",
+  "Deleting it changes the {1} sections.": "इसे हटाने से {1} सेक्शन बदल जाएंगे।",
+  "You can delete this file once the agent finishes setting up this design system.": "एजेंट के इस डिज़ाइन सिस्टम को सेट अप करना पूरा कर लेने के बाद आप यह फ़ाइल हटा सकते हैं।",
+  "Couldn’t load {1}": "{1} लोड नहीं हो सका",
+  "Couldn’t open {1}": "{1} नहीं खुल सका",
+  "Couldn’t download {1}": "{1} डाउनलोड नहीं हो सका",
+  "Shown in {1}": "{1} में दिखाया गया है",
+  "The {1} section uses it.": "{1} सेक्शन में इस फ़ाइल का इस्तेमाल होता है।",
+  "This page uses some of them.": "इस पेज पर इनमें से कुछ फ़ाइलों का इस्तेमाल होता है।",
+  "A newer version of {1} was saved, so that version stays.": "{1} का नया वर्शन सेव किया गया है। वह वर्शन रखा जाएगा।",
+  "Couldn’t delete {1}. Reload the page, then try again.": "{1} मिटाया नहीं जा सका। पेज फिर से लोड करके दोबारा कोशिश करें।",
+  "The page is still saving.": "पेज अभी सेव हो रहा है।",
+  "The last save failed; creating tries it again.": "पिछली बार सेव नहीं हो पाया। बनाते समय फिर से कोशिश की जाएगी।"
 }

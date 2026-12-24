@@ -120,6 +120,8 @@ export interface ContrastBadgeProps {
   large?: boolean;
   /** Called with a passing shade when the user asks for one. */
   onFix?: (color: string) => void;
+  /** How the editor displays measured ratios and their thresholds. */
+  formatContrast?: (ratio: number) => string;
   className?: string;
 }
 
@@ -128,14 +130,16 @@ export interface ContrastBadgeProps {
  * reached, or "Contrast poor, 2.1:1" and a fix when below the target.
  * Renders nothing when either color cannot be read (a `var()`).
  */
-export function ContrastBadge({ color, against, level = 'AA', large = false, onFix, className }: ContrastBadgeProps) {
+export function ContrastBadge({ color, against, level = 'AA', large = false, onFix, formatContrast, className }: ContrastBadgeProps) {
   const { uiFormat, uiText } = useControlLabels();
   const ratio = contrastRatio(color, against);
   if (ratio === null) return null;
   const target = contrastTarget(level, large);
   const reached = contrastLevel(ratio, large);
   const passes = ratio >= target;
-  const shown = `${(Math.floor(ratio * 100) / 100).toFixed(2).replace(/\.?0+$/, '')}:1`;
+  const measured = formatContrast?.(ratio) ?? (Math.floor(ratio * 100) / 100).toFixed(2).replace(/\.?0+$/, '');
+  const shown = `${measured}:1`;
+  const minimum = formatContrast?.(target) ?? target;
   const fix = !passes && onFix ? readableShade(color, against, target) : null;
   return (
     <div className={cn('flex min-w-0 items-center gap-2 text-xs', className)} role="status">
@@ -154,7 +158,7 @@ export function ContrastBadge({ color, against, level = 'AA', large = false, onF
           'shrink-0 rounded px-1 py-px text-[10px] font-semibold',
           passes ? 'bg-accent-soft text-accent' : 'bg-hover text-warning',
         )}
-        title={large ? uiFormat`WCAG ${level} (large text) needs ${target}:1` : uiFormat`WCAG ${level} needs ${target}:1`}
+        title={large ? uiFormat`WCAG ${level} (large text) needs ${minimum}:1` : uiFormat`WCAG ${level} needs ${minimum}:1`}
       >
         {reached === 'Fail' ? uiText('Fail') : reached}
       </span>
@@ -198,6 +202,7 @@ export interface ColorPickerPanelProps {
   recent?: readonly string[] | false;
   /** Show the contrast of the color on this background. */
   contrastAgainst?: string | null;
+  formatContrast?: ContrastBadgeProps['formatContrast'];
   /** Contrast level aimed for (default AA). */
   contrastLevel?: 'AA' | 'AAA';
   /** The color is for large text or UI parts (lower contrast targets). */
@@ -261,6 +266,7 @@ export function ColorPickerPanel({
   swatches,
   recent: recentProp,
   contrastAgainst,
+  formatContrast,
   contrastLevel: level = 'AA',
   largeText = false,
   onClear,
@@ -460,6 +466,7 @@ export function ColorPickerPanel({
         <ContrastBadge
           color={value !== null && !parsed ? value : text(hsva)}
           against={contrastAgainst}
+          formatContrast={formatContrast}
           level={level}
           large={largeText}
           onFix={(fix) => {

@@ -21,6 +21,8 @@ import { canSendComment, createComments } from '@openartifactsai/editor-kit';
 import type { CommentThread, JsonRecord } from '@openartifactsai/runtime';
 import { toast } from '@openartifactsai/ui';
 import { anchorLabel, parseAnchor, serializeAnchor, type SystemAnchor } from '../lib/comment-anchors.ts';
+import { useFiles } from '../state/files.ts';
+import { deriveModel } from '../state/model.ts';
 import { focusTarget, useView } from '../state/view.ts';
 import { useAgent } from './agent.ts';
 import { forgetChoice, pinPointOf, systemAnnotate, systemPlace, watchWaitingMarks } from './annotate.ts';
@@ -36,16 +38,16 @@ export interface CommentTarget {
 /** Where a thread sits, for the agent. */
 function locationOf(anchor: SystemAnchor): JsonRecord {
   if (!anchor) return { section: 'overview' };
-  const target = focusTarget(anchor);
+  const target = focusTarget(anchor, deriveModel(useFiles.getState()).ownPages);
   return { kind: anchor.kind, name: anchor.name, ...(anchor.family ? { family: anchor.family } : {}), section: target.section };
 }
 
 /** Shows the item a thread is on: its page first (a file opened in Files), then the item scrolled into view. */
 function showItem(anchor: SystemAnchor): void {
   if (!anchor) return;
-  const target = focusTarget(anchor);
+  const target = focusTarget(anchor, deriveModel(useFiles.getState()).ownPages);
   const view = useView.getState();
-  if (anchor.kind === 'file') view.openFile(anchor.name);
+  if (anchor.kind === 'file' && target.section === 'files') view.openFile(anchor.name);
   else if (target.section === 'files') view.openFile(null);
   else view.go(target.section, target.anchor);
   if (anchor.kind !== 'page') view.setFocus(anchor);

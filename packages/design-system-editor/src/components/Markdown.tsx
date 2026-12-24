@@ -5,18 +5,18 @@
 
 import { uiFormat, uiText } from '../i18n/locale.ts';
 import { Bold, Check, ChevronDown, Code, Heading1, Heading2, Heading3, Italic, Link, List, ListChecks, ListOrdered, Pencil, Quote, Strikethrough, Unlink, X } from 'lucide-react';
-import { Fragment, useEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from 'react';
 import { Button, IconButton, Menu, MenuItem, blurredWithWindow, cn, isComposingKey, shortcutLetter, toast } from '@openartifactsai/ui';
 import { CommandHistory } from '../lib/command-history.ts';
 import { formattedPaste, pasteText, plainPaste, trimBlockSelection } from '../lib/markdown-clipboard.ts';
 import { tablesAsRows } from '../lib/pasted-tables.ts';
-import { BlockShortcuts, paragraphStyles, styleAt, styleSelection, type CurrentStyle, type ParagraphStyle } from '../lib/paragraph-style.ts';
-import { dropCopiedNumbers, markdownOf } from '../lib/markdown-dom.ts';
+import { BlockShortcuts, paragraphStyles, styleAt, styleMenuOffset, styleSelection, type CurrentStyle, type ParagraphStyle } from '../lib/paragraph-style.ts';
+import { caretPoint, caretSpot, dropCopiedNumbers, markdownOf, type CaretSpot } from '../lib/markdown-dom.ts';
 import { parseMarkdown, type Block, type Inline } from '../lib/markdown.ts';
 import { resolveProjectLink } from '../lib/color.ts';
 import { MOD, announce, getToolbarKeyTarget, isApplePlatform } from '@openartifactsai/editor-kit';
 import { LinkDrafts, linkDraftKey, type LinkFieldEnd } from '../lib/link-drafts.ts';
-import { OutsideWrites } from '../lib/outside-writes.ts';
+import { OutsideWrites, keptBlock, sourceBlocks } from '../lib/outside-writes.ts';
 import { FORMAT_KEYS, applyBlock, applyInline, continueOnEnter, indentList, type BlockFormat, type InlineFormat, type TextEdit } from '../lib/markdown-edit.ts';
 import { isWebLink, normalizeTypedLink } from '../lib/link-card.ts';
 import { useStillPicture } from '@openartifactsai/editor-kit/react';
@@ -187,6 +187,12 @@ export interface EditableMarkdownProps {
   className?: string;
 }
 
+/** An empty line, or a space or break at the end of one, is not in the Markdown: drawing again would take it away. */
+function holdsUnwritten(block: Element): boolean {
+  return Array.from(block.querySelectorAll('p,div,li,h1,h2,h3,h4,h5,h6')).some((line) =>
+    !line.textContent || /[ \u00a0]$/.test(line.textContent) || line.lastChild?.nodeName === 'BR');
+}
+
 /** Keep untouched blocks byte-for-byte when editing the rendered text. */
 /**
  * A link change the card made, as the change that undoes it: put an address
@@ -245,6 +251,25 @@ function RichMarkdown({ source, from, onCommit, placeholder }: EditableMarkdownP
   const keyboardLink = useRef(false);
   const styleRange = useRef<Range | null>(null);
   const styleOpen = useRef(false);
+  const styleButton = useRef<HTMLButtonElement>(null);
+  const placeStyleMenu = useCallback((item: HTMLSpanElement | null) => {
+    const menu = item?.closest<HTMLElement>('[role="menu"]');
+    const anchor = styleButton.current;
+    const positioner = menu?.parentElement;
+    if (!menu || !anchor || !positioner) return;
+    const arrange = () => {
+      const range = styleRange.current;
+      if (!range || range.collapsed) return;
+      // Measure the position before the popup's entrance animation and translation.
+      const dx = styleMenuOffset(positioner.getBoundingClientRect(), anchor.getBoundingClientRect(),
+        range.getBoundingClientRect(), document.documentElement.clientWidth);
+      menu.style.translate = dx ? `${dx}px` : '';
+    };
+    const layout = new ResizeObserver(arrange);
+    layout.observe(positioner);
+    layout.observe(document.documentElement);
+    return () => layout.disconnect();
+  }, []);
   const [style, setStyle] = useState<CurrentStyle>('Body');
   const composing = useRef(false);
   const [selected, setSelected] = useState({ words: false, inCode: false });
@@ -254,12 +279,23 @@ function RichMarkdown({ source, from, onCommit, placeholder }: EditableMarkdownP
   const original = useRef(new Map<Node, { html: string; source: string }>());
   const leading = useRef('');
   const { writes, merge } = useOutsideWrites(source, from, focused);
+  /** The Markdown the text on screen stands for. */
+  const typed = useRef(source);
+  /** Counts the redraws made while editing; each one replaces every block's element. */
+  const [drawing, setDrawing] = useState(0);
+  const heldCaret = useRef<{ block: number; anchor: CaretSpot; focus: CaretSpot } | null>(null);
   const shown = focused ? base.current : source;
-  const { content, starts } = useMemo(() => {
-    const starts: number[] = [];
-    const blocks = parseMarkdown(shown, starts);
-    return { starts, content: blocks.map((block, i) => <div key={i}><BlockView block={block} from={from} /></div>) };
-  }, [from, shown]);
+  const content = useMemo(() => parseMarkdown(shown).map((block, i) => <div key={`${drawing}:${i}`}><BlockView block={block} from={from} /></div>), [drawing, from, shown]);
+  /** Remembers each drawn block with its source, so one left alone is saved as it was written. */
+  const rememberDrawn = (text: string): void => {
+    const { leading: before, blocks } = sourceBlocks(text);
+    typed.current = text;
+    leading.current = before;
+    original.current.clear();
+    Array.from(box.current?.children ?? []).forEach((node, i) => {
+      original.current.set(node, { html: node.innerHTML, source: blocks[i] ?? '' });
+    });
+  };
   const save = () => {
     if (!box.current) return;
     const parts = Array.from(box.current.childNodes, (node) => {
@@ -268,7 +304,8 @@ function RichMarkdown({ source, from, onCommit, placeholder }: EditableMarkdownP
       const suffix = before?.source.match(/\s*$/)?.[0] ?? '\n\n';
       return markdownOf(node).trimEnd() + suffix;
     });
-    onCommit(merge(leading.current + parts.join('')));
+    typed.current = leading.current + parts.join('');
+    onCommit(merge(typed.current));
   };
 
   // The link card follows the caret while the text is being edited.
@@ -443,10 +480,48 @@ function RichMarkdown({ source, from, onCommit, placeholder }: EditableMarkdownP
     if (!focused) return;
     writes.current!.reset(source);
     history.current.clear();
+    blocks.current.later.cancel();
     blocks.current = new BlockShortcuts();
     setFocused(false);
     setRevision((current) => current + 1);
   };
+
+  // A write from elsewhere shows at once when everything typed is saved and the caret's block is as it was.
+  // It runs after the effect that records the write.
+  useEffect(() => {
+    const editor = box.current;
+    if (!focused || !editor || document.activeElement !== editor || composing.current || blocks.current.later.pending) return;
+    if (!writes.current!.pending || source === typed.current) return;
+    const selection = document.getSelection();
+    const { anchorNode, focusNode } = selection ?? {};
+    if (!selection || !anchorNode || !focusNode) return;
+    const at = Array.from(editor.childNodes).findIndex((node) => node.contains(anchorNode) && node.contains(focusNode));
+    const block = editor.childNodes[at];
+    const before = sourceBlocks(typed.current).blocks;
+    if (!(block instanceof Element) || before.length !== editor.childNodes.length || holdsUnwritten(block)) return;
+    // An element can be written as two blocks, or as none, which would put the count out by one further up.
+    const drawn = original.current.get(block);
+    if (drawn?.html !== block.innerHTML && markdownOf(block).trimEnd() !== before[at]?.trimEnd()) return;
+    const to = keptBlock(before, sourceBlocks(source).blocks, at);
+    if (to === null) return;
+    heldCaret.current = { block: to, anchor: caretSpot(block, anchorNode, selection.anchorOffset), focus: caretSpot(block, focusNode, selection.focusOffset) };
+    // React removes the block elements it made, so any the browser took out or added are put right first.
+    editor.replaceChildren(...original.current.keys());
+    base.current = source;
+    typed.current = source;
+    writes.current!.reset(source);
+    history.current.clear();
+    blocks.current = new BlockShortcuts();
+    setDrawing((current) => current + 1);
+  }, [source]);
+  useLayoutEffect(() => {
+    const held = heldCaret.current;
+    heldCaret.current = null;
+    if (!held) return;
+    rememberDrawn(base.current);
+    const block = box.current?.childNodes[held.block];
+    if (block) document.getSelection()?.setBaseAndExtent(...caretPoint(block, held.anchor), ...caretPoint(block, held.focus));
+  }, [drawing]);
 
   // The sheet hands focus back once it has closed; landing anywhere but this text ends the editing it held open.
   const finishLater = useRef(finishEditing);
@@ -519,6 +594,7 @@ function RichMarkdown({ source, from, onCommit, placeholder }: EditableMarkdownP
           onOpenChange={(open) => { styleOpen.current = open; }}
           trigger={
             <button
+              ref={styleButton}
               type="button"
               aria-label={uiText('Text style')}
               disabled={!paragraphStyles.some((entry) => entry === style)}
@@ -533,7 +609,7 @@ function RichMarkdown({ source, from, onCommit, placeholder }: EditableMarkdownP
         >
           {paragraphStyles.map((entry) => (
             <MenuItem key={entry} data={{ 'data-book-style': entry }} current={style === entry} onSelect={() => applyStyle(entry)}>
-              <span className={cn('break-words', entry === 'Heading 1' && 'text-base font-semibold', entry === 'Heading 2' && 'font-semibold',
+              <span ref={entry === 'Body' ? placeStyleMenu : undefined} className={cn('break-words', entry === 'Heading 1' && 'text-base font-semibold', entry === 'Heading 2' && 'font-semibold',
                 entry === 'Quote' && 'border-l-2 border-line-strong pl-2 italic')}>{uiText(entry)}</span>
             </MenuItem>
           ))}
@@ -555,17 +631,7 @@ function RichMarkdown({ source, from, onCommit, placeholder }: EditableMarkdownP
         if (focused || !box.current) return;
         base.current = source;
         writes.current!.reset(source);
-        const lines = source.split(/\r?\n/);
-        const newline = source.includes('\r\n') ? '\r\n' : '\n';
-        const slice = (start: number, end: number) => {
-          if (start >= end) return '';
-          return lines.slice(start, end).join(newline) + (end < lines.length ? newline : '');
-        };
-        leading.current = slice(0, starts[0] ?? lines.length);
-        original.current.clear();
-        Array.from(box.current.children).forEach((node, i) => {
-          original.current.set(node, { html: node.innerHTML, source: slice(starts[i]!, starts[i + 1] ?? lines.length) });
-        });
+        rememberDrawn(source);
         setFocused(true);
       }}
       onCompositionStart={() => { composing.current = true; }}
@@ -574,7 +640,7 @@ function RichMarkdown({ source, from, onCommit, placeholder }: EditableMarkdownP
         if (blocks.current.busy || composing.current) return;
         history.current.clear();
         dropCopiedNumbers(event.currentTarget);
-        if (!commenting) blocks.current.format(event.currentTarget, event.nativeEvent as InputEvent);
+        if (!commenting) blocks.current.format(event.currentTarget, event.nativeEvent as InputEvent, save);
         save();
       }}
       onPaste={(event) => {
@@ -595,6 +661,8 @@ function RichMarkdown({ source, from, onCommit, placeholder }: EditableMarkdownP
         document.execCommand('insertText', false, insert);
       }}
       onKeyDown={(event) => {
+        // A line still waiting to be restyled is restyled before this key acts on it.
+        blocks.current.later.flush();
         if (isComposingKey(event.nativeEvent)) return;
         keyboardLink.current = /^(Arrow\w+|Home|End|PageUp|PageDown)$/.test(event.key);
         // While the shortcut sheet is up, Escape is the sheet's, even before focus has moved into it.

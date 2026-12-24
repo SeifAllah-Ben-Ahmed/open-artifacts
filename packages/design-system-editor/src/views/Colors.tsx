@@ -4,7 +4,7 @@
  * contrast of text/background pairs checked in every theme.
  */
 
-import { uiFormat, uiText } from '../i18n/locale.ts';
+import { contrastFigure, uiFormat, uiText } from '../i18n/locale.ts';
 import { AlertTriangle, Bot, Check, FolderPlus, Plus, Undo2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
@@ -85,12 +85,16 @@ function Swatch({ token, theme, themeName, first, editable, against }: SwatchPro
   const bg = against ? parseCssColor(against.color) : null;
   const ratio = fg && bg ? contrastRatio(fg, bg) : null;
   const required = against?.large ? CONTRAST.large : CONTRAST.text;
+  const result = against && ratio !== null ? uiFormat`${contrastFigure(ratio)}:1 on ${against.name}` : undefined;
+  const threshold = against && result ? uiFormat`On ${against.name}: needs ${contrastFigure(required)}:1` : undefined;
+  const description = result && threshold ? `${result}. ${threshold}` : undefined;
   const caption = alias ? uiFormat`alias of ${alias}` : declared;
   const hint = own === undefined ? uiFormat`${caption} (inherited)` : caption;
   const box = (
     <button
       type="button"
       aria-label={uiFormat`${token.name} in ${theme}: ${hint}`}
+      aria-description={description}
       title={resolved}
       disabled={!editable}
       className={cn('relative block h-10 w-full overflow-hidden rounded-md border border-line disabled:cursor-default', editable && 'cursor-pointer hover:ring-2 hover:ring-accent/40')}
@@ -131,6 +135,7 @@ function Swatch({ token, theme, themeName, first, editable, against }: SwatchPro
           trigger={box}
           swatches={swatches.filter((swatch) => swatch.name !== token.name)}
           contrastAgainst={against?.color ?? null}
+          formatContrast={contrastFigure}
           largeText={against?.large ?? false}
           onChange={(value) => write(value, `color:${token.name}:${theme}`)}
           onCommit={(value) => {
@@ -175,10 +180,10 @@ function Swatch({ token, theme, themeName, first, editable, against }: SwatchPro
       {against && ratio !== null ? (
         <span
           className={cn('ds-contrast flex items-center gap-1 truncate text-[11px] tabular-nums', ratio >= required ? 'text-fg-subtle' : 'text-danger')}
-          title={uiFormat`On ${against.name}: needs ${required}:1`}
+          title={description}
         >
           {ratio >= required ? <Check className="size-3 shrink-0" /> : <AlertTriangle className="size-3 shrink-0" />}
-          {uiFormat`${ratio.toFixed(2)}:1 on ${against.name}`}
+          {result}
         </span>
       ) : null}
     </div>
@@ -360,7 +365,7 @@ function ContrastTable() {
         <div className="flex-1">
           <h2 className="text-[16px] font-semibold text-fg">{uiText('Contrast')}</h2>
           <p className="text-[12px] text-fg-muted">
-            {uiFormat`Text pairs need ${CONTRAST.text}:1. Large text, icons and borders need ${CONTRAST.large}:1. Pairs are read from token names.`}
+            {uiFormat`Text pairs need ${contrastFigure(CONTRAST.text)}:1. Large text, icons and borders need ${contrastFigure(CONTRAST.large)}:1. Pairs are read from token names.`}
           </p>
         </div>
         {failing.length ? (
@@ -387,7 +392,7 @@ function ContrastTable() {
                         <div className="truncate font-mono text-fg-subtle">{uiFormat`on ${row.background}`}</div>
                       </div>
                       <div className="text-right text-[12px]">
-                        <div className="font-semibold tabular-nums text-fg">{row.ratio.toFixed(2)}</div>
+                        <div className="font-semibold tabular-nums text-fg">{contrastFigure(row.ratio)}</div>
                         <div className={cn('flex items-center justify-end gap-0.5', pass ? 'text-success' : 'text-danger')}>
                           {pass ? <Check className="size-3" /> : <AlertTriangle className="size-3" />}
                           {row.large && pass ? uiText('large') : contrastGrade(row.ratio)}

@@ -12,8 +12,8 @@
 
 import { componentProps } from './props.ts';
 import { parseTokensFile } from './edit.ts';
-import { buildManifest, listAssets, listComponents, listSections, parseCardMarker, normalizeSystemIndex, parseBundleHeader, type SystemIndex, type SystemManifest } from './system.ts';
-import { compileTokensCss, normalizeTokens, type NormalizedTokens } from './tokens.ts';
+import { buildManifest, listAssets, listComponents, listSections, normalizeSystemIndex, parseBundleHeader, type ComponentInfo, type SystemIndex, type SystemManifest } from './system.ts';
+import { compileTokensCss, cssIdent, normalizeTokens, type NormalizedTokens } from './tokens.ts';
 
 /** Markers around the generated block of `README.md`. */
 export const USAGE_START = '<!-- open-artifacts:usage (generated, do not edit) -->';
@@ -256,7 +256,7 @@ function tokenFile(path: string, previous: string | undefined, next: string): st
 }
 
 /** The token card. */
-function tokensCard({ tokens }: GenerateInput): string {
+function tokensCard({ tokens, files }: GenerateInput) {
   const lines = [TOKEN_INTRO, ''];
   if (tokens.colors.length) {
     lines.push('## Colors', '');
@@ -298,7 +298,7 @@ function tokensCard({ tokens }: GenerateInput): string {
       `|---|${tokens.themes.map(() => '---|').join('')}---|`);
     for (const shadow of tokens.shadows) {
       const first = tokens.themes[0]!.id;
-      lines.push(`| \`--${shadow.name}\` | ${tokens.themes.map((t) => cell(shadow.declared[t.id] ?? shadow.declared[first]!)).join(' | ')} | ${cell(shadow.usage ?? '')} |`);
+      lines.push(`| \`--${shadow.name}\` | ${tokens.themes.map((t) => cell(shadow.declared[t.id] ?? shadow.declared[first] ?? '')).join(' | ')} | ${cell(shadow.usage ?? '')} |`);
     }
     lines.push('');
   }
@@ -309,22 +309,28 @@ function tokensCard({ tokens }: GenerateInput): string {
   ];
   for (const [title, list] of plain) {
     if (!list.length) continue;
-    lines.push(`## ${title}`, '', '| Token | Value | Usage |', '|---|---|---|');
+    lines.push(`## ${title}`, '');
+    if (list === tokens.spacing) {
+      const sample = list[0]!;
+      lines.push('~~~css', `padding: ${sample.value};`);
+      if (files.has('tokens.css') || files.has('tokens.json')) lines.push(`padding: var(--${cssIdent(sample.name)});`);
+      lines.push('~~~', '');
+    }
+    lines.push('| Token | Value | Usage |', '|---|---|---|');
     for (const token of list) lines.push(`| \`--${token.name}\` | \`${cell(token.value)}\` | ${cell(token.usage ?? '')} |`);
     lines.push('');
   }
-  return `${lines.join('\n').trimEnd()}\n`;
+  const sections = new Set(lines.filter((line) => line.startsWith('## ')).map((heading) => heading.slice(3)));
+  return { markdown: `${lines.join('\n').trimEnd()}\n`, sections: [...sections] };
 }
 
 /** One component card. */
-function componentCard(input: GenerateInput, name: string): string {
+function componentCard(input: GenerateInput, { name, page, hasPreview }: ComponentInfo): string {
   const { files } = input;
   const namespace = bundleNamespace(input);
   const readme = files.get(`components/${name}/README.md`)?.trim();
   const declared = componentProps((path) => files.get(path), name);
   const lines = [`# ${name}`, ''];
-  const preview = files.get(`components/${name}/preview.html`);
-  const page = preview && parseCardMarker(preview)?.page;
   if (namespace && !page) {
     lines.push(`\`const { ${name} } = window.${namespace};\``, '', '~~~jsx', `<${namespace}.${name} />`, '~~~', '',
       '~~~html', `<x-import component-from-global-scope="${namespace}.${name}"></x-import>`, '~~~', '');
@@ -343,7 +349,7 @@ function componentCard(input: GenerateInput, name: string): string {
     }
   }
   if (readme) lines.push('## Notes', '', readme.replace(/^#\s+[^\n]*\n+/, ''), '');
-  if (preview !== undefined) lines.push(`Preview: \`components/${name}/preview.html\`.`);
+  if (hasPreview) lines.push(`Preview: \`components/${name}/preview.html\`.`);
   return `${lines.join('\n').trimEnd()}\n`;
 }
 
@@ -366,8 +372,9 @@ export function buildApiCards(input: GenerateInput): Record<string, string> {
   const components = listComponents(input.files).filter((component) => component.name !== 'Cover');
   const groups = listAssets(input.index, input.files.keys()).filter((group) => group.items.length);
   const hasAssets = groups.length > 0;
-  cards['api/tokens.md'] = tokensCard(input);
-  for (const component of components) cards[`api/components/${component.name}.md`] = componentCard(input, component.name);
+  const tokens = tokensCard(input);
+  cards['api/tokens.md'] = tokens.markdown;
+  for (const component of components) cards[`api/components/${component.name}.md`] = componentCard(input, component);
   if (hasAssets) cards['api/assets.md'] = assetsCard(input);
   const groupPaths = new Set<string>();
   for (const group of groups) {
@@ -389,7 +396,7 @@ export function buildApiCards(input: GenerateInput): Record<string, string> {
 
   const readme = [`# ${input.index.title || 'Design system'} — agent reference`, ''];
   readme.push('Generated by the design system page on save. Read these instead of the whole project.', '');
-  readme.push('- `api/tokens.md`: every token and text style with its usage.');
+  readme.push(`- \`api/tokens.md\`: ${tokens.sections.join(', ') || 'every token and text style with its usage'}.`);
   if (hasAssets) readme.push('- `api/assets.md`: logos, icons and images by group.');
   for (const path of Object.keys(cards).filter((path) => path.startsWith('api/assets/') || path === 'api/icons.md')) {
     readme.push(`- \`${path}\`: ${cards[path]!.split('\n', 1)[0]!.slice(2)}.`);

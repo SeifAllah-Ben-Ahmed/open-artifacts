@@ -46,8 +46,21 @@ export function dropCopiedNumbers(root: Element): void {
 }
 
 /** A list's `start` or an item's `value`, when it is a whole number of up to four digits. */
-function wholeNumber(text: string | null): number | undefined {
+export function wholeNumber(text: string | null): number | undefined {
   return text !== null && /^\d{1,4}$/.test(text) ? Number(text) : undefined;
+}
+
+/**
+ * The number each item of an ordered list shows: its own `value`, else one on from the item before it (one back in a
+ * reversed list). Without a `start`, a list counts from 1, and a reversed one from its number of items.
+ */
+export function itemNumbers(values: readonly (number | undefined)[], start: number | undefined, reversed: boolean): number[] {
+  let next = start ?? (reversed ? values.length : 1);
+  return values.map((value) => {
+    const shown = value ?? next;
+    next = shown + (reversed ? -1 : 1);
+    return Math.max(0, shown);
+  });
 }
 
 function tickFence(text: string, shortest: number): string {
@@ -86,10 +99,11 @@ export function markdownOf(node: Node): string {
     case 'INPUT': return node instanceof HTMLInputElement && node.type === 'checkbox' ? (node.checked ? '[x] ' : '[ ] ') : '';
     case 'UL': case 'OL': {
       // Each item is written with the number it shows; what it holds is indented under its marker.
-      let shown = wholeNumber(node.getAttribute('start')) ?? 1;
-      return (node.parentElement?.tagName === 'LI' ? '\n' : '') + Array.from(node.children, (item, i) => {
-        if (i > 0) shown = copiedNumber(item) ? shown + 1 : wholeNumber(item.getAttribute('value')) ?? shown + 1;
-        const marker = node.tagName === 'UL' ? '- ' : `${Math.min(shown, 9999)}. `;
+      const items = Array.from(node.children);
+      const numbers = itemNumbers(items.map((item) => (copiedNumber(item) ? undefined : wholeNumber(item.getAttribute('value')))),
+        wholeNumber(node.getAttribute('start')), node.hasAttribute('reversed'));
+      return (node.parentElement?.tagName === 'LI' ? '\n' : '') + items.map((item, i) => {
+        const marker = node.tagName === 'UL' ? '- ' : `${Math.min(numbers[i]!, 9999)}. `;
         const nested = childrenOf(item).trimEnd().split('\n');
         return marker + nested.join('\n' + ' '.repeat(marker.length));
       }).join('\n') + '\n\n';
@@ -104,4 +118,90 @@ export function markdownOf(node: Node): string {
     }
     default: return contents();
   }
+}
+
+/** The parts of a `Node` that finding a caret again reads. */
+export interface TextTree {
+  nodeType: number;
+  nodeName: string;
+  nodeValue: string | null;
+  childNodes: ArrayLike<TextTree>;
+  parentNode: TextTree | null;
+}
+
+/** A caret inside a block, told by its words so that it can be found in the block drawn again. */
+export interface CaretSpot {
+  /** Which paragraph, item, heading or cell of the block, in document order; -1 for the block itself. */
+  line: number;
+  /** Characters and line breaks before the caret in it. */
+  count: number;
+  /** A text edge and the adjoining mark can have the same character count. */
+  boundary?: { index: number; name: string; offset: number };
+}
+
+const CARET_LINES = /^(?:P|LI|H[1-6]|TD|TH|PRE)$/;
+
+function caretLines(block: TextTree): TextTree[] {
+  return Array.from(block.childNodes).flatMap((child) => [...(CARET_LINES.test(child.nodeName) ? [child] : []), ...caretLines(child)]);
+}
+
+function textLength(node: TextTree): number {
+  if (node.nodeType === 3) return node.nodeValue?.length ?? 0;
+  if (node.nodeName === 'BR') return 1;
+  return Array.from(node.childNodes).reduce((sum, child) => sum + textLength(child), 0);
+}
+
+function lineNodes(line: TextTree): TextTree[] {
+  return [line, ...Array.from(line.childNodes).flatMap(lineNodes)];
+}
+
+function characterCount(line: TextTree, node: TextTree, offset: number): number {
+  let count = node.nodeType === 3 ? offset : Array.from(node.childNodes).slice(0, offset).reduce((sum, child) => sum + textLength(child), 0);
+  for (let at = node; at !== line && at.parentNode; at = at.parentNode) {
+    for (const sibling of Array.from(at.parentNode.childNodes)) {
+      if (sibling === at) break;
+      count += textLength(sibling);
+    }
+  }
+  return count;
+}
+
+export function caretSpot(block: TextTree, node: TextTree, offset: number): CaretSpot {
+  let line = node;
+  while (line !== block && line.parentNode && !CARET_LINES.test(line.nodeName)) line = line.parentNode;
+  const spot: CaretSpot = { line: caretLines(block).indexOf(line), count: characterCount(line, node, offset) };
+  if (node.nodeType !== 3 || offset === 0) {
+    spot.boundary = { index: lineNodes(line).indexOf(node), name: node.nodeName, offset };
+  }
+  return spot;
+}
+
+/** The node and offset a spot stands for; its line's end when the line is now shorter. */
+export function caretPoint<T extends TextTree>(block: T, spot: CaretSpot): [T, number] {
+  // Every node under a `T` is a `T`.
+  const line = (caretLines(block)[spot.line] ?? block) as T;
+  if (spot.boundary) {
+    const { index, name, offset } = spot.boundary;
+    const target = lineNodes(line)[index];
+    if (target?.nodeName === name && offset <= (target.nodeValue ?? target.childNodes).length &&
+      characterCount(line, target, offset) === spot.count) return [target as T, offset];
+  }
+  let left = spot.count;
+  const find = (node: T): [T, number] | null => {
+    for (const [index, each] of Array.from(node.childNodes).entries()) {
+      const child = each as T;
+      if (child.nodeType === 3) {
+        if (left <= textLength(child)) return [child, left];
+        left -= textLength(child);
+      } else if (child.nodeName === 'BR') {
+        if (left === 0) return [node, index];
+        left -= 1;
+      } else {
+        const found = find(child);
+        if (found) return found;
+      }
+    }
+    return null;
+  };
+  return find(line) ?? [line, line.childNodes.length];
 }

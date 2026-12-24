@@ -8,7 +8,7 @@
  * data. Only what the viewer typed goes in as their own words.
  */
 
-import { uiFormat, uiText } from '../i18n/locale.ts';
+import { contrastFigure, uiFormat, uiText } from '../i18n/locale.ts';
 import { fenceUntrusted, type AgentRequest, type AgentSendResult, type AgentStatus } from '@openartifactsai/runtime';
 import { ASK_TOO_LONG, agentResultMessage, askTooLong, sendFailure, watchAgentStatus } from '@openartifactsai/editor-kit';
 import { toast } from '@openartifactsai/ui';
@@ -167,7 +167,7 @@ export interface ContrastIssue {
 export async function askToFixContrast(issues: readonly ContrastIssue[]): Promise<void> {
   if (!issues.length) return;
   const listed = issues
-    .map((issue) => `${issue.foreground} on ${issue.background} (theme ${issue.theme}): ${issue.ratio.toFixed(2)}:1, needs ${issue.required}:1`)
+    .map((issue) => `${issue.foreground} on ${issue.background} (theme ${issue.theme}): ${contrastFigure(issue.ratio, 'en')}:1, needs ${contrastFigure(issue.required, 'en')}:1`)
     .join('\n');
   await send(
     'Ask agent to fix',

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { dictionaryFor, formatLabel, languageOf, matchLanguage } from '../src/i18n/locale.ts';
+import { contrastFigure, dictionaryFor, formatLabel, languageOf, matchLanguage } from '../src/i18n/locale.ts';
 
 it('selects a supported language by exact tag, then by language and script only', () => {
   assert.equal(matchLanguage('es-ES-u-nu-latn'), 'es-ES');
@@ -43,4 +43,17 @@ it('recovers from incomplete, malformed and hanging language responses', async (
   assert.equal(formatLabel({ '{1} {2}': '{2} {1}' }, '{1} {2}', { 1: '$1', 2: '{1}' }), '{1} $1');
   assert.equal(formatLabel({ '{1} {2}': '{2} {2}' }, '{1} {2}', { 1: 'A', 2: 'B' }), 'A B');
   assert.equal(formatLabel({}, 'constructor'), 'constructor');
+});
+
+it('never rounds a failing contrast up to its threshold and uses the requested decimal separator', () => {
+  assert.equal(contrastFigure(4.499, 'de-DE'), '4,4');
+  assert.equal(contrastFigure(4.5, 'de-DE'), '4,5');
+  assert.equal(contrastFigure(4.5 - Number.EPSILON * 4, 'en'), '4.5');
+  assert.equal(contrastFigure(3.78, 'de-DE'), '3,7');
+  assert.equal(contrastFigure(3.78, 'en'), '3.7');
+  assert.equal(contrastFigure(3, 'fr-FR'), '3,0');
+  assert.equal(contrastFigure(9.99, 'fr-FR'), '9,9');
+  assert.equal(contrastFigure(10.08, 'fr-FR'), '10');
+  assert.equal(contrastFigure(10.11, 'fr-FR'), '10,1');
+  assert.equal(contrastFigure(21, 'ja-JP'), '21');
 });

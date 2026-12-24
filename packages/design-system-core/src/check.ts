@@ -167,7 +167,7 @@ export function checkDesignSystem(files: ReadonlyMap<string, string>, blobExists
     const cap = CAPS[role];
     if (cap !== undefined && new TextEncoder().encode(content).length > cap) add(path, 'error', `Larger than ${Math.round(cap / 1024)} KB.`);
     if (role === 'component-preview') {
-      if (!parseCardMarker(content)) add(path, 'warning', 'Line 1 should be the <!-- @dsCard group="…" height=N --> marker.');
+      if (!parseCardMarker(content)) add(path, 'warning', 'Start the preview with the <!-- @dsCard group="\u2026" height=N --> marker after any doctype.');
       if (PREVIEW_EMBEDS.test(content)) add(path, 'error', 'Previews may not use iframe, frame, object, embed, portal or noscript.');
       for (const match of content.matchAll(/(?:src|href)\s*=\s*["'](https?:\/\/[^"']+)["']/gi)) {
         const url = match[1]!;

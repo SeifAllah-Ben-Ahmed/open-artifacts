@@ -1,10 +1,12 @@
 import { uiFormat, uiText } from './i18n/locale.ts';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ControlLanguage, Toaster, TooltipProvider } from '@openartifactsai/ui';
+import { adoptSystemTextSize, ControlLanguage, Toaster, TooltipProvider } from '@openartifactsai/ui';
 import { Announcer } from '@openartifactsai/editor-kit/react';
 import { App } from './App.tsx';
 import './styles.css';
+
+adoptSystemTextSize(document);
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

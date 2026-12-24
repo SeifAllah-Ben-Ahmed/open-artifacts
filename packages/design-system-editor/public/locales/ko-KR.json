@@ -74,7 +74,6 @@
   "Changes since last sync": "마지막 동기화 이후 변경 사항",
   "Resync requested": "재동기화 요청됨",
   "Resync from code": "코드에서 다시 동기화",
-  "Setup can replace existing files. Review the changes before sharing.": "설정 과정에서 기존 파일이 바뀔 수 있습니다. 공유하기 전에 변경 사항을 확인하세요.",
   "Sent to the agent": "에이전트에게 보냄",
   "Finish setting up": "설정 완료",
   "No sync from code is in the history yet.": "코드에서 동기화한 기록이 없습니다.",
@@ -761,5 +760,18 @@
   "Files with no extension can’t be downloaded here": "여기서는 확장자가 없는 파일을 다운로드할 수 없습니다",
   "Files with no extension can’t be downloaded here yet": "여기서는 아직 확장자가 없는 파일을 다운로드할 수 없습니다",
   "The save didn’t go through. Try Download again now or in a minute": "저장되지 않았습니다. 지금 또는 잠시 후에 다운로드를 다시 시도해 주세요",
-  "{1} ({2} MB) is too large to download here.": "{1}({2}MB)은(는) 너무 커서 여기에서 다운로드할 수 없습니다."
+  "{1} ({2} MB) is too large to download here.": "{1}({2}MB)은(는) 너무 커서 여기에서 다운로드할 수 없습니다.",
+  "This can’t be undone, and custom pages may move or stop working. To keep a copy, duplicate or export this design system first.": "이 작업은 되돌릴 수 없으며, 사용자 지정 페이지가 이동되거나 작동하지 않을 수 있습니다. 사본을 보관하려면 먼저 이 디자인 시스템을 복제하거나 내보내세요.",
+  "Deleting it changes the {1} sections.": "이 파일을 삭제하면 {1} 섹션이 변경됩니다.",
+  "You can delete this file once the agent finishes setting up this design system.": "에이전트가 이 디자인 시스템 설정을 마치면 이 파일을 삭제할 수 있습니다.",
+  "Couldn’t load {1}": "{1}을(를) 불러올 수 없습니다",
+  "Couldn’t open {1}": "{1}을(를) 열 수 없습니다",
+  "Couldn’t download {1}": "{1}을(를) 다운로드할 수 없습니다",
+  "Shown in {1}": "{1}에 표시됨",
+  "The {1} section uses it.": "{1} 섹션에서 이 파일을 사용합니다.",
+  "This page uses some of them.": "이 페이지에서 일부 파일을 사용합니다.",
+  "A newer version of {1} was saved, so that version stays.": "{1}의 새 버전이 저장되어 해당 버전을 유지합니다.",
+  "Couldn’t delete {1}. Reload the page, then try again.": "{1}을(를) 삭제할 수 없습니다. 페이지를 새로고침하고 다시 시도하세요.",
+  "The page is still saving.": "아직 페이지를 저장하고 있습니다.",
+  "The last save failed; creating tries it again.": "마지막 저장에 실패했습니다. 만들 때 다시 저장을 시도합니다."
 }

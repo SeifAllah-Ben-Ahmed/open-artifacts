@@ -10,6 +10,7 @@ import { componentProps, type ComponentInfo, type PropInfo } from '@openartifact
 import { Button, CommitInput, Menu, MenuLabel, MenuRadioGroup, MenuRadioItem, Popover, Segmented, SelectInput, SwitchInput, TextInput } from '@openartifactsai/ui';
 import { controlFor, initialProps, type PropControl } from '../lib/live-props.ts';
 import { CommentBadge } from '../components/Comments.tsx';
+import { unpagedComponents } from '../lib/own-pages.ts';
 import { useFiles } from '../state/files.ts';
 import { useModel } from '../state/model.ts';
 import { anchorId, useView } from '../state/view.ts';
@@ -215,7 +216,7 @@ function ComponentCard({ component, readOnly }: { component: ComponentInfo; read
             { value: 'props', label: uiText('Props') },
           ]}
           aria-label={uiFormat`${component.name} details`}
-          className="mb-3 w-44"
+          className="mb-3 w-44 print:hidden"
         />
         {tab === 'readme' ? (
           <EditableMarkdown
@@ -234,7 +235,8 @@ function ComponentCard({ component, readOnly }: { component: ComponentInfo; read
 }
 
 export function Components() {
-  const { components, index, files, tokens, missingPreviews } = useModel();
+  const { components: all, ownPages, index, files, tokens, missingPreviews } = useModel();
+  const components = useMemo(() => unpagedComponents(all, ownPages), [all, ownPages]);
   const theme = useView((s) => s.theme);
   const readOnly = useFiles((s) => s.readOnly);
   const groups = useMemo(() => {

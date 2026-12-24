@@ -353,6 +353,8 @@ describe('type server', () => {
     assert.equal(uploadLimitOf('slides', true), 25 * 1024 * 1024);
     assert.equal(uploadLimitOf('whiteboard', false), 32 * 1024 * 1024);
     assert.equal(uploadLimitOf('whiteboard', true), 25 * 1024 * 1024);
+    assert.equal(uploadLimitOf('design-system', false), 32 * 1024 * 1024);
+    assert.equal(uploadLimitOf('design-system', true), 25 * 1024 * 1024);
   });
 
   // A board's page sends videos up to 32 MB as they are, so the store must keep them.

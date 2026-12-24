@@ -112,6 +112,7 @@ export function InlineText({
       <button
         type="button"
         disabled={readOnly}
+        data-empty={value ? undefined : ''}
         onClick={() => {
           opened.current = value;
           setDraft(value);

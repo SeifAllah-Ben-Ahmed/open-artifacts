@@ -4,10 +4,11 @@
  */
 
 import { create } from 'zustand';
+import { ownPageSection, type OwnPageEntry } from '../lib/own-pages.ts';
 import type { TextLocation } from '../lib/search.ts';
 
 /** Left-nav sections. Extra token families use `family:<key>`. */
-export type SectionId = 'overview' | 'colors' | 'typography' | 'spacing' | 'radius' | 'shadow' | 'components' | 'assets' | 'files' | `family:${string}`;
+export type SectionId = 'overview' | 'colors' | 'typography' | 'spacing' | 'radius' | 'shadow' | 'components' | 'assets' | 'files' | `family:${string}` | `own:${string}`;
 
 /** Something the viewer pointed at, for "Send to agent" and the view context. */
 export interface Focus {
@@ -83,8 +84,13 @@ export const useView = create<ViewState>()((set) => ({
 /** A stable DOM id for an anchor. */
 export const anchorId = (kind: string, name: string): string => `ds-${kind}-${encodeURIComponent(name)}`;
 
-/** The section and anchor that show an item. */
-export function focusTarget(focus: Focus): { section: SectionId; anchor: string | null } {
+/** The section and anchor that show an item. `pages` are the items with a section of their own. */
+export function focusTarget(focus: Focus, pages: readonly OwnPageEntry[] = []): { section: SectionId; anchor: string | null } {
+  if (focus.kind === 'component') {
+    const own = pages.find((page) => page.component?.name === focus.name);
+    if (own) return { section: ownPageSection(own.path), anchor: anchorId('component', focus.name) };
+  }
+  if (focus.kind === 'file' && pages.some((page) => page.path === focus.name)) return { section: ownPageSection(focus.name), anchor: null };
   switch (focus.kind) {
     case 'token': {
       const family = focus.family ?? 'color';

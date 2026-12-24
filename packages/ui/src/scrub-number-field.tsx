@@ -137,6 +137,7 @@ export function ScrubNumberField({
   const editing = useRef(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const inputId = useId();
+  const unitId = useId();
   /** The value at the start of a scrub, and the drag so far. */
   const scrub = useRef<{ start: number; current: number; travel: number; carry: number; pointerId: number } | null>(null);
 
@@ -412,7 +413,7 @@ export function ScrubNumberField({
         autoComplete="off"
         spellCheck={false}
         aria-label={aria['aria-label']}
-        aria-describedby={aria['aria-describedby']}
+        aria-describedby={[aria['aria-describedby'], unit && numeric === undefined && unitId].filter(Boolean).join(' ') || undefined}
         aria-valuenow={numeric}
         aria-valuemin={min}
         aria-valuemax={max}
@@ -438,7 +439,7 @@ export function ScrubNumberField({
         onKeyDown={onKeyDown}
         className={cn('h-full w-full min-w-0 bg-transparent tabular-nums outline-none placeholder:text-fg-subtle', label === undefined && 'pl-2', !unit && 'pr-2')}
       />
-      {unit ? <span className="shrink-0 pr-2 text-[11px] text-fg-subtle">{unit}</span> : null}
+      {unit ? <span id={unitId} className="shrink-0 pr-2 text-[11px] text-fg-subtle">{unit}</span> : null}
     </div>
   );
 }

@@ -7,9 +7,10 @@ import { useModel } from '../state/model.ts';
 import { useView } from '../state/view.ts';
 import { REQUESTS, sendPrepared, useAgent } from '../services/agent.ts';
 import { importBrandFiles, removeImportedFile, type ImportedFile } from '../services/edit.ts';
-import { flush } from '../services/sync.ts';
+import { flush, retrySync } from '../services/sync.ts';
+import { useTransfer } from '../services/transfer.ts';
 import { session } from '../services/session.ts';
-import { droppedBrandFiles } from '../lib/drop-files.ts';
+import { droppedBrandFiles, isBrandFile } from '../lib/drop-files.ts';
 
 const routes = [
   { title: 'Sync from GitHub', icon: Code2, description: uiText('Bring in tokens, fonts and components from a repository.'), request: REQUESTS.fromCode },
@@ -20,6 +21,8 @@ export function Welcome({ setIntake, intakeDrop }: { setIntake(active: boolean):
   const { index } = useModel();
   const agent = useAgent((s) => s.status);
   const readOnly = useFiles((s) => s.readOnly);
+  const save = useFiles((s) => s.save);
+  const stopped = useTransfer((s) => s.paused || s.disconnected);
   const [panel, setPanel] = useState(false);
   const [pending, setPending] = useState<File[]>([]);
   const [kept, setKept] = useState<ImportedFile[]>([]);
@@ -28,9 +31,13 @@ export function Welcome({ setIntake, intakeDrop }: { setIntake(active: boolean):
   const filesInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
   const [dropping, setDropping] = useState(false);
+  const saveNote = !kept.length || save === 'saved' || readOnly ? ''
+    : stopped ? uiText('The last save failed; creating tries it again.')
+    : uiText('The page is still saving.');
   // Where the files went, for going there once the system is asked for: Assets if any landed there, else Typography.
   const landTo = useRef<'assets' | 'typography' | null>(null);
-  const choose = async (files: File[]) => {
+  const choose = async (selection: File[]) => {
+    const files = selection.filter(isBrandFile);
     if (!files.length || busy || readOnly) return;
     setPanel(true);
     setIntake(true);
@@ -63,9 +70,12 @@ export function Welcome({ setIntake, intakeDrop }: { setIntake(active: boolean):
   const create = async () => {
     setBusy(true);
     try {
-      await flush();
-      if (isDirty(useFiles.getState()) || useFiles.getState().save === 'offline') {
-        setNotice(uiText('The files are still saving. Try Create design system again after they sync.'));
+      if (stopped || save === 'offline') await retrySync();
+      else await flush();
+      const current = useFiles.getState();
+      if (current.readOnly) return;
+      if (isDirty(current) || current.save !== 'saved') {
+        toast.add({ title: uiText('The files are still saving. Try Create design system again after they sync.') });
         return;
       }
       const result = await sendPrepared(REQUESTS.fromUploads, '', 'Create design system');
@@ -134,12 +144,14 @@ export function Welcome({ setIntake, intakeDrop }: { setIntake(active: boolean):
             {pending.length > 0 && <Button disabled={busy || readOnly} onClick={() => void choose(pending)}>{uiText('Retry files')}</Button>}
             <Button variant="primary" disabled={readOnly || busy || !session().isOwner || !kept.length} onClick={() => void create()}>{uiText('Create design system')}</Button>
           </div>
-          <span role="status" className="text-sm text-fg-muted">{busy ? uiText('Adding brand files\u2026') : notice}</span>
+          <span role="status" className="text-sm text-fg-muted">
+            {busy ? uiText('Adding brand files\u2026') : [notice, saveNote].filter(Boolean).join(' ')}
+          </span>
         </div>
       ) : (
         <>
-          <h2 className="mb-3 font-medium">{uiText('Not sure where to start?')}</h2>
-          <div className="grid gap-2">
+          <h2 className="mb-3 font-medium print:hidden">{uiText('Not sure where to start?')}</h2>
+          <div className="grid gap-2 print:hidden">
             {routes.map(({ title, description, icon: Icon, request: text }) => (
               <button key={title} type="button" disabled={readOnly || busy || !session().isOwner} onClick={() => void request(text, title)} className="flex items-center gap-3 rounded-lg border border-line p-3 text-left hover:bg-hover disabled:opacity-50">
                 <Icon className="size-5 shrink-0 text-accent" /><span><strong className="block text-sm">{uiText(title)}</strong><span className="text-sm text-fg-muted">{description}</span></span>

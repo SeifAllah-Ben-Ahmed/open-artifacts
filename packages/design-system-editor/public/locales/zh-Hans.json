@@ -74,7 +74,6 @@
   "Changes since last sync": "上次同步后的更改",
   "Resync requested": "已请求重新同步",
   "Resync from code": "从代码重新同步",
-  "Setup can replace existing files. Review the changes before sharing.": "设置过程可能替换现有文件。分享前请检查这些更改。",
   "Sent to the agent": "已发送给 Agent",
   "Finish setting up": "完成设置",
   "No sync from code is in the history yet.": "历史记录里还没有来自代码的同步。",
@@ -761,5 +760,18 @@
   "Files with no extension can’t be downloaded here": "此处无法下载没有扩展名的文件",
   "Files with no extension can’t be downloaded here yet": "此处暂不支持下载没有扩展名的文件",
   "The save didn’t go through. Try Download again now or in a minute": "保存失败。请现在或一分钟后再次点击“下载”",
-  "{1} ({2} MB) is too large to download here.": "{1}（{2} MB）过大，无法在此下载。"
+  "{1} ({2} MB) is too large to download here.": "{1}（{2} MB）过大，无法在此下载。",
+  "This can’t be undone, and custom pages may move or stop working. To keep a copy, duplicate or export this design system first.": "此操作无法撤销，自定义页面可能会移动位置或无法使用。如需保留副本，请先复制或导出这个设计系统。",
+  "Deleting it changes the {1} sections.": "删除它会改变{1}这几个部分。",
+  "You can delete this file once the agent finishes setting up this design system.": "Agent 完成这个设计系统的设置后，你就可以删除此文件。",
+  "Couldn’t load {1}": "无法加载 {1}",
+  "Couldn’t open {1}": "无法打开 {1}",
+  "Couldn’t download {1}": "无法下载 {1}",
+  "Shown in {1}": "显示在{1}",
+  "The {1} section uses it.": "{1}部分使用了此文件。",
+  "This page uses some of them.": "此页面使用了其中一些文件。",
+  "A newer version of {1} was saved, so that version stays.": "{1} 已有更新的版本，已保留新版。",
+  "Couldn’t delete {1}. Reload the page, then try again.": "无法删除 {1}。请刷新页面后重试。",
+  "The page is still saving.": "页面仍在保存。",
+  "The last save failed; creating tries it again.": "上次保存失败，创建时会再次尝试保存。"
 }

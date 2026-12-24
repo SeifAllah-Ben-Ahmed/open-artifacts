@@ -24,6 +24,7 @@ import { linkStylesheet, useHostedFonts } from '../services/fonts.ts';
 import { CommentBadge } from '../components/Comments.tsx';
 import { serializeAnchor } from '../lib/comment-anchors.ts';
 import { StyleField } from './StyleField.tsx';
+import { FontSample } from './FontSample.tsx';
 import { useTokenRow } from './token-row.tsx';
 import { InlineText, PageHeader, counted, TokenNotes, useEditable, useFocusProps } from './common.tsx';
 
@@ -361,9 +362,8 @@ function GroupHeader({ group, editable }: { group: NormalizedTokens['groups'][nu
   );
 }
 
-function fontPaths({ files, index }: ReturnType<typeof useModel>) {
-  return new Set([...files.keys(), ...Object.values(index.blobs).flatMap((record) =>
-    typeof (record as { name?: unknown } | null)?.name === 'string' ? [(record as { name: string }).name] : [])]);
+function fontPaths({ files, uploads }: ReturnType<typeof useModel>) {
+  return new Set([...files.keys(), ...uploads.keys()]);
 }
 
 function dropMissing() {
@@ -484,8 +484,10 @@ export function Typography() {
             <tbody>
               {tokens.fonts.map((font) => (
                 <tr key={`${font.file}:${font.weight}:${font.style}`} className="group border-t border-line">
-                  <td className="py-1.5 text-fg" style={{ fontFamily: `"${font.family}"`, fontWeight: font.weight.split(' ')[0] as CSSProperties['fontWeight'], fontStyle: font.style }}>
-                    {font.family}
+                  <td className="py-1.5 text-fg">
+                    {paths.has(font.file)
+                      ? <FontSample path={font.file} blob={model.uploads.get(font.file)?.blob} font={font} />
+                      : font.family}
                   </td>
                   <td className="py-1.5 font-mono text-fg-muted">{font.weight}</td>
                   <td className="py-1.5 text-fg-muted">{font.style}</td>

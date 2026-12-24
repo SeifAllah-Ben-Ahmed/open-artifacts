@@ -4,11 +4,12 @@
  * through the browser; copies URLs and paths.
  */
 
-import { uiFormat, uiText } from '../i18n/locale.ts';
+import { uiFormat } from '../i18n/locale.ts';
 import { assertMayExport, browserDownload, browserDownloadUrl, writeClipboardText } from '@openartifactsai/editor-kit';
 import { toast } from '@openartifactsai/ui';
 import { maybeSession, session } from './session.ts';
 import { readSource, type FileSource } from './file-source.ts';
+import { saveFailureNotice } from '../lib/save-failure.ts';
 
 /** Resolve versioned files after checking permission, even for a batch. */
 export async function downloadFile(source: FileSource, name: string): Promise<void> {
@@ -24,11 +25,8 @@ export async function downloadFile(source: FileSource, name: string): Promise<vo
       browserDownload(name, await readSource(source));
     }
   } catch (error) {
-    const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
-    if (code === 'declined' || (error instanceof DOMException && error.name === 'AbortError')) return;
-    if (code === 'not_writer') return void toast.add({ title: uiText('Downloads aren\u2019t available to you for this artifact.') });
-    const message = error instanceof Error ? error.message : String(error);
-    toast.add(/too large/i.test(message) ? { title: uiText('This file is too large to download here'), type: 'error' } : { title: uiText('The save didn\u2019t go through. Try Download again'), description: message, type: 'error' });
+    const notice = saveFailureNotice(error, name);
+    if (notice) toast.add(notice);
   }
 }
 

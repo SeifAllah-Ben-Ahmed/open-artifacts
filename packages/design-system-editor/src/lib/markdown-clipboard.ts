@@ -1,5 +1,6 @@
 /** Clipboard input for a text selection. Keep the document's words and supported marks only. */
 import { isWebLink, normalizeTypedLink } from './link-card.ts';
+import { wholeNumber } from './markdown-dom.ts';
 
 const blocks = new Set(['P', 'DIV', 'UL', 'OL', 'LI', 'BLOCKQUOTE']);
 const paragraph = 'p,li,h1,h2,h3,h4,h5,h6,blockquote,td,th';
@@ -41,6 +42,11 @@ const RAISED_NUMBER = /^[-+\u2212\u2013]?[0-9][-+\u2212\u2013\s0-9.,)*]*$/;
 /** What a raised number may follow: text, not a space, sign or opening bracket. */
 const RAISED_AFTER = /[^\s+\-\u2212\u2013([]$/;
 
+/** Whether an element ends the line of words before it, so that a raised number cannot belong to them. */
+export function breaksLine(tagName: string): boolean {
+  return /^(?:P|DIV|BR|LI|UL|OL|PRE|BLOCKQUOTE|H[1-6]|HR)$/.test(tagName);
+}
+
 /** A `<sup>` (or `vertical-align: super`) holding a number right after text: its words are written raised. */
 export function raisedNumber(source: HTMLElement, before: string): string | null {
   if (source.tagName !== 'SUP' && !/super/i.test(source.style.verticalAlign)) return null;
@@ -48,17 +54,36 @@ export function raisedNumber(source: HTMLElement, before: string): string | null
   return RAISED_AFTER.test(before) && RAISED_NUMBER.test(words) ? raised(words) : null;
 }
 
-function appendWords(source: Node, target: HTMLElement, resolve: Resolve, root: HTMLElement = target): void {
+/** A list's direction and first number, or an item's own number. */
+function keepNumbering(source: HTMLElement, copy: HTMLElement): void {
+  if (source.tagName === 'LI') {
+    const value = wholeNumber(source.getAttribute('value'));
+    if (value !== undefined) copy.setAttribute('value', String(value));
+    return;
+  }
+  const reversed = source.hasAttribute('reversed');
+  // A reversed list that does not say where it starts counts from its number of items.
+  const items = Array.from(source.children).filter((child) => child.tagName === 'LI' && !child.matches(invisible)).length;
+  const start = wholeNumber(source.getAttribute('start')) ?? (reversed ? items : undefined);
+  if (reversed) copy.setAttribute('reversed', '');
+  if (start !== undefined) copy.setAttribute('start', String(start));
+}
+
+/** `read.last` is the latest run of words on the current line, what a raised number would follow. */
+function appendWords(source: Node, target: HTMLElement, resolve: Resolve, read: { last: string }): void {
   if (source.nodeType === Node.TEXT_NODE) {
     target.append(source.nodeValue ?? '');
+    read.last = source.nodeValue || read.last;
     return;
   }
   if (!(source instanceof HTMLElement) || source.matches(invisible)) return;
   const { style, tagName } = source;
   if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return;
-  const number = raisedNumber(source, root.textContent ?? '');
+  if (breaksLine(tagName)) read.last = '';
+  const number = raisedNumber(source, read.last);
   if (number !== null) {
     target.append(number);
+    read.last = number;
     return;
   }
   if (tagName === 'BR') {
@@ -67,16 +92,20 @@ function appendWords(source: Node, target: HTMLElement, resolve: Resolve, root: 
   }
   if (source instanceof HTMLImageElement) {
     target.append(source.alt);
+    read.last = source.alt || read.last;
     return;
   }
   if (tagName === 'TD' || tagName === 'TH') {
+    read.last = '';
     if (source.previousElementSibling) target.append('\t');
   }
   const block = blocks.has(tagName) ? tagName
     : /^(?:TR|SECTION|ARTICLE)$/.test(tagName) ? 'DIV' : /^H[1-6]$/.test(tagName) ? 'P' : null;
   if (block) {
     const box = document.createElement(block);
-    for (const child of source.childNodes) appendWords(child, box, resolve, root);
+    if (block === 'OL' || block === 'LI') keepNumbering(source, box);
+    for (const child of source.childNodes) appendWords(child, box, resolve, read);
+    if (breaksLine(tagName)) read.last = '';
     if (visible(box.textContent) || box.querySelector('br')) target.append(box);
     return;
   }
@@ -102,7 +131,7 @@ function appendWords(source: Node, target: HTMLElement, resolve: Resolve, root: 
     if (tagName === 'I' || tagName === 'EM' || style.fontStyle === 'italic') content = wrap(content, 'i');
     if (['DEL', 'S', 'STRIKE'].includes(tagName) || style.textDecorationLine.includes('line-through')) content = wrap(content, 's');
   }
-  for (const node of source.childNodes) appendWords(node, content, resolve, root);
+  for (const node of source.childNodes) appendWords(node, content, resolve, read);
   if (content !== target && !visible(content.textContent)) content.replaceWith(content.textContent);
 }
 
@@ -111,7 +140,8 @@ export function formattedPaste(text: string, html: string, resolve: Resolve): st
   const source = document.createElement('template');
   source.innerHTML = html;
   const clean = document.createElement('div');
-  for (const child of source.content.childNodes) appendWords(child, clean, resolve);
+  const read = { last: '' };
+  for (const child of source.content.childNodes) appendWords(child, clean, resolve, read);
   if (!visible(clean.textContent)) return null;
   // The plain flavor loses raised digits: compare both with every digit raised.
   const copied = raised(normalized(copiedText(clean)));

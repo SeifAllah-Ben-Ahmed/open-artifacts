@@ -23,6 +23,7 @@ import {
   type TileSize,
   type TokenNote,
 } from '@openartifactsai/design-system-core';
+import { findOwnPages, type OwnPageEntry } from '../lib/own-pages.ts';
 import { missingPreviewFiles } from '../lib/preview-files.ts';
 import { fileMap, useFiles, type FilesState } from './files.ts';
 
@@ -45,6 +46,8 @@ export interface SystemModel {
   readme: DocSection | null;
   sections: DocSection[];
   assets: { name: string; tile: TileSize; items: AssetItem[] }[];
+  /** The HTML files and component pages that get a section of their own. */
+  ownPages: OwnPageEntry[];
   /** True when nothing has been made yet: the welcome page shows. */
   empty: boolean;
 }
@@ -77,6 +80,7 @@ export function deriveModel(state: Pick<FilesState, 'texts' | 'listing' | 'title
   const components = all.filter((component) => component.name !== COVER);
   const uploads = indexedUploads(index);
   for (const path of files.keys()) uploads.delete(path);
+  const ownPages = findOwnPages(files, components);
   const model: SystemModel = {
     uploads,
     files,
@@ -92,7 +96,9 @@ export function deriveModel(state: Pick<FilesState, 'texts' | 'listing' | 'title
     readme,
     sections,
     assets,
+    ownPages,
     empty:
+      !ownPages.length &&
       !tokens.colors.length &&
       !tokens.groups.length &&
       !tokens.spacing.length &&

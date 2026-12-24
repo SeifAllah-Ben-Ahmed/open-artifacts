@@ -245,7 +245,7 @@ export function fileRole(path: string): FileRole {
 /* Components                                                                  */
 /* -------------------------------------------------------------------------- */
 
-/** The `<!-- @dsCard … -->` marker on line 1 of a preview. */
+/** The `<!-- @dsCard … -->` marker at the start of a preview. */
 export interface CardMarker {
   group?: string;
   /** Row height, 40–4000 (else 120). */
@@ -259,9 +259,11 @@ export interface CardMarker {
   page?: boolean;
 }
 
-/** Parses line 1 of a preview. Returns `null` when there is no marker. */
+/** A preview may start with a doctype before its single-line marker. */
 export function parseCardMarker(html: string): CardMarker | null {
-  const line = html.split('\n', 1)[0] ?? '';
+  const start = html.trimStart();
+  const offset = /^<!doctype\s/i.test(start) ? start.indexOf('>') + 1 : 0;
+  const line = start.slice(offset).trimStart().split('\n', 1)[0] ?? '';
   const match = /^\s*<!--\s*@dsCard\b([\s\S]*?)-->/.exec(line);
   if (!match) return null;
   const attrs: Record<string, string | true> = {};
@@ -367,19 +369,20 @@ export function listComponents(files: ReadonlyMap<string, string>): ComponentInf
   const names: string[] = [];
   const header = parseBundleHeader(files.get('components/bundle.js') ?? '');
   for (const component of header?.components ?? []) if (COMPONENT_NAME.test(component.name) && !names.includes(component.name)) names.push(component.name);
+  const bundleCount = names.length;
   const folders = new Set<string>();
   for (const path of files.keys()) {
     const role = fileRole(path);
     if (role === 'component-preview' || role === 'component-readme') folders.add(path.split('/')[1]!);
   }
   for (const name of [...folders].sort((a, b) => a.localeCompare(b))) if (!names.includes(name)) names.push(name);
-  return names.map((name) => {
+  return names.map((name, index) => {
     const preview = files.get(`components/${name}/preview.html`);
     const readme = files.get(`components/${name}/README.md`);
     const marker = preview ? parseCardMarker(preview) : null;
     const info: ComponentInfo = { name, hasPreview: preview !== undefined, hasReadme: readme !== undefined, marker };
     if (marker?.group) info.group = marker.group;
-    if (marker?.page) info.page = true;
+    if (marker?.page && index >= bundleCount) info.page = true;
     const summary = readme ? firstSentence(readme) : undefined;
     if (summary) info.summary = summary;
     return info;

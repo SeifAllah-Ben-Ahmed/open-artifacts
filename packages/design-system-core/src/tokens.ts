@@ -723,7 +723,8 @@ export function compileTokensCss(tokens: NormalizedTokens, options: CompileOptio
   // Colors and shadows of the first theme.
   lines.push(`:root, [data-theme="${first}"] {`);
   for (const token of [...tokens.colors, ...tokens.shadows]) {
-    lines.push(`  --${cssIdent(token.name)}: ${cssThemed(token.declared[first]!)};${usage(token.usage)}`);
+    const value = token.declared[first];
+    if (value !== undefined) lines.push(`  --${cssIdent(token.name)}: ${cssThemed(value)};${usage(token.usage)}`);
   }
   lines.push('}');
 
@@ -732,9 +733,9 @@ export function compileTokensCss(tokens: NormalizedTokens, options: CompileOptio
     const body: string[] = [];
     for (const token of [...tokens.colors, ...tokens.shadows]) {
       const own = token.declared[theme.id];
-      const inherited = token.declared[first]!;
+      const inherited = token.declared[first];
       if (own !== undefined && own !== inherited) body.push(`  --${cssIdent(token.name)}: ${cssThemed(own)};`);
-      else if (aliasTarget(own ?? inherited)) body.push(`  --${cssIdent(token.name)}: ${cssThemed(inherited)};`);
+      else if (inherited && aliasTarget(inherited)) body.push(`  --${cssIdent(token.name)}: ${cssThemed(inherited)};`);
     }
     if (body.length) lines.push(`[data-theme="${theme.id}"] {`, ...body, '}');
   }

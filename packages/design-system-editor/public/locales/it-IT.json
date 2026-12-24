@@ -74,7 +74,6 @@
   "Changes since last sync": "Modifiche dall’ultima sincronizzazione",
   "Resync requested": "Sincronizzazione richiesta",
   "Resync from code": "Risincronizza dal codice",
-  "Setup can replace existing files. Review the changes before sharing.": "La configurazione può sostituire dei file. Controlla le modifiche prima di condividere.",
   "Sent to the agent": "Inviato all’agente",
   "Finish setting up": "Completa configurazione",
   "No sync from code is in the history yet.": "Nessuna sincronizzazione dal codice nella cronologia.",
@@ -761,5 +760,18 @@
   "Files with no extension can’t be downloaded here": "I file senza estensione non si possono scaricare qui",
   "Files with no extension can’t be downloaded here yet": "I file senza estensione non si possono ancora scaricare qui",
   "The save didn’t go through. Try Download again now or in a minute": "Il salvataggio non è riuscito. Seleziona di nuovo Scarica ora o tra un minuto",
-  "{1} ({2} MB) is too large to download here.": "{1} ({2} MB) è troppo grande per essere scaricato qui."
+  "{1} ({2} MB) is too large to download here.": "{1} ({2} MB) è troppo grande per essere scaricato qui.",
+  "This can’t be undone, and custom pages may move or stop working. To keep a copy, duplicate or export this design system first.": "Questa azione non può essere annullata e le pagine personalizzate potrebbero spostarsi o smettere di funzionare. Per conservarne una copia, prima duplica o esporta questo design system.",
+  "Deleting it changes the {1} sections.": "Se elimini il file, cambiano le sezioni {1}.",
+  "You can delete this file once the agent finishes setting up this design system.": "Potrai eliminare questo file quando l’agente avrà finito di configurare questo design system.",
+  "Couldn’t load {1}": "Impossibile caricare {1}",
+  "Couldn’t open {1}": "Impossibile aprire {1}",
+  "Couldn’t download {1}": "Impossibile scaricare {1}",
+  "Shown in {1}": "Visibile in {1}",
+  "The {1} section uses it.": "La sezione {1} utilizza questo file.",
+  "This page uses some of them.": "Questa pagina utilizza alcuni di questi file.",
+  "A newer version of {1} was saved, so that version stays.": "È stata salvata una versione più recente di {1}, che verrà conservata.",
+  "Couldn’t delete {1}. Reload the page, then try again.": "Impossibile eliminare {1}. Ricarica la pagina e riprova.",
+  "The page is still saving.": "Salvataggio della pagina in corso.",
+  "The last save failed; creating tries it again.": "L’ultimo salvataggio non è riuscito. Verrà riprovato alla creazione del sistema."
 }

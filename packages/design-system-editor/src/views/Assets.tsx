@@ -15,6 +15,7 @@ import { useFiles } from '../state/files.ts';
 import { useModel } from '../state/model.ts';
 import { anchorId, useView } from '../state/view.ts';
 import { useFileSource, useMediaUrl } from '../services/file-source.ts';
+import { usePrintedPicture, usePrinting } from '../services/print.ts';
 import { canSampleTone, sampleTone, toneFromName, type AssetTone } from '../lib/asset-tone.ts';
 import { addAssetGroup, editIndex, editText, moveSelectedAssets, relocateAssets, removeAssets, renameAsset, reorderAssets, uploadAssets } from '../services/edit.ts';
 import { announceRemoved } from '../services/announce.ts';
@@ -25,6 +26,7 @@ import { maybeSession } from '../services/session.ts';
 import { copyText, downloadFile } from '../services/downloads.ts';
 import { CommentBadge } from '../components/Comments.tsx';
 import { rowMenu } from './row-menu.ts';
+import { FontSample } from './FontSample.tsx';
 import { ContextMenu, InlineText, PageHeader, counted, formatSize, useFocusProps } from './common.tsx';
 
 /** Which tile is being renamed and which is shown in the details pane (`group/name` keys). */
@@ -44,6 +46,7 @@ const TILE: Record<TileSize, number> = { xl: 320, l: 240, m: 176, s: 128, xs: 96
 /** Previewable images. */
 const VIDEO = /\.(mp4|webm|mov|ogv)$/i;
 const IMAGE = /\.(png|jpe?g|gif|webp|avif|svg|ico|bmp)$/i;
+const FONT = /\.(woff2?|otf|ttf|ttc)$/i;
 
 /** Pictures a browser does not draw: their bytes are kept and they show as files. */
 const UNDRAWN_TYPE = /^image\/(?:tiff|heic|heif)$/i;
@@ -288,6 +291,7 @@ function Tile({ item, width, editable, dragging, selected, grid, onDragStart, on
   const picture = useStillPicture(url, isSvg(item), { poster: true, revision });
   const size = item.size ?? useFiles.getState().listing[item.path ?? '']?.size;
   const { tone, onLoad } = useAssetTone(item, url);
+  const printed = usePrintedPicture(url && isImage(item) ? picture ?? url : null, size);
   return (
     <figure
       id={anchorId('asset', itemKey(item))}
@@ -323,7 +327,13 @@ function Tile({ item, width, editable, dragging, selected, grid, onDragStart, on
       style={{ width, maxWidth: '100%' }}
     >
       <div className="flex items-center justify-center bg-surface-2" data-tone={tone ?? undefined} style={{ height: width * 0.75, background: checker(tone) }}>
-        {url && isImage(item) ? <img loading="lazy" src={picture ?? url} alt={item.name} draggable={false} className="max-h-full max-w-full object-contain p-3" onLoad={onLoad} /> : url && VIDEO.test(item.name) ? <video src={url} muted preload="metadata" className="max-h-full max-w-full" /> : <FileIcon className="size-8 text-fg-subtle" />}
+        {url && isImage(item) ? (
+          <img loading="lazy" src={picture ?? url} alt={item.name} draggable={false} className="max-h-full max-w-full object-contain p-3" {...printed} onLoad={(event) => { printed.onLoad(); onLoad(event); }} />
+        ) : url && VIDEO.test(item.name) ? (
+          <video src={url} muted preload="metadata" className="max-h-full max-w-full" />
+        ) : FONT.test(item.name) ? (
+          <FontSample path={item.path} blob={item.blob} className="text-[28px] leading-none" />
+        ) : <FileIcon className="size-8 text-fg-subtle" />}
       </div>
       <figcaption className="flex items-center gap-1 border-t border-line px-2 py-1.5">
         <div className="min-w-0 flex-1">
@@ -459,7 +469,8 @@ function Group({ name, tile, items, editable, grid }: { name: string; tile: Tile
 
   // While dragging, tiles show in the provisional order.
   const sorted = order ? order.map((n) => items.find((item) => item.name === n)!).filter(Boolean) : items;
-  const shown = expanded ? sorted : sorted.slice(0, PAGE_SIZE);
+  const printing = usePrinting();
+  const shown = expanded || printing ? sorted : sorted.slice(0, PAGE_SIZE);
   useEffect(() => {
     if (!moving && !dropping) return;
     function cancel() {
@@ -534,7 +545,7 @@ function Group({ name, tile, items, editable, grid }: { name: string; tile: Tile
                 event.target.value = '';
               }}
             />
-            <select aria-label={uiFormat`Tile size for ${name}`} value={tile} className="rounded border border-line bg-surface px-1 text-xs"
+            <select aria-label={uiFormat`Tile size for ${name}`} value={tile} className="rounded border border-line bg-surface px-1 text-xs print:hidden"
               onChange={(event) => {
                 const size = event.target.value as TileSize;
                 const groupKey = assetGroupKey(index.assetGroups, name);
@@ -562,7 +573,7 @@ function Group({ name, tile, items, editable, grid }: { name: string; tile: Tile
           onCommit={(text) => editText(notePath, text.trim() ? `${text.trim()}\n` : null)}
         />
       </div>
-      {editable && chosen.length > 0 && <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
+      {editable && chosen.length > 0 && <div className="mb-3 flex flex-wrap items-center gap-2 text-xs print:hidden">
         <span>{uiFormat`${grid.pickedItems.length} selected`}</span>
         <select aria-label={uiText('Move selected files to group')} disabled={working} value="" className="rounded border border-line bg-surface p-1"
           onChange={(event) => { if (event.target.value) void grid.move(grid.pickedItems, event.target.value); }}>
@@ -684,6 +695,7 @@ function AssetDetails({ item, editable }: { item: AssetItem; editable: boolean }
   const size = item.size ?? useFiles.getState().listing[item.path ?? '']?.size;
   useEffect(() => setDimensions(null), [url]);
   const { tone, onLoad } = useAssetTone(item, url);
+  const printed = usePrintedPicture(url && isImage(item) ? picture ?? url : null, size);
   const fact = (label: string, value: string | null | undefined) =>
     value ? (
       <div className="grid grid-cols-[72px_minmax(0,1fr)] gap-2">
@@ -702,12 +714,15 @@ function AssetDetails({ item, editable }: { item: AssetItem; editable: boolean }
       </div>
       <div className="flex h-40 items-center justify-center rounded-md" data-tone={tone ?? undefined} style={{ background: checker(tone) }}>
         {url && isImage(item) ? (
-          <img loading="lazy" src={picture ?? url} alt={item.name} className="max-h-full max-w-full object-contain p-2" onLoad={(event) => {
+          <img loading="lazy" src={picture ?? url} alt={item.name} className="max-h-full max-w-full object-contain p-2" {...printed} onLoad={(event) => {
+              printed.onLoad();
               setDimensions({ w: event.currentTarget.naturalWidth, h: event.currentTarget.naturalHeight });
               onLoad(event);
             }} />
         ) : url && VIDEO.test(item.name) ? (
           <video src={url} controls preload="metadata" className="max-h-full max-w-full" />
+        ) : FONT.test(item.name) ? (
+          <FontSample path={item.path} blob={item.blob} className="text-[96px] leading-none" />
         ) : (
           <FileIcon className="size-10 text-fg-subtle" />
         )}

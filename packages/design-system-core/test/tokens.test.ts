@@ -94,6 +94,39 @@ describe('tokens', () => {
     assert.match(card, /`\.caption` \| Verdana, sans-serif/);
   });
 
+  it('keeps colors and shadows exclusive to a theme beyond the visible palette out of the root rule', () => {
+    const themes = Array.from({ length: 9 }, (_, i) => ({ id: 'mode-' + i, name: 'Mode ' + i }));
+    const entry = (name: string, value: string) => {
+      const declared = { 'mode-8': value };
+      return { name, declared, resolved: declared };
+    };
+    const sheet = { ...tokens, themes, colors: [entry('mist', '#abc')], shadows: [entry('float', '0 2px 6px #345')] };
+    const css = compileTokensCss(sheet);
+    assert.doesNotMatch(css, /undefined/);
+    assert.match(css, /\[data-theme="mode-0"\] \{\s*\}/);
+    assert.match(css, /\[data-theme="mode-8"\] \{\s+--mist: #abc;\s+--float: 0 2px 6px #345;/);
+    const card = buildApiCards({ index: emptySystemIndex('Cloud'), tokens: sheet, files: new Map() })['api/tokens.md']!;
+    assert.match(card, /--float.*0 2px 6px #345/);
+    assert.doesNotMatch(card, /undefined/);
+  });
+
+  it('reserves the padding example for the built-in scale and lists equal group names once in the card index', () => {
+    const extra = { tokens: [{ name: 'display-gap', value: '20px' }] };
+    const input = { index: emptySystemIndex('Village'), files: new Map([['tokens.css', '']]) };
+    const cards = buildApiCards({ ...input, tokens: normalizeTokens({ spacing: TOKENS.spacing, Spacing: extra }).tokens });
+    const text = cards['api/tokens.md']!;
+    assert.match(text, /padding: 6px;/);
+    assert.ok(text.includes('padding: var(--space-1\\.5);'));
+    assert.doesNotMatch(text, /padding: (?:20px|var\(--display-gap\))/);
+    assert.match(text, /--display-gap.*20px/);
+    assert.equal(cards['api/README.md']!.match(/Spacing/g)?.length, 1);
+    const onlyExtra = buildApiCards({ ...input, tokens: normalizeTokens({ Spacing: extra }).tokens });
+    assert.doesNotMatch(onlyExtra['api/tokens.md']!, /padding:/);
+    const plain = buildApiCards({ ...input, files: new Map(), tokens });
+    assert.match(plain['api/tokens.md']!, /padding: 6px;/);
+    assert.doesNotMatch(plain['api/tokens.md']!, /padding: var/);
+  });
+
   it('compiles tokens.css', () => {
     const css = compileTokensCss(tokens, { title: 'Acme' });
     assert.match(css, /^\/\* Acme — generated from tokens\.json \*\//);
@@ -193,6 +226,27 @@ describe('system', () => {
 });
 
 describe('generateSystemFiles', () => {
+  it('uses the same showcase pages for checks, the manifest, usage notes and component cards', async () => {
+    const { generateSystemFiles } = await import('../src/index.ts');
+    const files = new Map([
+      ['design-system.json', JSON.stringify(emptySystemIndex('Pine'))],
+      ['README.md', '# Pine\n'],
+      ['components/bundle.js', '/* @ds-bundle: {"namespace":"Pine","components":[{"name":"Leaf"}]} */\nwindow.Pine = {};'],
+      ['components/Leaf/preview.html', '<!-- @dsCard page group="Parts" -->\n<button>Leaf</button>'],
+      ['components/Forest/preview.html', '\uFEFF<!DOCTYPE html>\r\n<!-- @dsCard page group="Scenes" -->\n<p>A clearing</p>'],
+    ]);
+    assert.deepEqual(checkDesignSystem(files).filter(({ file }) => file.endsWith('/Forest/preview.html')), []);
+    const out = generateSystemFiles({ files });
+    assert.deepEqual(JSON.parse(out['manifest.json']!).components, [
+      { name: 'Leaf', group: 'Parts' },
+      { name: 'Forest', group: 'Scenes', page: true },
+    ]);
+    assert.match(out['README.md']!, /const \{ Leaf \} = window\.Pine;/);
+    assert.match(out['api/components/Leaf.md']!, /<Pine\.Leaf \/>/);
+    assert.doesNotMatch(out['api/components/Forest.md']!, /window\.Pine|Pine\.Forest/);
+    assert.match(out['api/components/Forest.md']!, /Forest\/preview\.html/);
+  });
+
   it('writes every generated file and drops cards of removed components', async () => {
     const { emptySystemIndex, generateSystemFiles, USAGE_START } = await import('../src/index.ts');
     const files = new Map<string, string>([

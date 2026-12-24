@@ -2,7 +2,8 @@
  * Tables in clipboard HTML, for the README editor: pasted along with other words (or with another table), a table
  * arrives as one paragraph a row, its cells apart by tabs; on its own it is left to paste as plain text.
  */
-import { raised, raisedNumber } from './markdown-clipboard.ts';
+import { breaksLine, raised, raisedNumber } from './markdown-clipboard.ts';
+import { itemNumbers, wholeNumber } from './markdown-dom.ts';
 
 /** A cell as the HTML has it: what it says, on one line, and its span attributes as written. */
 export interface CopiedCell {
@@ -85,43 +86,50 @@ export function rowLine(row: readonly string[]): string {
 }
 
 const hidden = '[hidden], [aria-hidden="true"], script, style, noscript, template, head, iframe, object, embed, svg, math';
-const breaks = /^(?:P|DIV|BR|LI|UL|OL|PRE|BLOCKQUOTE|H[1-6]|HR)$/;
+
+function shownItem(item: Element): boolean {
+  if (item.tagName !== 'LI' || item.matches(hidden)) return false;
+  const { style } = item as HTMLElement;
+  return style.display !== 'none' && style.visibility !== 'hidden';
+}
 
 /** What a cell says on one line: blocks and breaks become spaces, list items keep a marker, raised numbers stay raised. */
 function cellWords(cell: Element, pictures: boolean): string {
   let words = '';
-  const read = (node: Node, list: { next: number } | null): void => {
+  const numbers = new Map<Element, number>();
+  const number = (list: Element): void => {
+    const items = Array.from(list.children).filter(shownItem);
+    itemNumbers(items.map((item) => wholeNumber(item.getAttribute('value'))), wholeNumber(list.getAttribute('start')), list.hasAttribute('reversed'))
+      .forEach((shown, at) => numbers.set(items[at]!, shown));
+  };
+  const read = (node: Node): void => {
     if (node.nodeType === Node.TEXT_NODE) {
       words += (node.nodeValue ?? '').replace(/\s+/g, ' ');
       return;
     }
     if (!(node instanceof HTMLElement) || node.matches(hidden)) return;
     if (node.style.display === 'none' || node.style.visibility === 'hidden') return;
-    const number = raisedNumber(node, words);
-    if (number !== null) {
-      words += number;
+    const above = raisedNumber(node, words);
+    if (above !== null) {
+      words += above;
       return;
     }
     if (node instanceof HTMLImageElement) {
       if (pictures) words += ` ${node.alt} `;
       return;
     }
-    const apart = breaks.test(node.tagName);
+    const apart = breaksLine(node.tagName);
     if (apart) words += '\n';
-    let inner = list;
-    if (node.tagName === 'OL') inner = { next: span(node.getAttribute('start')) };
-    else if (node.tagName === 'UL') inner = { next: 0 };
+    if (node.tagName === 'OL') number(node);
     else if (node.tagName === 'LI') {
       const checked = node.getAttribute('data-checked');
-      const at = list?.next ?? 0;
-      const value = at > 0 && node.hasAttribute('value') ? span(node.getAttribute('value')) : at;
-      if (list && value > 0) list.next = value + 1;
-      words += (checked !== null ? (checked === 'true' ? '[x]' : '[ ]') : value > 0 ? `${value}.` : '\u2022') + ' ';
+      const shown = numbers.get(node);
+      words += (checked !== null ? (checked === 'true' ? '[x]' : '[ ]') : shown !== undefined ? `${shown}.` : '\u2022') + ' ';
     }
-    for (const child of node.childNodes) read(child, inner);
+    for (const child of node.childNodes) read(child);
     if (apart) words += '\n';
   };
-  for (const child of cell.childNodes) read(child, null);
+  for (const child of cell.childNodes) read(child);
   return words.split('\n').map((line) => line.trim().replace(/ {2,}/g, ' ')).filter(Boolean).join('\n');
 }
 

@@ -227,7 +227,7 @@ export function ReadOnlyBar() {
       ) : null}
       {reason === 'off' && owner && !revoked ? (
         <>
-          <span id={caution}>{uiText('Setup can replace existing files. Review the changes before sharing.')}</span>
+          <span id={caution}>{uiText('This can\u2019t be undone, and custom pages may move or stop working. To keep a copy, duplicate or export this design system first.')}</span>
           <Button size="sm" aria-describedby={caution} variant="primary" icon={<Wrench className="size-3.5" />} disabled={sent || busy} onClick={() => void request(REQUESTS.finishSetup)}>
             {sent ? uiText('Sent to the agent') : uiText('Finish setting up')}
           </Button>

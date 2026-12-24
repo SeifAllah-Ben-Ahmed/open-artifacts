@@ -9,6 +9,7 @@ import { after, before, describe, it } from 'node:test';
 import { inflateSync } from 'node:zlib';
 import { launch, screenshots } from './lib/browser.mjs';
 import { cli } from './lib/cli.mjs';
+import { blockFont } from './lib/font.mjs';
 import { buttonNamed, clickOn, editorSuite, serverRecord, startWait, textIn, typeInto } from './lib/editor.mjs';
 import { png, until } from './lib/http.mjs';
 import { browserOff, copyFixture, install, removeTmp, skipFor, tmpDir, typePath } from './lib/target.mjs';
@@ -602,6 +603,51 @@ editorSuite({
       }
     });
 
+    it('retries a paused save before sending the uploaded files to the agent', T, async () => {
+      const root = path.join(tmpDir('ds-intake-retry'), 'Brand intake');
+      fs.mkdirSync(root);
+      const { url } = await ctx.cli.json(['open', root, '--type', 'design-system', '--json']);
+      const w = await startWait(ctx, root, 60);
+      const page = await (await ctx.browser()).load(url, { ready: textIn('Upload brand files') });
+      try {
+        await clickOn(page, `[...document.querySelectorAll('button')].find(b => b.textContent.startsWith('Upload brand files'))`);
+        await page.evaluate(`(() => {
+          const request = window.fetch;
+          window.attempts = 0;
+          window.fetch = async (...args) => {
+            if (new URL(args[0], location.href).pathname.endsWith('/_api/publish')) {
+              window.attempts++;
+              if (window.attempts === 1) {
+                await new Promise(resolve => window.refuse = resolve);
+                return Response.json({ code: 'invalid' }, { status: 400 });
+              }
+            }
+            return request(...args);
+          };
+          const dt = new DataTransfer();
+          dt.items.add(new File([new Uint8Array(${JSON.stringify([...png([3, 6, 7])])})], 'logo.png', { type: 'image/png' }));
+          dt.items.add(new File(['ignore me'], 'Thumbs.db'));
+          const pick = document.querySelector('input[type=file]');
+          pick.files = dt.files;
+          pick.dispatchEvent(new Event('change', { bubbles: true }));
+        })()`);
+        assert.ok(await page.waitFor(`window.refuse && ${textIn('The page is still saving.')}`, 8000));
+        await page.evaluate('window.refuse()');
+        assert.ok(await page.waitFor(textIn('The last save failed; creating tries it again.'), 5000));
+        assert.equal(await page.evaluate(textIn('Thumbs.db')), false);
+        assert.equal(await page.evaluate('window.attempts'), 1);
+        await clickOn(page, buttonNamed('Create design system'));
+        assert.ok(await until(() => indexOf(root).assetGroups?.Other?.files?.['logo.png'], 8000));
+        const { code, stdout } = await w.done;
+        assert.equal(code, 0, stdout);
+        assert.match(stdout, /uploaded brand files/);
+        assert.deepEqual(page.problems, []);
+      } finally {
+        w.child.kill('SIGTERM');
+        await page.close();
+      }
+    });
+
     it('shows a passage under its heading, and Enter scrolls to the paragraph across sections', T, async () => {
       const { root, url } = await ctx.openNew('passage');
       const text = Array.from({ length: 40 }, (_, i) => `## Panel ${i}\n\nIntroductory text for panel ${i}.`);
@@ -662,6 +708,18 @@ editorSuite({
         const choices = `[...document.querySelectorAll('[data-book-style]')]`;
         assert.ok(await page.waitFor(`${choices}.length === 4`));
         assert.deepEqual(await page.evaluate(`${choices}.map(b=>b.innerText.trim())`), ['Body', 'Heading 1', 'Heading 2', 'Quote']);
+        assert.ok(await page.waitFor(`(() => {
+          const item = ${choices}[0];
+          const start = document.querySelector('[aria-label="README.md"][contenteditable] p')?.firstChild;
+          if (!item || !start) return false;
+          const range = document.createRange();
+          range.setStart(start, 0);
+          range.setEnd(start, 3);
+          const words = range.getBoundingClientRect();
+          const menu = item.closest('[role="menu"]').getBoundingClientRect();
+          return menu.width > 0 && (menu.right <= words.left || menu.left >= words.right ||
+            menu.bottom <= words.top || menu.top >= words.bottom);
+        })()`, 2500), 'the text style menu covers the selected words');
         await clickOn(page, `${choices}[1]`);
         const readme = path.join(root, README);
         assert.ok(await until(() => fs.readFileSync(readme, 'utf8').includes('## The design system the smoke test opens.'), 5000),
@@ -1566,6 +1624,14 @@ editorSuite({
         await clickOn(page, "document.querySelector('main button[aria-label=Download]')");
         assert.ok(await page.waitFor('!!window.download', 5000));
         assert.deepEqual(await page.evaluate('window.download'), { name: 'check.png', type: 'image/png', bytes: [...original] });
+        await page.evaluate(`(() => {
+          const request = window.fetch;
+          window.fetch = (...args) => new URL(args[0], location.href).pathname.endsWith('/_api/downloads')
+            ? Promise.resolve(Response.json({ code: 'extension_not_enabled' }, { status: 400 }))
+            : request(...args);
+        })()`);
+        await clickOn(page, "document.querySelector('main button[aria-label=Download]')");
+        assert.ok(await page.waitFor(textIn('Files ending in .png can\u2019t be downloaded here yet'), 4000));
         await clickOn(page, buttonNamed('Back to current'));
         await expectWidth(file, 31);
         assert.deepEqual(fs.readFileSync(path.join(root, photo)), current);
@@ -1597,6 +1663,7 @@ editorSuite({
           ['Smoke\nPaper\nInk\nGuide\n', '<p>Smoke</p><ul><li><i>Paper</i></li><li><b>Ink</b></li></ul><p><a href="https://example.org">Guide</a></p>',
             'Smoke\n\n- *Paper*\n- **Ink**\n\n[Guide](https://example.org)'],
           ['North\nSouth', '<p><b>North</b></p><p>South</p>', '**North**\n\nSouth'],
+          ['Volume 5 m3', '<div>Volume 5 m<header><sup>3</sup></header></div>', 'Volume 5 m\u00b3'],
           ['Area 12 m2', 'Area 12 m<sup>2</sup>', 'Area 12 m\u00b2'],
           ['E = mc\u00b2', 'E = mc<sup>2</sup>', 'E = mc\u00b2'],
           ['Two words', 'Two<a href="https://example.org/blank"> </a>words', 'Two words'],
@@ -1621,7 +1688,7 @@ editorSuite({
           ['', '<img alt="A small leaf" src="https://example.org/picture" onerror="window.clipboardScript=true">', 'A small leaf'],
         ]) {
           await paste(text, html);
-          assert.ok(await until(() => read().includes(expected), 3500), read().slice(0, 180));
+          assert.ok(await until(() => read().includes(expected), 3500), `Expected ${JSON.stringify(expected)} in ${read().slice(0, 180)}`);
           assert.equal(await page.evaluate("!!window.clipboardScript || !!document.querySelector('[contenteditable] img')"), false);
           assert.doesNotMatch(read(), /example.org\/blank/);
           await page.press('z', undoKey);
@@ -3437,6 +3504,23 @@ editorSuite({
       }
     });
 
+    it('describes an empty number field by its unit, and says the unit with the number once there is one', T, async () => {
+      const { url } = await ctx.openNew('empty-number-unit');
+      const field = `[...document.querySelectorAll('label')].find(l => l.firstElementChild?.textContent === 'Tracking')?.querySelector('input')`;
+      const page = await (await ctx.browser()).load(url, { ready: field });
+      const described = `(${field}.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean).map(id => document.getElementById(id)?.textContent).join()`;
+      try {
+        assert.deepEqual(await page.evaluate(`[${field}.value, ${described}]`), ['', 'px']);
+        await page.evaluate(`${field}.focus()`);
+        await page.cdp('Input.insertText', { text: '2' });
+        await page.press('Enter');
+        assert.ok(await page.waitFor(`${field}.getAttribute('aria-valuetext') === '2px' && ${described} === ''`, 3000));
+        assert.deepEqual(page.problems, []);
+      } finally {
+        await page.close();
+      }
+    });
+
     it('applies rapid shadow changes to the latest layers and keeps individual steps undoable', T, async () => {
       const { root, url } = await ctx.openNew('shadow-steps', (c, dir) => {
         c.spec.make(c, dir);
@@ -3532,6 +3616,41 @@ editorSuite({
       }
     });
 
+    it('gives each font file its own sample even when their family and descriptors match', T, async () => {
+      const { url } = await ctx.openNew('type-specimens', (ctx, root) => {
+        ctx.spec.make(ctx, root);
+        const project = path.join(root, 'project');
+        const file = path.join(project, 'tokens.json');
+        const tokens = JSON.parse(fs.readFileSync(file, 'utf8'));
+        fs.mkdirSync(path.join(project, 'assets', 'Lettering'), { recursive: true });
+        tokens.type.fonts = ['Atlas-Roman', 'Atlas_Roman'].map((name, i) => {
+          const file = 'assets/Lettering/' + name + '.ttf';
+          fs.writeFileSync(path.join(project, file), blockFont('Atlas ' + i));
+          return { family: 'Atlas', file };
+        });
+        fs.writeFileSync(file, JSON.stringify(tokens));
+      });
+      const samples = (section) => `[...document.querySelectorAll('#ds-page-${section} [data-font-sample]')]`;
+      const page = await (await ctx.browser()).load(url, { ready: `${samples('typography')}.length === 2` });
+      try {
+        for (const section of ['typography', 'assets']) {
+          const names = await page.evaluate(`Promise.all(${samples(section)}.map(async (sample) => {
+            const family = getComputedStyle(sample).fontFamily;
+            const faces = await document.fonts.load('18px ' + family, 'Ag');
+            return faces[0]?.family;
+          }))`);
+          assert.equal(names.length, 2);
+          assert.ok(names.every(Boolean));
+          assert.notEqual(names[0], names[1]);
+        }
+        await page.evaluate(`${samples('assets')}[0].dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
+        assert.ok(await page.waitFor(`document.querySelector('aside [data-font-sample]')?.textContent === 'Ag'`));
+        assert.deepEqual(page.problems, []);
+      } finally {
+        await page.close();
+      }
+    });
+
     it('returns to font upload after removing missing references and can restore them from there', T, async () => {
       const { root, url } = await ctx.openNew('missing-face', (ctx, root) => {
         ctx.spec.make(ctx, root);
@@ -3553,6 +3672,29 @@ editorSuite({
         assert.ok(await page.waitFor(`!!${button}`, 2000));
         assert.ok(await until(() => list().length === before.length, 5000));
         assert.deepEqual(list(), before);
+        assert.deepEqual(page.problems, []);
+      } finally {
+        await page.close();
+      }
+    });
+
+    it('speaks and displays the same contrast on the swatch and in its picker', T, async () => {
+      const { url } = await ctx.openNew('de-contrast', (ctx, root) => {
+        ctx.spec.make(ctx, root);
+        const file = path.join(root, 'project', 'tokens.json');
+        const tokens = JSON.parse(fs.readFileSync(file, 'utf8'));
+        tokens.color.tokens = [{ name: 'ink', value: '#777' }, { name: 'paper', value: '#fff' }];
+        fs.writeFileSync(file, JSON.stringify(tokens));
+      });
+      const cell = `document.querySelector('#ds-token-ink [data-token-cell="light"]')`;
+      const page = await (await ctx.browser()).load(url + '?lang=de', { ready: cell });
+      try {
+        const button = `${cell}.querySelector('button')`;
+        assert.match(await page.evaluate(`${button}.getAttribute('aria-description')`), /4,4:1.*4,5:1/);
+        assert.match(await page.evaluate(`${cell}.querySelector('.ds-contrast').textContent`), /4,4:1/);
+        await page.evaluate(`${button}.scrollIntoView({ block: 'center', inline: 'nearest' })`);
+        await clickOn(page, button);
+        assert.ok(await page.waitFor(`document.querySelector('[role=dialog] [role=status]')?.textContent.includes('4,4:1')`));
         assert.deepEqual(page.problems, []);
       } finally {
         await page.close();
@@ -3749,8 +3891,52 @@ editorSuite({
   },
 });
 
-// 2026-12-13: comment marks on the design system's pages (the shared annotation tools), the place every comment
-// records for the agent, and numbered pins beside the items.
+describe('a design system shown inside another artifact', { skip: skipFor('design-system') || (browserOff && 'no browser') }, () => {
+  let browser, serving, root, p;
+  before(async () => {
+    browser = await launch();
+    const { dir } = install(typePath('design-system'), 'ds-embedded');
+    const folder = tmpDir('ds-embedded');
+    serving = cli(dir, { OPEN_ARTIFACTS_TYPE_SERVER_HOME: path.join(folder, 'state'), OPEN_ARTIFACTS_USER: 'Rider', HOME: folder });
+    root = path.join(folder, 'system');
+    copyFixture('design-system', root);
+    const { url } = await serving.json(['open', root, '--json']);
+    p = await browser.load(url, { ready: "!!document.querySelector('#ds-token-ink [data-token-cell]')" });
+  });
+  after(async () => {
+    await p?.close();
+    await serving?.run(['stop', root]).catch(() => {});
+    await browser?.close();
+    removeTmp();
+  });
+
+  /** Frames the system in its own page, with `card` in the address the frame opens. */
+  const frame = card => p.evaluate(`new Promise((resolve) => {
+    document.querySelector('#framed')?.remove();
+    const at = new URL(location.href);
+    at.searchParams.set('open_artifacts_card', ${JSON.stringify(card)});
+    const frame = Object.assign(document.createElement('iframe'), { id: 'framed', src: at.href, style: 'position:fixed;inset:0;width:100%;height:100%;z-index:9999' });
+    frame.addEventListener('load', () => resolve(1), { once: true });
+    document.body.append(frame);
+  })`);
+  const framed = expression => `(() => { const document = window.document.querySelector('#framed')?.contentDocument; return document?.querySelector('#ds-token-ink [data-token-cell]') ? (${expression}) : null; })()`;
+  const bars = "JSON.stringify({ tools: !!document.querySelector('[data-system-tools]'), notice: document.querySelector('[data-system-notice]').textContent.trim(), comments: !!document.querySelector('[aria-label^=\"Comment\"]'), edits: document.querySelectorAll('main [contenteditable=true], main input:not([type=search])').length > 0 })";
+
+  it('shows its pages with no top bar, read-only bar or comments of its own', T, async () => {
+    await frame('read');
+    assert.ok(await p.waitFor(framed('true'), 20000), 'the framed system never drew');
+    assert.deepEqual(JSON.parse(await p.evaluate(framed(bars))), { tools: false, notice: '', comments: false, edits: false });
+  });
+
+  it('keeps its bar when it may be edited there', T, async () => {
+    await frame('edit');
+    assert.ok(await p.waitFor(framed('true'), 20000), 'the framed system never drew');
+    const shown = JSON.parse(await p.evaluate(framed(bars)));
+    assert.equal(shown.tools, true);
+    assert.equal(shown.edits, true);
+  });
+});
+
 describe('design-system comment marks', { skip: skipFor('design-system') || (browserOff && 'no browser') }, () => {
   const TOOLS = `document.querySelector('[data-annotate-toolbar]')?.shadowRoot`;
   /** Everything matching a selector in the page, inside open shadow roots too. */
@@ -4566,6 +4752,402 @@ describe('design-system comment marks', { skip: skipFor('design-system') || (bro
   });
 });
 
+// Printing: the browser copies the page as it stands, so what loads on scroll or sits past a first page of files has to
+// be there, and the controls must not.
+describe('printing a design system', { skip: skipFor('design-system') || (browserOff && 'no browser') }, () => {
+  let browser, serving, root, p;
+  const FILES = 70;
+
+  before(async () => {
+    browser = await launch();
+    const { dir } = install(typePath('design-system'), 'ds-print');
+    const folder = tmpDir('ds-print');
+    serving = cli(dir, { OPEN_ARTIFACTS_TYPE_SERVER_HOME: path.join(folder, 'state'), OPEN_ARTIFACTS_USER: 'Rider', HOME: folder });
+    root = path.join(folder, 'system');
+    copyFixture('design-system', root);
+    const logos = path.join(root, 'project', 'assets', 'Logos');
+    fs.mkdirSync(logos, { recursive: true });
+    for (let n = 0; n < FILES; n++) {
+      fs.writeFileSync(path.join(logos, `mark-${String(n).padStart(2, '0')}.svg`),
+        `<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#c2562b"/></svg>`);
+    }
+    // Enough colors to leave the component's preview far below the window.
+    const file = path.join(root, 'project', 'tokens.json');
+    const tokens = JSON.parse(fs.readFileSync(file, 'utf8'));
+    for (let n = 0; n < 30; n++) tokens.color.tokens.push({ name: `tone-${n}`, value: { light: '#c2562b', dark: '#e07a50' } });
+    fs.writeFileSync(file, JSON.stringify(tokens));
+    const { url } = await serving.json(['open', root, '--json']);
+    p = await browser.load(url, { ready: "document.querySelectorAll('[data-asset-tile]').length > 0 && !!document.querySelector('#ds-token-tone-29')" });
+    await p.cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+  });
+  after(async () => {
+    await p?.close();
+    await serving?.run(['stop', root]).catch(() => {});
+    await browser?.close();
+    removeTmp();
+  });
+
+  const tiles = "document.querySelectorAll('[data-asset-tile]').length";
+  const preview = `document.querySelector('iframe[title="Button preview"]')`;
+  /** The buttons and menus still laid out that are not part of what the system shows. */
+  const stray = () => p.evaluate(`[...document.querySelectorAll('.ds-pages :is(button, select)')]
+    .filter(el => el.getClientRects().length)
+    .filter(el => !el.closest('[data-token-cell]') && !el.matches('.ds-type-sample, .leading-snug.text-left:not([data-empty]), [aria-label^="Edit "].rounded-lg'))
+    .map(el => el.getAttribute('aria-label') || el.textContent.trim() || el.outerHTML.slice(0, 120))`);
+  /** The elements of a selector that the page lays out. */
+  const laidOut = selector => p.evaluate(`[...document.querySelectorAll(${JSON.stringify(selector)})].filter(el => el.getClientRects().length).length`);
+
+  it('draws every file, picture and preview from beforeprint, and goes back to a page of files afterwards', T, async () => {
+    assert.equal(await p.evaluate(tiles), 60);
+    assert.equal(await p.evaluate(`!!${preview}`), false, 'the preview was drawn before anyone scrolled to it');
+    // Read in the same turn as the event: the browser copies the page when it returns.
+    const now = await p.evaluate(`(() => {
+      dispatchEvent(new Event('beforeprint'));
+      return { tiles: ${tiles}, preview: !!${preview},
+        waiting: [...document.querySelectorAll('[data-asset-tile] img')].filter(img => img.loading === 'lazy' && !(img.complete && img.naturalWidth)).length };
+    })()`);
+    assert.deepEqual(now, { tiles: FILES, preview: true, waiting: 0 });
+    assert.ok(await p.waitFor(`!document.querySelector('.ds-pages [aria-busy]') && [...document.querySelectorAll('[data-asset-tile] img')].every(img => img.complete && img.naturalWidth)`), 'something never finished loading');
+    await p.evaluate("dispatchEvent(new Event('afterprint'))");
+    assert.ok(await p.waitFor(`${tiles} === 60`));
+  });
+
+  it('prints the pages from top to bottom in their colors, without the chrome or the controls', T, async () => {
+    const chrome = '[data-system-tools], [data-system-sections]';
+    const content = '#ds-token-ink [data-token-cell] button, #ds-token-ink [data-row-words] button';
+    assert.ok(await laidOut(chrome) > 0);
+    assert.ok((await stray()).length > 0, 'the page has no controls to leave out');
+    await p.cdp('Emulation.setEmulatedMedia', { media: 'print' });
+    try {
+      assert.equal(await laidOut(chrome), 0);
+      assert.deepEqual(await stray(), []);
+      assert.ok(await laidOut(content) >= 2, 'the swatches or the usage notes went with the controls');
+      const main = await p.evaluate(`(() => {
+        const main = document.querySelector('main[data-system-main]');
+        return { overflow: getComputedStyle(main).overflowY, clipped: main.scrollHeight - main.clientHeight, page: document.documentElement.scrollHeight, content: main.offsetHeight,
+          colors: getComputedStyle(document.querySelector('#ds-token-ink [data-token-cell] button span')).printColorAdjust };
+      })()`);
+      assert.equal(main.overflow, 'visible');
+      assert.ok(main.clipped <= 1, JSON.stringify(main));
+      assert.ok(main.page >= main.content && main.content > 900, JSON.stringify(main));
+      assert.equal(main.colors, 'exact');
+      await p.evaluate("dispatchEvent(new Event('beforeprint'))");
+      assert.ok(await p.waitFor(`${preview}?.contentDocument?.querySelector('button') && getComputedStyle(${preview}.contentDocument.documentElement).printColorAdjust === 'exact'`), 'the preview drops its colors on paper');
+    } finally {
+      await p.evaluate("dispatchEvent(new Event('afterprint'))");
+      await p.cdp('Emulation.setEmulatedMedia', { media: '' });
+    }
+    assert.deepEqual(p.problems, []);
+  });
+});
+
+describe('deleting design-system files', { skip: skipFor('design-system') || (browserOff && 'no browser') }, () => {
+  const row = name => `[...document.querySelectorAll('nav[aria-label="Project files"] button')].find(b => b.textContent.trim() === ${JSON.stringify(name)})`;
+  const item = `[...document.querySelectorAll('[role=menuitem]')].find(e => e.textContent.trim() === 'Delete')`;
+  const dialog = `document.querySelector('[role=alertdialog]:not([aria-modal=false]), [role=dialog]:not([aria-modal=false])')`;
+  const confirm = `[...${dialog}.querySelectorAll('button')].find(b => b.textContent.trim() === 'Delete')`;
+  const held = 'You can delete this file once the agent finishes setting up this design system.';
+  let browser, serving;
+  const roots = [];
+
+  before(async () => {
+    browser = await launch();
+    const { dir } = install(typePath('design-system'), 'ds-delete');
+    const folder = tmpDir('ds-delete');
+    serving = cli(dir, { OPEN_ARTIFACTS_TYPE_SERVER_HOME: path.join(folder, 'state'), OPEN_ARTIFACTS_USER: 'Rider', HOME: folder });
+  });
+  after(async () => {
+    for (const root of roots) await serving?.run(['stop', root]).catch(() => {});
+    await browser?.close();
+    removeTmp();
+  });
+
+  /** A copy of the fixture, open on its Files section; `change` edits design-system.json first. */
+  const openFiles = async (change, files = {}) => {
+    const root = path.join(tmpDir('ds-delete-root'), 'system');
+    copyFixture('design-system', root);
+    for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(root, 'project', name), text);
+    if (change) fs.writeFileSync(path.join(root, 'project', 'design-system.json'), JSON.stringify({ ...indexOf(root), ...change }));
+    roots.push(root);
+    const { url } = await serving.json(['open', root, '--json']);
+    const page = await browser.load(url, { ready: "!!document.querySelector('[data-system-nav=files]')", settle: 800 });
+    await clickOn(page, "document.querySelector('[data-system-nav=files]')", 'Files in the sidebar');
+    assert.ok(await page.waitFor(row('tokens.json'), 8000), 'no file tree');
+    return { root, page };
+  };
+  const menuFor = async (page, name) => {
+    assert.ok(await page.waitFor(row(name), 4000), `no row for ${name}`);
+    await page.evaluate(`${row(name)}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 200, clientY: 200 }))`);
+    assert.ok(await page.waitFor(item, 4000), `no Delete for ${name}`);
+  };
+
+  it('links to the first populated token section even if it only has font families', T, async () => {
+    const tokens = JSON.stringify({ type: { families: { body: 'Georgia, serif' } } });
+    const { page } = await openFiles({ editing: 'off' }, { 'tokens.json': tokens });
+    try {
+      await clickOn(page, row('tokens.json'));
+      assert.ok(await page.waitFor(textIn('Shown in Typography')));
+      const jump = buttonNamed('Go to Typography');
+      await page.evaluate(`${jump}.scrollIntoView({ block: 'center' })`);
+      await clickOn(page, jump);
+      assert.ok(await page.waitFor(`document.querySelector('[data-system-nav=typography]')?.getAttribute('aria-current') === 'page'`));
+      await clickOn(page, "document.querySelector('[data-system-nav=files]')");
+      await menuFor(page, 'tokens.json');
+      await clickOn(page, item);
+      assert.ok(await page.waitFor(`${dialog}?.textContent.includes('The Typography section uses it.')`));
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('names an HTML page in a deletion prompt before the file has been opened', T, async () => {
+    const { page } = await openFiles(null, { 'rules.html': '<!-- @dsCard name="Writing style" -->\n<p>Use everyday words.</p>' });
+    try {
+      await menuFor(page, 'rules.html');
+      await clickOn(page, item);
+      assert.ok(await page.waitFor(`${dialog}?.textContent.includes('The Writing style section uses it.')`));
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('names every section the token file fills before deleting it', T, async () => {
+    const { page } = await openFiles();
+    try {
+      await menuFor(page, 'tokens.json');
+      await clickOn(page, item, 'Delete');
+      const sections = new Intl.ListFormat('en', { type: 'conjunction' }).format(['Colors', 'Typography', 'Spacing', 'Corner radius']);
+      assert.ok(await page.waitFor(`${dialog}?.textContent.includes(${JSON.stringify(`Deleting it changes the ${sections} sections.`)})`, 4000),
+        await page.evaluate(`${dialog}?.textContent`));
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('keeps a replacement file saved while the setup deletion dialog was open', T, async () => {
+    const { root, page } = await openFiles({ editing: 'off' });
+    try {
+      await menuFor(page, 'tokens.json');
+      await clickOn(page, item);
+      assert.ok(await page.waitFor(`${dialog}?.textContent.includes('Delete tokens.json?')`));
+      const tokens = path.join(root, 'project', 'tokens.json');
+      const replacement = JSON.stringify({ spacing: { tokens: [{ name: 'gutter', value: '18px' }] } });
+      fs.writeFileSync(tokens, replacement);
+      await clickOn(page, confirm);
+      assert.ok(await page.waitFor(textIn('A newer version of tokens.json was saved, so that version stays.')));
+      assert.equal(fs.readFileSync(tokens, 'utf8'), replacement);
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('does not turn a setup deletion into an ordinary delete when editing resumes', T, async () => {
+    const { root, page } = await openFiles({ editing: 'off' });
+    try {
+      await menuFor(page, 'tokens.json');
+      await clickOn(page, item);
+      assert.ok(await page.waitFor(`${dialog}?.textContent.includes('Delete tokens.json?')`));
+      const index = indexOf(root);
+      delete index.editing;
+      fs.writeFileSync(path.join(root, 'project', 'design-system.json'), JSON.stringify(index));
+      assert.ok(await page.waitFor(`${row('tokens.json')} && !${textIn('Editing is turned off')}`, 8000));
+      await clickOn(page, confirm);
+      assert.ok(await page.waitFor(textIn('Couldn\u2019t delete tokens.json. Reload the page, then try again.')));
+      assert.ok(fs.existsSync(path.join(root, 'project', 'tokens.json')));
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('keeps the guide while setup is unfinished and still removes other files', T, async () => {
+    const { root, page } = await openFiles({ editing: 'off' });
+    try {
+      await menuFor(page, 'README.md');
+      assert.equal(await page.evaluate(`${item}.getAttribute('aria-disabled')`), 'true');
+      assert.ok(await page.waitFor(textIn(held), 4000), 'no reason under the disabled Delete');
+      await page.press('Escape');
+      assert.ok(await page.waitFor(`!${item}`, 4000));
+      await menuFor(page, 'tokens.json');
+      await clickOn(page, item, 'Delete');
+      await clickOn(page, confirm, 'Delete in the dialog');
+      assert.ok(await until(() => !fs.existsSync(path.join(root, 'project', 'tokens.json')), 8000), 'tokens.json is still there');
+      assert.ok(fs.existsSync(path.join(root, 'project', 'README.md')));
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+});
+
+describe('a design system with pages of its own', { skip: skipFor('design-system') || (browserOff && 'no browser') }, () => {
+  let browser, serving, folder, p;
+  before(async () => {
+    browser = await launch();
+    const { dir } = install(typePath('design-system'), 'ds-pages');
+    folder = tmpDir('ds-pages');
+    serving = cli(dir, { OPEN_ARTIFACTS_TYPE_SERVER_HOME: path.join(folder, 'state'), OPEN_ARTIFACTS_USER: 'Rider', HOME: folder });
+    const root = path.join(folder, 'system');
+    copyFixture('design-system', root);
+    const write = (file, text) => {
+      fs.mkdirSync(path.dirname(path.join(root, 'project', file)), { recursive: true });
+      fs.writeFileSync(path.join(root, 'project', file), text);
+    };
+    write('welcome.html', '<!-- @dsCard name="Welcome" -->\n<a id="voice" href="guides/voice.html">Voice</a> <a id="kit" href="kit.txt" download>Kit</a> <a id="rule" href="rules/two.html">Rule</a>');
+    write('rules/one.html', '<!-- @dsCard group="Rules" -->\n<p>Rule one.</p>');
+    write('rules/two.html', '<!-- @dsCard group="Rules" viewport="800x1200" -->\n<p>Rule two.</p>');
+    write('guides/voice.html', '<!-- @dsCard viewport="800x1200" -->\n<p>Plain words.</p><a id="gone" href="welcome.html">Missing page</a>');
+    write('kit.txt', 'the kit');
+    write('components/Shell/preview.html', '<!doctype html>\n<!-- @dsCard page height=901 -->\n<p>Shell page</p>');
+    const { url } = await serving.json(['open', root, '--json']);
+    p = await browser.load(url, { ready: "!!document.querySelector('[data-own-page=\"welcome.html\"]')" });
+  });
+  after(async () => {
+    await p?.close();
+    await serving?.run(['stop', path.join(folder, 'system')]).catch(() => {});
+    await browser?.close();
+    removeTmp();
+  });
+
+  const row = page => `document.querySelector('[data-system-nav="own:${page}"]')`;
+  const inPage = (page, selector) => `document.querySelector('[data-own-page="${page}"] iframe')?.contentDocument?.querySelector('${selector}')`;
+  /** Scrolls a page into view, so that its frame mounts, and waits for what it holds. */
+  const shown = async (page, selector) => {
+    await p.evaluate(`document.querySelector('[data-own-page="${page}"]').scrollIntoView()`);
+    assert.ok(await p.waitFor(`(window === top && !!(${inPage(page, selector)}))`, 20000), `${page} never drew`);
+  };
+
+  it('lists each page in the sidebar and shows it, and a component page is no longer a component card', T, async () => {
+    for (const page of ['welcome.html', 'components/Shell/preview.html']) {
+      assert.ok(await p.evaluate(`!!${row(page)}`), `${page} has no row`);
+    }
+    const guides = `[...document.querySelectorAll('#ds-nav-items button[aria-expanded]')].find(button => button.textContent.includes('Guides'))`;
+    assert.ok(await p.waitFor(`window === top && ${guides}?.getAttribute('aria-expanded') === 'false'`), 'a folder groups its pages');
+    assert.equal(await p.evaluate(`!!${row('guides/voice.html')}`), false);
+    await shown('components/Shell/preview.html', 'p');
+    assert.equal(await p.evaluate(`${inPage('components/Shell/preview.html', 'p')}.ownerDocument.defaultView.innerWidth`), 1280);
+    assert.equal(await p.evaluate(`document.querySelector('#ds-page-components').textContent.includes('Shell')`), false);
+    assert.deepEqual(p.problems, []);
+  });
+
+  it('follows a link to another page to that page\u2019s section', T, async () => {
+    await shown('welcome.html', '#voice');
+    await p.evaluate(`${inPage('welcome.html', '#voice')}.click()`);
+    assert.ok(await p.waitFor(`(window === top && ${row('guides/voice.html')}?.getAttribute('aria-current') === 'page')`, 10000), 'the link did not open the folder and lead to the page');
+    await shown('guides/voice.html', '#gone');
+    await p.evaluate(`${inPage('guides/voice.html', '#gone')}.click()`);
+    assert.ok(await p.waitFor(`window === top && [...document.querySelectorAll('[data-toast]')].some(el => el.textContent.includes('Couldn\u2019t open welcome.html'))`));
+    assert.equal(await p.evaluate(`${row('guides/voice.html')}?.getAttribute('aria-current')`), 'page');
+  });
+
+  it('folds the pages of a written group under one row, and opens it on arriving inside', T, async () => {
+    const group = `[...document.querySelectorAll('#ds-nav-items button[aria-expanded]')].find(button => button.textContent.includes('Rules'))`;
+    assert.equal(await p.evaluate(`${group}.getAttribute('aria-expanded')`), 'false');
+    assert.equal(await p.evaluate(`!!${row('rules/one.html')}`), false);
+    await p.evaluate(`${group}.click()`);
+    assert.ok(await p.waitFor(`(window === top && !!${row('rules/one.html')} && !!${row('rules/two.html')})`, 5000), 'the group did not open');
+    await p.evaluate(`${group}.click()`);
+    assert.ok(await p.waitFor(`(window === top && !${row('rules/two.html')})`, 5000), 'the group did not fold');
+
+    await shown('welcome.html', '#rule');
+    await p.evaluate(`${inPage('welcome.html', '#rule')}.click()`);
+    assert.ok(await p.waitFor(`(window === top && ${row('rules/two.html')}?.getAttribute('aria-current') === 'page')`, 10000), 'the group did not open on arriving');
+  });
+
+  it('saves the file a download link names', T, async () => {
+    await shown('welcome.html', '#kit');
+    await browser.downloadsTo(path.join(folder, 'Downloads'));
+    await p.evaluate(`${inPage('welcome.html', '#kit')}.click()`);
+    const saved = path.join(folder, 'Downloads', 'kit.txt');
+    assert.ok(await until(() => fs.existsSync(saved) && fs.readFileSync(saved, 'utf8') === 'the kit', 10000), 'nothing was saved');
+    await browser.dropDownloads();
+  });
+
+  it('keeps the printed colors of a plain page without resetting its margins', T, async () => {
+    await shown('guides/voice.html', 'p');
+    await p.cdp('Emulation.setEmulatedMedia', { media: 'print' });
+    try {
+      const body = inPage('guides/voice.html', 'body');
+      assert.ok(await p.waitFor(`window === top && getComputedStyle(${body}).printColorAdjust === 'exact'`));
+      assert.notEqual(await p.evaluate(`getComputedStyle(${body}).marginTop`), '0px');
+    } finally {
+      await p.cdp('Emulation.setEmulatedMedia', { media: '' });
+    }
+  });
+});
+
+describe('design-system markdown typing and outside writes', { skip: skipFor('design-system') || (browserOff && 'no browser') }, () => {
+  let browser;
+  let serving;
+  let root;
+  let p;
+  const editor = `document.querySelector('[role="textbox"][aria-label="README.md"]')`;
+  const start = '# Smoke System\n\nUse **contrast** wisely.\n\nWarm surfaces.\n\nOne accent.\n\nColor choices.\n';
+
+  before(async () => {
+    browser = await launch();
+    const { dir } = install(typePath('design-system'), 'ds-markdown');
+    const folder = tmpDir('ds-markdown');
+    serving = cli(dir, { OPEN_ARTIFACTS_TYPE_SERVER_HOME: path.join(folder, 'state'), OPEN_ARTIFACTS_USER: 'Rider', HOME: folder });
+    root = path.join(folder, 'system');
+    copyFixture('design-system', root);
+    fs.writeFileSync(path.join(root, README), start);
+    const { url } = await serving.json(['open', root, '--json']);
+    p = await browser.load(url, { ready: `!!${editor}?.textContent.includes('One accent.')` });
+  });
+
+  after(async () => {
+    await p?.close();
+    if (root) await serving?.run(['stop', root]);
+    await browser?.close();
+    removeTmp();
+  });
+
+  const saved = () => fs.readFileSync(path.join(root, README), 'utf8');
+  const caretAtEndOf = (words) => p.evaluate(`(() => {
+    const box = ${editor};
+    box.focus();
+    const paragraph = [...box.querySelectorAll('p')].find((each) => each.textContent === ${JSON.stringify(words)});
+    getSelection().selectAllChildren(paragraph);
+    getSelection().collapseToEnd();
+  })()`);
+
+  it('keeps the caret inside a mark when an outside write redraws the text', T, async () => {
+    await p.evaluate(`(() => {
+      const box = ${editor};
+      box.focus();
+      getSelection().collapse(box.querySelector('strong').firstChild, 0);
+    })()`);
+    fs.writeFileSync(path.join(root, README), start.replace('One accent.', 'Two accents.'));
+    assert.ok(await p.waitFor(`${editor}?.textContent.includes('Two accents.')`, 6000), 'the focused editor did not redraw');
+    assert.equal(await p.evaluate(`document.activeElement === ${editor}`), true);
+    assert.equal(await p.evaluate(`getSelection().anchorNode === ${editor}.querySelector('strong').firstChild && getSelection().anchorOffset === 0`), true);
+    await caretAtEndOf('Warm surfaces.');
+    await p.type(' Calm.');
+    assert.ok(await until(() => saved().includes('Warm surfaces. Calm.'), 6000), 'the typed words are saved');
+    assert.match(saved(), /Two accents\./);
+  });
+
+  it('undoes a numbered list to its typed marker and redoes it before saving', T, async () => {
+    await caretAtEndOf('Color choices.');
+    await p.press('Enter');
+    await p.type('1. ');
+    const inList = `!!${editor}?.querySelector('ol li')`;
+    assert.ok(await p.waitFor(inList, 2500), 'typing 1. did not start a list');
+    const undoKey = process.platform === 'darwin' ? { meta: true } : { ctrl: true };
+    await p.press('z', undoKey);
+    assert.ok(await p.waitFor(`!!${editor} && !${editor}.querySelector('ol') && /1\\.\\s$/.test(${editor}.textContent)`, 2500), 'undo did not restore the marker');
+    await p.press('z', { ...undoKey, shift: true });
+    assert.ok(await p.waitFor(inList, 2500), 'redo did not restore the list');
+    await p.type('First');
+    assert.ok(await until(() => /^1\. First$/m.test(saved()), 6000), 'the list was not saved');
+  });
+});
+
 /** A PNG's size and pixels (8-bit RGB or RGBA, not interlaced, as a canvas encodes it). */
 function readPng(bytes) {
   assert.equal(bytes.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', 'not a PNG');
@@ -4615,3 +5197,68 @@ function pixelsLike(png, [r, g, b], within = 40, inside = { x1: 0, y1: 0, x2: pn
   }
   return box;
 }
+
+describe('Android Back in a design system', { skip: skipFor('design-system') || (browserOff && 'no browser') }, () => {
+  let browser, serving, root, page;
+
+  before(async () => {
+    browser = await launch();
+    const { dir } = install(typePath('design-system'), 'ds-back');
+    const folder = tmpDir('ds-back');
+    serving = cli(dir, { HOME: folder, OPEN_ARTIFACTS_TYPE_SERVER_HOME: path.join(folder, 'state'), OPEN_ARTIFACTS_USER: 'Rider' });
+    root = path.join(folder, 'system');
+    copyFixture('design-system', root);
+    const { url } = await serving.json(['open', root, '--json']);
+    page = await browser.load(url, { ready: textIn('Warm paper surfaces') });
+    await page.evaluate(`(() => {
+      Object.defineProperty(navigator, 'userAgentData', { value: { platform: 'Android' } });
+      const watchers = new Set();
+      window.CloseWatcher = class {
+        constructor() { watchers.add(this); }
+        destroy() { watchers.delete(this); }
+        close() {
+          this.destroy();
+          this.onclose?.();
+        }
+      };
+      window.backTargets = watchers;
+    })()`);
+  });
+
+  after(async () => {
+    await page?.close();
+    if (root) await serving.run(['stop', root]);
+    await browser?.close();
+    removeTmp();
+  });
+
+  const back = async () => {
+    assert.ok(await inEditor(page, 'window.backTargets.size === 1', 3000), 'the popup has Back');
+    await page.evaluate('[...window.backTargets].forEach(w => w.close())');
+  };
+
+  it('dismisses the menu, then a font picker and its dialog one at a time', T, async () => {
+    const menu = 'document.querySelector("[role=menu]")';
+    const dialog = 'document.querySelector("[data-modal-dialog]")';
+    const fonts = `document.querySelector('[role=listbox][aria-label="Fonts"]')`;
+    const url = await page.evaluate('location.href');
+    const open = async button => {
+      await page.evaluate(`(${buttonNamed(button)}).scrollIntoView({ block: 'center' })`);
+      await clickOn(page, buttonNamed(button));
+    };
+    await open('ink options');
+    assert.ok(await inEditor(page, menu, 3000));
+    await back();
+    assert.ok(await inEditor(page, `!${menu} && !window.backTargets.size`, 3000));
+    await open('Add type set');
+    const trigger = `${dialog}?.querySelector('[aria-label^="Font of the set:"]')`;
+    await clickOn(page, trigger);
+    assert.ok(await inEditor(page, fonts, 3000));
+    await back();
+    assert.ok(await inEditor(page, `!${fonts} && ${dialog}?.hasAttribute('data-open')`, 3000));
+    await back();
+    assert.ok(await inEditor(page, `!${dialog} && !window.backTargets.size`, 3000));
+    assert.equal(await page.evaluate('location.href'), url);
+    assert.deepEqual(page.problems, []);
+  });
+});

@@ -42,6 +42,24 @@ WHICH VIEW SHOWS WHAT. Assets: paths under `assets/` and the index's asset recor
 name. Typography: tokens.json `type.groups`, then `type.fonts`. Colors (with each theme's contrast pairs), Spacing,
 Radius, Shadow and one section per further family: tokens.json.
 
+## Pages in the book
+
+Put a standalone HTML document in `project/`, for example `project/guides/labels.html`. Give it a short title
+and, if needed, dimensions in a single comment near the top (within the first 2,048 characters).
+
+```html
+<!-- @dsCard name="Product labels" group="Packaging" width=960 height=640 -->
+```
+
+The sidebar uses the filename as the default title and the top folder as the default group. Link to a sibling
+with `href="cartons.html"`. The link opens its section in the book. To offer a local file, use a link with
+`download`. An unbundled component can occupy its own section too. Start its preview with a card comment
+containing the flag `page` (after the doctype, if present). Components exported by the bundle stay in Components.
+
+Keep the root `index.html`, asset files and archived files out of the page list. For a plain page the default
+height is 440 px. Set `width` (240–4,000 px) and `height` (40–4,000 px) to override the dimensions in
+`viewport="960x640"`. Print from the book to include its pages and their colors without the editing controls.
+
 ## Uploads: what lives outside `project/`
 
 The local server serves the uploads of any open system at `/_blob/<id>`; they are stored as
@@ -62,7 +80,8 @@ steps). Prefer files: they travel with `project/` when a design installs the sys
 order; `groups` orders the group keys. Encode group keys with the same UTF-8 byte rule as file keys and keep the display name in `name`. Leave `sections`, `blobs` and `docs` to the page (new index: `{}`, `{}`,
 `{"readme":"project/README.md","sections":[]}`).
 
-An upload: `open-artifacts upload <root> <file> --group <Group>` (images, SVG, video, PDF, fonts; ≤20 MiB, SVG ≤2 MiB)
+An upload: `open-artifacts upload <root> <file> --group <Group>` (images, SVG, video, PDF, fonts; ≤32 MiB, SVG ≤2 MiB)
+locally, or up to 25 MiB on a site with the same SVG limit,
 stores it as `<root>/_blobs/<id>.<ext>` (`<id>` = the first 32 hex digits of its SHA-256: the same bytes always get
 the same id) and prints its record; readers find it there by id. Text (md json csv txt, js/css) is a file, not an
 upload.

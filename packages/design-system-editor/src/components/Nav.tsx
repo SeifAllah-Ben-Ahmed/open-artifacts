@@ -6,23 +6,52 @@
 
 import { sectionName } from '../i18n/items.ts';
 import { uiFormat, uiText } from '../i18n/locale.ts';
-import { Blocks, BookOpen, Circle, Files, Image, Layers, Palette, Ruler, Search, Square, Type, X } from 'lucide-react';
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { Blocks, BookOpen, ChevronDown, ChevronRight, Circle, File as FileIcon, Files, Image, Layers, Palette, Ruler, Search, Square, Type, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { findDestinations, passages, type Destination } from '../lib/search.ts';
 import { cn, isComposingKey } from '@openartifactsai/ui';
 import { useModel, type SystemModel } from '../state/model.ts';
 import { anchorId, useView, type Focus, type SectionId } from '../state/view.ts';
 import { MOD } from '@openartifactsai/editor-kit';
+import { listsComponents, ownPageSection, unpagedComponents, type OwnPage } from '../lib/own-pages.ts';
+import { useOwnPages } from '../services/own-pages.ts';
+import { titleWhenCut } from '../lib/cut-title.ts';
 
 interface NavItem {
   id: SectionId;
   label: string;
   icon: ReactNode;
   count?: number;
+  /** Set on a row for one of the system's own pages. */
+  page?: OwnPage;
+}
+
+/** A row of the list: a section, or the pages of one group folded under it. */
+type NavRow = { item: NavItem } | { group: string; items: NavItem[] };
+
+/** A group, whether named by the page or its folder, stands where its first page does. */
+function navRows(items: readonly NavItem[]): NavRow[] {
+  const rows: NavRow[] = [];
+  const groups = new Map<string, NavItem[]>();
+  for (const item of items) {
+    const group = item.page?.group;
+    if (group === undefined) {
+      rows.push({ item });
+      continue;
+    }
+    let list = groups.get(group);
+    if (!list) {
+      list = [];
+      groups.set(group, list);
+      rows.push({ group, items: list });
+    }
+    list.push(item);
+  }
+  return rows;
 }
 
 /** The sections the system has (plus the ones always shown). */
-function navItems(model: SystemModel): NavItem[] {
+function navItems(model: SystemModel, pages: readonly OwnPage[]): NavItem[] {
   const { tokens } = model;
   const items: NavItem[] = [
     { id: 'overview', label: sectionName('overview'), icon: <BookOpen className="size-4" /> },
@@ -33,9 +62,12 @@ function navItems(model: SystemModel): NavItem[] {
     { id: 'shadow', label: sectionName('shadow'), icon: <Layers className="size-4" />, count: tokens.shadows.length },
   ];
   for (const family of tokens.extras) items.push({ id: `family:${family.key}`, label: family.title, icon: <Circle className="size-4" />, count: family.tokens.length });
+  if (listsComponents(model.components, model.ownPages)) {
+    items.push({ id: 'components', label: sectionName('components'), icon: <Blocks className="size-4" />, count: unpagedComponents(model.components, model.ownPages).length });
+  }
   items.push(
-    { id: 'components', label: sectionName('components'), icon: <Blocks className="size-4" />, count: model.components.length },
     { id: 'assets', label: sectionName('assets'), icon: <Image className="size-4" />, count: model.assets.reduce((n, g) => n + g.items.length, 0) },
+    ...pages.map((page): NavItem => ({ id: ownPageSection(page.path), label: page.title, icon: <FileIcon className="size-4" />, page })),
     { id: 'files', label: sectionName('files'), icon: <Files className="size-4" />, count: model.files.size + model.uploads.size },
   );
   return items;
@@ -45,8 +77,21 @@ function navItems(model: SystemModel): NavItem[] {
 function destinations(model: SystemModel, items: NavItem[]): Destination[] {
   const index: Destination[] = [];
   const { tokens } = model;
-  for (const { id: section, label } of items) {
-    index.push({ section, label, detail: '', anchor: `ds-page-${section}`, focus: null });
+  const paged = new Set(model.ownPages.map((entry) => entry.path));
+  for (const { id: section, label, page } of items) {
+    const whole: Destination = { section, label, detail: '', anchor: `ds-page-${section}`, focus: null };
+    index.push(whole);
+    if (page) {
+      // A component written as a page is found here, under its name, path, group and README.
+      const { component, path, group } = page;
+      whole.detail = path;
+      whole.terms = [path, group, component?.name].filter((term) => term !== undefined);
+      if (component) {
+        const source = model.files.get(`components/${component.name}/README.md`) ?? '';
+        whole.lines = [page.subtitle ?? '', ...passages(source, '', false).flatMap((part) => part.lines)];
+      }
+      continue;
+    }
     const add = (focus: Focus, terms: (string | number | undefined | null)[] = []): Destination => {
       const entry: Destination = {
         section, label: focus.name, detail: label, anchor: anchorId(focus.kind, focus.name), focus,
@@ -83,7 +128,7 @@ function destinations(model: SystemModel, items: NavItem[]): Destination[] {
         }
       }
     } else if (section === 'components') {
-      for (const component of model.components) {
+      for (const component of unpagedComponents(model.components, model.ownPages)) {
         const entry = add({ kind: 'component', name: component.name }, [component.group]);
         const source = model.files.get(`components/${component.name}/README.md`) ?? '';
         entry.lines = [component.marker?.subtitle ?? '', ...passages(source, '', false).flatMap((group) => group.lines)];
@@ -100,6 +145,8 @@ function destinations(model: SystemModel, items: NavItem[]): Destination[] {
       }
     } else if (section === 'files') {
       for (const file of new Set([...model.files.keys(), ...model.uploads.keys()])) {
+        // A file with a section of its own is found as that page.
+        if (paged.has(file)) continue;
         const entry = add({ kind: 'file', name: file }, [file]);
         entry.label = file.split('/').pop()!;
         entry.detail = file;
@@ -118,7 +165,8 @@ export function Nav() {
   const section = useView((s) => s.section);
   const query = useView((s) => s.search);
   const { go, setSearch, setFocus, openFile } = useView.getState();
-  const items = useMemo(() => navItems(model), [model]);
+  const pages = useOwnPages();
+  const items = useMemo(() => navItems(model, pages), [model, pages]);
   const index = useMemo(() => destinations(model, items), [model, items]);
   const { rows, preferred, omitted } = useMemo(() => findDestinations(index, query), [index, query]);
 
@@ -126,6 +174,51 @@ export function Nav() {
   const results = useRef<HTMLDivElement>(null);
   const listId = 'ds-nav-items';
   const close = () => setExpanded(false);
+
+  const current = items.find((item) => item.id === section)?.page;
+  const currentGroup = current?.group;
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const [entered, setEntered] = useState<string>();
+  // Coming to a page inside a folded group opens it; it can be folded again while there.
+  if (currentGroup !== entered) {
+    setEntered(currentGroup);
+    if (currentGroup !== undefined) setOpen(new Set(open).add(currentGroup));
+  }
+  const toggle = (group: string): void => {
+    const next = new Set(open);
+    if (!next.delete(group)) next.add(group);
+    setOpen(next);
+  };
+  const currentShown = currentGroup === undefined || open.has(currentGroup);
+  const firstPage = items.find((item) => item.page)?.id;
+
+  // Keeps the current row in sight by scrolling the list alone, never the page.
+  useEffect(() => {
+    const list = results.current;
+    const row = list?.querySelector('[aria-current]');
+    if (!list || !row) return;
+    const box = list.getBoundingClientRect();
+    const { top, bottom } = row.getBoundingClientRect();
+    list.scrollTop += Math.min(0, top - box.top) + Math.max(0, bottom - box.bottom);
+  }, [section, currentShown]);
+
+  const pageRow = (item: NavItem, inGroup = false): ReactNode => (
+    <button
+      type="button"
+      onClick={() => { go(item.id); close(); }}
+      data-system-nav={item.id}
+      aria-current={section === item.id ? 'page' : undefined}
+      className={cn(
+        'flex h-8 w-full items-center gap-2 rounded-md px-2 text-[13px] text-fg-muted hover:bg-hover hover:text-fg',
+        section === item.id && 'bg-hover font-medium text-fg',
+        inGroup && 'pl-7',
+      )}
+    >
+      <span className="text-fg-subtle">{item.icon}</span>
+      <span onPointerEnter={item.page ? (event) => titleWhenCut(event.currentTarget) : undefined} className="flex-1 truncate text-left">{item.label}</span>
+      {item.id === 'files' && item.count ? <span className="text-[11px] tabular-nums text-fg-subtle">{item.count}</span> : null}
+    </button>
+  );
 
   return (
     <nav data-system-sections="" aria-label={uiText('Sections')} className="relative z-20 flex shrink-0 flex-col border-b border-line bg-surface md:w-60 md:border-r md:border-b-0">
@@ -208,24 +301,34 @@ export function Nav() {
           )
         ) : (
           <ul className="flex flex-col gap-px">
-            {items.map((item) => (
-              <li key={item.id}>
-                <button
-                  type="button"
-                  onClick={() => { go(item.id); close(); }}
-                  data-system-nav={item.id}
-                  aria-current={section === item.id ? 'page' : undefined}
-                  className={cn(
-                    'flex h-8 w-full items-center gap-2 rounded-md px-2 text-[13px] text-fg-muted hover:bg-hover hover:text-fg',
-                    section === item.id && 'bg-hover font-medium text-fg',
+            {navRows(items).map((row) => {
+              const first = 'item' in row ? row.item : row.items[0]!;
+              const inside = 'group' in row && row.items.some((item) => item.id === section);
+              return (
+                <li key={'item' in row ? row.item.id : `group:${row.group}`} className={cn(first.id === firstPage && 'mt-2 border-t border-line pt-2')}>
+                  {'item' in row ? pageRow(row.item) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => toggle(row.group)}
+                        aria-expanded={open.has(row.group)}
+                        aria-current={inside && !open.has(row.group) ? 'location' : undefined}
+                        className={cn('flex h-8 w-full items-center gap-2 rounded-md px-2 text-[13px] text-fg-muted hover:bg-hover hover:text-fg', inside && !open.has(row.group) && 'bg-hover font-medium text-fg')}
+                      >
+                        <span className="text-fg-subtle">{open.has(row.group) ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}</span>
+                        <span onPointerEnter={(event) => titleWhenCut(event.currentTarget)} className="flex-1 truncate text-left">{row.group}</span>
+                        <span className="text-[11px] tabular-nums text-fg-subtle">{row.items.length}</span>
+                      </button>
+                      {open.has(row.group) ? (
+                        <ul className="flex flex-col gap-px">
+                          {row.items.map((item) => <li key={item.id}>{pageRow(item, true)}</li>)}
+                        </ul>
+                      ) : null}
+                    </>
                   )}
-                >
-                  <span className="text-fg-subtle">{item.icon}</span>
-                  <span className="flex-1 truncate text-left">{item.label}</span>
-                  {item.id === 'files' && item.count ? <span className="text-[11px] tabular-nums text-fg-subtle">{item.count}</span> : null}
-                </button>
-              </li>
-            ))}
+                </li>
+              );
+            })}
           </ul>
         )}
       </div>

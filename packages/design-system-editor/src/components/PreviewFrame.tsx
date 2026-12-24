@@ -11,7 +11,7 @@
  * not load the bundle, fonts or images from the local type server. It
  * reports uncaught errors by `postMessage`, which the card shows with a fix
  * button.
- * Frames mount when scrolled near and stay mounted.
+ * Frames mount when scrolled near, or for printing, and stay mounted.
  */
 
 import { uiFormat, uiText } from '../i18n/locale.ts';
@@ -25,7 +25,9 @@ import { askToFixPreview } from '../services/agent.ts';
 import { useView } from '../state/view.ts';
 import { useFiles } from '../state/files.ts';
 import { useHostedFonts } from '../services/fonts.ts';
+import { usePrinting } from '../services/print.ts';
 import { liveScript } from '../lib/live-props.ts';
+import { pageLinkScript, type PageLinkMessage } from '../lib/own-page-links.ts';
 import { PREVIEW_FOCUS_HOLD } from '../lib/preview-focus.ts';
 import { PREVIEW_REDUCED_MOTION_CSS, PREVIEW_STILL_DRAWINGS } from '../lib/preview-motion.ts';
 
@@ -43,12 +45,18 @@ function libraryUrl(library: Library): string | null {
 /** Escapes text for an attribute. */
 const attr = (text: string): string => text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
-/** The `srcdoc` of a preview. */
-function previewDocument(component: string, preview: string, head: string, id: string): string {
-  const base = `<base href="${attr(projectUrl(`components/${component}/`))}">`;
+/**
+ * The `srcdoc` of a preview, or of one of the system's own pages: addresses in
+ * it resolve against `address`, and `first` runs ahead of its markup. A `bare`
+ * page is shown as written, without the margin reset or the error report.
+ */
+export function previewDocument(address: string, preview: string, head: string, id: string, { bare = false, first = '' } = {}): string {
+  const base = `<base href="${attr(address)}">`;
   const report = `<script>(function(){var id=${JSON.stringify(id)};function send(m){try{parent.postMessage({openArtifactsPreviewError:String(m).slice(0,600),id:id},'*')}catch(e){}}addEventListener('error',function(e){send(e.message||'Error')});addEventListener('unhandledrejection',function(e){send(e.reason&&e.reason.message||e.reason)});})();</script>`;
-  const reset = '<style>html,body{margin:0}</style>';
-  const inject = `${base}${report}${PREVIEW_FOCUS_HOLD}${PREVIEW_STILL_DRAWINGS}${reset}${PREVIEW_REDUCED_MOTION_CSS}${head}`;
+  // Browsers leave backgrounds off paper unless the page asks to keep its colors.
+  const reset = bare ? '' : 'html,body{margin:0}';
+  const style = `<style>${reset}@media print{html{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style>`;
+  const inject = `${base}${first}${bare ? '' : report}${PREVIEW_FOCUS_HOLD}${PREVIEW_STILL_DRAWINGS}${style}${PREVIEW_REDUCED_MOTION_CSS}${head}`;
   const body = preview.replace(/^\s*<!--\s*@dsCard[\s\S]*?-->\s*/, '');
   const match = /<head(\s[^>]*)?>/i.exec(body);
   if (match) return `${body.slice(0, match.index + match[0].length)}${inject}${body.slice(match.index + match[0].length)}`;
@@ -92,6 +100,7 @@ export function useSystemHead(): string {
 }
 
 let nextId = 0;
+const NONE_MISSING: string[] = [];
 
 export interface PreviewFrameProps {
   component: string;
@@ -102,16 +111,31 @@ export interface PreviewFrameProps {
   className?: string;
   /** Mount right away instead of when scrolled near. */
   eager?: boolean;
+  /** Set when the frame shows one of the system's own pages: it keeps the height given, and its links are handled. */
+  page?: {
+    /** Project path of the page. */
+    path: string;
+    html: string;
+    /** A plain page: nothing of the system is loaded ahead of it. */
+    bare: boolean;
+    onLink: (link: PageLinkMessage) => void;
+  };
 }
 
 /** One preview. */
-export function PreviewFrame({ component, designWidth, height, className, eager = false }: PreviewFrameProps) {
-  const preview = useFiles((s) => s.texts[`components/${component}/preview.html`]);
-  const head = useSystemHead();
-  const missing = useModel().missingPreviews;
+export function PreviewFrame({ component, designWidth, height, className, eager = false, page }: PreviewFrameProps) {
+  const written = useFiles((s) => s.texts[`components/${component}/preview.html`]);
+  const preview = page ? page.html : written;
+  const systemHead = useSystemHead();
+  const head = page?.bare ? '' : systemHead;
+  const missingFiles = useModel().missingPreviews;
+  const missing = page?.bare ? NONE_MISSING : missingFiles;
   const box = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const [visible, setVisible] = useState(eager);
+  const printing = usePrinting();
+  if (printing && !visible) setVisible(true);
+  const [loaded, setLoaded] = useState<string | null>(null);
   const [width, setWidth] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const id = useMemo(() => `preview-${++nextId}`, []);
@@ -119,7 +143,7 @@ export function PreviewFrame({ component, designWidth, height, className, eager 
   const layoutWidth = designWidth ?? marker?.width;
   const minHeight = height ?? marker?.height ?? 120;
   const [contentHeight, setContentHeight] = useState(0);
-  const rowHeight = Math.max(minHeight, contentHeight);
+  const rowHeight = page ? minHeight : Math.max(minHeight, contentHeight);
   const observer = useRef<ResizeObserver | null>(null);
   useEffect(() => () => observer.current?.disconnect(), []);
   const fit = () => {
@@ -158,20 +182,29 @@ export function PreviewFrame({ component, designWidth, height, className, eager 
     };
   }, [eager]);
 
+  const onLink = page?.onLink;
   useEffect(() => {
     const onMessage = (event: MessageEvent): void => {
-      const data = event.data as { openArtifactsPreviewError?: string; id?: string } | null;
-      if (event.source !== frame.current?.contentWindow || !data || data.id !== id || typeof data.openArtifactsPreviewError !== 'string') return;
-      setError(data.openArtifactsPreviewError);
+      const data = event.data as { openArtifactsPreviewError?: string; openArtifactsPageLink?: PageLinkMessage; id?: string } | null;
+      if (event.source !== frame.current?.contentWindow || !data || data.id !== id) return;
+      if (data.openArtifactsPageLink) onLink?.(data.openArtifactsPageLink);
+      else if (typeof data.openArtifactsPreviewError === 'string') setError(data.openArtifactsPreviewError);
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [id]);
+  }, [id, onLink]);
 
-  const srcDoc = useMemo(() => (preview && visible && !missing.length ? previewDocument(component, preview, head, id) : null), [preview, visible, component, head, id, missing]);
+  const version = useFiles((s) => s.preview);
+  const pagePath = page?.path;
+  const bare = page?.bare;
+  const srcDoc = useMemo(() => {
+    if (!preview || !visible || missing.length) return null;
+    const address = projectUrl(pagePath ?? `components/${component}/`);
+    return previewDocument(address, preview, head, id, { bare, first: pagePath === undefined ? '' : pageLinkScript(address, id, version) });
+  }, [preview, visible, component, head, id, missing, pagePath, bare, version]);
   useEffect(() => setError(null), [srcDoc]);
 
-  const problem = missing.length === 1
+  const problem = bare ? null : missing.length === 1
     ? uiFormat`Previews can\u2019t run: ${missing[0]} is missing.`
     : missing.length ? uiFormat`Previews can\u2019t run: ${missing.length} files are missing. ${missing.join(', ')}` : error;
 
@@ -179,13 +212,18 @@ export function PreviewFrame({ component, designWidth, height, className, eager 
   const frameWidth = layoutWidth && width ? layoutWidth : width;
 
   return (
-    <div ref={box} className={cn('relative w-full overflow-hidden bg-white', className)} style={{ height: rowHeight * scale }}>
+    <div ref={box} aria-busy={(printing && srcDoc !== null && width > 0 && loaded !== srcDoc) || undefined}
+      className={cn('relative w-full overflow-hidden bg-white', className)} style={{ height: rowHeight * scale }}>
       {srcDoc && width ? (
         <iframe
           ref={frame}
-          title={uiFormat`${component} preview`}
+          title={page ? component : uiFormat`${component} preview`}
+          tabIndex={page ? 0 : undefined}
           sandbox="allow-scripts allow-same-origin"
-          onLoad={fit}
+          onLoad={() => {
+            setLoaded(srcDoc);
+            if (!page) fit();
+          }}
           srcDoc={srcDoc}
           className="absolute left-0 top-0 block border-0"
           style={{ width: frameWidth, height: rowHeight, transform: `scale(${scale})`, transformOrigin: '0 0' }}
@@ -221,7 +259,7 @@ export function LivePropsFrame({ component, props, height = 160, className }: { 
   const latest = useRef(props);
   latest.current = props;
   // The first props go in the document; later ones by message.
-  const srcDoc = useMemo(() => previewDocument(component, `<div id="root" style="padding:16px"></div>${liveScript(namespace, component, latest.current, id)}`, head, id), [component, namespace, head, id]);
+  const srcDoc = useMemo(() => previewDocument(projectUrl(`components/${component}/`), `<div id="root" style="padding:16px"></div>${liveScript(namespace, component, latest.current, id)}`, head, id), [component, namespace, head, id]);
   useEffect(() => {
     setError(null);
     frame.current?.contentWindow?.postMessage({ id, openArtifactsProps: props }, '*');

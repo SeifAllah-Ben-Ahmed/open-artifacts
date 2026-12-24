@@ -130,7 +130,7 @@ export function Overview() {
         <Section key={section.path} path={section.path} title={section.title} source={model.files.get(section.path) ?? ''} readOnly={readOnly} />
       ))}
       {readOnly ? null : (
-        <div className="border-t border-line pt-6">
+        <div className="border-t border-line pt-6 print:hidden">
           <AddSection />
         </div>
       )}

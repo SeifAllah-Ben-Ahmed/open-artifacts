@@ -22,6 +22,7 @@ import { collabAside, startCollab } from './services/collab.ts';
 import { openComments, parseAnchor, useComments } from './services/comments.ts';
 import { useHistory } from './services/history.ts';
 import { syncHostedFonts } from './services/fonts.ts';
+import { watchPrinting } from './services/print.ts';
 import { installKeyboard } from './components/keys.ts';
 import { Composer, ConflictBar, PipelineBanner, ReadOnlyBar, SetupNotice, TopBar, TransferBar } from './components/Chrome.tsx';
 import { Activity } from './components/Activity.tsx';
@@ -34,8 +35,12 @@ import { Typography } from './views/Typography.tsx';
 import { Scale } from './views/Scale.tsx';
 import { Components } from './views/Components.tsx';
 import { Assets } from './views/Assets.tsx';
+import { OwnPageView } from './views/OwnPage.tsx';
+import { useOwnPages, useReadOwnPages } from './services/own-pages.ts';
+import { listsComponents, ownPageSection, type OwnPage } from './lib/own-pages.ts';
 import { Files } from './views/Files.tsx';
 import { droppedBrandFiles } from './lib/drop-files.ts';
+import { inArtifact } from './lib/embedded.ts';
 import { goWhereFilesLanded, importBrandFiles } from './services/edit.ts';
 import { useAnchor } from './views/common.tsx';
 import { Welcome } from './views/Welcome.tsx';
@@ -56,8 +61,10 @@ async function boot(): Promise<void> {
 }
 
 let booted = false;
+const embedded = inArtifact();
 
-function Section({ id }: { id: SectionId }) {
+function Section({ id, page }: { id: SectionId; page?: OwnPage }) {
+  if (page) return <OwnPageView page={page} />;
   switch (id) {
     case 'colors':
       return <Colors />;
@@ -82,13 +89,16 @@ export function App() {
   const status = useFiles((s) => s.status);
   const error = useFiles((s) => s.error);
   const section = useView((s) => s.section);
-  const { index, tokens, empty } = useModel();
+  const { index, tokens, empty, components } = useModel();
+  useReadOwnPages();
+  const ownPages = useOwnPages();
   const [intake, setIntake] = useState(false);
   const intakeDrop = useRef<((files: File[]) => Promise<void>) | null>(null);
   const readOnly = useFiles((s) => s.readOnly);
   useAnchor();
   const sections: SectionId[] = ['overview', 'colors', 'typography', 'spacing', 'radius', 'shadow',
-    ...tokens.extras.map((extra): SectionId => `family:${extra.key}`), 'components', 'assets'];
+    ...tokens.extras.map((extra): SectionId => `family:${extra.key}`), ...(listsComponents(components, ownPages) ? ['components' as const] : []), 'assets',
+    ...ownPages.map((page) => ownPageSection(page.path))];
   const main = useRef<HTMLElement>(null);
   const commentsAvailable = useComments((s) => s.available);
   const listOpen = useComments((s) => s.listOpen);
@@ -104,6 +114,8 @@ export function App() {
     }
     return installKeyboard();
   }, []);
+
+  useEffect(() => watchPrinting(), []);
 
   // Safari moves the caret the wrong way at the end of a right-to-left line that ends in a number.
   useEffect(() => (inSafari(window) ? watchTextareaArrows(document) : undefined), []);
@@ -166,10 +178,10 @@ export function App() {
           else goWhereFilesLanded(await importBrandFiles(files), startedIn);
         }).catch(() => toast.add({ title: uiText('Could not read these files') }));
       }}>
-      <TopBar />
+      {!embedded && <TopBar />}
       <div data-system-notice="" className="max-h-[40vh] shrink-0 overflow-auto [overflow-wrap:anywhere] empty:hidden">
         <PreviewBar />
-        <ReadOnlyBar />
+        {!embedded && <ReadOnlyBar />}
         <TransferBar />
         <SetupNotice />
         <PipelineBanner />
@@ -200,7 +212,7 @@ export function App() {
             {section === 'files' && <Files />}
             {(section !== 'files' || intake) && sections.map((id) => (
               <div key={id} hidden={section === 'files'} tabIndex={-1} data-system-section={id} id={`ds-page-${id}`} className="ds-sheet mb-5 scroll-mt-5 rounded-xl border border-line bg-surface p-5 lg:p-8">
-                {id === 'overview' && (empty || intake) ? <Welcome setIntake={setIntake} intakeDrop={intakeDrop} /> : <Section id={id} />}
+                {id === 'overview' && (empty || intake) ? <Welcome setIntake={setIntake} intakeDrop={intakeDrop} /> : <Section id={id} page={ownPages.find((page) => ownPageSection(page.path) === id)} />}
               </div>
             ))}
           </div>

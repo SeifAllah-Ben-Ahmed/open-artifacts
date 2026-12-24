@@ -126,6 +126,14 @@ main[data-commenting] [data-comment-item] :is(iframe, input, textarea, select, b
   pointer-events: none;
 }
 
+/* The sample shows the sizes in tokens.json even when the controls use larger text. */
+html[data-larger-text] .ds-type-sample { -webkit-text-size-adjust: 100%; }
+html[data-larger-text='all'] :is([role^=menuitem], [data-system-nav]) {
+  height: auto;
+  min-height: 2em;
+  line-height: 1.4;
+}
+
 .ds-sheet { min-width: 0; container: sheet / inline-size; }
 .ds-sheet:last-child { margin-bottom: min(60vh, 32rem); }
 .ds-sheet [data-comment-item] { scroll-margin-block: 2rem; }
@@ -279,6 +287,46 @@ main[data-commenting] [data-comment-item] :is(iframe, input, textarea, select, b
   .ds-agent-state[data-agent-status=working]::before { animation: ds-work 1.5s ease-in-out infinite alternate; }
 }
 @keyframes ds-work { from { opacity: 0.5; } to { opacity: 1; box-shadow: 0 0 0 3px var(--color-accent-soft); } }
+
+/*
+ * On paper: the system's pages from the first to the last, without the chrome around them or the controls on them.
+ * What a button shows as part of the system (a swatch, a sample, a usage note) stays.
+ */
+@media print {
+  html,
+  body,
+  #root { height: auto; }
+  body { overflow: visible; }
+  :has(> .ds-workspace),
+  .ds-workspace,
+  .ds-workspace:has(> aside),
+  main[data-system-main] { display: block; height: auto; overflow: visible; }
+
+  [data-system-tools],
+  [data-system-sections],
+  [data-system-notice],
+  [data-system-building],
+  .ds-workspace > aside,
+  .ds-workspace ~ *,
+  [data-base-ui-portal],
+  [data-toast-viewport],
+  [data-comment-layer],
+  [data-comments-panel-layer],
+  [data-comment-marks],
+  [data-ds-comment-layer],
+  [data-annotate-toolbar],
+  [data-agent-surface],
+  .ds-format-bar,
+  .ds-pages :is(button.rounded-control, [data-comment-badge], .ds-row-actions, .ds-palette-tools button),
+  /* An empty field's prompt; a type sample's stands in for the sample. */
+  .ds-pages button[data-empty]:not(.ds-type-sample) { display: none; }
+
+  .ds-pages { padding-block: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .ds-pages .sticky { position: static; }
+  .ds-sheet:last-child { margin-bottom: 0; }
+  .ds-pages :is(h1, h2, h3, .ds-heading, .ds-asset-tools, .ds-theme-head) { break-after: avoid; }
+  .ds-pages :is(img, figure, iframe, .ds-color-row, .ds-scale-row, .ds-style-row, [data-token-cell]) { break-inside: avoid; }
+}
 
 /* A picture of the system, for a card in chat: its page without the bar and the sections beside it. */
 html[data-frame-capture] :is([data-system-tools], [data-system-sections]) { display: none; }

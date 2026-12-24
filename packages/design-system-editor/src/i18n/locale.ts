@@ -1,3 +1,5 @@
+import { languageDirection } from '@openartifactsai/ui/language';
+
 /** Locale selection is scoped to this editor. The contents of the project, its
  * file names and data passed to the host never go through the dictionary. */
 export const languages = [
@@ -103,6 +105,12 @@ export function uiFormat(parts: TemplateStringsArray, ...args: (string | number 
   return uiText(key, Object.fromEntries(args.map((value, i) => [String(i + 1), value ?? ''])));
 }
 
+/** Keep the displayed ratio on the same side of the threshold as the measured one. */
+export function contrastFigure(ratio: number, lang = current.lang): string {
+  const tenths = Math.floor((ratio + 1e-9) * 10);
+  return (tenths / 10).toLocaleString(lang, { minimumFractionDigits: tenths < 100 ? 1 : 0, maximumFractionDigits: 1 });
+}
+
 export async function loadLanguage(): Promise<void> {
   const host = (window as Window & { openArtifactsDesignSystemLanguage?: HostLanguage }).openArtifactsDesignSystemLanguage;
   const request = { search: location.search, ...(host && { host }), ...(window.parent !== window && { frameName: window.name }) };
@@ -111,6 +119,6 @@ export async function loadLanguage(): Promise<void> {
     return response.ok ? response.json() : null;
   });
   document.documentElement.lang = current.lang;
-  if (['Arab', 'Hebr', 'Thaa', 'Nkoo', 'Adlm'].includes(new Intl.Locale(current.lang).maximize().script ?? '')) document.documentElement.dir = 'rtl';
+  if (languageDirection(current.lang) === 'rtl') document.documentElement.dir = 'rtl';
   document.title = uiText('Design system');
 }

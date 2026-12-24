@@ -11,14 +11,16 @@ import { announce } from '@openartifactsai/editor-kit';
 import { planSelectionMove } from '../lib/asset-move.ts';
 import { readableImage, storeAsset } from '../lib/asset-upload.ts';
 import { toast } from '@openartifactsai/ui';
-import { isDirty, useFiles } from '../state/files.ts';
+import { isDirty, useFiles, type FilesState } from '../state/files.ts';
 import { deriveModel } from '../state/model.ts';
-import { session } from './session.ts';
 import { useView, type SectionId } from '../state/view.ts';
-import { deleteFiles, flush, moveFile, publishAssetMove, whileUploading, writeFiles } from './sync.ts';
+import { deleteFiles, flush, isGenerated, moveFile, publishAssetMove, whileUploading, writeFiles } from './sync.ts';
 import { addFontFiles, ensureFamily, familyForFontFile, guessFontFace, namedFamilies, removeFontFile } from '../lib/type-edit.ts';
 import { renamedFileName } from '../lib/file-name.ts';
 import { indexText } from '../lib/index-text.ts';
+import { heldDuringSetup, setupRemoval } from '../lib/file-uses.ts';
+import { lostAccess, useTransfer } from './transfer.ts';
+import { artifactPath, session } from './session.ts';
 
 const INDEX = 'design-system.json';
 
@@ -91,6 +93,47 @@ function freeName(names: readonly string[], name: string): string {
 function namesIn(group: string): string[] {
   const model = deriveModel(useFiles.getState());
   return model.assets.find((g) => (g.items[0]?.group ?? g.name) === group)?.items.map((item) => item.name) ?? [];
+}
+
+let removingDuringSetup = false;
+
+/** During setup the viewer can only remove files already saved when the dialog opened. */
+export async function removeDuringSetup(paths: readonly string[], seen: FilesState['listing']): Promise<string[]> {
+  if (removingDuringSetup) {
+    toast.add({ title: uiText('Wait for the current change to finish.') });
+    return [];
+  }
+  const eligible = paths.filter((path) => seen[path]?.hash && path !== INDEX && !isGenerated(path) && !heldDuringSetup(path));
+  if (!eligible.length) return [];
+  removingDuringSetup = true;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const { artifact } = session();
+    const timeout = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), 10_000); });
+    const latest = await Promise.race([artifact.list(), timeout]);
+    const { accessLost, disconnected } = useTransfer.getState();
+    const plan = latest && setupRemoval(eligible, seen, useFiles.getState(), (path) => latest[artifactPath(path)]?.sha256);
+    if (!plan || accessLost || disconnected) {
+      toast.add({ title: uiFormat`Couldn\u2019t delete ${eligible[0]!.split('/').at(-1)}. Reload the page, then try again.` });
+      return [];
+    }
+    if (plan.kept.length) {
+      toast.add({ title: uiFormat`A newer version of ${plan.kept[0]!.split('/').at(-1)} was saved, so that version stays.` });
+    }
+    if (!plan.remove.length) return [];
+    const { hashes } = await artifact.publish(Object.fromEntries(plan.remove.map((path) => [artifactPath(path), null])));
+    const state = useFiles.getState();
+    const gone = plan.remove.filter((path) => hashes[artifactPath(path)] === null && state.listing[path]?.hash === seen[path]?.hash);
+    if (state.preview === null) state.acknowledge(Object.fromEntries(gone.map((path) => [path, { hash: null, adopt: true }])));
+    return gone;
+  } catch (error) {
+    lostAccess(error);
+    toast.add({ title: uiText('Could not delete'), description: error instanceof Error ? error.message : String(error) });
+    return [];
+  } finally {
+    clearTimeout(timer);
+    removingDuringSetup = false;
+  }
 }
 
 /** A clean group name (a folder under `assets/`). */

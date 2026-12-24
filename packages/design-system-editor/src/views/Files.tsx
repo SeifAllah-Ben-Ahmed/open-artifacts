@@ -5,7 +5,7 @@
  */
 
 import { uiFormat, uiText } from '../i18n/locale.ts';
-import { AlertCircle, AlertTriangle, ChevronRight, Copy, Download, FileIcon, FileText, Folder, Info, Trash2, X } from 'lucide-react';
+import { AlertCircle, AlertTriangle, ArrowRight, ChevronRight, Copy, Download, FileIcon, FileText, Folder, Info, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useState, type MouseEvent } from 'react';
 import { checkDesignSystem, isAuthoredTokenFile, type SystemDiagnostic } from '@openartifactsai/design-system-core';
 import { isApplePlatform } from '@openartifactsai/editor-kit';
@@ -14,11 +14,11 @@ import { useExportAllowed, useStillPicture } from '@openartifactsai/editor-kit/r
 import { isSavedMessage } from '@openartifactsai/runtime';
 import { maybeSession } from '../services/session.ts';
 import { copyText, downloadFile } from '../services/downloads.ts';
-import { useFiles } from '../state/files.ts';
-import { useModel } from '../state/model.ts';
+import { useFiles, type FilesState } from '../state/files.ts';
+import { useModel, type SystemModel } from '../state/model.ts';
 import { useView } from '../state/view.ts';
 import { fileSource, readSource, useFileSource, useMediaUrl, type FileSource } from '../services/file-source.ts';
-import { editText } from '../services/edit.ts';
+import { editText, removeDuringSetup } from '../services/edit.ts';
 import { deleteFiles, ensureLoaded, finishEditingFile, isGenerated, isTextPath } from '../services/sync.ts';
 import { announceDeletedFiles } from '../services/announce.ts';
 import { useTransfer } from '../services/transfer.ts';
@@ -28,6 +28,10 @@ import { ContextMenu, PageHeader, counted } from './common.tsx';
 import { titleWhenCut } from '../lib/cut-title.ts';
 import { serializeAnchor } from '../lib/comment-anchors.ts';
 import { firstFileBeside } from '../lib/file-list.ts';
+import { deletionUses, fileSection, heldDuringSetup, type DeletionUses, type ListedSection } from '../lib/file-uses.ts';
+import { sectionName } from '../i18n/items.ts';
+import { listsComponents, ownPageSection, type OwnPage } from '../lib/own-pages.ts';
+import { useOwnPages } from '../services/own-pages.ts';
 
 /** What the tree's rows do: select (with ⌘/Ctrl or Shift, several) and open a context menu. */
 interface TreeActions {
@@ -159,7 +163,7 @@ function FileMedia({ path, source, revision }: { path: string; source: FileSourc
   return picture ? <img src={picture} alt={path} className="max-h-[60vh] max-w-full rounded-lg border border-line" /> : null;
 }
 
-function FileView({ path }: { path: string }) {
+function FileView({ path, home }: { path: string; home: ListedSection | undefined }) {
   const canDownload = useExportAllowed(maybeSession()?.downloads);
   const text = useFiles((s) => s.texts[path]);
   const stored = useFiles((s) => s.listing[path]);
@@ -181,6 +185,7 @@ function FileView({ path }: { path: string }) {
     <div className="min-w-0" data-comment-item={serializeAnchor({ kind: 'file', name: path })}>
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <h2 className="min-w-0 flex-1 basis-28 truncate font-mono text-[13px] text-fg">{path}</h2>
+        {home && <span className="text-[11px] text-fg-muted">{uiFormat`Shown in ${home.label}`}</span>}
         {entry ? <span className="text-[11px] text-fg-subtle">{uiFormat`${entry.size.toLocaleString(document.documentElement.lang || undefined)} bytes`}</span> : <span className="text-[11px] text-warning">{uiText('not saved yet')}</span>}
         {entry && typeof source === 'string' ? (
           <Button size="sm" variant="ghost" onClick={() => window.open(source, '_blank', 'noopener')}>
@@ -216,6 +221,15 @@ function FileView({ path }: { path: string }) {
       ) : (
         <BinaryFile key={stored?.hash ?? upload?.blob ?? path} path={path} source={source} size={entry?.size} />
       )}
+      {home && (
+        <Button className="mt-3" variant="ghost" size="sm" icon={<ArrowRight className="size-3.5" />} onClick={() => {
+          const view = useView.getState();
+          view.setFocus(null);
+          view.go(home.id);
+        }}>
+          {uiFormat`Go to ${home.label}`}
+        </Button>
+      )}
     </div>
   );
 }
@@ -243,11 +257,43 @@ function Diagnostics({ list }: { list: SystemDiagnostic[] }) {
   );
 }
 
+/** The sections that have something in them, named and ordered as the sidebar has them. */
+function filledSections({ tokens, readme, sections, hasCover, components, assets }: SystemModel, pages: readonly OwnPage[]): ListedSection[] {
+  const named = (id: ListedSection['id'], filled: boolean): ListedSection[] => filled ? [{ id, label: sectionName(id) }] : [];
+  return [
+    ...named('overview', Boolean(readme) || sections.length > 0 || hasCover),
+    ...named('colors', tokens.colors.length > 0),
+    ...named('typography', tokens.groups.length + tokens.fonts.length + Object.keys(tokens.families).length > 0),
+    ...named('spacing', tokens.spacing.length > 0),
+    ...named('radius', tokens.radius.length > 0),
+    ...named('shadow', tokens.shadows.length > 0),
+    ...tokens.extras.filter((family) => family.tokens.length).map((family): ListedSection => ({ id: `family:${family.key}`, label: family.title })),
+    ...named('components', components.length > 0 && listsComponents(components, pages)),
+    ...named('assets', assets.some((group) => group.items.length)),
+    ...pages.map((page): ListedSection => ({ id: ownPageSection(page.path), label: page.title })),
+  ];
+}
+
+function usesSentence(uses: DeletionUses): string {
+  switch (uses.kind) {
+    case 'none': return '';
+    case 'one': return uiFormat`The ${uses.label} section uses it.`;
+    case 'many': {
+      const list = new Intl.ListFormat(document.documentElement.lang || undefined, { type: 'conjunction' }).format(uses.labels);
+      return uiFormat`Deleting it changes the ${list} sections.`;
+    }
+    case 'some': return uiText('This page uses some of them.');
+  }
+}
+
 export function Files() {
   const canDownload = useExportAllowed(maybeSession()?.downloads);
   const listing = useFiles((s) => s.listing);
   const texts = useFiles((s) => s.texts);
-  const { files, uploads } = useModel();
+  const model = useModel();
+  const { files, uploads } = model;
+  const pages = useOwnPages();
+  const sections = useMemo(() => filledSections(model, pages), [model, pages]);
   const selected = useView((s) => s.file);
   const paths = useMemo(() => {
     const all = new Set([...Object.keys(listing), ...uploads.keys()]);
@@ -260,10 +306,12 @@ export function Files() {
   const tree = useMemo(() => buildTree(paths), [paths]);
   const sorted = useMemo(() => [...paths].sort(), [paths]);
   const editable = !useFiles((s) => s.readOnly);
+  const settingUp = useFiles((s) => s.readOnlyReason === 'off' && s.preview === null);
   const [marked, setMarked] = useState<ReadonlySet<string>>(new Set());
   const [anchor, setAnchor] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; kind: 'file' | 'dir'; path: string } | null>(null);
-  const [doomed, setDoomed] = useState<string[] | null>(null);
+  const [doomed, setDoomed] = useState<{ paths: string[]; folder: boolean; setup: FilesState['listing'] | null } | null>(null);
+  const ask = (paths: string[], folder: boolean) => setDoomed({ paths, folder, setup: settingUp ? listing : null });
   // Shown a path that is no file (a folder, a file that went away), the first file of its folder is opened instead.
   const [revealed, setRevealed] = useState<string | null>(null);
   useEffect(() => {
@@ -281,6 +329,13 @@ export function Files() {
     });
   }, [paths]);
   const deletable = (list: readonly string[]): string[] => list.filter((path) => path !== 'design-system.json' && !uploads.has(path) && !isGenerated(path));
+  const removable = (list: readonly string[]): string[] => deletable(list).filter((path) => !settingUp || !heldDuringSetup(path));
+  const mayDelete = editable || settingUp;
+  const heldReason = uiText('You can delete this file once the agent finishes setting up this design system.');
+  const asked = doomed?.paths ?? [];
+  const uses = doomed ? usesSentence(deletionUses(asked, sections, asked.length > 1 || doomed.folder)) : '';
+  const named = asked.length > 1 ? `${asked.slice(0, 6).join(', ')}${asked.length > 6 ? '\u2026' : ''}. ` : '';
+  const lead = uses ? `${named}${uses} ` : named;
   const actions: TreeActions = {
     marked,
     onClickFile(path, event) {
@@ -317,6 +372,10 @@ export function Files() {
     const { preview } = useFiles.getState();
     for (const path of list) await downloadFile(fileSource(path, uploads.get(path)?.blob, preview), path.split('/').pop()!);
   };
+  // What Delete would act on (`free`), and whether it shows at all (`any`: something could be deleted, now or later).
+  const onMarked = { any: deletable([...marked]).length > 0, free: removable([...marked]) };
+  const menuTargets = menu ? targetsOf(menu) : [];
+  const onMenuRow = { any: deletable(menuTargets).length > 0, free: removable(menuTargets) };
   const diagnostics = useMemo(() => checkDesignSystem(files), [files]);
   const problems = useMemo(() => {
     const out = new Map<string, SystemDiagnostic['level']>();
@@ -336,10 +395,13 @@ export function Files() {
               <Button disabled={!canDownload} size="sm" icon={<Download className="size-3.5" />} onClick={() => void downloadAll([...marked].filter((path) => path in listing || uploads.has(path)))}>
                 {uiText('Download')}
               </Button>
-              {editable && deletable([...marked]).length ? (
-                <Button size="sm" icon={<Trash2 className="size-3.5" />} onClick={() => setDoomed(deletable([...marked]))}>
-                  {uiText('Delete')}
-                </Button>
+              {mayDelete && onMarked.any ? (
+                <>
+                  <Button disabled={!onMarked.free.length} aria-description={onMarked.free.length ? undefined : heldReason} size="sm" icon={<Trash2 className="size-3.5" />} onClick={() => ask(onMarked.free, false)}>
+                    {uiText('Delete')}
+                  </Button>
+                  {onMarked.free.length ? null : <span className="max-w-64 text-[11px] text-fg-muted">{heldReason}</span>}
+                </>
               ) : null}
               <IconButton size="sm" label={uiText('Clear selection')} icon={<X className="size-3.5" />} onClick={() => setMarked(new Set())} />
             </>
@@ -373,12 +435,13 @@ export function Files() {
               <MenuItem icon={<Copy className="size-3.5" />} onSelect={() => void copyText(menu.kind === 'dir' ? menu.path : targetsOf(menu).join('\n'), menu.kind === 'dir' ? uiText('the folder path') : uiText('the path'))}>
                 {uiText('Copy path')}
               </MenuItem>
-              {editable && deletable(targetsOf(menu)).length ? (
+              {mayDelete && onMenuRow.any ? (
                 <>
                   <MenuSeparator />
-                  <MenuItem icon={<Trash2 className="size-3.5" />} danger onSelect={() => setDoomed(deletable(targetsOf(menu)))}>
-                    {menu.kind === 'dir' ? uiText('Delete folder') : targetsOf(menu).length > 1 ? uiFormat`Delete ${deletable(targetsOf(menu)).length} files` : uiText('Delete')}
+                  <MenuItem disabled={!onMenuRow.free.length} description={onMenuRow.free.length ? undefined : heldReason} icon={<Trash2 className="size-3.5" />} danger onSelect={() => ask(onMenuRow.free, menu.kind === 'dir')}>
+                    {menu.kind === 'dir' ? uiText('Delete folder') : onMenuRow.free.length > 1 ? uiFormat`Delete ${onMenuRow.free.length} files` : uiText('Delete')}
                   </MenuItem>
+                  {onMenuRow.free.length ? null : <p className="max-w-56 px-2 pb-1 text-[11px] text-fg-muted">{heldReason}</p>}
                 </>
               ) : null}
             </>
@@ -387,23 +450,24 @@ export function Files() {
         <ConfirmDialog
           open={doomed !== null}
           onOpenChange={(open) => !open && setDoomed(null)}
-          title={doomed && doomed.length > 1 ? uiFormat`Delete ${doomed.length} files?` : uiFormat`Delete ${doomed?.[0] ?? ''}?`}
-          description={uiFormat`${doomed && doomed.length > 1 ? `${doomed.slice(0, 6).join(', ')}${doomed.length > 6 ? '\u2026' : ''}. ` : ''}The version history keeps them: restore an earlier version to bring them back. Generated files and design-system.json are never deleted here.`}
+          title={asked.length > 1 ? uiFormat`Delete ${asked.length} files?` : uiFormat`Delete ${asked[0] ?? ''}?`}
+          description={uiFormat`${lead}The version history keeps them: restore an earlier version to bring them back. Generated files and design-system.json are never deleted here.`}
           confirmLabel={uiText('Delete')}
           danger
           onConfirm={() => {
-            const list = doomed ?? [];
+            if (!doomed) return;
             setDoomed(null);
-            void deleteFiles(list).then((gone) => {
+            void (doomed.setup ? removeDuringSetup(asked, doomed.setup) : deleteFiles(asked)).then((gone) => {
               if (gone.length) announceDeletedFiles(gone);
               setMarked(new Set());
-              if (selected && gone.includes(selected)) useView.getState().openFile(null);
+              const view = useView.getState();
+              if (view.section === 'files' && view.file && gone.includes(view.file)) view.openFile(null);
             });
           }}
         />
         <div className="min-w-0">
           {selected ? (
-            <FileView key={selected} path={selected} />
+            <FileView key={selected} path={selected} home={fileSection(selected, sections)} />
           ) : (
             <section>
               <h2 className="mb-2 text-[14px] font-semibold text-fg">{uiText('Checks')}</h2>

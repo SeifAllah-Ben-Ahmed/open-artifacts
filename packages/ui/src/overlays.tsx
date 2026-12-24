@@ -6,6 +6,7 @@ import { Dialog as BaseDialog } from '@base-ui/react/dialog';
 import { Popover as BasePopover } from '@base-ui/react/popover';
 import { X } from 'lucide-react';
 import { forwardRef, useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
+import { watchPopupBack } from './android-back.ts';
 import { Button } from './button.tsx';
 import { cn } from './cn.ts';
 import { useDialogRoom, type DialogAnchor } from './dialog-room.ts';
@@ -112,6 +113,9 @@ function useDialogBox(open: boolean, anchor: DialogAnchor = 'middle', onKeyCaptu
     popup.current = element;
     setMounted(element !== null);
   }, []);
+  useEffect(() => {
+    if (open && mounted && popup.current) return watchPopupBack(popup.current);
+  }, [open, mounted]);
   useDialogSelectAll(popup, open && mounted);
   useDialogRoom(popup, open && mounted, anchor);
   useEffect(() => {

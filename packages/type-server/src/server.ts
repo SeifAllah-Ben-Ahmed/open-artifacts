@@ -130,13 +130,14 @@ const BUSY_MS = 8_000;
 const MAX_UPLOAD = 25 * 1024 * 1024;
 /** Largest upload of a design served on this computer (not hosted), bytes: its videos are stored as they are up to this size. */
 export const LOCAL_DESIGN_MAX_UPLOAD = 200 * 1024 * 1024;
-/** Largest upload of a whiteboard or a slide deck served on this computer, bytes: their videos go in as they are up to this size. */
+/** Largest upload of a whiteboard, a slide deck or a design system served on this computer, bytes: their videos go in as they are up to this size. */
 export const LOCAL_WHITEBOARD_MAX_UPLOAD = 32 * 1024 * 1024;
 
 /** The largest upload an artifact of `type` takes, bytes; `hosted`: served by a cloud host. */
 export function uploadLimitOf(type: string, hosted: boolean): number {
   if (hosted) return MAX_UPLOAD;
-  return type === 'design' ? LOCAL_DESIGN_MAX_UPLOAD : type === 'whiteboard' || type === 'slides' ? LOCAL_WHITEBOARD_MAX_UPLOAD : MAX_UPLOAD;
+  if (type === 'design') return LOCAL_DESIGN_MAX_UPLOAD;
+  return ['whiteboard', 'slides', 'design-system'].includes(type) ? LOCAL_WHITEBOARD_MAX_UPLOAD : MAX_UPLOAD;
 }
 
 const megabytes = (bytes: number): number => Math.round(bytes / (1024 * 1024));
@@ -2106,7 +2107,8 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
         const declared = String(req.headers['content-type'] ?? '');
         const type = declared && declared !== 'application/octet-stream' ? declared : mimeOf(name);
         if (artifact.type === 'docs' && who.role !== 'owner') assertRoomForGuest(artifact.store);
-        const bytes = await readBody(req, artifact.type === 'design-system' ? systemUploadLimit(name, type) : uploadLimitOf(artifact.type, hosting !== null));
+        const limit = uploadLimitOf(artifact.type, hosting !== null);
+        const bytes = await readBody(req, artifact.type === 'design-system' ? Math.min(systemUploadLimit(name, type), limit) : limit);
         if (!bytes.length) throw new HttpError(400, 'invalid', 'Empty upload.');
         const blob = await artifact.store.putBlob(bytes, artifact.type === 'docs' ? uploadTypeOf(bytes) : type);
         if (name === 'motion-preview.mp4') artifact.motionPreviews?.uploaded(blob.id);

@@ -74,7 +74,6 @@
   "Changes since last sync": "前回の同期以降の変更",
   "Resync requested": "再同期をリクエストしました",
   "Resync from code": "コードから再同期",
-  "Setup can replace existing files. Review the changes before sharing.": "設定時にファイルが置き換わることがあります。共有前に変更を確認してください。",
   "Sent to the agent": "アシスタントに送信しました",
   "Finish setting up": "設定を完了",
   "No sync from code is in the history yet.": "コードからの同期履歴はまだありません。",
@@ -761,5 +760,18 @@
   "Files with no extension can’t be downloaded here": "この環境では拡張子のないファイルをダウンロードできません",
   "Files with no extension can’t be downloaded here yet": "この環境では拡張子のないファイルはまだダウンロードできません",
   "The save didn’t go through. Try Download again now or in a minute": "保存できませんでした。今すぐ、または 1 分ほど待ってから、もう一度「ダウンロード」をお試しください",
-  "{1} ({2} MB) is too large to download here.": "{1}（{2} MB）は大きすぎるため、ここではダウンロードできません。"
+  "{1} ({2} MB) is too large to download here.": "{1}（{2} MB）は大きすぎるため、ここではダウンロードできません。",
+  "This can’t be undone, and custom pages may move or stop working. To keep a copy, duplicate or export this design system first.": "この操作は元に戻せません。また、カスタムページが移動したり、機能しなくなったりする可能性があります。コピーを残すには、先にこのデザインシステムを複製またはエクスポートしてください。",
+  "Deleting it changes the {1} sections.": "このファイルを削除すると、{1}の各セクションが変更されます。",
+  "You can delete this file once the agent finishes setting up this design system.": "アシスタントがこのデザインシステムのセットアップを完了すると、このファイルを削除できるようになります。",
+  "Couldn’t load {1}": "{1} を読み込めませんでした",
+  "Couldn’t open {1}": "{1} を開けませんでした",
+  "Couldn’t download {1}": "{1} をダウンロードできませんでした",
+  "Shown in {1}": "{1} に表示",
+  "The {1} section uses it.": "「{1}」セクションで使用されています。",
+  "This page uses some of them.": "このページでは一部のファイルが使用されています。",
+  "A newer version of {1} was saved, so that version stays.": "{1} の新しいバージョンが保存されたため、そのまま残します。",
+  "Couldn’t delete {1}. Reload the page, then try again.": "{1} を削除できませんでした。ページを再読み込みしてから、もう一度お試しください。",
+  "The page is still saving.": "ページを保存しています。",
+  "The last save failed; creating tries it again.": "前回の保存に失敗しました。作成時にもう一度保存を試みます。"
 }

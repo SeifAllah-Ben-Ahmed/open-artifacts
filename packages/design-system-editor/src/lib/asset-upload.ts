@@ -24,7 +24,7 @@ export async function storeAsset(file: File, resolve: ResolveStore, pause: Pause
   for (;;) {
     const store = await resolve();
     if (!store || typeof store.upload !== 'function') throw new Error(uiText('Uploads are unavailable.'));
-    const limit = validByteLimit(store.maxBytes) ? store.maxBytes : 20 * 1024 * 1024;
+    const limit = validByteLimit(store.maxBytes) ? store.maxBytes : 32 * 1024 * 1024;
     if (file.size > limit) throw new Error(uiFormat`The upload limit is ${limit.toLocaleString()} bytes.`);
     try {
       const record = await store.upload(file, { name: file.name });
