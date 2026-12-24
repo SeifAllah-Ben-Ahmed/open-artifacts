@@ -123,7 +123,7 @@ export function boardIsActive(selection: Selection, path: string): boolean {
 
 /**
  * True for a locked artboard nothing is selected in: it is no hover target,
- * and a press on it counts as a press on the empty canvas.
+ * and a press on it counts as a press on the empty canvas, other than a right click.
  */
 export function boardPassesThrough(path: string): boolean {
   return isBoardLocked(path) && !boardIsActive(useView.getState().selection, path);

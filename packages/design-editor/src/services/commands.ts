@@ -1365,6 +1365,7 @@ export function addBoard(at?: { x: number; y: number }, size = { w: 1280, h: 800
   if (view.page && doc.canvas.pages.length > 1 && view.page !== doc.canvas.pages[0]?.id) entry.page = view.page;
   doc.createBoard(path, newBoardSource({ title: entry.title!, width: size.w, height: size.h }), entry);
   view.select({ kind: 'objects', boards: [path], notes: [] });
+  view.workIn(path);
   if (!at) zoomToBoards([path]);
   return path;
 }
@@ -1445,6 +1446,7 @@ export function renameBoardOnCanvas(path: string): void {
   if (!entry || entry.frameless || useDocument.getState().readOnly) return;
   const view = useView.getState();
   view.select({ kind: 'objects', boards: [path], notes: [] });
+  view.workIn(path);
   revealRect(boardTitleRect(entry, view.camera.zoom));
   view.setRenamingBoard(path);
 }
@@ -1835,6 +1837,7 @@ export function editSelectedComponent(): void {
   const page = pageOf(canvas, canvas.boards[path]!);
   if (view.page !== null && page !== view.page) view.setPage(page);
   useView.getState().select({ kind: 'objects', boards: [path], notes: [] });
+  view.workIn(path);
   zoomToBoards([path]);
 }
 

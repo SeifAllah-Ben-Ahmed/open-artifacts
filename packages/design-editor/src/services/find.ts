@@ -122,6 +122,7 @@ function reveal(match: FindMatch, index: number, count: number): void {
   if (match.kind === 'name') {
     const board = canvas.boards[match.board];
     useView.getState().select({ kind: 'objects', boards: [match.board], notes: [] });
+    view.workIn(match.board);
     if (board) revealRect(boardTitleRect(board, useView.getState().camera.zoom));
   } else if (match.kind === 'element') {
     useView.getState().select({ kind: 'elements', board: match.board, items: [{ tid: match.tid, path: match.path, instance: match.instance }] });

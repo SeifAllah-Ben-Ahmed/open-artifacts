@@ -5692,6 +5692,166 @@ class Component extends DCLogic { ${logic} }
       } finally { await page.close(); }
     });
 
+    const boardFrame = name => `document.querySelector('iframe[data-board="${name}.dc.html"]')`;
+    // An artboard's document has to run: until then nothing inside it can be picked, and any right click takes all of it.
+    const boardRuns = name => `${boardFrame(name)}?.contentWindow?.__dc?.pickAll(100, 100).length > 0`;
+    /** Right clicks inside artboards, and the menus they open. */
+    const rightClicks = page => {
+      const menuShown = () => page.evaluate(`[...document.querySelectorAll('[role="menu"]')].some(menu => getComputedStyle(menu).opacity === '1')`);
+      return {
+        /** Near the start of an element, clear of the bar above a selected one. */
+        at: (name, selector) => page.evaluate(`(() => {
+          const f = ${boardFrame(name)}, r = f.getBoundingClientRect(), zoom = r.width / f.offsetWidth, e = f.contentDocument.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+          return [r.x + (e.x + 40) * zoom, r.y + (e.y + e.height / 2) * zoom];
+        })()`),
+        menuAt: async (point, shot) => {
+          await page.rightClick(...point);
+          // Asked of the page itself: `waitFor` asks the artboards' frames too, and those never hold a menu.
+          assert.ok(await until(menuShown, 5000), 'a menu opens');
+          await shots(page, shot);
+          const names = await page.evaluate(`[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map(item => item.textContent.trim())`);
+          await page.press('Escape');
+          assert.ok(await until(() => page.evaluate(`!document.querySelector('[role="menu"]')`), 5000), 'Escape closes it');
+          return names;
+        },
+        noMenuAt: async (point, why) => {
+          await page.rightClick(...point);
+          await pause(700);
+          assert.equal(await page.evaluate(`document.querySelectorAll('[role="menu"]').length`), 0, why);
+        },
+      };
+    };
+    const ofBoard = names => names.includes('Open full window');
+
+    it('a right click on a piece without a frame opens the menu of the piece, and of an element once the selection is inside it', T, async () => {
+      const { url } = await ctx.openNew('piece-menu', (_ctx, root) => {
+        copyFixture('design', root);
+        withBoard(root, 'Loose.dc.html', '<x-dc><helmet><style>body{margin:0}</style></helmet><div style="width: 880px; height: 560px; padding: 64px; box-sizing: border-box"><h1>Loose</h1></div></x-dc>');
+        const canvas = canvasOf(root);
+        canvas.boards['Loose.dc.html'].frameless = true;
+        fs.writeFileSync(path.join(root, 'project/canvas.json'), JSON.stringify(canvas));
+      });
+      const page = await (await ctx.browser()).load(new URL('index.html', url).href, { ready: `${boardRuns('Main')} && ${boardRuns('Loose')}`, settle: 800 });
+      const { at, menuAt } = rightClicks(page);
+      try {
+        const loose = await at('Loose', 'h1');
+        const whole = await menuAt(loose, 'piece-menu.png');
+        assert.ok(ofBoard(whole), `the menu of the piece: ${whole}`);
+        // A double-click goes into the piece.
+        await page.clickTimes(...loose, 2);
+        assert.ok(await page.waitFor(`document.querySelector('button[aria-label="Bold"]')?.getClientRects().length > 0`, 5000), 'the heading is selected');
+        const inside = await menuAt(loose, 'piece-element-menu.png');
+        assert.equal(ofBoard(inside), false, `the menu of the heading: ${inside}`);
+        assert.deepEqual(page.problems, []);
+      } finally { await page.close(); }
+    });
+
+    it('a right click opens the menu of an element in the artboard worked in, and of the artboard in any other', T, async () => {
+      const { url } = await ctx.openNew('worked-in-menu', (_ctx, root) => {
+        copyFixture('design', root);
+        withBoard(root, 'Second.dc.html', '<x-dc><helmet><style>body{margin:0}</style></helmet><div style="width: 880px; height: 560px; padding: 64px; box-sizing: border-box"><h1>Second</h1><div style="padding: 20px; border: 2px solid teal"><p>In a group</p></div><h2 data-locked="true">Held</h2></div></x-dc>');
+      });
+      const page = await (await ctx.browser()).load(new URL('index.html', url).href, { ready: `${boardRuns('Main')} && ${boardRuns('Second')}`, settle: 800 });
+      const { at, menuAt, noMenuAt } = rightClicks(page);
+      const clear = async () => {
+        const right = await page.evaluate(`(() => { const r = ${boardFrame('Second')}.getBoundingClientRect(); return [r.right + 30, r.y + r.height / 2]; })()`);
+        await page.click(...right);
+        await pause(300);
+      };
+      try {
+        const main = await at('Main', 'h1'), second = await at('Second', 'h1'), held = await at('Second', 'h2'), grouped = await at('Second', 'p');
+        // The first artboard of the page is the one worked in when the page opens.
+        const first = await menuAt(main, 'worked-in-element-menu.png');
+        assert.equal(ofBoard(first), false, `the menu of the heading in Main: ${first}`);
+        const other = await menuAt(second, 'worked-in-board-menu.png');
+        assert.ok(ofBoard(other), `the menu of Second: ${other}`);
+
+        // A click in Second goes to work in it, and that lasts when nothing is selected.
+        await clear();
+        await page.click(...second);
+        await pause(300);
+        await clear();
+        const now = await menuAt(second, 'worked-in-second-menu.png');
+        assert.equal(ofBoard(now), false, `the menu of the heading in Second: ${now}`);
+        await clear();
+        const group = await menuAt(grouped, 'worked-in-group-menu.png');
+        assert.ok(group.some(name => name.startsWith('Ungroup')), `the menu of the group: ${group}`);
+        await clear();
+        const away = await menuAt(main, 'worked-in-main-menu.png');
+        assert.ok(ofBoard(away), `the menu of Main: ${away}`);
+
+        // A locked element has its own menu in any artboard: nothing else unlocks it on the canvas.
+        await clear();
+        await page.click(...main);
+        await pause(300);
+        await clear();
+        const locked = await menuAt(held, 'worked-in-locked-menu.png');
+        assert.ok(locked.some(name => name.startsWith('Unlock')), `the menu of the locked heading: ${locked}`);
+
+        // With elements of two artboards selected, only those have a menu.
+        await clear();
+        await page.click(...main);
+        await pause(300);
+        await page.click(...second, { shift: true });
+        await pause(300);
+        await noMenuAt(await at('Main', 'p'), 'no menu for a paragraph outside the selection');
+        const both = await menuAt(main, 'worked-in-two-menu.png');
+        assert.equal(ofBoard(both), false, `the menu of the two headings: ${both}`);
+        assert.deepEqual(page.problems, []);
+      } finally { await page.close(); }
+    });
+
+    it('a viewer right-clicks an element in the artboard worked in only, and shift-clicks any other artboard whole', T, async () => {
+      const root = tmpDir('design-viewer-menu');
+      copyFixture('design', root);
+      withBoard(root, 'Second.dc.html', '<x-dc><helmet><style>body{margin:0}</style></helmet><div style="width: 880px; height: 560px; padding: 64px; box-sizing: border-box"><h1>Second</h1><h2 data-locked="true">Held</h2></div></x-dc>');
+      const server = createTypeServer({ assetsDir: path.join(ctx.typeDir, 'scripts'), idleMs: 0, secret: 'test-owner',
+        lanAddresses: () => [], isLocal: req => req.headers['x-test-owner'] === 'yes' });
+      await server.listen();
+      try {
+        const opened = await server.open({ root, type: 'design' });
+        const response = await fetch(new URL('/__open-artifacts/share', opened.url), { method: 'POST',
+          headers: { authorization: 'Bearer test-owner', 'content-type': 'application/json', 'x-test-owner': 'yes' },
+          body: JSON.stringify({ id: opened.id, lan: true }) });
+        assert.equal(response.status, 200);
+        const { links } = await response.json();
+        const editor = `document.querySelector('iframe[name="open-artifacts-shell"]')`;
+        const inside = `${editor}?.contentDocument`;
+        const frame = name => `${inside}?.querySelector('iframe[data-board="${name}.dc.html"]')`;
+        const page = await (await ctx.browser()).load(links.viewer.url, { ready: "document.querySelector('input[name=name]')" });
+        const at = (name, selector) => page.evaluate(`(() => {
+          const o = ${editor}.getBoundingClientRect(), f = ${frame(name)}, r = f.getBoundingClientRect(), zoom = r.width / f.offsetWidth, e = f.contentDocument.querySelector('${selector}').getBoundingClientRect();
+          return [o.x + r.x + (e.x + 40) * zoom, o.y + r.y + (e.y + e.height / 2) * zoom];
+        })()`);
+        const menuAt = async point => {
+          await page.rightClick(...point);
+          assert.ok(await until(() => page.evaluate(`!!${inside}.querySelector('[role="menu"]')`), 5000), 'a menu opens');
+          const names = await page.evaluate(`[...${inside}.querySelectorAll('[role="menu"] [role="menuitem"]')].map(item => item.textContent.trim())`);
+          await page.press('Escape');
+          assert.ok(await until(() => page.evaluate(`!${inside}.querySelector('[role="menu"]')`), 5000), 'Escape closes it');
+          return names;
+        };
+        try {
+          await typeInto(page, "document.querySelector('input[name=name]')", 'Reader');
+          await page.press('Enter');
+          for (const name of ['Main', 'Second']) assert.ok(await page.waitFor(`${frame(name)}?.contentWindow?.__dc?.pickAll(100, 100).length > 0`, 15000), `${name} runs`);
+          await pause(800);
+          const first = await menuAt(await at('Main', 'h1'));
+          assert.equal(ofBoard(first), false, `the menu of the heading in Main: ${first}`);
+          // A viewer cannot unlock the heading, so it has no menu of its own here.
+          const held = await menuAt(await at('Second', 'h2'));
+          assert.ok(ofBoard(held), `the menu of Second: ${held}`);
+          await page.click(...await at('Main', 'h1'));
+          await pause(500);
+          await page.click(...await at('Second', 'h1'), { shift: true });
+          await pause(300);
+          // Second is selected whole beside the heading of Main, so there is a menu anywhere on it. With an element of each selected there would be none here.
+          await menuAt(await at('Second', 'h2'));
+          assert.deepEqual(page.problems, []);
+        } finally { await page.close(); }
+      } finally { await server.stop(); }
+    });
+
     it('an element dragged onto another artboard moves into it with the locked layer inside it, Alt-dragged onto the empty canvas it becomes a copied piece, and a locked element stays in its artboard', T, async () => {
       const { root, url } = await ctx.openNew('drag-into-board', (_ctx, root) => {
         copyFixture('design', root);
@@ -8721,6 +8881,19 @@ class Component extends DCLogic { ${logic} }
         assert.ok(await page.waitFor(`[...document.querySelectorAll('[role=menuitem]')].some(item => item.textContent.trim().startsWith('Unlock'))`), 'the menu offers Unlock');
         await page.press('Escape');
 
+        // A click goes through it to the canvas; a right click opens its menu.
+        const { at, menuAt } = rightClicks(page);
+        const heading = await at('Main', 'h1'), bar = `!!document.querySelector('[data-selection-bar]')`;
+        assert.equal(await page.evaluate(bar), true, 'the artboard is selected');
+        const right = await page.evaluate(`(() => { const r = ${boardFrame('Main')}.getBoundingClientRect(); return [r.right + 30, r.y + r.height / 2]; })()`);
+        await page.click(...right);
+        assert.ok(await until(async () => !(await page.evaluate(bar)), 5000), 'a click on the canvas clears the selection');
+        await page.click(...heading);
+        await pause(300);
+        assert.equal(await page.evaluate(bar), false, 'a click on the locked artboard selects nothing');
+        const names = await menuAt(heading, 'locked-board-menu.png');
+        assert.ok(ofBoard(names) && names.some(name => name.startsWith('Unlock')), `the menu of the locked artboard: ${names}`);
+
         await clickOn(page, buttonNamed('Show the properties panel'));
         await clickOn(page, buttonNamed('Unlock Main'), 'the outline’s unlock button');
         assert.ok(await until(() => main() && !('locked' in main()), 10000), `unlocking left the key: ${JSON.stringify(main())}`);
@@ -11318,14 +11491,13 @@ if (PART.index === 1) describe('design played full screen', { skip: skipFor('des
       assert.ok(await menuGone(), 'the menu closes');
       await page.press('Escape');
       assert.ok(await page.waitFor(`document.activeElement === ${titleAction('Plain.dc.html', 'expand')}`, 5000), 'the button on its title has it again');
-      // A piece without a frame is no screen: it fills the window. Swept over first: a right click in it alone opens the menu of what it holds.
+      // A piece without a frame is no screen: it fills the window.
       assert.ok(await settled(), 'the canvas has its camera back');
-      const loose = await page.evaluate(`(() => {
-        const plain = ${title('Plain')}.getBoundingClientRect(), last = ${title('Last')}.getBoundingClientRect(), gap = (last.x - plain.x) / 2 - plain.width;
-        return { left: plain.right + gap / 2, right: last.x - gap / 2, top: plain.y + plain.height / 2, bottom: plain.bottom + plain.width * 0.8 };
-      })()`);
-      await page.dragMouse([loose.left, loose.bottom], [loose.right, loose.top]);
-      await page.rightClick((loose.left + loose.right) / 2, (loose.top + loose.bottom) / 2);
+      // It has no title to go by: it stands between Plain and Last.
+      await page.rightClick(...await page.evaluate(`(() => {
+        const plain = ${title('Plain')}.getBoundingClientRect(), last = ${title('Last')}.getBoundingClientRect(), step = (last.x - plain.x) / 2;
+        return [plain.x + step * 1.4, plain.bottom + step * 0.3];
+      })()`));
       assert.ok(await page.waitFor(`!!${item('Open full window')}`, 5000), 'the menu of Loose opens');
       await clickOn(page, item('Open full window'), 'Open full window');
       assert.ok(await page.waitFor(`document.querySelector('header h1')?.textContent.trim() === 'Loose'`, 5000), 'a loose piece fills the window');

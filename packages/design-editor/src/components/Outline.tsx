@@ -598,7 +598,10 @@ function BoardTree({ path, flipped, flip, unflip, carry, autoOpen, inSection }: 
   const selectBoard = (additive: boolean, forMenu = false) => {
     if (additive) shiftBoard(path);
     // The menu of the artboard that plays offers Stop.
-    else view().select({ kind: 'objects', boards: [path], notes: [] }, forMenu && view().playing === path);
+    else {
+      view().select({ kind: 'objects', boards: [path], notes: [] }, { keepsPlaying: forMenu && view().playing === path });
+      if (!forMenu) view().workIn(path);
+    }
   };
   const selectNode = (node: OutlineNode, additive: boolean, forMenu = false) => {
     const item: ElementSelection = { tid: node.tid, path: node.path, instance: 0 };
@@ -606,7 +609,7 @@ function BoardTree({ path, flipped, flip, unflip, carry, autoOpen, inSection }: 
     if (additive && current.kind !== 'none') {
       // Taking out the last element leaves its artboard selected.
       if (shiftElement(path, item).kind === 'none') view().select({ kind: 'objects', boards: [path], notes: [] });
-    } else view().select({ kind: 'elements', board: path, items: [item] }, forMenu && view().playing === path);
+    } else view().select({ kind: 'elements', board: path, items: [item] }, { keepsPlaying: forMenu && view().playing === path });
   };
 
   const renderNodes = (list: OutlineNode[], level: number): ReactNode =>

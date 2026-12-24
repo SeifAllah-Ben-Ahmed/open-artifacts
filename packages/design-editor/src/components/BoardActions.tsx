@@ -81,6 +81,7 @@ export function BoardActions({ path, entry, title, problem, tweakable }: { path:
       return;
     }
     view.select({ kind: 'objects', boards: [path], notes: [] });
+    view.workIn(path);
     view.setPanel('tweaks', true);
   };
 

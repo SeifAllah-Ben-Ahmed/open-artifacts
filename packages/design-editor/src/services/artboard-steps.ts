@@ -48,6 +48,7 @@ export function stepArtboard(dir: 1 | -1): void {
   const titleFocused = document.activeElement?.closest('[data-board-title]') != null;
   if (target === selected) announce(stepEndMessage(order.length, dir));
   else view.select(selectionFrom({ boards: [target], notes: [], elements: [] }));
+  view.workIn(target);
   const board = canvas.boards[target]!;
   const box: Rect = { x: board.x, y: board.y - TITLE_ROOM, w: board.w, h: board.h + TITLE_ROOM };
   const fitted = fitRect(box, 48, 2, top, bottom);

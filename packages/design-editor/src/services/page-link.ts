@@ -65,6 +65,7 @@ export function openPlace(hash: string): boolean {
   view.setPage(page);
   if (place.kind === 'page') return true;
   if (place.kind === 'artboard') view.select({ kind: 'objects', boards: [place.path], notes: [] });
+  view.workIn(place.path);
   // The canvas frames the artboard, also behind the full window it plays in.
   if (pendingFit.current) pendingFit.boards = [place.path];
   else zoomToBoards([place.path]);

@@ -107,10 +107,13 @@ import { moveElementsInto } from '../services/outline-move.ts';
 import { boundsOf } from '../lib/paste-layers.ts';
 import { NodeEditor } from './NodeEditor.tsx';
 import { announce } from '../services/announce.ts';
+import { artboardAt } from '../lib/annotate-space.ts';
 import { endsMode } from '../lib/mode-keys.ts';
 import { installRightDragPan, isTextField, watchCanvasPinches } from '@openartifactsai/editor-kit';
 import { elementsIn, selectedBoardsOf, selectedNotesOf, withBoardElements, withObjects, type Selection } from '../lib/selection.ts';
 import { isFragmentBoard, shiftBoard, shiftElement, shiftNotes } from '../services/selecting.ts';
+import { lockedUnder, menuTarget, spansBoards } from '../lib/menu-press.ts';
+import { workingBoard } from '../services/working-board.ts';
 import { PictureBrush } from './PictureBrush.tsx';
 import { TableHandles } from './TableHandles.tsx';
 import { TweakHandles } from './TweakHandles.tsx';
@@ -321,7 +324,7 @@ const DRAG_THRESHOLD = 3;
 const MIN_TEXT_PX = 3;
 
 /** What the DOM element under the pointer belongs to (markers on the DOM canvas and the overlay). */
-function domHit(target: HTMLElement): Hit {
+function domHit(target: HTMLElement, forMenu = false): Hit {
   const handle = target.closest<HTMLElement>('[data-handle]');
   const handleBoard = handle?.dataset.handleBoard;
   const handleNote = handle?.dataset.handleNote;
@@ -332,8 +335,9 @@ function domHit(target: HTMLElement): Hit {
   const note = target.closest<HTMLElement>('[data-note]')?.dataset.note;
   if (note) return { kind: 'note', note };
   const board = target.closest<HTMLElement>('[data-board]')?.dataset.board;
-  // A locked artboard nothing is selected in counts as empty canvas (its title still selects it).
-  return board && !boardPassesThrough(board) ? { kind: 'board', board } : { kind: 'empty' };
+  // A locked artboard nothing is selected in counts as empty canvas (its title still selects it),
+  // except for a right click: its menu unlocks it.
+  return board && (forMenu || !boardPassesThrough(board)) ? { kind: 'board', board } : { kind: 'empty' };
 }
 
 /** Whether the pointer is over the canvas itself, not a control drawn on it or an artboard's page. */
@@ -343,8 +347,14 @@ function overCanvas(target: EventTarget | null): boolean {
 }
 
 /** What the engine draws at a point of its canvas. */
-function engineHit(point: { x: number; y: number }): Hit {
+function engineHit(point: { x: number; y: number }, forMenu = false): Hit {
   const item = itemAt(point);
+  if (forMenu && !(item && 'note' in item)) {
+    // The engine passes over a locked artboard.
+    const { canvas } = useDocument.getState();
+    const top = artboardAt(canvas.boards, shownBoards(canvas, useView.getState().page), toWorld(liveCamera(), point.x, point.y));
+    if (top && boardPassesThrough(top)) return { kind: 'board', board: top };
+  }
   if (!item) return { kind: 'empty' };
   if ('board' in item) return boardPassesThrough(item.board) ? { kind: 'empty' } : { kind: 'board', board: item.board };
   return { kind: 'note', note: item.note };
@@ -434,9 +444,43 @@ function pickElement(path: string, world: { x: number; y: number }, mode: PickMo
   const overClip = mode === 'hover' && model.elements[chain.at(-1)!.tid]?.tag === 'video';
   const hit = overClip ? chain.at(-1) : chain[pickDepth(chain.length, rootFirst, onChain, holder, mode === 'hover' ? 'click' : mode, editable)];
   if (!hit) return null;
-  // The runtime reports tids; the path is recovered from the parsed template.
-  const elementAt = pathOfTid(source, hit.tid);
-  return elementAt ? { tid: hit.tid, path: elementAt, instance: hit.instance } : null;
+  return pickedElement(source, hit);
+}
+
+/** A hit as a selection. The runtime reports tids; the path is recovered from the parsed template. */
+function pickedElement(source: string, hit: { tid: number; instance: number }): ElementSelection | null {
+  const path = pathOfTid(source, hit.tid);
+  return path ? { tid: hit.tid, path, instance: hit.instance } : null;
+}
+
+/** The locked element a right click at a point of an artboard is for (see `lockedUnder`). */
+function lockedElementAt(path: string, world: { x: number; y: number }): ElementSelection | null {
+  const entry = useDocument.getState().canvas.boards[path];
+  const api = boardApi(path);
+  const source = useDocument.getState().boards[path]?.source;
+  if (!entry || !api || !source) return null;
+  const locked = new Set(lockedTids(templateOf(source)));
+  if (!locked.size) return null;
+  const selected = elementsIn(useView.getState().selection, path);
+  const hit = lockedUnder(
+    api.pickAll(world.x - entry.x, world.y - entry.y),
+    (pick) => locked.has(pick.tid),
+    (pick) => selected.some((item) => item.tid === pick.tid && item.instance === pick.instance),
+  );
+  return hit && pickedElement(source, hit);
+}
+
+/** Whether a point is on a selected element of an artboard. */
+function onSelectedElement(path: string, world: { x: number; y: number }): boolean {
+  const entry = useDocument.getState().canvas.boards[path];
+  const items = elementsIn(useView.getState().selection, path);
+  if (!entry || !items.length) return false;
+  const rects = boardApi(path)?.rects(items.map((item) => item.tid));
+  const point = { x: world.x - entry.x, y: world.y - entry.y };
+  return items.some((item) => {
+    const rect = rects?.[item.tid]?.[item.instance];
+    return Boolean(rect && point.x >= rect.x && point.x <= rect.x + rect.width && point.y >= rect.y && point.y <= rect.y + rect.height);
+  });
 }
 
 /** Whether any of the selected elements is not locked. */
@@ -703,36 +747,54 @@ export function Canvas() {
     const view = useView.getState();
     const objects = selectedObjects(view);
     if (hit.kind === 'title') {
-      if (!objects.boards.includes(hit.board)) view.select({ kind: 'objects', boards: [hit.board], notes: [] }, keepsPlaying);
+      if (!objects.boards.includes(hit.board)) view.select({ kind: 'objects', boards: [hit.board], notes: [] }, { keepsPlaying });
     } else if (!objects.notes.includes(hit.note)) {
       const notes = expandNotesToGroups(groupItems(useDocument.getState().canvas), [hit.note], objects.notes);
       view.select({ kind: 'objects', boards: [], notes });
     }
   };
 
-  /** Right-click: what is under the pointer joins the selection before the menu opens. */
+  /** The right press that ran last opens no menu: the `contextmenu` that follows it is stopped. */
+  const menuOff = useRef(false);
+
+  /** Right-click: what is under the pointer becomes the selection before the menu opens. */
   const selectForMenu = (event: ReactPointerEvent<HTMLDivElement>, hit: Hit): void => {
     const view = useView.getState();
-    const selection = view.selection;
-    const objects = selectedObjects(view);
+    const { selection } = view;
     setMenuPoint(null);
+    menuOff.current = spansBoards(selection) && (hit.kind === 'empty' || (hit.kind === 'title' && !selectedBoardsOf(selection).includes(hit.board)));
+    if (menuOff.current) return;
     if (hit.kind === 'note' || hit.kind === 'title') {
       // The menu of the artboard that plays offers Stop.
       selectObject(hit, hit.kind === 'title' && hit.board === view.playing);
       return;
     }
-    const board = hit.kind === 'board' ? hit.board : undefined;
-    setMenuPoint(board ? { board, world: worldOf(event) } : null);
-    if (!board) return;
-    if (objects.boards.includes(board)) return;
-    // A locked element is picked too: its menu unlocks it.
-    const picked = pickElement(board, worldOf(event), event.metaKey || event.ctrlKey ? 'deep' : 'click', { locked: true });
-    if (!picked) {
-      view.select({ kind: 'objects', boards: [board], notes: [] });
-      return;
-    }
-    const has = elementsIn(selection, board).some((item) => item.tid === picked.tid);
-    if (!has) view.select({ kind: 'elements', board, items: [picked] });
+    if (hit.kind !== 'board') return;
+    const { board } = hit;
+    const world = worldOf(event);
+    const doc = useDocument.getState();
+    const target = menuTarget({
+      selection,
+      board,
+      workedIn: workingBoard(),
+      locked: isLockedObject(doc.canvas.boards[board]),
+      fragment: isFragmentBoard(board),
+      onSelected: () => onSelectedElement(board, world),
+      lockedElement: () => (doc.readOnly ? null : lockedElementAt(board, world)),
+      element: () => pickElement(board, world, 'plain', { locked: true }),
+    });
+    menuOff.current = target.kind === 'none';
+    if (target.kind === 'none') return;
+    setMenuPoint({ board, world });
+    if (target.kind === 'board') view.select({ kind: 'objects', boards: [board], notes: [] });
+    if (target.kind === 'element') view.select({ kind: 'elements', board, items: [target.item] });
+  };
+
+  const onContextMenuCapture = (event: MouseEvent): void => {
+    if (!menuOff.current || event.button !== 2) return;
+    menuOff.current = false;
+    event.preventDefault();
+    event.stopPropagation();
   };
 
   // Both renderers share touch navigation. Delay selection until release so a
@@ -807,10 +869,12 @@ export function Canvas() {
       view.select(section ? { kind: 'objects', boards: [], notes: [section] } : NO_SELECTION);
     }
     if (tap.hit.kind === 'title' || tap.hit.kind === 'note') selectObject(tap.hit);
+    if (tap.hit.kind === 'title') view.workIn(tap.hit.board);
     if (tap.hit.kind === 'board') {
       const board = tap.hit.board;
       const item = pickElement(board, worldOf(event), 'click');
       view.select(item ? { kind: 'elements', board, items: [item] } : { kind: 'objects', boards: [board], notes: [] });
+      view.workIn(board);
     }
   };
 
@@ -853,7 +917,7 @@ export function Canvas() {
     const point = local(event);
     const view = useView.getState();
     // On the selected item's resize handles the engine resizes, whatever lies beneath.
-    const hit = event.button === 0 && view.tool === 'select' && !view.spacePan && engine.hitHandle(point) ? null : engineHit(point);
+    const hit = event.button === 0 && view.tool === 'select' && !view.spacePan && engine.hitHandle(point) ? null : engineHit(point, event.button === 2);
     watchVideoClick(event, hit);
     pressed.current = engine.canvas;
     if (hit && !engineTakes(event, hit, toWorld(liveCamera(), point.x, point.y))) {
@@ -865,6 +929,7 @@ export function Canvas() {
     endNoteEdit(hit ?? { kind: 'empty' });
     if (!hit || event.button !== 0 || event.shiftKey || view.spacePan || view.tool !== 'select') return;
     const objects = selectedObjects(view);
+    if (hit.kind === 'title' || hit.kind === 'board') view.workIn(hit.board);
     if (hit.kind === 'empty') {
       // The engine clears a selection of objects itself; elements are not its own.
       if (view.selection.kind === 'elements' || view.selection.kind === 'mixed') view.select(NO_SELECTION);
@@ -879,7 +944,7 @@ export function Canvas() {
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
     // Presses on the engine's canvas were routed before it saw them.
     if (event.target === activeEngine()?.canvas) return;
-    const hit = domHit(event.target as HTMLElement);
+    const hit = domHit(event.target as HTMLElement, event.button === 2);
     watchVideoClick(event, hit);
     begin(event, hit);
   };
@@ -1007,6 +1072,7 @@ export function Canvas() {
       } else if (!has) {
         view.select(item.board ? { kind: 'objects', boards: [item.board], notes: [] } : { kind: 'objects', boards: [], notes });
       }
+      if (item.board && !event.shiftKey) view.workIn(item.board);
       if (doc.readOnly) return;
       // A locked item is selected but stays put; locked items in the selection stay behind.
       // An Alt-drag copies them all, locked ones too.
@@ -1043,7 +1109,9 @@ export function Canvas() {
       const path = hit.board;
       const deep = event.metaKey || event.ctrlKey;
       // A selected artboard, or a piece, moves as a whole; otherwise a click selects inside it.
-      if ((objects.boards.includes(path) || isFragmentBoard(path)) && !deep) {
+      // A reader's shift-click takes elements in the artboard worked in only, and any other whole.
+      const whole = objects.boards.includes(path) || isFragmentBoard(path) || (doc.readOnly && event.shiftKey && path !== workingBoard());
+      if (whole && !deep) {
         grab({ board: path });
         return;
       }
@@ -1092,6 +1160,7 @@ export function Canvas() {
         return;
       }
       if (!inSelection) view.select({ kind: 'elements', board: path, items: [picked] });
+      view.workIn(path);
       if (doc.readOnly || onRoot) {
         drag.current = null;
         return;
@@ -1271,7 +1340,7 @@ export function Canvas() {
     if (current?.kind === 'marquee') {
       drag.current = null;
       setMarquee(null);
-      useView.getState().select(current.initial);
+      useView.getState().select(current.initial, { stays: true });
       return true;
     }
     if (!current || (current.kind !== 'move' && current.kind !== 'mixedMove' && current.kind !== 'elementMove' && current.kind !== 'create' && current.kind !== 'resizeSet')) return false;
@@ -1426,7 +1495,7 @@ export function Canvas() {
         // A box touching one note of a group selects the whole group.
         const hitNotes = touched.length ? expandNotesToGroups(groupItems(canvasNow), touched, selectedNotesOf(current.initial)) : touched;
         // With Shift the box adds to what was selected, elements included.
-        view.select(withObjects(current.base, hitBoards, hitNotes));
+        view.select(withObjects(current.base, hitBoards, hitNotes), { stays: true });
         break;
       }
       case 'elementMarquee': {
@@ -1439,7 +1508,7 @@ export function Canvas() {
         const rect = spanRect({ x: current.startX, y: current.startY }, world);
         setMarquee(rect);
         const items = combineSelection(current.initial, marqueeHits(current.candidates ?? [], rect, current.deep), current.toggle);
-        view.select(withBoardElements(current.base, current.board, items));
+        view.select(withBoardElements(current.base, current.board, items), { stays: true });
         break;
       }
     }
@@ -1467,7 +1536,7 @@ export function Canvas() {
     const offsetSet = (offset: Offset) => offset.x !== 0 || offset.y !== 0;
     if (current.kind === 'pathHandle') return;
     if (current.kind === 'marquee') {
-      if (event.type === 'pointercancel') view.select(current.initial);
+      if (event.type === 'pointercancel') view.select(current.initial, { stays: true });
       else if (!current.moved && current.section) {
         if (event.shiftKey) shiftNotes([current.section], selectedNotesOf(current.initial).includes(current.section));
         else view.select({ kind: 'objects', boards: [], notes: [current.section] });
@@ -1718,6 +1787,7 @@ export function Canvas() {
       style={{ cursor }}
       onPointerDownCapture={onPointerDownCapture}
       onPointerDown={onPointerDown}
+      onContextMenuCapture={onContextMenuCapture}
       onPointerMoveCapture={moveTouch}
       onPointerUpCapture={endTouch}
       onPointerCancelCapture={endTouch}

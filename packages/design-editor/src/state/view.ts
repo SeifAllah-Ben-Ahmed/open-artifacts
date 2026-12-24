@@ -8,6 +8,7 @@ import type { BoardError, BoardRect, BoardSize, TextFormats } from '@openartifac
 import type { ClosedNotices } from '../lib/board-errors.ts';
 import { NO_SELECTION, normalSelection, type Selection } from '../lib/selection.ts';
 import type { ScreenView } from '../lib/prototype-screens.ts';
+import { useDocument } from './document.ts';
 
 /** Screen = world × zoom + (x, y). */
 export interface Camera {
@@ -63,6 +64,8 @@ export interface ViewState {
   page: string | null;
   tool: Tool;
   selection: Selection;
+  /** The artboard with a frame that was worked in last (see `boardWorkedIn` in `lib/menu-press.ts`). */
+  workedIn: string | null;
   /** Element under the pointer. */
   hover: { board: string; tid: number; instance: number } | null;
   /** Artboard or note under the pointer (its hover ring, and what Alt measures to). */
@@ -142,12 +145,21 @@ export interface PenStyle {
 /** Pencil stroke weights offered in the toolbar. */
 export const PEN_WEIGHTS = [1.5, 3, 5, 8];
 
+export interface SelectOptions {
+  /** The artboard playing on the canvas goes on, where picking something stops it. */
+  keepsPlaying?: boolean;
+  /** Work goes on in the artboard it was in: Shift and boxes add to a selection without going anywhere. */
+  stays?: boolean;
+}
+
 export interface ViewActions {
   setCamera(camera: Camera): void;
   setPage(page: string | null): void;
   setTool(tool: Tool): void;
-  /** `keepsPlaying`: the artboard playing on the canvas goes on, where picking something stops it. */
-  select(selection: Selection, keepsPlaying?: boolean): void;
+  /** Selecting elements of one artboard goes to work in it, unless it `stays`. */
+  select(selection: Selection, options?: SelectOptions): void;
+  /** Goes to work in an artboard. A fragment leaves `workedIn` as it was. */
+  workIn(path: string | null): void;
   setHover(hover: ViewState['hover']): void;
   setHoverObject(hover: HoverObject | null): void;
   setAltHeld(on: boolean): void;
@@ -240,6 +252,7 @@ export const useView = create<ViewState & ViewActions>()((set, get) => ({
   page: null,
   tool: 'select',
   selection: NO_SELECTION,
+  workedIn: null,
   hover: null,
   hoverObject: null,
   altHeld: false,
@@ -282,7 +295,7 @@ export const useView = create<ViewState & ViewActions>()((set, get) => ({
   },
   setPage(page) {
     const { screen, panelOpen } = get();
-    if (get().page !== page) set({ page, playing: screenPlaying(screen, panelOpen), selection: NO_SELECTION, hover: null, hoverObject: null, peek: null, crop: null });
+    if (get().page !== page) set({ page, playing: screenPlaying(screen, panelOpen), selection: NO_SELECTION, workedIn: null, hover: null, hoverObject: null, peek: null, crop: null });
   },
   setTool(tool) {
     const { screen, panelOpen } = get();
@@ -290,7 +303,7 @@ export const useView = create<ViewState & ViewActions>()((set, get) => ({
     if (screen && !panelOpen && tool !== 'select') set({ tool, panel: 'properties', panelOpen: true, playing: null });
     else set({ tool, playing: screenPlaying(screen, panelOpen) });
   },
-  select(selection, keepsPlaying = false) {
+  select(selection, { keepsPlaying = false, stays = false } = {}) {
     const next = normalSelection(selection);
     const { screen, panelOpen, playing } = get();
     // Something selected on a playing screen opens the panel to edit it.
@@ -303,6 +316,11 @@ export const useView = create<ViewState & ViewActions>()((set, get) => ({
       ...(get().crop ? { crop: null } : {}),
       ...(keepsPickedWords(get().pickedWords, next) ? {} : { pickedWords: null }),
     });
+    if (next.kind === 'elements' && !stays) get().workIn(next.board);
+  },
+  workIn(path) {
+    if (path !== null && useDocument.getState().canvas.boards[path]?.frameless) return;
+    if (get().workedIn !== path) set({ workedIn: path });
   },
   setHover(hover) {
     const current = get().hover;
@@ -345,6 +363,7 @@ export const useView = create<ViewState & ViewActions>()((set, get) => ({
     set({ renamingBoard });
   },
   focus(path) {
+    if (path !== null) get().workIn(path);
     const { screen, canvasPanelOpen } = get();
     if (path) {
       // Opened from Prototype view: the view ends, and comes back when this closes.
@@ -356,6 +375,7 @@ export const useView = create<ViewState & ViewActions>()((set, get) => ({
     set({ mode: 'canvas', focused: null });
   },
   play(path) {
+    if (path !== null) get().workIn(path);
     const { screen } = get();
     // In Prototype view the screen plays while the panel is closed: stopping it opens the panel.
     if (screen && path === null) {

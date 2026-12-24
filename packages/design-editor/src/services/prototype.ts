@@ -90,6 +90,7 @@ export function openScreen(file: string, keepSelection = false, byLink = false):
   const selection = keepSelection ? keptFor(view.selection, file) : NO_SELECTION;
   const page = pageOf(canvas, entry);
   if (page !== view.page) view.setPage(page);
+  view.workIn(file);
   useView.getState().setScreen(screenView(canvas, file, useView.getState().screen));
   useView.setState({ screenBehind: null });
   if (useView.getState().selection !== selection) useView.getState().select(selection);
@@ -124,6 +125,7 @@ export function stopPlaying(path: string): void {
   const view = useView.getState();
   view.play(null);
   view.select({ kind: 'objects', boards: [path], notes: [] });
+  view.workIn(path);
 }
 
 /** Play. The focus moves to Back to canvas only for the keyboard: there it would keep the bars from stepping aside. */

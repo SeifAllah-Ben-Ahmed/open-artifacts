@@ -161,7 +161,7 @@ describe('Prototype view state', async () => {
     reset();
     const playing = { kind: 'objects' as const, boards: ['a'], notes: [] };
     useView.getState().play('a');
-    useView.getState().select(playing, true);
+    useView.getState().select(playing, { keepsPlaying: true });
     assert.equal(useView.getState().playing, 'a');
     assert.deepEqual(useView.getState().selection, playing);
     useView.getState().select({ kind: 'objects', boards: ['b'], notes: [] });

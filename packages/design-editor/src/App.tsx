@@ -51,6 +51,7 @@ import { installClipboard } from './services/clipboard.ts';
 import { startDesignSystems } from './services/design-systems.ts';
 import { announce, startAnnouncer } from './services/announce.ts';
 import { startArtboardSteps } from './services/artboard-steps.ts';
+import { startWorkingBoard } from './services/working-board.ts';
 import { startFullScreen } from './services/full-screen.ts';
 import { useEditorHidden } from './state/full-screen.ts';
 import { usePlayBars } from './services/play-bars.ts';
@@ -128,6 +129,7 @@ async function boot(): Promise<void> {
   startDesignSystems();
   startAnnouncer();
   startArtboardSteps();
+  startWorkingBoard();
   startFullScreen();
   startFirstArtboard();
   startRecovery();
