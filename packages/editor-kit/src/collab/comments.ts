@@ -11,7 +11,7 @@
 
 import { uiText } from './language.ts';
 import { unownedText } from '../agent.ts';
-import { agentTargetOf, applyAgentTarget, dropAgentTarget, type AppliedTarget } from './agent-target.ts';
+import { agentTargetOf, applyAgentTarget, dropAgentTarget, useAgentTargets, type AppliedTarget } from './agent-target.ts';
 import { useCapability, type CommentAuthor, type CommentSendOptions, type CommentsCapability, type CommentThread, type JsonRecord, type Peer } from '@openartifactsai/runtime';
 import { create, type StoreApi, type UseBoundStore } from 'zustand';
 import { AGENT_KEY, foldName, MENTION_PEOPLE_LIMIT, mentionLimitText, peopleNamed, type MentionPerson } from './mentions.ts';
@@ -317,16 +317,23 @@ export interface MessageOptions {
   detail?: string;
 }
 
+/**
+ * Whether no session has the artifact, by the agent's status (`unowned`) and the Shell. The Shell's word goes first
+ * where it gives one: it comes at once, while the status is asked for every few seconds and for that long still says
+ * that nobody has an artifact a session just took over.
+ */
+const noOwner = (unowned: boolean | undefined): boolean => !!unowned && !useAgentTargets.getState().offer?.now;
+
 /** Under a thread sent to the agent that has not taken it yet; one with no owner or not woken while idle says what to do. */
 export function queuedNote(agent: { name: string; wakesIdle?: boolean; unowned?: boolean }, labels?: MessageLabels): string {
-  if (agent.unowned) return unownedText().note;
+  if (noOwner(agent.unowned)) return unownedText().note;
   const { uiFormat, uiText } = labels ?? plainLabels;
   return agent.wakesIdle === false ? uiFormat`${agent.name} gets this on its next turn: send it a message to start one` : uiText('Waiting for the agent');
 }
 
 /** The toast after a thread goes to the agent; one with no owner or not woken while idle tells the person what to do. */
 export function sentNotice(name: string, wakesIdle: boolean | undefined, labels?: MessageLabels, unowned?: boolean): { title: string; description?: string } {
-  if (unowned) {
+  if (noOwner(unowned)) {
     const { title, description } = unownedText();
     return { title, description };
   }

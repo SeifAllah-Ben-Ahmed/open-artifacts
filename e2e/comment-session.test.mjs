@@ -358,6 +358,10 @@ describe('choosing who gets a comment', { skip: skip() }, () => {
     // The app's new session takes it over, as the message tells it to.
     await ctx.ada.attach({ session: 'desk-1', workspace: ctx.work, title: 'From the message', status: 'idle' });
     const taken = await call({ action: 'adopt', url: `open-artifacts://artifact/${id}` }, 'desk-1');
+    // The editor asks for the agent's status every few seconds: meanwhile its thread does not say that nobody has it.
+    for (const until = Date.now() + 4000; Date.now() < until; await sleep(100)) {
+      assert.equal(await says('No session owns this'), false, 'the thread says that no session has it, after one took it over');
+    }
     const told = () => (JSON.stringify(taken).includes('Add the winter times') ? 1 : 0) + got('desk-1', 'Add the winter times');
     assert.ok(await until(() => told() > 0, 15000), 'the session that took it over never got the comment');
     await sleep(1500);

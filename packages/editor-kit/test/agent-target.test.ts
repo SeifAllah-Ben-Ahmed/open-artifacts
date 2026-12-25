@@ -4,9 +4,9 @@
  */
 
 import assert from 'node:assert/strict';
-import { beforeEach, describe, it } from 'node:test';
+import { beforeEach, describe, it, test } from 'node:test';
 import type { AgentTarget, AgentTargetOffer, AgentTargetResult, CommentsCapability, CommentThread, ShellAgentTarget } from '@openartifactsai/runtime';
-import { agentTargetOf, applyAgentTarget, chooseAgentTarget, createComments, dropAgentTarget, followAgentTarget, renameMention, useAgentTargets, type CommentsAdapter } from '../src/index.ts';
+import { agentTargetOf, applyAgentTarget, chooseAgentTarget, createComments, dropAgentTarget, followAgentTarget, queuedNote, renameMention, sentNotice, useAgentTargets, type CommentsAdapter } from '../src/index.ts';
 
 const CODEX: AgentTarget = { pick: 'p1', kind: 'session', label: 'Fix the header', agentName: 'Codex', note: 'Codex takes the artifact.' } as AgentTarget;
 const button = { getBoundingClientRect: () => ({ x: 1, y: 2, width: 30, height: 20 }) as DOMRect };
@@ -194,4 +194,16 @@ describe('renaming the agent in a comment', () => {
     assert.equal(renameMention('@A$1 hi', 'A$1', '$&'), '@$& hi');
     assert.equal(renameMention('@Codex hi', 'Codex', 'Codex'), '@Codex hi');
   });
+});
+
+test('a session the Shell already names has the artifact, though the status still says that nobody does', () => {
+  const late = { name: 'Agent', unowned: true };
+  const stop = follow(fakeShell([], { choose: 'Choose a session', waiting: { text: 'Codex is open.', other: 'Choose another' } }));
+  assert.match(queuedNote(late), /Ask Agent/);
+  assert.notEqual(sentNotice('Agent', true, undefined, true).title, 'Sent to Agent');
+  stop();
+  const taken = follow(fakeShell([], { choose: 'Choose a session', now: 'Codex · Ferry times' }));
+  assert.equal(queuedNote(late), 'Waiting for the agent');
+  assert.deepEqual(sentNotice('Agent', true, undefined, true), { title: 'Sent to Agent' });
+  taken();
 });
