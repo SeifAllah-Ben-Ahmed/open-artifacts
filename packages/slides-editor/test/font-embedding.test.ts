@@ -13,17 +13,19 @@ import {
   noteFontEmbedding,
   pickSubset,
   readCatalogFamily,
+  setEastAsianFonts,
   styleOf,
   wantedCuts,
   FONTSOURCE_API,
   type EmbeddingOptions,
   type FontUse,
 } from '../src/services/export/font-embedding.ts';
+import { fontForWeight, NO_CUTS, readFontCuts, writtenFont, type FontCut } from '../src/services/export/font-cuts.ts';
 import { containsGlyph, EOT_MAGIC, EOT_VERSION, fsTypeAllowsEmbedding, panoseHex, readFontTables, wrapEot } from '../src/services/export/font-tables.ts';
 import { ExportNotes, nameList } from '../src/services/export/notes.ts';
-import { fetchRetrying } from '../src/services/export/assets.ts';
+import { fetchRetrying } from '../src/services/export/retrying-fetch.ts';
 import { lateFontFamilies } from '../src/render/fonts.ts';
-import { pptxEntries, type Paragraph, type PptxSlide } from '../src/services/export/ooxml.ts';
+import { pptxEntries, type Paragraph, type PptxSlide, type TextRun } from '../src/services/export/ooxml.ts';
 
 const text = (data: Uint8Array | string): string => (typeof data === 'string' ? data : new TextDecoder().decode(data));
 
@@ -347,7 +349,10 @@ describe('font embedding: fetching and the budget', () => {
     );
     assert.equal(result.fonts[0]!.pitchFamily, 0x22);
     assert.equal(new DataView(result.fonts[0]!.data.buffer).getUint16(34, true), EOT_MAGIC);
-    assert.match(fontNoticeText(result)!, /Inter \(OFL-1\.1\): Copyright 2020/);
+    const terms = fontNoticeText(result)!;
+    assert.match(terms, /\n\nInter\n\nCopyright 2020 The Inter Project Authors/);
+    assert.match(terms, /SIL OPEN FONT LICENSE/);
+    assert.ok(!terms.includes('Closed'));
 
     const notes = new ExportNotes();
     noteFontEmbedding(notes, result);
@@ -432,6 +437,97 @@ describe('font embedding: fetching and the budget', () => {
     );
     const otf = await embedDeckFonts(uses, [{ family: 'Brand', src: '/_blob/otf' }], { ...fetchers({}, () => null), readFile: async () => makeFont({ cff: true }) });
     assert.deepEqual(otf.families, [{ family: 'Brand', outcome: 'format' }]);
+  });
+
+  it('calls a file that is no font at all damaged', async () => {
+    const page = new TextEncoder().encode('<!DOCTYPE html><title>Not found</title>');
+    for (const data of [page, new Uint8Array()]) {
+      const result = await embedDeckFonts(new Map([use('Inter', 'Hi')]), [{ family: 'Inter', href: 'https://fonts.googleapis.com/css2?family=Inter' }], fetchers({ inter: catalog() }, () => data));
+      assert.deepEqual(result.families, [{ family: 'Inter', outcome: 'corrupt' }]);
+    }
+  });
+
+  it('writes the license an uploaded font states, and nothing of Google Fonts', async () => {
+    const result = await embedDeckFonts(new Map([use('Inter', 'Hi')]), [{ family: 'Inter', src: 'own' }], { ...fetchers({}, () => null), readFile: async () => makeFont({ family: 'Inter' }) });
+    assert.deepEqual(result.notices, [{ family: 'Inter', terms: 'Copyright 2020 The Test Project Authors' }]);
+  });
+});
+
+describe('fonts by weight', () => {
+  const cut = (weight: number, name?: string, bold = false): FontCut => ({ src: String(weight), weights: [weight, weight], italic: false, name, bold });
+  const file = (weight: number, subfamily: string): Uint8Array => makeFont({ family: `Inter ${subfamily}`, weight });
+  const files: Record<string, Uint8Array> = { regular: makeFont({ family: 'Inter' }), medium: file(500, 'Medium'), semibold: file(600, 'SemiBold') };
+  const readFile = async (src: string): Promise<Uint8Array | null> => files[src] ?? null;
+  const inter = { family: 'Inter', files: [{ src: 'regular', weight: '400' }, { src: 'medium', weight: '500' }, { src: 'semibold', weight: '600' }] };
+
+  it('takes the nearest file as CSS does', () => {
+    const cuts = [cut(300, 'X Light'), cut(500, 'X Medium')];
+    assert.deepEqual(fontForWeight(cuts, 'X', 300), { font: 'X Light', bold: false });
+    assert.deepEqual(fontForWeight(cuts, 'X', 400), { font: 'X Medium', bold: false });
+    assert.deepEqual(fontForWeight(cuts, 'X', 600), { font: 'X', bold: true });
+    assert.deepEqual(fontForWeight([cut(400), cut(500, 'X Medium'), cut(700)], 'X', 400), { font: 'X', bold: false });
+    assert.deepEqual(fontForWeight([cut(400), cut(600, 'X Semi', true)], 'X', 600), { font: 'X Semi', bold: true });
+    assert.deepEqual(fontForWeight([], 'X', 700), { font: 'X', bold: true });
+  });
+
+  it('writes the name a file has for text of its weight', async () => {
+    const cuts = await readFontCuts([inter], { readFile });
+    assert.deepEqual(writtenFont('Inter, sans-serif', '500', 'current', cuts), { font: 'Inter Medium', bold: false });
+    assert.deepEqual(writtenFont('Inter, sans-serif', '600', 'current', cuts), { font: 'Inter SemiBold', bold: false });
+    assert.deepEqual(writtenFont('Inter, sans-serif', '400', 'current', cuts), { font: 'Inter', bold: false });
+    assert.deepEqual(writtenFont('Inter, sans-serif', '500', 'basic', cuts), { font: 'Arial', bold: false });
+
+    const { font, bold } = writtenFont('Inter, sans-serif', 500, 'current', cuts);
+    const slide: PptxSlide = { elements: [{ type: 'shape', name: 'Text 1', box: { x: 0, y: 0, w: 10, h: 10 }, geometry: { preset: 'rect' }, fill: { type: 'none' }, text: { inset: { l: 0, t: 0, r: 0, b: 0 }, paragraphs: [{ endSize: 20, runs: [{ text: 'Hi', size: 20, font, bold: bold || undefined }] }] } }] };
+    const xml = text(pptxEntries({ title: 'Deck', slides: [slide], media: [] }).find((entry) => entry.name === 'ppt/slides/slide1.xml')!.data);
+    assert.match(xml, /<a:latin typeface="Inter Medium"/);
+    assert.doesNotMatch(xml, / b="1"/);
+  });
+
+  it('embeds each weight under its own name', async () => {
+    const cuts = await readFontCuts([inter], { readFile });
+    const run = (value: string, font: string) => ({ text: value, size: 20, font });
+    const body = { inset: { l: 0, t: 0, r: 0, b: 0 }, paragraphs: [{ endSize: 20, runs: [run('Some text', 'Inter Medium'), run('Title', 'Inter SemiBold'), run('Hi', 'Inter')] }] };
+    const uses = collectFontUses([{ elements: [{ type: 'shape', name: 'Text 1', box: { x: 0, y: 0, w: 10, h: 10 }, geometry: { preset: 'rect' }, fill: { type: 'none' }, text: body }] }]);
+    const offline = () => assert.fail('Unexpected network request');
+    const result = await embedDeckFonts(uses, [inter], { fetchJson: offline, fetchBytes: offline, readFile, cuts });
+    assert.deepEqual(result.fonts.map((f) => [f.typeface, f.style]), [['Inter Medium', 'regular'], ['Inter SemiBold', 'regular'], ['Inter', 'regular'], ['Inter', 'bold']]);
+    assert.deepEqual(result.notices.map((notice) => notice.family), ['Inter']);
+  });
+
+  it('keeps the font of East Asian text for a weight whose file draws it', () => {
+    const han = '\u5b63\u5ea6';
+    const eastAsianFont = (font: string, covered: string): string | undefined => {
+      const run: TextRun = { text: han, size: 20, font };
+      const slide: PptxSlide = { elements: [{ type: 'shape', name: 'Text 1', box: { x: 0, y: 0, w: 10, h: 10 }, geometry: { preset: 'rect' }, fill: { type: 'none' }, text: { inset: { l: 0, t: 0, r: 0, b: 0 }, paragraphs: [{ endSize: 20, runs: [run] }] } }] };
+      setEastAsianFonts([slide], [{ typeface: 'Brand Medium', style: 'regular', data: new Uint8Array(), covered: new Set([...covered].map((sign) => sign.codePointAt(0)!)) }]);
+      return run.eastAsianFont;
+    };
+    assert.equal(eastAsianFont('Brand Medium', han), undefined);
+    assert.equal(eastAsianFont('Brand Medium', 'Ab'), 'Microsoft YaHei');
+    assert.equal(eastAsianFont('Calibri', han), 'Microsoft YaHei');
+  });
+
+  it('finds the weight of every file that does not state it', async () => {
+    const cuts = await readFontCuts([{ family: 'Inter', files: [{ src: 'regular' }, { src: 'medium' }, { src: 'semibold' }] }], { readFile });
+    assert.deepEqual(cuts.get('inter')!.map((one) => [one.weights[0], one.name]), [[400, undefined], [500, 'Inter Medium'], [600, 'Inter SemiBold']]);
+  });
+
+  it('goes on with regular and bold when the files cannot be read in time', async () => {
+    const start = performance.now();
+    const cuts = await readFontCuts([inter], { readFile: () => new Promise(() => {}), limitMs: 20 });
+    assert.ok(performance.now() - start < 1000);
+    assert.deepEqual(writtenFont('Inter', 500, 'current', cuts), { font: 'Inter', bold: false });
+    assert.deepEqual(writtenFont('Inter', 600, 'current', cuts), { font: 'Inter', bold: true });
+    const failing = await readFontCuts([inter], { readFile: async () => { throw new Error('gone'); } });
+    assert.deepEqual(writtenFont('Inter', 600, 'current', failing), { font: 'Inter', bold: true });
+  });
+
+  it('names no weight of a font that has a different name inside, or of one file', async () => {
+    const other = await readFontCuts([{ ...inter, family: 'Brand' }], { readFile });
+    assert.deepEqual(writtenFont('Brand', 500, 'current', other), { font: 'Brand', bold: false });
+    assert.equal((await readFontCuts([{ family: 'Inter', src: 'medium' }], { readFile })).size, 0);
+    assert.deepEqual(writtenFont('Inter', 500, 'current', NO_CUTS), { font: 'Inter', bold: false });
   });
 });
 

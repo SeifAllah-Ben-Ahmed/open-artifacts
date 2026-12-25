@@ -7,9 +7,11 @@
 
 import { uiText } from '../../i18n/locale.ts';
 import { SLIDE_HEIGHT, SLIDE_WIDTH } from '@openartifactsai/slides-core';
-import { mountSlide, slidePicture, textLines } from '../capture.ts';
+import { mountSlide, slidePicture } from '../capture.ts';
+import { localSlide } from '../location.ts';
 import { breathe, hasBuilds, noteStills, type ExportJob } from './job.ts';
 import { writePptx, type PptxMedia, type PptxSlide } from './ooxml.ts';
+import { slideText } from './slide-reading.ts';
 
 const PPTX_TYPE = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
 /** Device pixels per slide px of a slide picture. */
@@ -48,7 +50,7 @@ export async function exportPicturePptx(job: ExportJob): Promise<Blob> {
             name,
             box: { x: 0, y: 0, w: SLIDE_WIDTH, h: SLIDE_HEIGHT },
             media: key,
-            description: pictureAltText(textLines(mounted.root).map((line) => line.text)) || name,
+            description: pictureAltText(slideText(mounted.root, { slides: job.slides, index, localSlide })) || name,
           },
         ],
         notes: entry.slide.notes.trim() || undefined,

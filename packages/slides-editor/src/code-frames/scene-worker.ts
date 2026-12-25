@@ -8,6 +8,8 @@
  * window access.
  */
 
+import { fillArrayMethods } from '../lib/missing-methods.ts';
+
 export interface SceneWorkerOptions {
   width: number;
   height: number;
@@ -35,6 +37,7 @@ export function buildSceneWorkerSource(opts: SceneWorkerOptions): string {
   const H = Math.max(1, Math.round(opts.height));
   const preamble = `
 "use strict";
+(${fillArrayMethods.toString()})(Array.prototype);
 const W = ${W};
 const H = ${H};
 const TAU = Math.PI * 2;

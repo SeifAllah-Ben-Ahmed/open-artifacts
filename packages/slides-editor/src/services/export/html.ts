@@ -2,34 +2,43 @@
  * HTML export: one self-contained page that presents the deck.
  *
  * Every slide is rendered offscreen and its fitted markup copied as it is
- * (text already shrunk to fit, so the page needs no layout code), with the
- * slide stylesheet, the page reset and the build keyframes. Pictures,
+ * (text already shrunk to fit, so the page needs no layout code) without
+ * what never comes into view (unseen-content.ts), with the slide
+ * stylesheet, the page reset and the build keyframes. Pictures,
  * uploaded clips and fonts are inlined as `data:` URLs while they fit the
  * budgets; larger clips stay links to the deck online. A page that would
  * pass the download limit gets its largest pictures made smaller, one by
  * one, until it fits (picture-fit.ts). Embedded pages run again in sandboxed
- * frames; hosted videos load their player while their slide shows. The
- * built-in player (player.ts) scales and plays the deck.
+ * frames; a hosted video is a link that also loads its player when played,
+ * unless the page was opened from a disk. The built-in player (player.ts)
+ * scales and plays the deck.
  */
 
 import { uiFormat, uiText } from '../../i18n/locale.ts';
-import { nodeAt, parsePathKey, SLIDE_HEIGHT, SLIDE_WIDTH, videoEmbedUrl, type ImageNode, type TransitionDetails } from '@openartifactsai/slides-core';
+import { canLinkNode, drawnFontFiles, nodeAt, parsePathKey, SLIDE_HEIGHT, SLIDE_WIDTH, slideTitle, videoEmbedUrl, videoWatchUrl, walkNodes, type ImageNode, type TransitionDetails } from '@openartifactsai/slides-core';
 import type { HtmlQuality } from '../exports.ts';
-import { BUILD_MS, buildVariables, slideStylesheet } from '../../render/css.ts';
-import { fontFaceRule, localFonts } from '../../render/fonts.ts';
+import { BUILD_MS, buildAnimation, buildVariables, slideStylesheet } from '../../render/css.ts';
+import { travellingFaceRule } from '../../render/fonts.ts';
+import { embedMarks } from '../../render/embed-state.ts';
 import { embedDocument } from '../../render/embed-still.ts';
 import { mountSlide, PAGE_RESET } from '../capture.ts';
 import { localSlide } from '../location.ts';
 import { currentSourceDeck } from '../../state/deck.ts';
+import { keepsOwnLayer, objectBuilds, ownAnimations, ownMotionSteps, playsOwnMotion, timingOf } from '../builds.ts';
 import { elementMotion, readMotionRules } from '../motion.ts';
-import { buildSteps, TRANSITION_MS } from '../present.ts';
-import { blobToDataUrl, shrinkPicture } from '@openartifactsai/export-kit';
+import { buildSteps, TRANSITION_MS, type BuildStep } from '../present.ts';
+import { blobToDataUrl, cssUrls, shrinkPicture } from '@openartifactsai/export-kit';
+import { pageFontNotice, pageFontTerms } from './font-notices.ts';
 import { deckFontCss, deckText } from './fonts.ts';
 import { BROWSER_LIMIT } from './files.ts';
-import { linkToFit, picturesShrunkNote, shrinkToFit, stepsBelow } from './picture-fit.ts';
+import { lighterStill } from './still-format.ts';
+import { drawnLongEdge, linkToFit, picturesShrunkNote, shrinkToFit, stepsBelow, type PictureBox } from './picture-fit.ts';
 import { breathe, type ExportJob, type ExportSlide } from './job.ts';
-import { PAGE_LABELS } from './page-tools.ts';
+import { PAGE_LABELS, pageName } from './page-tools.ts';
+import { watchName } from './page-media.ts';
 import { PLAYER_CSS, PLAYER_SCRIPT, READER_CSS } from './player.ts';
+import { findUnseen, withoutNodes } from './unseen-content.ts';
+import { LINK_TITLE, linkLead, namesItself } from '../../lib/show-link.ts';
 import { TEXT_SCALE_SCRIPT } from '../../lib/text-scale.ts';
 
 /** Largest uploaded clip inlined, bytes (clips are never re-encoded). */
@@ -119,23 +128,31 @@ class Inliner {
   /**
    * Remote pictures can keep their public link. For a missing local picture
    * keep the placement and description. At a quality step a picture is
-   * shrunk to the size it is shown at (`shown`, its long edge in slide px;
-   * the slide's when unknown) before it is inlined.
+   * shrunk to the size it is drawn at in its `box` (the slide's when
+   * unknown) before it is inlined.
    */
-  async url(src: string, slide: number, online: 'pictureOnline' | 'videoOnline', shown?: number): Promise<string> {
-    if (!src || src.startsWith('data:')) return src;
-    const assets = this.job.capture.assets;
+  async url(src: string, slide: number, online: 'pictureOnline' | 'videoOnline', box?: PictureBox): Promise<string> {
+    const { assets } = this.job.capture;
+    if (!src || src.startsWith('#')) return src;
+    const size = online === 'pictureOnline' ? await assets.size(src) : null;
+    if (src.startsWith('data:')) {
+      if (size) return (await assets.dataUrl(src)) ?? src;
+      this.job.notes.add('picture', slide);
+      return EMPTY_PICTURE;
+    }
     const absolute = assets.url(src);
     const tier = online === 'pictureOnline' ? this.step : undefined;
-    const edge = tier ? shrinkEdge(tier, shown ?? 0) : 0;
+    const shown = box ? size ? drawnLongEdge(size, box) : Math.max(box.width, box.height) : 0;
+    const edge = tier ? shrinkEdge(tier, shown) : 0;
     const key = tier ? `${absolute} ${edge}` : absolute;
     let result = this.done.get(key);
     if (!result) {
       const foreign = /^https?:/i.test(absolute) && new URL(absolute).origin !== location.origin;
       const original = await assets.blob(src);
-      const link = online === 'videoOnline' ? '' : foreign ? absolute : EMPTY_PICTURE;
-      result = { url: link, how: foreign ? original ? 'online' : 'foreign' : 'missing' };
-      const blob = original && tier ? ((await shrinkPicture(original, edge, tier.quality).catch(() => null)) ?? original) : original;
+      const broken = online === 'pictureOnline' && original !== null && !size;
+      const link = online === 'videoOnline' ? '' : foreign && !broken ? absolute : EMPTY_PICTURE;
+      result = { url: link, how: foreign && !broken ? original ? 'online' : 'foreign' : 'missing' };
+      const blob = broken ? null : original && tier ? ((await shrinkPicture(original, edge, tier.quality).catch(() => null)) ?? original) : original;
       if (blob && (online === 'pictureOnline' || blob.size <= MAX_INLINE_CLIP)) {
         const data = blob === original ? await assets.dataUrl(src) : await blobToDataUrl(blob).catch(() => null);
         if (data) {
@@ -147,7 +164,7 @@ class Inliner {
       this.done.set(key, result);
     }
     if (result.file) {
-      result.file.shown = Math.max(result.file.shown, shown ?? 0);
+      result.file.shown = Math.max(result.file.shown, shown);
       result.file.slides.push(slide);
     }
     if (result.how === 'online') this.job.notes.add(online, slide);
@@ -156,33 +173,36 @@ class Inliner {
   }
 }
 
-/** The long edge an element is shown at, in slide px (layout size, so the offscreen scale does not count). */
-function shownEdge(el: Element | undefined): number | undefined {
-  if (!(el instanceof HTMLElement)) return undefined;
-  const edge = Math.max(el.offsetWidth, el.offsetHeight);
-  return edge > 0 ? edge : undefined;
+/** The box an element shows a picture in, in slide px (layout size, so the offscreen scale does not count). */
+function pictureBox(el: Element | undefined): PictureBox | undefined {
+  if (!(el instanceof HTMLElement) || !(el.offsetWidth || el.offsetHeight)) return undefined;
+  const style = getComputedStyle(el);
+  const [size, ...others] = new Set(style.backgroundSize.split(', '));
+  const fit = el instanceof HTMLImageElement ? style.objectFit : others.length ? 'auto' : size!;
+  return { width: el.offsetWidth, height: el.offsetHeight, fit };
 }
 
 /** Replaces `url(…)` references in an element's inline style. */
-async function inlineStyle(el: Element, inliner: Inliner, slide: number, shown?: number): Promise<void> {
+async function inlineStyle(el: Element, inliner: Inliner, slide: number, box?: PictureBox): Promise<void> {
   const style = el.getAttribute('style');
   if (!style || !style.includes('url(')) return;
   let next = style;
-  for (const match of style.matchAll(/url\((['"]?)([^'")]+)\1\)/g)) {
-    const raw = match[2]!.replace(/&quot;/g, '');
-    if (raw.startsWith('data:')) continue;
-    next = next.replace(match[0], `url("${await inliner.url(raw, slide, 'pictureOnline', shown)}")`);
+  for (const { match, url } of cssUrls(style)) {
+    const src = url.replace(/&quot;/g, '').replace(/\\(["'()\\ ])/g, '$1');
+    const written = await inliner.url(src, slide, 'pictureOnline', box);
+    if (written !== src) next = next.replace(match, () => `url("${written.replace(/["\\]/g, '\\$&')}")`);
   }
   el.setAttribute('style', next);
 }
 
-/** Turns a video frame's poster into a playable clip (or a hosted player's holder). */
+/** Turns a video frame's poster into a playable clip, or into a link to a hosted video that also holds its player. */
 async function videoFrame(frame: HTMLElement, node: ImageNode, entry: ExportSlide, inliner: Inliner, job: ExportJob): Promise<void> {
   const video = node.video!;
   const poster = Array.from(frame.children).find((child): child is HTMLImageElement => child instanceof HTMLImageElement) ?? null;
   frame.setAttribute('data-open-artifacts-media', '');
   frame.setAttribute('data-open-artifacts-start', video.startOnClick ? 'click' : 'auto');
   if (video.delay && !video.startOnClick) frame.setAttribute('data-open-artifacts-delay', String(video.delay));
+  if (video.after !== undefined) frame.setAttribute('data-open-artifacts-after', String(video.after));
   if (video.src) {
     const clip = frame.ownerDocument.createElement('video');
     const mark = await inliner.url(video.src, entry.number, 'videoOnline');
@@ -210,8 +230,19 @@ async function videoFrame(frame: HTMLElement, node: ImageNode, entry: ExportSlid
       frame.setAttribute('data-open-artifacts-hosted', url);
       job.notes.add('hostedVideo', entry.number);
     }
+    const page = videoWatchUrl(video.link);
+    if (page) {
+      const link = frame.ownerDocument.createElement('a');
+      link.className = 'open-artifacts-watch';
+      link.href = page;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.setAttribute('aria-label', watchName(node.alt, page));
+      poster?.setAttribute('alt', '');
+      frame.appendChild(link);
+    }
   }
-  if (node.alt) frame.setAttribute('aria-label', node.alt);
+  if (node.alt && !video.link) frame.setAttribute('aria-label', node.alt);
   if (video.src || video.link) {
     const button = frame.ownerDocument.createElement('button');
     button.type = 'button';
@@ -222,6 +253,34 @@ async function videoFrame(frame: HTMLElement, node: ImageNode, entry: ExportSlid
   }
 }
 
+/** The address of a code frame's still, of a lighter copy when there is one. */
+async function stillAddress(src: string, job: ExportJob): Promise<string> {
+  const still = await job.capture.assets.blob(src);
+  const lighter = still && (await lighterStill(still));
+  return !lighter || lighter === still ? src : blobToDataUrl(lighter).catch(() => src);
+}
+
+/** Marks the slide's linked objects for the player, reachable with Tab and named by where they lead when they have no words. */
+function linkObjects(copy: HTMLElement, entry: ExportSlide, slides: readonly ExportSlide[]): void {
+  const ids = slides.map((item) => item.slide.id);
+  walkNodes(entry.slide, (node, path) => {
+    const href = node.link;
+    const el = href && canLinkNode(node) ? copy.querySelector(`[data-open-artifacts-path="${path.join('.')}"]`) : null;
+    if (!href || !el) return;
+    const lead = linkLead(href, localSlide(href), ids, slides.indexOf(entry));
+    if (lead === 'dead') el.setAttribute('data-slide-jump', 'none');
+    if (lead === 'dead' || lead === 'idle') return;
+    const jumps = typeof lead === 'number';
+    el.setAttribute(jumps ? 'data-slide-jump' : 'data-object-href', jumps ? String(lead) : href);
+    if (!jumps) el.setAttribute('title', href);
+    el.setAttribute('role', 'link');
+    el.setAttribute('tabindex', '0');
+    el.removeAttribute('aria-hidden');
+    el.removeAttribute('aria-level');
+    if (!namesItself(node)) el.setAttribute('aria-label', jumps ? slideTitle(slides[lead]!.slide, LINK_TITLE) ?? String(lead + 1) : href);
+  });
+}
+
 /** The plan of one slide for the player. */
 interface SlidePlan {
   id: string;
@@ -229,15 +288,21 @@ interface SlidePlan {
   transitionStyle?: TransitionDetails;
   advance?: number;
   loop?: true;
-  builds: { child: number; enters: boolean }[];
-  steps: { enter: number[]; exit: number[]; auto: boolean }[];
+  steps: BuildStep[];
+  /** What a screen reader hears of a step that shows no words: "Step 2 of 3". */
+  stepNames: string[];
 }
 
 /** One slide's markup, ready for the page. */
-async function slideMarkup(entry: ExportSlide, job: ExportJob, inliner: Inliner, rules: ReturnType<typeof readMotionRules>): Promise<{ html: string; plan: SlidePlan; keyframes: string }> {
+async function slideMarkup(entry: ExportSlide, job: ExportJob, inliner: Inliner, rules: ReturnType<typeof readMotionRules>): Promise<{ html: string; name: string; plan: SlidePlan; keyframes: string }> {
   const slide = entry.slide;
+  const index = job.slides.indexOf(entry);
   const mounted = await mountSlide(slide, job.capture, false);
   try {
+    const { resolveSrc, faces, signal } = job.capture;
+    const slides = job.slides.map((item) => item.slide);
+    const unseen = await findUnseen(slides, index, mounted.root, (other) => mountSlide(other, { resolveSrc, faces, signal }, false));
+    unseen.clear();
     const copy = mounted.root.cloneNode(true) as HTMLElement;
     copy.setAttribute('data-open-artifacts-mode', 'present');
     // Pictures and backgrounds.
@@ -247,14 +312,15 @@ async function slideMarkup(entry: ExportSlide, job: ExportJob, inliner: Inliner,
       img.removeAttribute('srcset');
       img.removeAttribute('loading');
       const src = img.getAttribute('src');
-      if (src) img.setAttribute('src', await inliner.url(src, entry.number, 'pictureOnline', shownEdge(shownImgs[i])));
+      const still = src && shownImgs[i]!.closest('[data-open-artifacts-kind="embed"]') ? await stillAddress(src, job) : src;
+      if (still) img.setAttribute('src', await inliner.url(still, entry.number, 'pictureOnline', pictureBox(shownImgs[i])));
     }
     const shownStyled = Array.from(mounted.root.querySelectorAll('[style*="url("]'));
-    for (const [i, el] of Array.from(copy.querySelectorAll('[style*="url("]')).entries()) await inlineStyle(el, inliner, entry.number, shownEdge(shownStyled[i]));
-    await inlineStyle(copy, inliner, entry.number, shownEdge(mounted.root));
+    for (const [i, el] of Array.from(copy.querySelectorAll('[style*="url("]')).entries()) await inlineStyle(el, inliner, entry.number, pictureBox(shownStyled[i]));
+    await inlineStyle(copy, inliner, entry.number, pictureBox(mounted.root));
     for (const image of Array.from(copy.querySelectorAll<SVGImageElement>('svg image'))) {
       const href = image.getAttribute('href') ?? image.getAttribute('xlink:href');
-      if (href && !href.startsWith('data:')) image.setAttribute('href', await inliner.url(href, entry.number, 'pictureOnline'));
+      if (href) image.setAttribute('href', await inliner.url(href, entry.number, 'pictureOnline'));
     }
     // Keep jumps within the exported deck functional when the file is offline.
     for (const element of [copy, ...Array.from(copy.querySelectorAll('[lang]'))]) element.removeAttribute('lang');
@@ -292,7 +358,8 @@ async function slideMarkup(entry: ExportSlide, job: ExportJob, inliner: Inliner,
       frame.setAttribute('loading', 'lazy');
       frame.setAttribute('tabindex', '-1');
       frame.style.pointerEvents = 'none';
-      frame.setAttribute('srcdoc', embedDocument(node.html));
+      Object.assign(frame.dataset, embedMarks(node));
+      frame.setAttribute('srcdoc', embedDocument(node.html, { live: true }));
       still.replaceWith(frame);
     }
     // Videos.
@@ -300,35 +367,25 @@ async function slideMarkup(entry: ExportSlide, job: ExportJob, inliner: Inliner,
       const node = nodeAt(slide, parsePathKey(frame.getAttribute('data-open-artifacts-path') ?? ''));
       if (node?.kind === 'image' && node.video) await videoFrame(frame, node, entry, inliner, job);
     }
-    // Pinned children: ids for magic move, effects for builds/timing, object-level data-href jumps.
+    // The player looks for objects right on the slide: a drawing leaves the element its markup came in.
+    for (const holder of Array.from(copy.querySelectorAll(':scope > .open-artifacts-contents'))) holder.replaceWith(...Array.from(holder.childNodes));
+    // Pinned children: ids for magic move, effects for builds/timing.
     for (const el of Array.from(copy.children)) {
       const key = el.getAttribute('data-open-artifacts-path') ?? '';
       if (!/^\d+$/.test(key)) continue;
       const node = slide.children[Number(key)];
       if (!node) continue;
       if (node.id) el.setAttribute('data-open-artifacts-id', node.id);
-      if (node.timing && node.timing !== 'none') {
-        const eff = node.timing.effect ?? 'fade';
-        if (node.timing.leaves) el.setAttribute('data-open-artifacts-out', eff);
-        if (el instanceof HTMLElement || el instanceof SVGElement) {
-          for (const [name, value] of Object.entries(buildVariables(node.timing))) el.style.setProperty(name, value);
-        }
-        el.setAttribute(node.timing.exit ? 'data-open-artifacts-out' : 'data-open-artifacts-in', eff);
-      } else {
-        if (node.buildIn) el.setAttribute('data-open-artifacts-in', node.buildIn.effect);
-        if (node.buildOut) el.setAttribute('data-open-artifacts-out', node.buildOut.effect);
-      }
-      if (node.link) {
-        if (node.link.startsWith('#')) {
-          const dest = job.slides.findIndex((item) => item.slide.id === node.link!.slice(1));
-          if (dest >= 0) el.setAttribute('data-slide-jump', String(dest));
-        } else if (node.link === 'next' || node.link === 'previous' || node.link === 'first' || node.link === 'last') {
-          el.setAttribute('data-slide-jump', node.link);
-        } else {
-          el.setAttribute('data-object-href', node.link);
-        }
+      const builds = objectBuilds(node, ownAnimations(slide, node));
+      if (builds.in) el.setAttribute('data-open-artifacts-in', builds.in.effect);
+      if (builds.out) el.setAttribute('data-open-artifacts-out', builds.out.effect);
+      const timing = timingOf(node);
+      if (timing && (el instanceof HTMLElement || el instanceof SVGElement)) {
+        for (const [name, value] of Object.entries(buildVariables(timing))) el.style.setProperty(name, value);
       }
     }
+    linkObjects(copy, entry, job.slides);
+    const steps = buildSteps(slide);
     let keyframes = '';
     if (slide.motion) {
       const motion = slide.motion;
@@ -338,31 +395,29 @@ async function slideMarkup(entry: ExportSlide, job: ExportJob, inliner: Inliner,
         const origin = element === copy ? 0 : node?.origin;
         if (origin === undefined) continue;
         if (fragments.has(origin)) element.dataset.fragment = String(origin);
-        if (node?.buildIn || node?.buildOut || !(motion.elements[origin] || motion.starting[origin])) continue;
-        const effect = elementMotion(motion.elements[origin] ?? {}, motion.starting[origin], rules, `oa-start-${entry.number}-${origin}`);
+        if (!playsOwnMotion(node) || !(motion.elements[origin] || motion.starting[origin])) continue;
+        if (node && keepsOwnLayer(slide, node)) element.style.isolation = 'isolate';
+        const { starts, leaves }: ReturnType<typeof ownMotionSteps> = node ? ownMotionSteps(slide, node, steps) : {};
+        const options = { timing: node && timingOf(node), held: starts !== undefined };
+        const effect = elementMotion(motion.elements[origin] ?? {}, motion.starting[origin], rules, `oa-start-${entry.number}-${origin}`, options);
         if (effect.animation) element.dataset.animation = effect.animation;
+        if (starts !== undefined) element.dataset.animationStep = String(starts);
+        // The loop goes on while it fades: the list keeps it first.
+        if (effect.animation && leaves !== undefined) element.dataset.animationOut = `${effect.animation}, ${buildAnimation('out', 'fade')}`;
         if (effect.count) element.dataset.count = JSON.stringify(effect.count);
         keyframes += effect.keyframes;
       }
     }
-    const builds: SlidePlan['builds'] = [];
-    slide.children.forEach((child, i) => {
-      if (child.timing && child.timing !== 'none') {
-        builds.push({ child: i, enters: !child.timing.exit });
-      } else if (child.buildIn || child.buildOut) {
-        builds.push({ child: i, enters: Boolean(child.buildIn) });
-      }
-    });
     const plan: SlidePlan = {
       id: slide.id,
       transition: slide.transitionStyle?.as ?? slide.transition,
       transitionStyle: slide.transitionStyle,
       ...(slide.advance ? { advance: slide.advance } : {}),
       ...(slide.loop ? { loop: true } : {}),
-      builds,
-      steps: buildSteps(slide),
+      steps,
+      stepNames: steps.map((_, i) => uiFormat`Step ${i + 1} of ${steps.length}`),
     };
-    return { html: copy.outerHTML, plan, keyframes };
+    return { html: copy.outerHTML, name: pageName(withoutNodes(slide, unseen.paths), index + 1, slides.length), plan, keyframes };
   } finally {
     mounted.dispose();
   }
@@ -378,15 +433,16 @@ async function pageFonts(job: ExportJob): Promise<string> {
   });
   const parts: string[] = [];
   for (const href of bundle.links) parts.push(`<link rel="stylesheet" href="${escapeHtml(href)}">`);
-  if (bundle.links.length) job.notes.add('fontsLinked');
+  for (const family of bundle.missing) job.notes.family('fontOnline', family);
   const rules = [bundle.css];
   for (const face of Object.values(faces)) {
-    const files = localFonts(face);
+    const files = drawnFontFiles(face);
     if (!files.length || !bundle.missing.includes(face.family)) continue;
-    for (const file of files) rules.push(fontFaceRule(face, job.capture.assets.url(file.src), file));
-    job.notes.text(uiText('Some uploaded fonts load from the deck online.'));
+    for (const file of files) rules.push(travellingFaceRule(face, job.capture.assets.url(file.src), file));
   }
   parts.push(`<style>${rules.join('\n').replace(/<\/style/gi, '<\\/style')}</style>`);
+  const notice = pageFontNotice(await pageFontTerms(bundle.inlined));
+  if (notice) parts.push(notice);
   return parts.join('\n');
 }
 
@@ -431,9 +487,9 @@ export async function exportHtml(job: ExportJob, options: { quality: HtmlQuality
   const plans: SlidePlan[] = [];
   for (const [index, entry] of job.slides.entries()) {
     job.begin(entry.number);
-    const { html, plan, keyframes } = await slideMarkup(entry, job, inliner, rules);
+    const { html, name, plan, keyframes } = await slideMarkup(entry, job, inliner, rules);
     if (keyframes) motionCss.push(keyframes);
-    frames.push(`<section class="open-artifacts-frame${index === 0 ? ' open-artifacts-on' : ''}" aria-roledescription="${escapeHtml(uiText('slide'))}" aria-label="${escapeHtml(uiFormat`Slide ${index + 1}`)}">${html}</section>`);
+    frames.push(`<section class="open-artifacts-frame${index === 0 ? ' open-artifacts-on' : ''}" aria-roledescription="${escapeHtml(uiText('slide'))}" aria-label="${escapeHtml(name)}">${html}</section>`);
     plans.push(plan);
     job.progress(index + 1);
     await breathe();
@@ -460,7 +516,6 @@ ${READER_CSS}`;
     `<noscript><style>${readerStyle.replaceAll('html.open-artifacts-reader', 'html').replaceAll('.open-artifacts-reader ', '')}</style></noscript>\n` +
     '</head>\n<body>\n' +
     `<main class="open-artifacts-deck" aria-roledescription="${escapeHtml(uiText('slide deck'))}" aria-label="${escapeHtml(job.title)}">\n${frames.join('\n')}\n</main>\n` +
-    '<div class="open-artifacts-hud" aria-hidden="true"></div>\n' +
     clips +
     `<script type="application/json" id="open-artifacts-plan">${plan}</script>\n` +
     `<script>${PLAYER_SCRIPT.replace('var W = 1920, H = 1080', `var W = ${SLIDE_WIDTH}, H = ${SLIDE_HEIGHT}`)}</script>\n` +

@@ -1,20 +1,22 @@
 /**
  * Comment pins on the stage: the shared pins, card and composer
  * (`@openartifactsai/editor-kit`, CommentViews.tsx) placed on the slide on
- * stage. Pins sit where the thread was placed (a point on the slide), else at
- * the top-right corner of its element, else at the slide's corner. The shared
+ * stage. Pins sit where the thread was placed (lib/comment-place.ts): at its
+ * point of the element, which it follows, or of the slide, else at the
+ * element's top-right corner, else at the slide's corner. The shared
  * capture surface turns clicks and drags into slide-coordinate anchors, and
  * draws the marks of the annotation tools (services/annotate.ts) over the slide.
  */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { isAncestorPath, nodeAt, samePath, SLIDE_HEIGHT, SLIDE_WIDTH, type NodePath, type Slide } from '@openartifactsai/slides-core';
+import { isAncestorPath, samePath, SLIDE_HEIGHT, SLIDE_WIDTH, type NodePath, type Slide } from '@openartifactsai/slides-core';
 import { CommentCapture, CommentPins as SharedPins } from '@openartifactsai/editor-kit/react';
 import type { Box, PinPlace, Point } from '@openartifactsai/editor-kit';
 import { useAgent } from '../../services/agent.ts';
 import { useCommentPins } from '../../state/comment-pins.ts';
-import { anchorOf, anchorPath, canComment, elementAnchor, requestAnchoredComment, slidesComments, useComments, type AnchorPart, type SlideAnchor } from '../../services/comments.ts';
+import { anchorOf, anchorPlace, canComment, elementAnchor, pointAnchor, requestAnchoredComment, slidePage, slidesComments, useComments, type AnchorPart, type SlideAnchor } from '../../services/comments.ts';
 import { partFromMarks } from '../../lib/comment-anchor.ts';
+import { clipTarget, pinSpot } from '../../lib/comment-place.ts';
 import { useDeck } from '../../state/deck.ts';
 import { useView } from '../../state/view.ts';
 import { elementOf, measure, toSlidePoint } from '../stage/geometry.ts';
@@ -23,16 +25,11 @@ import { useStageGesture } from '../stage/store.ts';
 import { CommentTargets } from './CommentTargets.tsx';
 import { setAnnotateStage } from '../../services/annotate.ts';
 
-/** Where an anchor's pin goes, in slide coordinates. */
-function pinPoint(ctx: StageContext, slide: Slide, anchor: SlideAnchor): Point {
-  if (anchor.x !== undefined && anchor.y !== undefined) return { x: anchor.x, y: anchor.y };
-  const path = anchorPath(slide, anchor);
-  const el = path && nodeAt(slide, path) ? elementOf(ctx.root, path) : null;
-  if (el) {
-    const r = measure(ctx.root, el, ctx.scale);
-    return { x: r.x + r.w, y: r.y };
-  }
-  return { x: SLIDE_WIDTH - 48, y: 48 };
+/** Where an anchor's pin goes, in slide coordinates, and what became of its element. */
+function pinPlace(ctx: StageContext, slide: Slide, anchor: SlideAnchor): PinPlace {
+  const { path, state } = anchorPlace(slide, anchor);
+  const el = path ? elementOf(ctx.root, path) : null;
+  return { world: pinSpot(anchor, slidePage(), el && measure(ctx.root, el, ctx.scale)), state };
 }
 
 /** The list item or table cell at a client point inside the picked element (or that element itself), and its owner. */
@@ -57,10 +54,10 @@ function slidePointAnchor(ctx: StageContext, slide: Slide, world: Point): SlideA
   const hit = path ? partAt(ctx.root, x, y, path) : null;
   // On a list item or a cell, the comment names the list or table (even inside a group) and the part.
   if (hit) {
-    const precise = elementAnchor(slide, hit.path, world, undefined, hit.part);
+    const precise = pointAnchor(ctx, slide, hit.path, world, hit.part);
     if (precise.item !== undefined || precise.cell !== undefined) return precise;
   }
-  return elementAnchor(slide, path, world);
+  return pointAnchor(ctx, slide, path, world);
 }
 
 function inPage(point: Point): boolean {
@@ -108,28 +105,27 @@ export function CommentPins({ ctx, slide }: { ctx: StageContext; slide: Slide })
   const tick = useStageGesture((s) => s.layoutTick);
   const panning = useStageGesture((s) => s.spaceHeld || s.panning);
   const agent = useAgent((s) => s.status);
-  const [layout, setLayout] = useState<{ points: Map<SlideAnchor, Point>; viewport: { width: number; height: number } }>(() => ({
-    points: new Map(),
+  const [layout, setLayout] = useState<{ pins: Map<SlideAnchor, PinPlace>; viewport: { width: number; height: number } }>(() => ({
+    pins: new Map(),
     viewport: { width: 0, height: 0 },
   }));
 
   // Pins are measured on the rendered slide, after it laid out.
   useLayoutEffect(() => {
-    const points = new Map<SlideAnchor, Point>();
+    const pins = new Map<SlideAnchor, PinPlace>();
     for (const thread of threads) {
       const anchor = anchorOf(thread);
-      if (anchor.slide === ctx.slideId) points.set(anchor, pinPoint(ctx, slide, anchor));
+      const pin = anchor.slide === ctx.slideId ? pinPlace(ctx, slide, anchor) : null;
+      // With its element gone a thread has no pin; opened from the list, its card still needs a place.
+      if (pin && (pin.state !== 'orphaned' || thread.id === active)) pins.set(anchor, pin);
     }
-    if (draft?.slide === ctx.slideId) points.set(draft, pinPoint(ctx, slide, draft));
-    if (parked?.anchor.slide === ctx.slideId) points.set(parked.anchor, pinPoint(ctx, slide, parked.anchor));
-    setLayout({ points, viewport: stageRoom(ctx) });
-  }, [ctx, slide, threads, draft, parked, tick]);
+    // A comment being written keeps its place, whatever became of its element.
+    for (const anchor of [draft, parked?.anchor]) if (anchor?.slide === ctx.slideId) pins.set(anchor, pinPlace(ctx, slide, anchor));
+    setLayout({ pins, viewport: stageRoom(ctx) });
+  }, [ctx, slide, threads, active, draft, parked, tick]);
 
   const place = useCallback(
-    (anchor: SlideAnchor): PinPlace | null => {
-      const world = anchor.slide === ctx.slideId ? layout.points.get(anchor) : undefined;
-      return world ? { world, state: 'ok' } : null;
-    },
+    (anchor: SlideAnchor): PinPlace | null => (anchor.slide === ctx.slideId ? (layout.pins.get(anchor) ?? null) : null),
     [ctx.slideId, layout],
   );
   // A dragged pin lands on the element under its tip, at that point.
@@ -160,9 +156,9 @@ export function CommentPins({ ctx, slide }: { ctx: StageContext; slide: Slide })
     if (anchor.x !== undefined && anchor.y !== undefined && anchor.w !== undefined && anchor.h !== undefined) {
       return { x: anchor.x, y: anchor.y, w: anchor.w, h: anchor.h, area: true };
     }
-    const path = anchorPath(slide, anchor);
+    const { path } = anchorPlace(slide, anchor);
     const element = path && elementOf(ctx.root, path);
-    return element ? measure(ctx.root, element, ctx.scale) : null;
+    return element ? clipTarget(measure(ctx.root, element, ctx.scale), slidePage(), null) : null;
   };
 
   return (

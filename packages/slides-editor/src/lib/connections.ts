@@ -1,5 +1,5 @@
 import {
-  SLIDE_HEIGHT, SLIDE_WIDTH, isLocked, isPinned, nodeAt, pathKey, pinnedRectOf, rotationOf, round2, samePath, slideElementIds, updateNodeAt, walkNodes,
+  SLIDE_HEIGHT, SLIDE_WIDTH, boxPaints, connectorBounds, isAncestorPath, isLocked, isPinned, memberRect, nodeAt, pathKey, pinnedRectOf, rotationOf, round2, samePath, slideElementIds, updateNodeAt, walkNodes,
   type ConnectorNode, type NodePath, type Rect, type Slide, type SlideNode,
 } from '@openartifactsai/slides-core';
 import { attachEnd } from '../components/stage/links.ts';
@@ -35,6 +35,11 @@ interface MovedBox {
   angle: number;
 }
 
+const siblings = (slide: Slide, path: NodePath): number => {
+  const host = path.length > 1 ? nodeAt(slide, path.slice(0, -1)) : slide;
+  return host && 'children' in host ? host.children.length : 0;
+};
+
 /** Complete one edit while both versions of the slide are available. */
 export function reconcileConnections(before: Slide, after: Slide): Slide {
   const edges = new Map<ConnectorNode, NodePath>();
@@ -53,7 +58,7 @@ export function reconcileConnections(before: Slide, after: Slide): Slide {
   walkNodes(before, (node, path) => {
     if (kept.has(node) || node.kind === 'connector' || node.kind === 'rule' || !isPinned(node)) return;
     const now = nodeAt(after, path);
-    if (now?.kind !== node.kind || now.id !== node.id || !isPinned(now) || (now.kind === 'shape' && now.shape === 'line')) return;
+    if (now?.kind !== node.kind || now.id !== node.id || (!node.id && siblings(before, path) !== siblings(after, path)) || !isPinned(now) || (now.kind === 'shape' && now.shape === 'line')) return;
     const old = pinnedRectOf(node);
     const next = pinnedRectOf(now);
     if (old && next && (rotationOf(node) !== rotationOf(now) || Math.max(
@@ -75,6 +80,8 @@ export function reconcileConnections(before: Slide, after: Slide): Slide {
     const { x1, x2, y1, y2 } = node.points;
     const a: Point = [resolveCoord(x1, w ?? NaN), resolveCoord(y1, h ?? NaN)];
     const b: Point = [resolveCoord(x2, w ?? NaN), resolveCoord(y2, h ?? NaN)];
+    const bounds = connectorBounds(node, w, h);
+    const offSlide = bounds !== null && (bounds.x < 0 || bounds.y < 0);
     let changed = false;
     for (const end of [0, 1] as const) {
       const field = end ? 'endTarget' : 'startTarget';
@@ -89,7 +96,7 @@ export function reconcileConnections(before: Slide, after: Slide): Slide {
         }
         continue;
       }
-      if (isLocked(before, previousPath)) continue;
+      if (offSlide || isLocked(before, previousPath)) continue;
       // For a line originally placed by coordinates, moving an adjacent box
       // establishes the link. Moving the line itself never triggers this.
       const matches = boxes.flatMap(({ path: boxPath, old, angle }) => {
@@ -107,4 +114,74 @@ export function reconcileConnections(before: Slide, after: Slide): Slide {
     if (changed) result = updateNodeAt(result, path, () => edge);
   });
   return result;
+}
+
+/** A box as it is drawn, in the coordinates of the slide, or of the turned box it is in (`within`). */
+interface Spot {
+  path: NodePath;
+  box: Rect;
+  angle: number;
+  within: string;
+}
+
+interface LineSpot {
+  path: NodePath;
+  node: ConnectorNode;
+  room: Rect;
+  within: string;
+}
+
+/** Whether a line can lead to the node: it paints a box of its own. */
+function paintsBox(node: SlideNode): boolean {
+  if (node.kind === 'rule' || (node.kind === 'shape' && node.shape === 'line')) return false;
+  return node.kind === 'text' || node.kind === 'list' || node.kind === 'textbox' || node.kind === 'box' ? boxPaints(node.style) : true;
+}
+
+function linesAndBoxes(slide: Slide, drawn?: (path: NodePath) => Rect | null): { lines: LineSpot[]; boxes: Spot[] } {
+  const lines: LineSpot[] = [];
+  const boxes: Spot[] = [];
+  const visit = (children: readonly SlideNode[], parent: NodePath, room: Rect, within: string): void => {
+    for (const [i, node] of children.entries()) {
+      const path = [...parent, i];
+      if (node.kind === 'connector') {
+        lines.push({ path, node, room, within });
+        continue;
+      }
+      const at = memberRect(node, room, () => drawn?.(path));
+      const box = at && { ...at, x: room.x + at.x, y: room.y + at.y };
+      const angle = rotationOf(node);
+      if (box && paintsBox(node)) boxes.push({ path, box, angle, within });
+      if (node.kind !== 'box') continue;
+      // What is in a group with no place of its own counts from the box around that.
+      const inner = (node.group && !isPinned(node) ? null : box) ?? room;
+      if (angle) visit(node.children, path, { ...inner, x: 0, y: 0 }, pathKey(path));
+      else visit(node.children, path, inner, within);
+    }
+  };
+  visit(slide.children, [], { x: 0, y: 0, w: SLIDE_WIDTH, h: SLIDE_HEIGHT }, '');
+  return { lines, boxes };
+}
+
+/**
+ * The lines that go when the elements at `paths` are deleted: those linked to one of them, and those drawn by hand from
+ * the edge of a box that goes, with no box left there. Locked lines stay.
+ */
+export function linesLeftOver(slide: Slide, paths: readonly NodePath[], drawn?: (path: NodePath) => Rect | null): NodePath[] {
+  const goes = (path: NodePath): boolean => paths.some((at) => samePath(at, path) || isAncestorPath(at, path));
+  const ids = new Set<string>();
+  walkNodes(slide, (node, path) => {
+    if (node.id && goes(path)) ids.add(node.id);
+  });
+  const { lines, boxes } = linesAndBoxes(slide, drawn);
+  const letGo = ({ node, room, within }: LineSpot, end: 0 | 1): boolean => {
+    const target = end ? node.endTarget : node.startTarget;
+    if (target) return ids.has(target.id);
+    if (!node.points) return false;
+    const { x1, x2, y1, y2 } = node.points;
+    const [x, y] = end ? [x2, y2] : [x1, y1];
+    const point: Point = [room.x + resolveCoord(x, room.w), room.y + resolveCoord(y, room.h)];
+    const touched = boxes.filter((spot) => spot.within === within && edgePosition(spot.box, spot.angle, point) !== null);
+    return touched.length > 0 && touched.every((spot) => goes(spot.path));
+  };
+  return lines.filter((line) => !goes(line.path) && !isLocked(slide, line.path) && (letGo(line, 0) || letGo(line, 1))).map((line) => line.path);
 }

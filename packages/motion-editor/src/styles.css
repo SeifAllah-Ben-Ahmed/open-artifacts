@@ -419,13 +419,15 @@ body {
   white-space: normal;
   hyphens: auto;
 }
-.motion-export-options [data-ui-field]:has(> button[aria-pressed]) {
-  flex-wrap: wrap;
+.motion-export-options [data-ui-field]:has(button[aria-pressed]) {
   height: auto;
   min-width: 0;
   max-width: 100%;
 }
-.motion-export-options [data-ui-field] > button[aria-pressed] {
+.motion-export-options [data-ui-field] :has(> button[aria-pressed]) {
+  flex-wrap: wrap;
+}
+.motion-export-options [data-ui-field] button[aria-pressed] {
   flex: 1 1 auto;
   min-height: 1.5rem;
   white-space: normal;

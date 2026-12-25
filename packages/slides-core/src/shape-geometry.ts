@@ -4,6 +4,17 @@
  * `head-size`, custom `dash`, `dot`/`diamond` arrowheads).
  */
 
+import { parseBackground } from './css/values.ts';
+import type { ShapeNode, StyleMap } from './model.ts';
+
+/** What a rectangle filled with a gradient takes for a size it isn't given: in the flow it would have no height. */
+export function gradientBoxSize(node: ShapeNode): Pick<StyleMap, 'width' | 'height'> {
+  if ((node.shape !== 'rect' && node.shape !== 'rounded') || node.outline || node.style.position === 'absolute') return {};
+  const fill = node.style.background ? parseBackground(node.style.background) : null;
+  if (!fill?.ok || !fill.value.gradient) return {};
+  return { ...(node.style.width ? {} : { width: '240px' }), ...(node.style.height ? {} : { height: '240px' }) };
+}
+
 export interface ConnectorTurn {
   first: 'h' | 'v';
   at: number;
@@ -207,6 +218,70 @@ export function formatConnectorTurn(turn: ConnectorTurn): string {
   else parts.push(String(turn.at));
   if (turn.curved) parts.push('curved');
   return parts.join(' ');
+}
+
+/** The furthest a px stop may sit past the ends of its connector. */
+const TURN_REACH = 9999;
+
+/** A turn drawn `sx` × `sy` as large: percentages follow the ends, px stops grow with the axis they run along. */
+export function scaleTurn(turn: ConnectorTurn, sx: number, sy: number): ConnectorTurn {
+  if (!turn.stops?.some((stop) => stop.endsWith('px'))) return turn;
+  const stops = turn.stops.map((stop, i) => {
+    if (!stop.endsWith('px')) return stop;
+    const across = (i % 2 === 0) === (turn.first === 'h');
+    const length = parseFloat(stop) * (across ? sx : sy);
+    return `${Math.round(Math.max(-TURN_REACH, Math.min(TURN_REACH, length)) * 100) / 100}px`;
+  });
+  return { ...turn, stops };
+}
+
+/** The turns of a connector whose ends change places: seen from its other corner. */
+export function turnedRound(turn: ConnectorTurn): ConnectorTurn {
+  const across = (percent: number): number => Math.round((100 - percent) * 100) / 100;
+  const next: ConnectorTurn = { ...turn, at: across(turn.at) };
+  if (!turn.stops) return next;
+  next.stops = turn.stops.map((stop) => (stop.endsWith('px') ? stop : String(across(Number(stop))))).reverse();
+  // Between two stops the line leaves along one axis and arrives along the other.
+  if (turn.stops.length === 2) next.first = turn.first === 'h' ? 'v' : 'h';
+  return next;
+}
+
+/** The turns of a connector mirrored left to right (`h`) or top to bottom (`v`). */
+export function mirroredTurn(turn: ConnectorTurn, axis: 'h' | 'v'): ConnectorTurn {
+  if (!turn.stops) return { ...turn };
+  // Percentages follow the ends; a distance past the line's outer edge has to change sides.
+  const flipped = turn.first === axis ? 0 : 1;
+  const stops = turn.stops.map((stop, i) => {
+    if (i % 2 !== flipped || !stop.endsWith('px')) return stop;
+    return stop.startsWith('-') ? stop.slice(1) : `-${stop}`;
+  });
+  return { ...turn, stops };
+}
+
+/** Points a curved turn draws for each corner. */
+const CORNER_STEPS = 12;
+
+/**
+ * Rounds the corners of a route: each becomes one cubic running between the
+ * middles of the stretches beside it (the first and last from the line's ends).
+ */
+export function roundedCorners(route: ReadonlyArray<readonly [number, number]>): Array<[number, number]> {
+  if (route.length < 3) return route.map(([x, y]) => [x, y]);
+  const between = (a: readonly [number, number], b: readonly [number, number], t: number): [number, number] => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  const out: Array<[number, number]> = [[route[0]![0], route[0]![1]]];
+  for (let i = 1; i < route.length - 1; i++) {
+    const corner = route[i]!;
+    const from = i === 1 ? route[0]! : between(route[i - 1]!, corner, 0.5);
+    const to = i === route.length - 2 ? route[i + 1]! : between(corner, route[i + 1]!, 0.5);
+    const lead = between(from, corner, 0.5);
+    const trail = between(corner, to, 0.5);
+    for (let step = 1; step <= CORNER_STEPS; step++) {
+      const t = step / CORNER_STEPS;
+      const middle = between(lead, trail, t);
+      out.push(between(between(between(from, lead, t), middle, t), between(middle, between(trail, to, t), t), t));
+    }
+  }
+  return out;
 }
 
 /** Computes waypoints for an elbow connector with an optional {@link ConnectorTurn}. */

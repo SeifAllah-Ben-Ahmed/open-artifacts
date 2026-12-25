@@ -431,7 +431,7 @@ export function PagesBar() {
         <div
           aria-hidden="true"
           data-wb-page-ghost=""
-          className="pointer-events-none fixed z-[60] flex max-w-[220px] translate-x-2.5 translate-y-2 items-center gap-1.5 whitespace-nowrap rounded-lg border border-chrome-border bg-chrome-bg py-1 pl-2 pr-2.5 text-[13px] text-chrome-fg shadow-md"
+          className="pointer-events-none fixed z-[60] flex max-w-[220px] translate-x-2.5 translate-y-2 items-center gap-1.5 whitespace-nowrap rounded-lg border border-chrome-line bg-chrome py-1 pl-2 pr-2.5 text-[13px] text-chrome-fg shadow-md"
           style={{ left: drag.x, top: drag.y }}
         >
           <FileText className="size-3.5 shrink-0" aria-hidden="true" />
@@ -697,7 +697,7 @@ function PageFaces({ id, people, following, onFollow }: { id: string; people: Pa
               data-wb-face={person.key}
               data-followed={followed ? '' : undefined}
               className={cn(
-                '-ms-1 grid size-5 place-items-center rounded-full text-[9px] font-semibold ring-2 ring-chrome-bg first:ms-0',
+                '-ms-1 grid size-5 place-items-center rounded-full text-[9px] font-semibold ring-2 ring-chrome first:ms-0',
                 followed && 'ring-chrome-accent',
                 onFollow !== undefined && 'cursor-pointer',
               )}
@@ -751,7 +751,7 @@ function RenameField({ name, onDone }: { name: string; onDone(name: string | und
       data-wb-page-rename=""
       defaultValue={name}
       maxLength={120}
-      className="h-8 min-w-0 flex-1 rounded-lg border border-chrome-border bg-transparent px-2 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-accent"
+      className="h-8 min-w-0 flex-1 rounded-lg border border-chrome-line bg-transparent px-2 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-accent"
       onKeyDown={(event) => {
         if (event.key === 'Enter') {
           event.preventDefault();

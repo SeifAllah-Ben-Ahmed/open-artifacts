@@ -5,7 +5,8 @@ import {
   type DeckIndex,
   type Slide,
 } from '@openartifactsai/slides-core';
-import { DeckImportError, importedSlideId, type ImportedDeck } from './import-model.ts';
+import { cleanLinkedTitle } from '@openartifactsai/editor-kit';
+import { DeckImportError, pageNames, type ImportedDeck, type PageNames } from './import-model.ts';
 
 export interface ImportPage {
   path: string;
@@ -29,6 +30,14 @@ export async function fileMark(bytes: ArrayBuffer): Promise<string> {
   return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
 }
 
+/** The title after an import: the file's for a deck nobody has named yet. */
+export function importedTitle(current: string, fromFile: string): string {
+  if (current && !/^untitled\b/i.test(current)) return current;
+  // Asked only whether anything shows: the kit cuts a title to the width of a card.
+  if (!cleanLinkedTitle(fromFile)) return current;
+  return fromFile.replace(/(?![\u200c\u200d\s])[\p{Cc}\p{Cf}]/gu, '').replace(/\s+/g, ' ').trim();
+}
+
 /** Stable ids let a resumed import keep edits and the person's current slide order. */
 export function planImport(
   deck: DeckIndex,
@@ -36,17 +45,18 @@ export function planImport(
   mark: string,
   existing: ReadonlySet<string>,
   resume: boolean,
+  nameOf: PageNames = pageNames(mark, deck.order),
 ): ImportPlan {
   const checkpoint = deck.importing;
   if (resume && checkpoint?.mark !== mark) throw new DeckImportError('other-file');
-  if (!resume && (deck.order.length || checkpoint)) throw new Error('The deck is no longer empty.');
+  if (!resume && deck.order.length) throw new Error('The deck is no longer empty.');
   const prefix = mark.slice(0, 16);
-  const order = parsed.slides.map((_, i) => importedSlideId(mark, i + 1));
+  const order = parsed.slides.map((_, i) => nameOf(i + 1));
   const layouts = parsed.layouts?.map(({ name }, i) => ({ id: `layout-${prefix}-${i + 1}`, name }));
   if (resume && checkpoint?.last !== order.at(-1)) throw new DeckImportError('other-file');
   const index = { ...deck };
   if (!resume) {
-    if (!index.title || index.title === 'Untitled presentation' || index.title === 'Untitled') index.title = parsed.title;
+    index.title = importedTitle(index.title, parsed.title);
     index.order = order;
     if (layouts?.length) {
       const saved = index.layouts ?? [];
@@ -60,7 +70,8 @@ export function planImport(
   const add = (id: string, slide: Slide, layout: boolean): void => {
     const path = layout ? layoutPath(id) : slidePath(id);
     if (existing.has(path)) {
-      if (!resume) throw new Error('Import destination already exists.');
+      // A layout is named by the file it came from, so one that is there is the same.
+      if (!resume && !layout) throw new Error('Import destination already exists.');
       return;
     }
     pages.push({ path, slide: { ...slide, id }, layout });

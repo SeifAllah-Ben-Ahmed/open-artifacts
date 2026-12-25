@@ -1,3 +1,4 @@
+import { hasNoVisibleContent, isSoundFile, type ImageNode } from '@openartifactsai/slides-core';
 import { uiFormat, uiText } from '../i18n/locale.ts';
 
 /**
@@ -30,6 +31,17 @@ export function clipRefusalWords(reason: ClipRefusal, replacing: boolean, limitM
     case 'failed':
       return uiText('The video couldn\u2019t be uploaded. Try again in a moment.');
   }
+}
+
+/** Whether a picture frame plays a clip or a hosted video; a sound with a picture over it does not. */
+export function isVideoMedia(node: ImageNode): boolean {
+  return Boolean(node.video && !isSoundFile(node.video.src));
+}
+
+/** What choosing another file for a picture frame is called. */
+export function replaceMediaWords(node: ImageNode): string {
+  if (isVideoMedia(node)) return uiText('Replace video');
+  return hasNoVisibleContent(node) ? uiText('Replace with an image') : uiText('Replace image');
 }
 
 /** The title of a refusal toast. */

@@ -1,24 +1,32 @@
 /**
  * The toolbar floating at the bottom of the stage: the Text tool, Image or
- * video (a file from this computer), Video (a file or a link), Table, the
- * Shapes tool and its menu; Comment, which turns comment mode on with the
+ * video (a file from this computer), Video (a file or a link), Table, Chart,
+ * the Shapes tool and its menu; Comment, which turns comment mode on with the
  * All comments panel beside the stage; and the Ask field that hands a
- * request to the agent with what this viewer is looking at.
+ * request to the agent with what this viewer is looking at. Where they do not
+ * fit, the insert tools go into More tools, Shapes first.
  */
 
 import { uiFormat, uiText } from '../i18n/locale.ts';
-import { useId, useState, type ReactNode } from 'react';
-import { ArrowUp, ChevronDown, Circle, Diamond, Image, Images, Link, Loader2, MessageCircle, Minus, MoveRight, RectangleHorizontal, Shapes, Spline, Square, Table, Type, Video } from 'lucide-react';
-import { cn, isComposingKey, menuChordParts, type KeyChord } from '@openartifactsai/ui';
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { ArrowUp, ChartColumn, ChevronDown, Circle, Diamond, Image, Images, Link, Loader2, MessageCircle, Minus, MoveRight, RectangleHorizontal, Shapes, Spline, Square, Table, Type, Video } from 'lucide-react';
+import { cn, isComposingKey, MenuGrid, MenuGridItem, menuChordParts, type KeyChord } from '@openartifactsai/ui';
+import { ICON_NAMES } from '@openartifactsai/slides-core';
+import { ChartKindMenuItems } from '../charts/ChartKindGrid.tsx';
+import { useColorGroups } from './properties/ColorField.tsx';
 import { toolKeys } from './tool-keys.ts';
 import { useUi } from '../state/ui.ts';
 import { useView, type Tool } from '../state/view.ts';
 import { sendToAgent, useAgent } from '../services/agent.ts';
 import { IMAGE_ACCEPT, MEDIA_ACCEPT, VIDEO_ACCEPT, pickFiles, placeFiles } from '../services/assets.ts';
-import { insertShape, type InsertShapeKind } from '../services/commands.ts';
+import { insertIcon, insertShape, type InsertShapeKind } from '../services/commands.ts';
+import { insertChart } from '../services/charts.ts';
 import { canComment, setCommenting, useComments } from '../services/comments.ts';
+import { canEmbedArtifacts } from '../services/linked-artifacts.ts';
 import { useCommentPins } from '../state/comment-pins.ts';
-import { Card, ChromeButton, ChromeDivider, ChromeMenu, ChromeMenuItem, ChromeMenuSeparator, Tip, TipButton } from '@openartifactsai/editor-kit/react';
+import { ICON_GLYPHS } from '../render/icons.tsx';
+import { iconLabel } from './properties/ContentSections.tsx';
+import { ArtifactsIcon, ChromeButton, ChromeMenu, ChromeMenuItem, ChromeMenuLabel, ChromeMenuSeparator, FoldDivider, FoldGroup, FoldToolbar, Tip, TipButton } from '@openartifactsai/editor-kit/react';
 
 const ICON = { className: 'size-5', strokeWidth: 1.5 } as const;
 const SMALL = { className: 'size-4', strokeWidth: 1.5 } as const;
@@ -61,7 +69,41 @@ function pickShapeTool(tool: Tool): void {
   useView.getState().setTool(tool);
 }
 
-/** Every shape, line and arrow. */
+const ICONS_ACROSS = 5;
+/** How many icons on each arrow key goes. */
+const ICON_STEPS: Partial<Record<string, number>> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -ICONS_ACROSS, ArrowDown: ICONS_ACROSS };
+
+/** The arrow keys go from icon to icon by where they sit; Up from the first row goes back to the rows above. */
+function moveAmongIcons(event: ReactKeyboardEvent<HTMLDivElement>): void {
+  const step = ICON_STEPS[event.key];
+  const icons = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+  const at = icons.findIndex((icon) => icon === event.target);
+  if (step === undefined || at < 0) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const rows = [...(event.currentTarget.closest('[role="menu"]')?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+  const next = icons[at + step] ?? (event.key === 'ArrowUp' ? rows[rows.indexOf(icons[0]!) - 1] : undefined);
+  next?.focus();
+}
+
+/** The icons, a press away from the slide. */
+function IconItems(): ReactNode {
+  return (
+    <>
+      <ChromeMenuLabel>{uiText('Icons')}</ChromeMenuLabel>
+      <div onKeyDown={moveAmongIcons}>
+        <MenuGrid label={uiText('Icons')} across={ICONS_ACROSS}>
+          {ICON_NAMES.map((name) => {
+            const Glyph = ICON_GLYPHS[name];
+            return <MenuGridItem key={name} label={iconLabel(name)} icon={<Glyph size={16} strokeWidth={1.75} />} onSelect={() => insertIcon(name)} />;
+          })}
+        </MenuGrid>
+      </div>
+    </>
+  );
+}
+
+/** Every shape, line, arrow and icon. */
 function ShapeItems(): ReactNode {
   return (
     <>
@@ -81,6 +123,8 @@ function ShapeItems(): ReactNode {
           {label}
         </ChromeMenuItem>
       ))}
+      <ChromeMenuSeparator />
+      <IconItems />
     </>
   );
 }
@@ -93,7 +137,7 @@ function ShapesMenu(): ReactNode {
   const tool = useView((s) => s.tool);
   const last = useUi((s) => s.lastShape);
   const lastShape = DRAW.find(([t]) => t === last);
-  const caret = <ChevronDown className="size-3.5 text-chrome-muted" strokeWidth={1.5} />;
+  const caret = <ChevronDown className="size-3.5 not-in-disabled:text-chrome-muted" strokeWidth={1.5} />;
   if (!lastShape) {
     return (
       <ChromeMenu
@@ -135,17 +179,23 @@ function ShapesMenu(): ReactNode {
   );
 }
 
-/** Media: an image or a video from this computer, or a link to a video online. */
+/** Media: an image or a video from this computer, a link to a video online, or another artifact. */
 function MediaMenu(): ReactNode {
+  const adding = useRef(false);
   return (
     <ChromeMenu
       side="top"
       align="center"
       tip={{ label: uiText('Insert an image or video'), side: 'top' }}
+      onClosed={() => {
+        // The picker takes the focus once the menu has given it back.
+        if (adding.current) useUi.getState().open('artifact');
+        adding.current = false;
+      }}
       trigger={
         <ChromeButton size="lg" aria-label={uiText('Media')} data-open-artifacts-media="" className="gap-0 pl-1.5 pr-0.5">
           <Images {...ICON} />
-          <ChevronDown className="size-3.5 text-chrome-muted" strokeWidth={1.5} />
+          <ChevronDown className="size-3.5 not-in-disabled:text-chrome-muted" strokeWidth={1.5} />
         </ChromeButton>
       }
     >
@@ -158,6 +208,32 @@ function MediaMenu(): ReactNode {
       <ChromeMenuItem icon={<Link {...SMALL} />} onSelect={() => useUi.getState().open('videoLink')}>
         {uiText('Embed a video link')}
       </ChromeMenuItem>
+      {canEmbedArtifacts() ? (
+        <ChromeMenuItem icon={<ArtifactsIcon />} onSelect={() => { adding.current = true; }}>
+          {uiText('Artifact')}
+        </ChromeMenuItem>
+      ) : null}
+    </ChromeMenu>
+  );
+}
+
+/** Chart: a picture of each kind, by name where the window is narrow. */
+function ChartMenu(): ReactNode {
+  const named = useView((s) => s.compact);
+  const groups = useColorGroups();
+  return (
+    <ChromeMenu
+      side="top"
+      align="center"
+      tip={{ label: uiText('Chart'), side: 'top' }}
+      trigger={
+        <ChromeButton size="lg" aria-label={uiText('Chart')} className="gap-0 pl-1.5 pr-0.5">
+          <ChartColumn {...ICON} />
+          <ChevronDown className="size-3.5 not-in-disabled:text-chrome-muted" strokeWidth={1.5} />
+        </ChromeButton>
+      }
+    >
+      <ChartKindMenuItems named={named} onPick={(kind) => insertChart(kind, groups.flatMap((group) => group.choices.map((choice) => choice.value)))} />
     </ChromeMenu>
   );
 }
@@ -241,6 +317,8 @@ function AskField(): ReactNode {
   const open = focused || text.length > 0;
   return (
     <form
+      data-open-artifacts-ask=""
+      data-fold-keep=""
       className={cn('flex h-8 shrink-0 items-center gap-1 rounded-[8px] bg-chrome-field pl-2.5 pr-1 transition-[width] duration-150', open ? 'w-64' : 'w-[100px]')}
       onSubmit={(event) => {
         event.preventDefault();
@@ -287,6 +365,8 @@ export interface FootToolbarProps {
   comment?: boolean;
   /** Why the insert tools can't be used yet (they show disabled), if they can't. */
   insertBlocked?: string;
+  /** The widest it may be (px): the insert tools past it fold into More tools. */
+  limit?: number;
 }
 
 /**
@@ -299,6 +379,7 @@ function BlockedInsert({ reason }: { reason: string }): ReactNode {
     [uiText('Text'), <Type key="t" {...ICON} />],
     [uiText('Media'), <Images key="i" {...ICON} />],
     [uiText('Table'), <Table key="tb" {...ICON} />],
+    [uiText('Chart'), <ChartColumn key="c" {...ICON} />],
     [uiText('Shapes'), <Shapes key="s" {...ICON} />],
   ];
   return (
@@ -306,35 +387,49 @@ function BlockedInsert({ reason }: { reason: string }): ReactNode {
       <span id={reasonId} hidden>
         {reason}
       </span>
-      {tools.map(([label, icon]) => (
-        <Tip key={label} label={`${label}. ${reason}`} side="top">
-          <ChromeButton
-            size="lg"
-            square
-            aria-label={label}
-            aria-disabled
-            aria-describedby={reasonId}
-            className="opacity-40 hover:bg-transparent"
-          >
-            {icon}
-          </ChromeButton>
-        </Tip>
-      ))}
+      <FoldGroup className="gap-1">
+        {tools.map(([label, icon]) => (
+          <Tip key={label} label={`${label}. ${reason}`} side="top">
+            <ChromeButton
+              size="lg"
+              square
+              aria-label={label}
+              aria-disabled
+              aria-describedby={reasonId}
+              className="opacity-40 hover:bg-transparent"
+            >
+              {icon}
+            </ChromeButton>
+          </Tip>
+        ))}
+      </FoldGroup>
     </>
   );
 }
 
 /** The toolbar (the caller places it). */
-export function FootToolbar({ editing, ask, comment = false, insertBlocked }: FootToolbarProps): ReactNode {
+export function FootToolbar({ editing, ask, comment = false, insertBlocked, limit }: FootToolbarProps): ReactNode {
   const tool = useView((s) => s.tool);
   const view = useView.getState;
+  const [bar, setBar] = useState<HTMLDivElement | null>(null);
+  useLayoutEffect(() => toolKeys(bar), [bar]);
   if (!editing && !ask && !comment) return null;
 
   return (
-    <Card data-open-artifacts-toolbar="" role="toolbar" aria-label={editing ? uiText('Insert') : ask ? uiText('Ask') : uiText('Comment')} ref={toolKeys} className="max-w-full gap-1 p-1">
+    <FoldToolbar
+      ref={setBar}
+      data-open-artifacts-toolbar=""
+      aria-label={editing ? uiText('Insert') : ask ? uiText('Ask') : uiText('Comment')}
+      moreLabel={uiText('More tools')}
+      rowClassName="gap-1 p-1"
+      size="lg"
+      fold={editing}
+      limit={limit}
+      arrowKeys={false}
+    >
       {editing && insertBlocked ? <BlockedInsert reason={insertBlocked} /> : null}
       {editing && !insertBlocked ? (
-        <>
+        <FoldGroup className="gap-1">
           <Tip label={uiText('Text')} shortcut="T" side="top">
             <ChromeButton size="lg" square pressed={tool === 'text'} aria-label={uiText('Text')} onClick={() => view().setTool(tool === 'text' ? 'select' : 'text')}>
               <Type {...ICON} />
@@ -346,12 +441,17 @@ export function FootToolbar({ editing, ask, comment = false, insertBlocked }: Fo
               <Table {...ICON} />
             </ChromeButton>
           </Tip>
+          <ChartMenu />
           <ShapesMenu />
-        </>
+        </FoldGroup>
       ) : null}
-      {(ask || comment) && editing ? <ChromeDivider className="mx-0" /> : null}
-      {comment ? <CommentButton /> : null}
-      {ask ? <AskField /> : null}
-    </Card>
+      {(ask || comment) && editing ? <FoldDivider className="mx-0!" /> : null}
+      {ask || comment ? (
+        <FoldGroup tail className="min-w-0 shrink! gap-1">
+          {comment ? <CommentButton /> : null}
+          {ask ? <AskField /> : null}
+        </FoldGroup>
+      ) : null}
+    </FoldToolbar>
   );
 }

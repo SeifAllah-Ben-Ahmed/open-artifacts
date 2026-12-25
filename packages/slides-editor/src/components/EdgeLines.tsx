@@ -19,7 +19,7 @@ import { cn } from '@openartifactsai/ui';
 import {
   EDGE_ANIMATION_MS, EDGE_CLOSE_DELAY_MS, EDGE_DOOR_LEFT, EDGE_DOOR_REACH, EDGE_EASING, EDGE_LINE_STEP, EDGE_LINE_THICKNESS, EDGE_LINES_LEFT, EDGE_MOVE_SLOP,
   EDGE_NEAR_REACH, EDGE_OPEN_DELAY_MS, EDGE_OPEN_FROM_END_DELAY_MS, EMPTY_EDGE_LAYOUT,
-  easedTimeAt, edgeFadeKeyframes, edgeFadeTimings, edgeLineOpacity, edgeLinesGeometry, edgeLinesLayout, edgeOpenScrollTop,
+  easedTimeAt, edgeCardCloses, edgeFadeKeyframes, edgeFadeTimings, edgeLineOpacity, edgeLinesGeometry, edgeLinesLayout, edgeOpenScrollTop,
   type EdgeLayer, type EdgeLinesLayout,
 } from '../lib/edge-lines.ts';
 
@@ -262,7 +262,7 @@ export const EdgeLines = forwardRef<EdgeLinesHandle, EdgeLinesProps>(function Ed
   const closeSoon = (): void => {
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => {
-      if (!latest.current.hold && cardRef.current?.matches(':hover') !== true) latest.current.close();
+      if (edgeCardCloses({ onLines: hovering.current, onCard: cardRef.current?.matches(':hover') === true, hold: latest.current.hold })) latest.current.close();
     }, EDGE_CLOSE_DELAY_MS);
   };
 
@@ -285,7 +285,9 @@ export const EdgeLines = forwardRef<EdgeLinesHandle, EdgeLinesProps>(function Ed
     // A button held down (a drag passing by) opens nothing.
     if (event.buttons !== 0) return;
     if (phase === 'closed') {
-      timer.current = window.setTimeout(() => latest.current.open('mouse'), restFrom.current === null ? EDGE_OPEN_DELAY_MS : EDGE_OPEN_FROM_END_DELAY_MS);
+      timer.current = window.setTimeout(() => {
+        if (hovering.current) latest.current.open('mouse');
+      }, restFrom.current === null ? EDGE_OPEN_DELAY_MS : EDGE_OPEN_FROM_END_DELAY_MS);
     } else if (phase === 'closing') {
       setVia('mouse');
       setLeftDoor(false);

@@ -1653,7 +1653,7 @@ function ReplaceMediaButton({ image, side, why }: SideProps & { image: ImageElem
       tip={why ?? label}
       tipSide={side}
       data-wb-replace=""
-      icon={<img alt="" aria-hidden="true" src={image.src} draggable={false} className="size-5 shrink-0 rounded-[4px] border border-chrome-border object-cover" style={NONE_PAINT} />}
+      icon={<img alt="" aria-hidden="true" src={image.src} draggable={false} className="size-5 shrink-0 rounded-[4px] border border-chrome-line object-cover" style={NONE_PAINT} />}
       disabled={why !== undefined}
       onClick={() => pickOneFile(video ? VIDEO_FILE_ACCEPT : 'image/*', (file) => void replaceImageFile(image.id, file))}
     />

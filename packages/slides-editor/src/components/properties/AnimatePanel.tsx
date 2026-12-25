@@ -14,25 +14,47 @@ import {
   TIMING_EFFECTS,
   pathKey,
   samePath,
+  type NodePath,
   type NodeTiming,
+  type Slide,
   type TimingEasing,
   type TimingEffect,
 } from '@openartifactsai/slides-core';
 import { Button } from '@openartifactsai/ui';
 import { announce } from '@openartifactsai/editor-kit';
 import { uiFormat, uiText } from '../../i18n/locale.ts';
+import { ARRIVAL_MARK, ROW_MARK } from '../../lib/focus-landing.ts';
 import { objectName } from '../../lib/object-names.ts';
 import { changeCurrent } from '../../services/commands.ts';
-import { moveAnimationItem, nextAnimationStep, setNodeTiming, slideAnimations } from '../../services/animation-order.ts';
+import {
+  animationAt,
+  canMoveAnimation,
+  canSplit,
+  changeEffect,
+  changeExit,
+  changeStart,
+  changeTiming,
+  hasOwnAnimation,
+  moveAnimationItem,
+  removeAnimation,
+  setByLines,
+  slideAnimations,
+  type StartMode,
+} from '../../services/animation-order.ts';
+import { deckMotionRules } from '../../services/deck-motion.ts';
 import { useView } from '../../state/view.ts';
 import { IconButton, Note, NumberInput, Row, Section, Segmented, SelectInput, SwitchInput, type Option } from './kit.tsx';
+import { SELECTED_ROW } from './selected-row.ts';
 import { targetLocked, type Target } from './shared.tsx';
 
-function effectOptions(): Option<TimingEffect>[] {
-  return TIMING_EFFECTS.map((effect) => ({
+const OWN = 'own';
+
+function effectOptions(own: boolean): Option<TimingEffect | typeof OWN>[] {
+  const effects = TIMING_EFFECTS.map((effect) => ({
     value: effect,
     label: effect.charAt(0).toUpperCase() + effect.slice(1),
   }));
+  return own ? [{ value: OWN, label: uiText('Custom') }, ...effects] : effects;
 }
 
 function easingOptions(): Option<TimingEasing>[] {
@@ -49,25 +71,14 @@ export function AnimatePanel({ target }: { target: Target | null }): ReactNode {
   const locked = targetLocked(target);
   const single = nodes.length === 1 ? nodes[0]! : null;
   const singlePath = nodes.length === 1 ? paths[0]! : null;
-  const animations = slideAnimations(slide);
+  const { keyframes } = deckMotionRules();
+  const animations = slideAnimations(slide, keyframes);
+  const animation = singlePath ? animationAt(slide, singlePath, keyframes) : undefined;
 
-  const selectedTiming: NodeTiming | null =
-    single && single.timing && single.timing !== 'none'
-      ? single.timing
-      : single?.buildIn
-        ? {
-            effect: single.buildIn.effect === 'rise' || single.buildIn.effect === 'scale' ? single.buildIn.effect : 'fade',
-            step: single.buildIn.order,
-          }
-        : null;
-
-  const updateSelected = (label: string, patch: Partial<NodeTiming>): void => {
-    if (!singlePath || locked) return;
-    changeCurrent(label, (s) => {
-      const base: NodeTiming = selectedTiming ?? { effect: 'fade', step: nextAnimationStep(s), duration: 500 };
-      return setNodeTiming(s, singlePath, { ...base, ...patch });
-    });
+  const change = (label: string, edit: (slide: Slide, path: NodePath) => Slide): void => {
+    if (singlePath && !locked) changeCurrent(label, (s) => edit(s, singlePath));
   };
+  const retime = (patch: NodeTiming): void => change(uiText('Animate'), (s, path) => changeTiming(s, path, patch));
 
   const triggerPreview = (key: string): void => {
     useView.getState().setPreviewTiming(key);
@@ -82,7 +93,7 @@ export function AnimatePanel({ target }: { target: Target | null }): ReactNode {
         <Section
           title={uiText('Animate')}
           actions={
-            selectedTiming ? (
+            animation ? (
               <IconButton
                 size="sm"
                 label={uiText('Play animation')}
@@ -92,15 +103,16 @@ export function AnimatePanel({ target }: { target: Target | null }): ReactNode {
             ) : undefined
           }
         >
-          {!selectedTiming ? (
+          {!animation ? (
             <Row>
               <Button
+                {...ARRIVAL_MARK}
                 size="sm"
                 variant="ghost"
                 disabled={locked}
                 icon={<Plus className="size-3.5" />}
                 className="w-full justify-center"
-                onClick={() => updateSelected(uiText('Animate'), { effect: 'fade', duration: 500 })}
+                onClick={() => change(uiText('Animate'), (s, path) => changeEffect(s, path, 'fade', keyframes))}
               >
                 {uiText('Animate')}
               </Button>
@@ -108,96 +120,94 @@ export function AnimatePanel({ target }: { target: Target | null }): ReactNode {
           ) : (
             <>
               <Row label={uiText('Effect')}>
-                <SelectInput<TimingEffect>
+                <SelectInput<TimingEffect | typeof OWN>
                   aria-label={uiText('Effect')}
                   disabled={locked}
-                  value={selectedTiming.effect ?? 'fade'}
-                  options={effectOptions()}
-                  onChange={(effect) => updateSelected(uiText('Animate'), { effect })}
+                  value={animation.effect ?? OWN}
+                  options={effectOptions(hasOwnAnimation(slide, animation.path))}
+                  onChange={(effect) => change(uiText('Animate'), (s, path) => changeEffect(s, path, effect === OWN ? undefined : effect, keyframes))}
                 />
               </Row>
               <Row label={uiText('Start')}>
-                <Segmented<'click' | 'with' | 'after'>
+                <Segmented<StartMode>
                   aria-label={uiText('Start')}
-                  value={selectedTiming.with ? 'with' : selectedTiming.auto ? 'after' : 'click'}
+                  value={animation.withPrev ? 'with' : animation.auto || animation.step === 0 ? 'after' : 'click'}
                   options={[
-                    { value: 'click', label: uiText('On click') },
-                    { value: 'with', label: uiText('With') },
-                    { value: 'after', label: uiText('After') },
+                    { value: 'click', label: uiText('On click'), disabled: animation.fixed },
+                    { value: 'with', label: uiText('With'), disabled: animation.fixed },
+                    { value: 'after', label: uiText('After'), disabled: animation.fixed },
                   ]}
-                  onChange={(mode) =>
-                    updateSelected(uiText('Animate'), {
-                      with: mode === 'with' ? true : undefined,
-                      auto: mode === 'after' ? true : undefined,
-                    })
-                  }
+                  onChange={(mode) => change(uiText('Animate'), (s, path) => changeStart(s, path, mode))}
                 />
               </Row>
               <Row label={uiText('Click')}>
                 <NumberInput
                   aria-label={uiText('Click')}
-                  disabled={locked}
-                  value={selectedTiming.step ?? 1}
-                  min={0}
+                  disabled={locked || animation.fixed}
+                  value={animation.step}
+                  min={animation.exit ? 1 : 0}
                   max={50}
-                  onCommit={(v) => updateSelected(uiText('Animate'), { step: v ?? 1 })}
+                  onCommit={(v) => retime({ step: v ?? 1 })}
                 />
               </Row>
               <Row label={uiText('Duration')}>
                 <NumberInput
                   aria-label={uiText('Duration')}
                   disabled={locked}
-                  value={(selectedTiming.duration ?? 500) / 1000}
+                  value={animation.duration / 1000}
                   min={TIMING_BOUNDS.durationMin / 1000}
                   max={TIMING_BOUNDS.durationMax / 1000}
                   step={0.1}
                   unit="s"
-                  onCommit={(v) =>
-                    updateSelected(uiText('Animate'), {
-                      duration: v !== null ? Math.round(v * 1000) : 500,
-                    })
-                  }
+                  onCommit={(v) => retime({ duration: v !== null ? Math.round(v * 1000) : undefined })}
                 />
               </Row>
               <Row label={uiText('Delay')}>
                 <NumberInput
                   aria-label={uiText('Delay')}
                   disabled={locked}
-                  value={(selectedTiming.delay ?? 0) / 1000}
+                  value={animation.delay / 1000}
                   min={0}
                   max={60}
                   step={0.1}
                   unit="s"
-                  onCommit={(v) =>
-                    updateSelected(uiText('Animate'), {
-                      delay: v ? Math.round(v * 1000) : undefined,
-                    })
-                  }
+                  onCommit={(v) => retime({ delay: v ? Math.round(v * 1000) : undefined })}
                 />
               </Row>
               <Row label={uiText('Easing')}>
                 <SelectInput<TimingEasing>
                   aria-label={uiText('Easing')}
                   disabled={locked}
-                  value={selectedTiming.easing ?? 'ease-out'}
+                  value={TIMING_EASINGS.find((easing) => easing === animation.easing) ?? 'ease-out'}
                   options={easingOptions()}
-                  onChange={(easing) => updateSelected(uiText('Animate'), { easing })}
+                  onChange={(easing) => retime({ easing })}
                 />
               </Row>
-              <Row label={uiText('Exit')}>
-                <SwitchInput
-                  aria-label={uiText('Exit')}
-                  checked={Boolean(selectedTiming.exit)}
-                  onChange={(on) => updateSelected(uiText('Animate'), { exit: on ? true : undefined })}
-                />
-              </Row>
+              {canSplit(animation) ? (
+                <Row label={uiText('Line by line')}>
+                  <SwitchInput
+                    aria-label={uiText('Line by line')}
+                    checked={Boolean(animation.node.buildIn?.by)}
+                    onChange={(on) => change(uiText('Animate'), (s, path) => setByLines(s, path, on))}
+                  />
+                </Row>
+              ) : null}
+              {animation.effect || animation.exit ? (
+                <Row label={uiText('Exit')}>
+                  <SwitchInput
+                    aria-label={uiText('Exit')}
+                    checked={animation.exit}
+                    onChange={(on) => change(uiText('Animate'), (s, path) => changeExit(s, path, on, keyframes))}
+                  />
+                </Row>
+              ) : null}
               {!locked ? (
                 <Row>
                   <Button
                     size="sm"
                     variant="ghost"
                     icon={<Trash2 className="size-3.5" />}
-                    onClick={() => changeCurrent(uiText('Remove'), (s) => setNodeTiming(s, singlePath, null))}
+                    onClick={() => change(uiText('Remove'), removeAnimation)}
                   >
                     {uiText('Remove')}
                   </Button>
@@ -232,21 +242,23 @@ export function AnimatePanel({ target }: { target: Target | null }): ReactNode {
               return (
                 <div
                   key={key}
+                  {...ROW_MARK}
                   className={`flex items-center gap-1.5 rounded-md px-2 py-1 text-xs ${
-                    selected ? 'bg-chrome-accent/15 text-chrome-fg' : 'hover:bg-chrome-hover'
+                    selected ? SELECTED_ROW : 'hover:bg-chrome-hover'
                   } ${active ? 'ring-1 ring-chrome-accent' : ''}`}
                 >
                   <button
                     type="button"
-                    className="flex min-w-0 flex-1 items-center gap-1.5 text-left outline-none"
+                    className="flex min-w-0 flex-1 items-center gap-1.5 rounded text-left focus-visible:outline-2 focus-visible:outline-chrome-accent"
                     onClick={() => useView.getState().select([item.path])}
                   >
                     <span className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded bg-chrome-field px-1 text-[10px] font-medium tabular-nums text-chrome-muted">
                       {item.step}
                     </span>
                     <span className="min-w-0 flex-1 truncate">{objectName(item.node, null, false)}</span>
+                    {item.exit ? <span className="shrink-0 text-[11px] text-chrome-muted">{uiText('Exit')}</span> : null}
                     <span className="shrink-0 text-[11px] text-chrome-muted">
-                      {item.auto || item.withPrev ? item.effect : uiFormat`On click ${item.step}`}
+                      {item.step === 0 || item.auto || item.withPrev || item.trigger ? (item.effect ?? uiText('Custom')) : uiFormat`On click ${item.step}`}
                     </span>
                   </button>
                   <span className="sr-only">{uiFormat`Click ${item.step}`}</span>
@@ -255,20 +267,20 @@ export function AnimatePanel({ target }: { target: Target | null }): ReactNode {
                       <IconButton
                         size="sm"
                         label={uiText('Move earlier')}
-                        disabled={idx === 0}
+                        disabled={!canMoveAnimation(animations, idx, -1)}
                         icon={<ArrowUp className="size-3" />}
                         onClick={() => {
-                          changeCurrent(uiText('Order changed'), (s) => moveAnimationItem(s, idx, -1));
+                          changeCurrent(uiText('Order changed'), (s) => moveAnimationItem(s, idx, -1, keyframes));
                           announce(uiText('Order changed'));
                         }}
                       />
                       <IconButton
                         size="sm"
                         label={uiText('Move later')}
-                        disabled={idx === animations.length - 1}
+                        disabled={!canMoveAnimation(animations, idx, 1)}
                         icon={<ArrowDown className="size-3" />}
                         onClick={() => {
-                          changeCurrent(uiText('Order changed'), (s) => moveAnimationItem(s, idx, 1));
+                          changeCurrent(uiText('Order changed'), (s) => moveAnimationItem(s, idx, 1, keyframes));
                           announce(uiText('Order changed'));
                         }}
                       />

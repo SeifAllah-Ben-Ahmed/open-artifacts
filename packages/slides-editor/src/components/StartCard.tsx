@@ -35,7 +35,7 @@ function useCanAddSlide(): boolean {
 export function AddSlideButton({ bare = false }: { bare?: boolean }): ReactNode {
   const open = (): void => useUi.getState().open('newSlide');
   return (
-    <Tip label={uiText('Add slide')} shortcut={`${MOD}M`}>
+    <Tip label={uiText('Add slide')} shortcut={MOD === '⌘' ? '⌃M' : 'Ctrl+M'}>
       {bare ? (
         <ChromeButton square aria-label={uiText('Add slide')} onClick={open}>
           <Plus className="size-4" strokeWidth={1.5} />

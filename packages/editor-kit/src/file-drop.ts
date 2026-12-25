@@ -119,3 +119,36 @@ export function guardFileDrops(win: FileDropWindow, onFileEnter?: (event: FileDr
     win.removeEventListener('drop', ended);
   };
 }
+
+/** What an open menu puts over the page: itself, and the cover that keeps presses from the page. */
+const OVER_PAGE = '[role="menu"], [data-base-ui-inert][role="presentation"]';
+
+/** A file let go on `target` goes nowhere, until the drag leaves it. */
+function refuseDropOn(target: EventTarget): void {
+  const over = new AbortController();
+  const { signal } = over;
+  target.addEventListener('dragleave', () => over.abort(), { signal });
+  target.addEventListener('drop', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    over.abort();
+  }, { signal });
+}
+
+/**
+ * For {@link guardFileDrops}: closes the open menus as files are dragged in, so the page under them takes the drop. A
+ * file let go while still over a closing menu is not placed. A page without the focus keeps its menus.
+ */
+export function closeMenusForFiles(event: FileDragEvent, doc: Document = document): void {
+  if (!doc.hasFocus() && (!doc.activeElement || doc.activeElement.matches('body, iframe'))) return;
+  const menus = [...doc.querySelectorAll<HTMLElement>('[role="menu"]:not([data-ending-style])')].filter((menu) => menu.offsetWidth > 0);
+  const view = doc.defaultView;
+  if (menus.length === 0 || !view) return;
+  event.preventDefault();
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+  const over = event.target as Element | null | undefined;
+  if (over?.closest?.(OVER_PAGE)) refuseDropOn(over);
+  for (const menu of menus.reverse()) {
+    menu.dispatchEvent(new view.KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+  }
+}

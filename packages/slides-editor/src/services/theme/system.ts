@@ -9,7 +9,7 @@
 
 
 import { uiText } from '../../i18n/locale.ts';
-import type { NormalizedTokens } from '@openartifactsai/design-system-core';
+import type { NormalizedFont, NormalizedStyle, NormalizedTokens } from '@openartifactsai/design-system-core';
 import { familyList, parseColor } from '@openartifactsai/slides-core';
 import { contrast, hexOf, isChromatic, isDark, lightness, statusBand, type StatusMeaning } from './color.ts';
 
@@ -88,14 +88,18 @@ export interface SystemTheme {
   colors: ThemeColor[];
 }
 
+/** A font file a system ships (`fonts/X.woff2`, under the system's folder). */
+export type SystemFontFile = Pick<NormalizedFont, 'file' | 'weight' | 'style' | 'unicodeRange'>;
+
 /** A typeface a look sets: its CSS stack and the files that carry it, if the system ships them. */
 export interface LookFamily {
   /** The first family name. */
   family: string;
   /** The `font-family` value written to slides. */
   stack: string;
-  /** Font files of the system (`fonts/X.woff2`, under the system's folder), by weight. */
-  files?: { file: string; weight: string; style: string }[];
+  /** The middle one of the weights the system's type styles set it in. */
+  weight: number;
+  files?: SystemFontFile[];
 }
 
 /** A design system ready for restyling. */
@@ -110,6 +114,9 @@ export interface AnalyzedSystem {
 
 /** Most themes a system offers in the panel. */
 export const MAX_THEMES = 8;
+
+/** Font files read from one system. */
+const MAX_FONT_FILES = 512;
 
 /** Splits a token name into lower-case words (`brandPrimary-fg` → `brand primary fg`). */
 function words(name: string): string {
@@ -202,19 +209,33 @@ function lookFamily(stack: string | null | undefined, tokens: NormalizedTokens):
   if (!stack || stack.includes('var(')) return undefined;
   const family = familyList(stack)[0];
   if (!family || /^(sans-serif|serif|monospace|system-ui|cursive|fantasy)$/i.test(family)) return undefined;
-  const files = tokens.fonts.filter((f) => f.family.toLowerCase() === family.toLowerCase()).map((f) => ({ file: f.file, weight: f.weight, style: f.style }));
-  return { family, stack, ...(files.length ? { files } : {}) };
+  const files = tokens.fonts.slice(0, MAX_FONT_FILES).filter((f) => f.family.toLowerCase() === family.toLowerCase());
+  return { family, stack, weight: styledWeight(family, tokens), ...(files.length ? { files } : {}) };
+}
+
+function styledWeight(family: string, tokens: NormalizedTokens): number {
+  const weights: number[] = [];
+  for (const group of tokens.groups) {
+    for (const style of group.styles) {
+      if (familyList(styleStack(group, style, tokens) ?? '')[0]?.toLowerCase() === family.toLowerCase()) weights.push(Number.parseInt(style.fontWeight ?? '400', 10));
+    }
+  }
+  return weights.sort((a, b) => a - b)[Math.floor(weights.length / 2)] ?? 400;
+}
+
+function styleStack(group: NormalizedTokens['groups'][number], style: NormalizedStyle, tokens: NormalizedTokens): string | null {
+  const own = style.familyKey ? (tokens.families[style.familyKey] ?? null) : style.family;
+  return own ?? (group.family ? (tokens.families[group.family] ?? null) : null);
 }
 
 /** Heading and body typefaces from the type styles and family names. */
 function systemFamilies(tokens: NormalizedTokens): { heading?: LookFamily; body?: LookFamily } {
-  const stackOf = (key: string | null, inline: string | null): string | null => (key ? (tokens.families[key] ?? null) : inline);
   let heading: LookFamily | undefined;
   let body: LookFamily | undefined;
   for (const group of tokens.groups) {
     for (const style of group.styles) {
       const name = words(`${group.name} ${style.name}`);
-      const stack = stackOf(style.familyKey, style.family) ?? (group.family ? (tokens.families[group.family] ?? null) : null);
+      const stack = styleStack(group, style, tokens);
       if (!heading && has(name, 'display', 'hero', 'h1', 'title', 'heading', 'headline', 'h2')) heading = lookFamily(stack, tokens);
       if (!body && has(name, 'body', 'paragraph', 'text', 'p', 'copy', 'base', 'default')) body = lookFamily(stack, tokens);
     }

@@ -2,25 +2,28 @@
  * The Grid view: every slide as a tile, wrapped into rows and grouped by
  * section. Click selects, Shift / ⌘-click extend, drag reorders (or drops
  * into an empty section), double-click or Enter opens a slide in the
- * one-slide view. Section labels take a one-sentence description; dragging
+ * one-slide view. Its speaker notes are under it. Section labels take a one-sentence description; dragging
  * a label moves the section (or the selected sections) between rows.
  */
 
 import { uiFormat, uiText } from '../../i18n/locale.ts';
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Plus } from 'lucide-react';
 import { Button, cn } from '@openartifactsai/ui';
 import { useDeck } from '../../state/deck.ts';
 import { useCommentCounts, useOutline, usePeersBySlide } from '../../state/outline.ts';
 import { useView } from '../../state/view.ts';
+import { contains, insetBox, SHOW_MATCH_EVENT } from '../../lib/reveal.ts';
 import { addSlide, canChange } from '../../services/commands.ts';
 import { useElementSize } from '../../render/SlideView.tsx';
 import { useSlideDrag } from '../useSlideDrag.ts';
 import { useSectionDrag } from './sectionDrag.ts';
+import { CHROME_TOP } from '../StageChrome.tsx';
 import { CreationView, GridPlanned } from '../Creation.tsx';
-import { useCreation } from '../../services/creation.ts';
+import { useCreation, useImportPending } from '../../services/creation.ts';
 import { sendCursor } from '../../services/cursors.ts';
 import { TileCursors } from '../Presence.tsx';
+import { GridNotes } from './GridNotes.tsx';
 import { GapAdd, SectionLabel, SlideTile } from './shared.tsx';
 
 /** Smallest tile width, px; the columns stretch tiles to fill the row. */
@@ -46,6 +49,7 @@ export function GridView(): ReactNode {
   const current = useView((s) => s.current);
   const editable = useDeck((s) => !s.readOnly) && canChange();
   const writing = useCreation((s) => s.writing);
+  const importing = useImportPending();
   const scroller = useRef<HTMLDivElement>(null);
   const size = useElementSize(scroller);
   const { drag, onPointerDown, sweep } = useSlideDrag(scroller, 'grid');
@@ -62,12 +66,23 @@ export function GridView(): ReactNode {
     setRevealed(true);
   }, [revealed, size, current]);
 
+  // A find step to a slide out of sight scrolls to it.
+  useEffect(() => {
+    const show = (): void => {
+      const list = scroller.current;
+      const tile = list?.querySelector(`[data-slide-id="${CSS.escape(useView.getState().current ?? '')}"]`);
+      if (list && tile && !contains(insetBox(list.getBoundingClientRect(), { top: CHROME_TOP }), tile.getBoundingClientRect(), 1)) tile.scrollIntoView({ block: 'center' });
+    };
+    window.addEventListener(SHOW_MATCH_EVENT, show);
+    return () => window.removeEventListener(SHOW_MATCH_EVENT, show);
+  }, []);
+
   if (order.length === 0) {
-    if (writing) return <CreationView />;
+    if (writing && !importing) return <CreationView />;
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-stage text-sm text-chrome-muted">
         <p>{uiText('No slides yet.')}</p>
-        {editable ? (
+        {editable && !importing ? (
           <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => addSlide('blank', null)}>
             {uiText('Add slide')}
           </Button>
@@ -153,6 +168,7 @@ export function GridView(): ReactNode {
                         onOpen={openSlide}
                       />
                       <TileCursors id={id} />
+                      <GridNotes slideId={id} index={index} dragging={dragging.has(id)} onPress={onPointerDown} onOpenSlide={openSlide} />
                       {editable && !drag ? (
                         <div className="absolute -right-[18px] top-0 z-10 flex w-3 items-center justify-center" style={{ height: (tile * 9) / 16 }}>
                           <GapAdd gap={index + 1} after={id} />

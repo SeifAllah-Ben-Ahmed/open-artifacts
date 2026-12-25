@@ -107,7 +107,7 @@ function SyncChoice({ card, options, current }: { card: ShareSiteView; options: 
             data-share-sync-option={option.sync}
             data-share-standing={option.standing}
             className={cn(
-              'rounded-xl border p-2.5 text-left outline-none focus-visible:outline-2 focus-visible:outline-accent',
+              'rounded-xl border p-2.5 text-left outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-accent',
               on ? 'border-accent bg-surface-2' : 'border-line',
               option.usable ? 'cursor-default hover:bg-surface-2' : 'text-fg-muted',
             )}
@@ -475,7 +475,7 @@ export function TargetCard({ card, enabled, ended }: { card: ShareSiteView; enab
           aria-expanded={open}
           aria-label={t(open ? 'shareCardClose' : 'shareCardOpen', { site: name })}
           data-share-card-toggle={site}
-          className="-ml-1.5 flex min-w-0 flex-1 items-center gap-2.5 rounded-lg py-1.5 pl-1.5 text-left outline-none focus-visible:outline-2 focus-visible:outline-accent"
+          className="-ml-1.5 flex min-w-0 flex-1 items-center gap-2.5 rounded-lg py-1.5 pl-1.5 text-left outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-accent"
           onClick={() => toggleCard(site)}
         >
           {open ? <ChevronDown className="size-4 shrink-0 text-fg-muted" /> : <ChevronRight className="size-4 shrink-0 text-fg-muted" />}

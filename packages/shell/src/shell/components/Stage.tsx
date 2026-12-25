@@ -11,7 +11,7 @@ import { OwnerBadge, StatusDot } from '../../components/OwnerBadge.tsx';
 import { copyText } from '../../lib/format.ts';
 import { t } from '../../lib/i18n.ts';
 import { chosenLanguage, viewerLanguage } from '../../lib/language.ts';
-import { attachEmbedLayer, attachFrame, embedded, frameLoaded } from '../bridge.ts';
+import { attachEmbedLayer, attachFrame, embedded, frameLoaded, passFocus } from '../bridge.ts';
 import { ask, checkWritten, frameShown, markPhase, newSession, openOwnerSession, retryBoot, startBlank } from '../actions.ts';
 import { placeToastsOver } from '../frame-toasts.ts';
 import { useAgentName, useCloud, useMayAsk, useOpenOwnerMode, useOwnerState, useRole, useWorking } from '../hooks.ts';
@@ -77,6 +77,7 @@ export function PageFrame() {
       return;
     }
     frameShown();
+    passFocus();
     const timer = setTimeout(() => setCovered(false), reducedMotion() ? 0 : COVER_FADE_MS);
     return () => clearTimeout(timer);
   }, [ready]);

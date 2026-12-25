@@ -35,10 +35,11 @@ the other pages.
     `"before": "<id>"` (and maybe `"seq"`) instead of `start`: keep it. Two sections starting on one
     slide is a warning.
   - `faces` = up to 32 font family declarations used by the deck, indexed by slug (lowercase family name, spaces replaced
-    by `-`): `family` (starts with a letter; letters, digits, spaces, `_`, `-`; max 40 chars) plus EITHER
-    `href` (only a `https://fonts.googleapis.com/css2?…` link, 1024 characters at most) OR `src` /
+    by `-`): `family` (starts with a letter; letters, accented Latin ones included, digits, spaces, `_`, `-`; max 40
+    chars) plus ONE of `href` (only a `https://fonts.googleapis.com/css2?…` link, 1024 characters at most), `src` /
     `files` (up to 24 weight/style/stretch entries per family; `"/_blob/<id>"` or
-    `"project/ds/<folder>/<path>"`; `reference/fonts.md`). A family that is not here, not a basic face
+    `"project/ds/<folder>/<path>"`) or `installed` (a font from a person's computer; `reference/fonts.md`). Files win
+    over an `href`. A family that is not here, not a basic face
     and not generic is dropped from every `font-family`. Basic/generic faces need no entry.
   - `designSystems`: installed design systems, at most 4 (below).
   - `attachments`, `style` and any other key: the page's; keep them as they are.
@@ -48,8 +49,7 @@ the other pages.
 - **`project/slides/<id>.html`**, one per slide: exactly one `<section id="<id>" …>` in the slide format
   (`format.md`), nothing before or after it. The file name is the slide id. A slide exists while its file
   exists. At most 500 slides; a file of 1 MB at most.
-- **`project/deck.css`**, only in a deck with `format`: the shared rules and `--variables` its
-  slides use (`source-decks.md`). A slide saved `<section data-flat …>` no longer follows it.
+- **`project/deck.css`**, the shared rules and `--variables` the slides written for it use (`source-decks.md`). A slide saved `<section data-flat …>` no longer follows it.
 - **`project/scene.js`**, optional shared canvas program for code-frame slides (`code-frames.md`).
 - **`project/layouts/*.html`**, optional reusable slide layouts (up to 40, often created on import).
 - **`project/sound/*.mp3` / `*.wav`**, optional embedded audio clips played during presentation (`images.md`).
@@ -149,7 +149,7 @@ only what was asked. A person's edit stays in what you wrote; a `data-flat` slid
 styles and follows no shared rules. Keep `data-` attributes you didn't write (an element the person locked carries
 `data-locked`: on the slide it can't be moved, resized or deleted until they unlock it, so don't do any of
 that to it yourself; `data-timing` holds a person's animation settings from the Animate tab and overrides CSS motion
-unless you edit or remove its keys—preserve timing fields (`step`, `leaves`, `was`, `auto`, `with`) when not reordering steps). No `format` key: write
+unless you edit or remove its keys—preserve timing fields (`step`, `leaves`, `was`, `auto`, `with`) when not reordering steps, and always keep `exit`: without it an element that leaves on a click arrives on that click instead). No `format` key: write
 inline styles, by `format.md`. Only when you change how the deck looks, or the person asks for a design system:
 read `project/deck.json`, and if it has no `designSystems` record for that system, install it (above)
 along with the change. A change of words alone installs nothing.

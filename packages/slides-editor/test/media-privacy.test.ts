@@ -66,6 +66,32 @@ describe('picture preparation', () => {
     await assert.rejects(clean('image/png', join(size(12), 'ftypavif')));
     await assert.rejects(clean('image/jpeg', jpeg(encoded('<ns:GPSLatitude>42'))));
   });
+  it('reads a long XMP packet across the segments it is cut into', async () => {
+    const packet = encoded('<rdf:Description dc:title="harbour" exif:GPSLatitude="12,34.5N"/>');
+    const cut = Buffer.from(packet).indexOf('34.5N');
+    const part = (id: string, from: number, end: number) => {
+      const body = join('http://ns.adobe.com/xmp/extension/\0', id.repeat(32), size(packet.length), size(from), packet.slice(from, end));
+      return join(Uint8Array.of(255, 225), size(body.length + 2).slice(2), body);
+    };
+    const picture = (...parts: Uint8Array[]) => join(Uint8Array.of(255, 216), ...parts, Uint8Array.of(255, 217));
+    const result = await clean('image/jpeg', picture(part('a', 0, cut), part('a', cut, packet.length)));
+    assert.ok(result.includes('harbour') && !result.includes('12,') && !result.includes('34.5N'));
+    await assert.rejects(clean('image/jpeg', picture(part('a', 0, cut), part('b', cut, packet.length))));
+    await assert.rejects(clean('image/jpeg', picture(part('a', 0, cut), part('a', cut + 1, packet.length))));
+  });
+  it('clears a position in a GIF, whether its XMP is cut into sub-blocks or not', async () => {
+    const start = '<rdf:Description dc:title="harbour" ';
+    const packet = encoded(`${start.padEnd(234)}exif:GPSLatitude="12,34.5N"/>`);
+    assert.equal(Buffer.from(packet).indexOf('34.5N'), 255);
+    const picture = (...data: Uint8Array[]) => join('GIF89a', Uint8Array.of(1, 0, 1, 0, 0, 0, 0), Uint8Array.of(33, 255, 11), 'XMP DataXMP', ...data, Uint8Array.of(59));
+    const blocks = picture(Uint8Array.of(255), packet.slice(0, 255), Uint8Array.of(packet.length - 255), packet.slice(255), Uint8Array.of(0));
+    const trailer = Uint8Array.from({ length: 258 }, (_, i) => i === 0 ? 1 : Math.max(0, 256 - i));
+    for (const source of [blocks, picture(packet, trailer)]) {
+      const result = await clean('image/gif', source);
+      assert.ok(result.includes('harbour') && !result.includes('12,') && !result.includes('34.5N'));
+      assert.equal(result.at(-1), 59);
+    }
+  });
   it('passes through a GIF with timing and pixel data', async () => {
     const gif = new Blob([Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64')], { type: 'image/gif' });
     assert.equal(await withoutCoordinates(gif), gif);
@@ -93,6 +119,14 @@ describe('movie preparation', () => {
     const result = await clean('video/webm', join(tag('1a45dfa3', ''), tag('18538067', tag('1254c367', tag('7373', tags)))));
     assert.ok(!result.includes('secret') && !result.includes('private'));
     assert.ok(result.includes('harbour'));
+  });
+  it('takes a recording in any number of fragments', async () => {
+    const start = atom('ftyp', 'isom');
+    const fragments = new Uint8Array(300_000 * 8);
+    const fragment = atom('moof');
+    for (let at = 0; at < fragments.length; at += 8) fragments.set(fragment, at);
+    const movie = new Blob([start, fragments], { type: 'video/mp4' });
+    assert.equal(await withoutCoordinates(movie), movie);
   });
   it('refuses a corrupt atom length', async () => {
     await assert.rejects(clean('video/quicktime', join(size(900), 'moov')));

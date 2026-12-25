@@ -5,7 +5,7 @@
  * removed.
  */
 
-import { isFontHref, type DeckFace, type DeckFaceFile } from '@openartifactsai/slides-core';
+import { drawnFontFiles, faceOrigin, type DeckFace, type DrawnFontFile } from '@openartifactsai/slides-core';
 import { watchFonts, type FontRequest } from './recover-fonts.ts';
 
 const MARK = 'data-open-artifacts-face';
@@ -15,17 +15,30 @@ function quote(text: string): string {
   return `"${text.replace(/["\\]/g, '\\$&')}"`;
 }
 
-export function localFonts(face: DeckFace): readonly DeckFaceFile[] {
-  return face.files?.length ? face.files : face.src ? [{ src: face.src }] : [];
-}
-
-/** The `@font-face` rule of a face backed by a file (optional weight/style/stretch descriptors). */
-export function fontFaceRule(face: DeckFace, url: string, variant?: Pick<DeckFaceFile, 'weight' | 'style' | 'stretch'>): string {
+/** The `@font-face` rule of a face backed by a file (optional descriptors, and the name a reader who has the font knows it by). */
+export function fontFaceRule(face: DeckFace, url: string, variant?: Omit<DrawnFontFile, 'src'>): string {
   const extra: string[] = [];
   if (variant?.weight !== undefined) extra.push(`font-weight:${variant.weight}`);
   if (variant?.style) extra.push(`font-style:${variant.style}`);
   if (variant?.stretch) extra.push(`font-stretch:${variant.stretch}`);
-  return `@font-face{font-family:${quote(face.family)};src:url(${quote(url)});${extra.length ? `${extra.join(';')};` : ''}font-display:swap}`;
+  if (variant?.unicodeRange) extra.push(`unicode-range:${variant.unicodeRange}`);
+  const source = `${variant?.local ? `local(${quote(variant.local)}),` : ''}url(${quote(url)})`;
+  return `@font-face{font-family:${quote(face.family)};src:${source};${extra.length ? `${extra.join(';')};` : ''}font-display:swap}`;
+}
+
+/** The rule for a page that travels: it always draws the file it brings, whatever the reader has installed. */
+export function travellingFaceRule(face: DeckFace, url: string, { weight, style, stretch, unicodeRange }: DrawnFontFile): string {
+  return fontFaceRule(face, url, { weight, stretch, unicodeRange, ...(style === 'normal' ? {} : { style }) });
+}
+
+/** What the browser is told of a font file besides where it is. */
+export function fontDescriptors({ weight, style, stretch, unicodeRange }: DrawnFontFile): FontFaceDescriptors {
+  return {
+    ...(weight !== undefined ? { weight: String(weight) } : {}),
+    ...(style ? { style } : {}),
+    ...(stretch ? { stretch } : {}),
+    ...(unicodeRange ? { unicodeRange } : {}),
+  };
 }
 
 /** Brings a document's face elements in line with the deck's faces. */
@@ -33,8 +46,8 @@ export function syncDeckFonts(faces: Readonly<Record<string, DeckFace>>, resolve
   const requests = new Map<string, FontRequest>();
   const wanted = new Map<string, () => HTMLElement>();
   for (const [key, face] of Object.entries(faces)) {
-    if (face.href && isFontHref(face.href)) {
-      const href = face.href;
+    if (faceOrigin(face) === 'link') {
+      const href = face.href!;
       const id = JSON.stringify([key, face.family, href]);
       requests.set(id, { family: face.family, url: href, sheet: true });
       wanted.set(id, () => {
@@ -44,15 +57,10 @@ export function syncDeckFonts(faces: Readonly<Record<string, DeckFace>>, resolve
         return link;
       });
     } else {
-      for (const file of localFonts(face)) {
+      for (const file of drawnFontFiles(face)) {
         const url = resolveSrc(file.src);
-        const id = JSON.stringify([key, face.family, url, file.weight, file.style, file.stretch]);
-        const descriptors: FontFaceDescriptors = {
-          ...(file.weight !== undefined ? { weight: String(file.weight) } : {}),
-          ...(file.style ? { style: file.style } : {}),
-          ...(file.stretch ? { stretch: file.stretch } : {}),
-        };
-        requests.set(id, { family: face.family, url, sheet: false, descriptors });
+        const id = JSON.stringify([key, face.family, url, file.weight, file.style, file.stretch, file.unicodeRange, file.local]);
+        requests.set(id, { family: face.family, url, sheet: false, descriptors: fontDescriptors(file) });
         wanted.set(id, () => {
           const style = doc.createElement('style');
           style.textContent = fontFaceRule(face, url, file);

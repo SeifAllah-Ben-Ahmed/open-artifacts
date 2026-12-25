@@ -959,8 +959,6 @@
   "This video was shrunk to fit, but its sound couldn’t be kept. To keep the sound, trim or compress the file to under {1} MB and use that file instead.": "Este vídeo foi reduzido para caber, mas seu som não pôde ser mantido. Para manter o som, recorte ou comprima o arquivo para menos de {1} MB e use esse arquivo em vez dele.",
   "Videos can be up to {1} MB.": "Vídeos podem ter até {1} MB.",
   "Videos over {1} MB can’t be added. Trim or compress this one first.": "Vídeos maiores que {1} MB não podem ser adicionados. Recorte ou comprima este primeiro.",
-  "a minute": "um minuto",
-  "two and a half minutes": "dois minutos e meio",
   "under a minute": "menos de um minuto",
   "{1} minutes": "{1} minutos",
   "{1} more videos waiting.": "{1} vídeos aguardando.",
@@ -1068,5 +1066,10 @@
   "This artifact runs the queries you approved, using your access, so viewers don’t need their own connectors.": "Este artefato executa as consultas que você aprovou usando o seu acesso, por isso os leitores não precisam de conectores próprios.",
   "{1} may still run the earlier query with your access. To change that, click Share or pick Their access in the sources panel.": "{1} ainda pode executar a consulta anterior com o seu acesso. Para mudar isso, clique em Compartilhar ou escolha Acesso de cada leitor no painel Fontes.",
   "The latest content failed to load": "Não foi possível carregar o conteúdo mais recente",
-  "Light only": "Só claro"
+  "Light only": "Só claro",
+  "Search by title or paste a link": "Pesquise por título ou cole um link",
+  "Paste a link to an artifact": "Cole um link para um artefato",
+  "Search results": "Resultados da pesquisa",
+  "No matches. Try a link to the artifact.": "Nenhum resultado. Tente um link para o artefato.",
+  "1 minute": "1 minuto"
 }

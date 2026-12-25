@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { createSlideBleed } from '../src/services/bleed.ts';
+import { createSlideBleed, withSheetsOff } from '../src/services/bleed.ts';
 
 const bleed = createSlideBleed();
 
@@ -38,5 +38,26 @@ describe('show bleed', () => {
   it('closes over nothing, so a downloaded deck can embed it', () => {
     const copy = new Function(`return (${createSlideBleed.toString()})();`)() as ReturnType<typeof createSlideBleed>;
     assert.deepEqual(copy.room(1920, 1200, 1920, 1080), { x: 0, y: 60 });
+  });
+});
+
+describe('measuring under a bleed', () => {
+  it('switches the bleeds off for the measuring only', () => {
+    const [bleeding, off] = [{ disabled: false }, { disabled: true }];
+    const seen = withSheetsOff([bleeding, off], () => {
+      // Measuring inside a measure leaves the outer one undisturbed.
+      withSheetsOff([bleeding, off], () => undefined);
+      return bleeding.disabled;
+    });
+    assert.equal(seen, true);
+    assert.deepEqual([bleeding.disabled, off.disabled], [false, true]);
+  });
+
+  it('switches them on again when measuring fails', () => {
+    const bleeding = { disabled: false };
+    assert.throws(() => withSheetsOff([bleeding], () => {
+      throw new Error('gone');
+    }));
+    assert.equal(bleeding.disabled, false);
   });
 });

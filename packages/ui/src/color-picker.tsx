@@ -167,7 +167,7 @@ export function ContrastBadge({ color, against, level = 'AA', large = false, onF
           type="button"
           onClick={() => onFix?.(fix)}
           onKeyDown={preventRepeatedActivation}
-          className="shrink-0 rounded px-1 text-accent outline-none hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+          className="shrink-0 rounded px-1 text-accent outline-none hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-accent"
           title={uiFormat`Use ${fix}`}
         >
           {uiText('Fix')}
@@ -272,7 +272,8 @@ export function ColorPickerPanel({
   onClear,
   className,
 }: ColorPickerPanelProps) {
-  const { uiText } = useControlLabels();
+  const labels = useControlLabels();
+  const { uiText } = labels;
   const parsed = useMemo(() => (value ? parseColor(value) : null), [value]);
   const [format, setFormat] = useState<ColorFormat>(() => (parsed ? editFormat(parsed.notation) : (formatProp ?? 'hex')));
   /** Notation details kept while the format stays the value's own (commas, hex case). */
@@ -351,7 +352,7 @@ export function ColorPickerPanel({
       commit(entered);
       return true;
     }
-    setRefused(colorRevertMessage(shownText));
+    setRefused(colorRevertMessage(shownText, labels));
     return false;
   };
 
@@ -439,7 +440,7 @@ export function ColorPickerPanel({
                 })
                 .catch(() => undefined);
             }}
-            className="flex size-7 shrink-0 items-center justify-center rounded-control text-fg-muted outline-none hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
+            className="flex size-7 shrink-0 items-center justify-center rounded-control text-fg-muted outline-none hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-accent"
           >
             <Pipette className="size-4" />
           </button>
@@ -451,7 +452,7 @@ export function ColorPickerPanel({
             title={uiText('No color')}
             onKeyDown={preventRepeatedActivation}
             onClick={onClear}
-            className="flex size-7 shrink-0 items-center justify-center rounded-control text-fg-muted outline-none hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
+            className="flex size-7 shrink-0 items-center justify-center rounded-control text-fg-muted outline-none hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-accent"
           >
             <X className="size-4" />
           </button>
@@ -552,7 +553,7 @@ function ColorArea({ hsva, onDrag, onSettle }: { hsva: Hsva; onDrag: (next: Hsva
       aria-valuemax={100}
       aria-valuenow={Math.round(hsva.s * 100)}
       aria-valuetext={`Saturation ${Math.round(hsva.s * 100)}%, brightness ${Math.round(hsva.v * 100)}%`}
-      className="relative aspect-[3/2] w-full cursor-crosshair touch-none rounded-[6px] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+      className="relative aspect-[3/2] w-full cursor-crosshair touch-none rounded-[6px] outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-accent"
       style={{ background: `linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent), hsl(${hsva.h} 100% 50%)` }}
       onPointerDown={(event) => {
         if (event.button !== 0) return;
@@ -627,7 +628,7 @@ function ColorSlider({
       aria-valuemax={max}
       aria-valuenow={Math.round(value * max)}
       aria-valuetext={valueText}
-      className="relative h-3 w-full cursor-pointer touch-none rounded-full shadow-[inset_0_0_0_1px_rgb(0_0_0/0.1)] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+      className="relative h-3 w-full cursor-pointer touch-none rounded-full shadow-[inset_0_0_0_1px_rgb(0_0_0/0.1)] outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-accent"
       style={{ background }}
       onPointerDown={(event) => {
         if (event.button !== 0) return;
@@ -698,7 +699,7 @@ function SwatchButton({ name, color, selected, onPick }: { name: string; color: 
       onClick={onPick}
       onKeyDown={preventRepeatedActivation}
       className={cn(
-        'size-5 rounded-[4px] shadow-[inset_0_0_0_1px_rgb(0_0_0/0.12)] outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent',
+        'size-5 rounded-[4px] shadow-[inset_0_0_0_1px_rgb(0_0_0/0.12)] outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-accent',
         selected && 'outline-2 outline-offset-1 outline-fg',
       )}
       style={{ background: `linear-gradient(${color}, ${color}), ${CHECKERBOARD}` }}
@@ -789,7 +790,7 @@ export function ColorPicker({
         aria-describedby={describedBy}
         title={text}
         className={cn(
-          'size-5 shrink-0 rounded-[4px] shadow-[inset_0_0_0_1px_rgb(0_0_0/0.15)] outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent disabled:opacity-45',
+          'size-5 shrink-0 rounded-[4px] shadow-[inset_0_0_0_1px_rgb(0_0_0/0.15)] outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-accent disabled:opacity-45',
           triggerClassName,
         )}
         style={{ background: swatchPaint(token?.value ?? value, fallback, mixed, mixedColors) }}

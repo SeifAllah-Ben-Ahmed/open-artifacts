@@ -3,7 +3,7 @@
  * writes the key labels (its own chord format) and may add a footer, such as a switch for single-key shortcuts.
  */
 
-import { Dialog, type DialogProps } from '@openartifactsai/ui';
+import { Dialog, hasMarkKey, onApplePlatform, shortcutAloud, useControlLabels, type DialogProps } from '@openartifactsai/ui';
 import { Fragment, type ReactNode } from 'react';
 
 /** One row of the sheet. */
@@ -43,15 +43,32 @@ export interface ShortcutsSheetProps {
   finalFocus?: DialogProps['finalFocus'];
 }
 
+/** Keeps a screen reader from running the words on both sides together; the eye has the gap of the row. */
+const PAUSE = <span className="sr-only">{'\u00a0'}</span>;
+
 function SheetKeys({ row, joiners }: { row: SheetRow; joiners: Joiners }): ReactNode {
+  const { uiText } = useControlLabels();
+  const apple = onApplePlatform();
   return (
     <span className="flex shrink-0 flex-wrap items-center justify-end gap-1">
-      {row.keys.map((key, index) => (
-        <Fragment key={key}>
-          {index > 0 ? <span className="text-[11px] text-fg-muted">{row.range ? joiners.to : joiners.or}</span> : null}
-          <kbd className={`rounded-[4px] bg-hover px-1.5 py-0.5 text-[12px] leading-4 ${row.typed ? 'font-mono whitespace-pre' : 'font-sans'}`}>{key}</kbd>
-        </Fragment>
-      ))}
+      {row.keys.map((key, index) => {
+        const aloud = !row.typed && hasMarkKey(key, apple);
+        return (
+          <Fragment key={key}>
+            {index > 0 ? (
+              <>
+                {PAUSE}
+                <span className="text-[11px] text-fg-muted">{row.range ? joiners.to : joiners.or}</span>
+              </>
+            ) : null}
+            {PAUSE}
+            <kbd aria-hidden={aloud || undefined} className={`rounded-[4px] bg-hover px-1.5 py-0.5 text-[12px] leading-4 ${row.typed ? 'font-mono whitespace-pre' : 'font-sans'}`}>
+              {key}
+            </kbd>
+            {aloud ? <span className="sr-only">{shortcutAloud(key, apple, uiText)}</span> : null}
+          </Fragment>
+        );
+      })}
     </span>
   );
 }

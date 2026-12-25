@@ -10,6 +10,8 @@ import { useLayoutEffect, useState } from 'react';
 import { pathKey, type NodePath } from '@openartifactsai/slides-core';
 import { useDeck } from '../../state/deck.ts';
 import { useView } from '../../state/view.ts';
+import { uiText } from '../../i18n/locale.ts';
+import { inkOf } from '../../lib/edit-words.ts';
 import { firstFamily, normalizeWeight } from '../../lib/fonts.ts';
 
 /** The rendered text properties of one element. */
@@ -39,6 +41,17 @@ export function shownFontSize(path: NodePath): number | null {
   const el = stageElement(path);
   const size = el ? Number.parseFloat(getComputedStyle(el).fontSize) : Number.NaN;
   return Number.isFinite(size) ? size : null;
+}
+
+/** The color the node at `path` shows its words in on the stage. */
+export function shownInk(path: NodePath): string | null {
+  const el = stageElement(path);
+  return el && inkOf(el);
+}
+
+/** What to call the family a text shows in when it sets none. */
+export function familyShown(family: string | null | undefined): string {
+  return family && !/^(?:system-ui|-apple-system|blinkmacsystemfont)$/i.test(family) ? family : uiText('System font');
 }
 
 const round = (n: number, places: number): number => Math.round(n * 10 ** places) / 10 ** places;

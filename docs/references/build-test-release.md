@@ -114,7 +114,7 @@ npm run test:integration              # Process-isolated stateful, server, Chrom
 npm run test:packaging                # No-browser packaged plugin and runtime lifecycle E2E suites (agents, doubao, grok-bot, minimax, dsh-quit, watch-exit, legacy-runtime)
 npm run check                         # typecheck + unit/integration tests
 npm run e2e                           # Full E2E suite (requires npm run build first)
-npm run e2e -- --only slides,docs     # Run selected E2E suites (docs brings docs-2/docs-3; design brings design-2/design-3; motion brings motion-2)
+npm run e2e -- --only slides,docs     # Run selected E2E suites (docs brings docs-2/docs-3; design brings design-2/design-3; motion brings motion-2; slides brings slides-2 to slides-8)
 npm run e2e -- --no-browser           # Skip Chrome DevTools checks (E2E_BROWSER=0)
 npm run e2e -- --keep                 # Keep temp artifact directories and print their paths
 npm run e2e -- --concurrency 4        # Suites at once (default: half the cores, 2 to 8; longest suites start first)

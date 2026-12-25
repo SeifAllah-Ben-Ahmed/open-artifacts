@@ -13,6 +13,8 @@ import {
   type AgentStatus,
   type ArtifactCapability,
   type ArtifactErrorCode,
+  type ArtifactMatches,
+  type ArtifactPictureOptions,
   type AssetRecord,
   type AssetsCapability,
   type CapabilityMap,
@@ -35,6 +37,7 @@ import {
   validByteLimit,
 } from './capabilities.ts';
 import type { CapabilityProvider } from './client.ts';
+import { createRefusedReads } from './refused-reads.ts';
 import { createHttpSampleTransport, createSampleFunction, withTransport } from './sample.ts';
 import { createHttpMediaTransport, createMediaCapability, withMediaTransport } from './media.ts';
 import {
@@ -43,6 +46,8 @@ import {
   type AgentSendResponse,
   type ArtifactInfoRequest,
   type ArtifactInfoResponse,
+  type ArtifactPictureRequest,
+  type ArtifactSearchRequest,
   type CommentCreateRequest,
   type CommentMoveRequest,
   type CommentRemoveRequest,
@@ -167,6 +172,7 @@ export function createLocalProvider(options: LocalProviderOptions = {}): Capabil
     } catch (error) {
       throw new ArtifactError('unavailable', error instanceof Error ? error.message : String(error));
     }
+    if (path === API.files) void filesAnswered(response.status);
     if (!response.ok) throw await toError(response);
     return (await response.json()) as T;
   };
@@ -276,6 +282,16 @@ export function createLocalProvider(options: LocalProviderOptions = {}): Capabil
     }
   };
 
+  // A viewer whose session ran out may keep an open event stream, and only their reads of files are refused.
+  const refusedReads = createRefusedReads({ storage: () => sessionStorage, now: Date.now });
+  const filesAnswered = async (status: number): Promise<void> => {
+    if (status !== 401 && status !== 403) return refusedReads.answered();
+    const acted = navigator.userActivation?.isActive !== false;
+    const viewer = (await session?.catch(() => null))?.viewer;
+    if (!viewer || canEdit(viewer.role) || window.parent !== window) return;
+    if (refusedReads.refused(acted)) await checkAccess();
+  };
+
   function connect(): void {
     if (socket || fallback || retry || accessEnded) return;
     if (typeof WebSocket === 'undefined') return useEventSource();
@@ -329,6 +345,13 @@ export function createLocalProvider(options: LocalProviderOptions = {}): Capabil
             return (await json<ArtifactInfoResponse>(API.artifactInfo, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).artifacts;
           },
         } : {}),
+        ...(stores?.artifactSearch ? {
+          search: (query: string, options?: { cursor?: string }) => {
+            const body: ArtifactSearchRequest = { query, ...(options?.cursor ? { cursor: options.cursor } : {}) };
+            return json<ArtifactMatches>(API.artifactSearch, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+          },
+        } : {}),
+        ...(stores?.artifactPicture ? { picture: pictureOf } : {}),
         ...(outsiders !== undefined ? {
           outsiders: async () => (await json<SessionResponse>(API.session)).outsiders === true,
           onOutsiders: (listener: (outsiders: boolean) => void) => subscribe('outsiders', listener),
@@ -616,6 +639,19 @@ export function createLocalProvider(options: LocalProviderOptions = {}): Capabil
     return fetchBytes(API.file, { path });
   }
 
+  async function pictureOf(link: string, { signal, width, height, scale, timeoutMs }: ArtifactPictureOptions): Promise<Blob> {
+    const body: ArtifactPictureRequest = { link, width, height, scale, timeoutMs };
+    let response: Response;
+    try {
+      response = await request(url(API.artifactPicture), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal });
+    } catch (error) {
+      if (signal?.aborted) throw signal.reason;
+      throw new ArtifactError('unavailable', error instanceof Error ? error.message : String(error));
+    }
+    if (!response.ok) throw await toError(response);
+    return response.blob();
+  }
+
   async function fetchBytes(route: string, query: Record<string, string>): Promise<Uint8Array> {
     let response: Response;
     try {
@@ -623,6 +659,7 @@ export function createLocalProvider(options: LocalProviderOptions = {}): Capabil
     } catch (error) {
       throw new ArtifactError('unavailable', error instanceof Error ? error.message : String(error));
     }
+    if (route === API.file) void filesAnswered(response.status);
     if (!response.ok) throw await toError(response);
     return new Uint8Array(await response.arrayBuffer());
   }

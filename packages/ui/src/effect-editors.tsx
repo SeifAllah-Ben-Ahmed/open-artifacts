@@ -82,7 +82,7 @@ function RawValue({ label, value, onCommit, onReset, resetLabel }: { label: stri
       <CommitInput aria-label={label} value={value} onCommit={onCommit} spellCheck={false} className="font-mono text-[12px]" />
       <div className="flex items-center gap-2 text-xs text-fg-subtle">
         <span className="min-w-0 flex-1">This value can only be edited as text.</span>
-        <button type="button" onClick={onReset} className="shrink-0 text-accent outline-none hover:underline focus-visible:outline-2 focus-visible:outline-accent">
+        <button type="button" onClick={onReset} className="shrink-0 text-accent outline-none hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-accent">
           {resetLabel}
         </button>
       </div>
@@ -478,7 +478,7 @@ export function ShadowEditor({ value, onChange, onCommit, swatches, className, .
       <button
         type="button"
         onClick={() => emit([...current(), ...withIds([DEFAULT_SHADOW])])}
-        className="flex h-7 items-center justify-center gap-1.5 rounded-control border border-dashed border-line-strong text-xs text-fg-muted outline-none hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
+        className="flex h-7 items-center justify-center gap-1.5 rounded-control border border-dashed border-line-strong text-xs text-fg-muted outline-none hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-accent"
       >
         <Plus className="size-3.5" />
         {uiText('Add shadow')}
@@ -591,7 +591,7 @@ export function FilterEditor({ value, onChange, onCommit, swatches, className, k
           trigger={
             <button
               type="button"
-              className="flex h-7 items-center justify-center gap-1.5 rounded-control border border-dashed border-line-strong text-xs text-fg-muted outline-none hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
+              className="flex h-7 items-center justify-center gap-1.5 rounded-control border border-dashed border-line-strong text-xs text-fg-muted outline-none hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-accent"
             >
               <Plus className="size-3.5" />
               Add filter

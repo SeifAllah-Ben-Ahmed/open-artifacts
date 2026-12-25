@@ -1,9 +1,10 @@
 /** An empty frame accepts a drop. Replacing an existing picture or clip takes Alt. */
 import { uiText } from '../../i18n/locale.ts';
 import { useEffect, useRef, useState, type DragEvent } from 'react';
-import { isLocked, nodeAt, rotationOf, SLIDE_HEIGHT, SLIDE_WIDTH } from '@openartifactsai/slides-core';
+import { isLocked, nodeAt, rotationOf } from '@openartifactsai/slides-core';
 import { isPlaceable, isVideoFile, placeFiles, replaceImage } from '../../services/assets.ts';
 import { editableEntry } from '../../services/commands.ts';
+import { isVideoMedia } from '../../lib/media-words.ts';
 import { useView } from '../../state/view.ts';
 import { elementOf, toSlidePoint } from './geometry.ts';
 import { deepestAt, type StageContext } from './gestures.ts';
@@ -20,9 +21,8 @@ function targetAt(ctx: StageContext, e: Drag) {
   if (node?.kind !== 'image' || node.video?.link) return;
   const element = elementOf(ctx.root, path);
   if (!element) return;
-  const video = !!node.video?.src;
-  const empty = !video && !node.src;
-  if (empty && node.style.background) return;
+  const video = isVideoMedia(node);
+  const empty = !node.video?.src && !node.src;
   const bounds = element.getBoundingClientRect();
   const turn = path.reduce((degrees, _, i) => {
     const parent = nodeAt(slide, path.slice(0, i + 1));
@@ -85,8 +85,7 @@ export function useMediaDrop(ctx: StageContext | null) {
       void replaceImage(hit.path, first, hit.video ? 'video' : 'image');
       return;
     }
-    const p = toSlidePoint(ctx.root, e.clientX, e.clientY, ctx.scale);
-    void placeFiles(files, { x: Math.min(SLIDE_WIDTH, Math.max(0, p.x)), y: Math.min(SLIDE_HEIGHT, Math.max(0, p.y)) });
+    void placeFiles(files, toSlidePoint(ctx.root, e.clientX, e.clientY, ctx.scale));
   }
 
   const hint = !hover ? null : (

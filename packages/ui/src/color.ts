@@ -7,6 +7,7 @@
  * Channels: {@link Rgba} holds sRGB `r`, `g`, `b` in 0–255 (fractions kept)
  * and alpha in 0–1. Hue is in degrees everywhere.
  */
+import { plainControlLabels, type ControlLabels } from './control-text.ts';
 
 /** An sRGB color: channels 0–255, alpha 0–1. */
 export interface Rgba {
@@ -301,9 +302,9 @@ export function withHexHash(input: string): string {
 }
 
 /** What a color field says when typed text is not a color and the field went back to `previous`. */
-export function colorRevertMessage(previous: string): string {
+export function colorRevertMessage(previous: string, { uiFormat, uiText }: ControlLabels = plainControlLabels): string {
   const text = previous.trim();
-  return text ? `Not a color, so it went back to ${text}.` : 'Not a color, so the field stayed empty.';
+  return text ? uiFormat`Not a color, so it went back to ${text}.` : uiText('Not a color, so the field stayed empty.');
 }
 
 const HUE_NAMES = ['red', 'orange', 'yellow', 'yellow-green', 'green', 'spring green', 'cyan', 'sky blue', 'blue', 'violet', 'magenta', 'pink'] as const;

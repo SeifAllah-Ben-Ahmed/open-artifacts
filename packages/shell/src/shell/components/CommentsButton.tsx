@@ -1,6 +1,6 @@
 import { ChevronDown, MessageCircle } from 'lucide-react';
 import type { ChromeCommand, ChromeReport } from '@openartifactsai/protocol';
-import { Menu, MenuItem, Tooltip, cn } from '@openartifactsai/ui';
+import { CARET_REACH, Menu, MenuItem, Tooltip, cn } from '@openartifactsai/ui';
 import { t } from '../../lib/i18n.ts';
 import { useShell } from '../store.ts';
 import { useAgentName } from '../hooks.ts';
@@ -79,7 +79,7 @@ export function CommentsButton({ comments, command, readOnly = false, disabled =
             aria-label={t('commentOptions')}
             disabled={disabled || viewOnly}
             title={t('commentOptions')}
-            className="-ml-0.5 inline-flex h-8 w-5 shrink-0 items-center justify-center rounded-control text-fg-muted hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-accent data-[popup-open]:bg-hover"
+            className={cn(CARET_REACH, '-ml-0.5 inline-flex h-8 w-5 shrink-0 items-center justify-center rounded-control text-fg-muted hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-accent data-[popup-open]:bg-hover')}
           >
             <ChevronDown className="size-3" />
           </button>

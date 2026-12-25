@@ -4,11 +4,10 @@
  */
 
 import { uiFormat, uiText } from '../i18n/locale.ts';
-import { Combobox as BaseCombobox } from '@base-ui/react/combobox';
 import { Select as BaseSelect } from '@base-ui/react/select';
 import { Check, ChevronDown, Palette } from 'lucide-react';
 import { forwardRef, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
-import { cn, isComposingKey, useSelectAnnouncement, type SliderLook } from '@openartifactsai/ui';
+import { cn, isComposingKey, SearchSelect, useSelectAnnouncement, type SearchSelectLook, type SearchSelectOption, type SliderLook } from '@openartifactsai/ui';
 import { historyKeyOf, stepLength } from '../lib/field-keys.ts';
 import { DESIGN_ENTRY_WORDS, negativeSizeRefusal, refusesKey, settleField, stepField, type NumberFieldRule } from '../lib/number-field.ts';
 import { announce } from '../services/announce.ts';
@@ -363,6 +362,16 @@ export function PSelect({
   );
 }
 
+/** The chrome look of a {@link PSearchSelect}. */
+const SEARCH_LOOK: SearchSelectLook = {
+  popup: 'flex max-h-[min(420px,var(--available-height))] min-w-[var(--anchor-width)] flex-col rounded-[14px] bg-chrome p-1.5 text-[13px] text-chrome-fg shadow-chrome-popup outline-none',
+  search: cn(FIELD, 'mb-1 shrink-0 px-3 placeholder:text-chrome-secondary'),
+  empty: 'px-2.5 py-1.5 text-chrome-muted empty:hidden',
+  item: 'flex h-7 cursor-default select-none items-center gap-2 rounded-[8px] pl-2 pr-2.5 outline-none data-[highlighted]:bg-chrome-hover',
+  check: 'size-4 text-chrome-accent',
+  detail: 'ml-auto shrink-0 pl-2 text-[11px] text-chrome-muted',
+};
+
 /**
  * A {@link PSelect} with a search field over its list: typing narrows the
  * options by name, arrow keys move and Enter picks.
@@ -400,80 +409,29 @@ export function PSearchSelect({
   className?: string;
   'aria-label'?: string;
 }) {
-  const [typed, setTyped] = useState('');
-  const detailId = useId();
-  const query = typed.trim().toLowerCase();
-  const matches = (option: POption) => (typeof option.label === 'string' ? option.label : option.value).toLowerCase().includes(query);
-  const found = foundFor && query && !options.some(matches) ? foundFor(typed.trim()) : null;
-  const all = found ? [...options, found] : options;
-  const byValue = new Map(all.map((option) => [option.value, option]));
-  const current = value === null ? undefined : byValue.get(value);
-  const nameOf = (item: string) => {
-    const label = byValue.get(item)?.label;
-    return typeof label === 'string' ? label : item;
-  };
+  // This list has no headings: the order alone puts the design's own fonts first.
+  const flat = ({ group: _group, ...option }: POption): SearchSelectOption => option;
   return (
-    <BaseCombobox.Root
-      items={all.map((option) => option.value)}
-      value={current ? value : null}
-      onValueChange={(next: string | null) => next !== null && onChange(next)}
-      itemToStringLabel={nameOf}
-      inputValue={typed}
-      onInputValueChange={(next) => setTyped(next)}
-      onOpenChange={(open) => {
-        if (!open) setTyped('');
-        onOpenChange?.(open);
+    <SearchSelect
+      aria-label={aria['aria-label']}
+      value={value}
+      options={options.map(flat)}
+      onChange={onChange}
+      searchLabel={searchLabel}
+      noMatches={noMatches}
+      foundFor={(typed, matching) => {
+        const found = matching ? null : foundFor?.(typed);
+        return found ? flat(found) : null;
       }}
-      autoHighlight
+      footer={footer}
+      onOpenChange={onOpenChange}
       disabled={disabled}
-    >
-      <BaseCombobox.Trigger
-        aria-label={aria['aria-label']}
-        aria-describedby={current?.detail ? detailId : undefined}
-        className={cn(FIELD, SELECT, fill(className), className)}
-      >
+      look={{ ...SEARCH_LOOK, trigger: cn(FIELD, SELECT, fill(className)) }}
+      className={className}
+      face={(current, detailId) => (
         <SelectFace icon={icon} label={current?.label ?? (value || placeholder)} muted={!current} detail={current?.detail} detailId={detailId} />
-      </BaseCombobox.Trigger>
-      <BaseCombobox.Portal>
-        <BaseCombobox.Positioner sideOffset={4} className="z-[1000]">
-          <BaseCombobox.Popup className="flex max-h-[min(420px,var(--available-height))] min-w-[var(--anchor-width)] flex-col rounded-[14px] bg-chrome p-1.5 text-[13px] text-chrome-fg shadow-chrome-popup outline-none">
-            <BaseCombobox.Input
-              aria-label={searchLabel}
-              placeholder={searchLabel}
-              autoComplete="off"
-              spellCheck={false}
-              className={cn(FIELD, 'mb-1 shrink-0 px-3 placeholder:text-chrome-secondary')}
-            />
-            <BaseCombobox.Empty className="px-2.5 py-1.5 text-chrome-muted empty:hidden">{noMatches}</BaseCombobox.Empty>
-            <BaseCombobox.List className="min-h-0 flex-1 overflow-y-auto">
-              {(item: string) => (
-                <BaseCombobox.Item
-                  key={item}
-                  value={item}
-                  className="flex h-7 cursor-default select-none items-center gap-2 rounded-[8px] pl-2 pr-2.5 outline-none data-[highlighted]:bg-chrome-hover"
-                >
-                  <span className="flex size-4 shrink-0 items-center justify-center">
-                    <BaseCombobox.ItemIndicator>
-                      <Check className="size-4 text-chrome-accent" strokeWidth={2.25} />
-                    </BaseCombobox.ItemIndicator>
-                  </span>
-                  <span className="truncate" style={byValue.get(item)?.style}>
-                    {byValue.get(item)?.label ?? item}
-                  </span>
-                  {byValue.get(item)?.detail ? (
-                    <span className="ml-auto shrink-0 pl-2 text-[11px] text-chrome-muted" title={byValue.get(item)!.detail!.tip}>
-                      {byValue.get(item)!.detail!.text}
-                      <span className="sr-only">. {byValue.get(item)!.detail!.tip}</span>
-                    </span>
-                  ) : null}
-                </BaseCombobox.Item>
-              )}
-            </BaseCombobox.List>
-            {footer}
-          </BaseCombobox.Popup>
-        </BaseCombobox.Positioner>
-      </BaseCombobox.Portal>
-    </BaseCombobox.Root>
+      )}
+    />
   );
 }
 

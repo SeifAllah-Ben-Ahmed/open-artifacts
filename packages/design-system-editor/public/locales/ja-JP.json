@@ -686,8 +686,6 @@
   "This video was shrunk to fit, but its sound couldn’t be kept. To keep the sound, trim or compress the file to under {1} MB and use that file instead.": "この動画は収まるように縮小されましたが、音声は保持できませんでした。音声を保持するには、ファイルを {1} MB 以下にトリミングまたは圧縮し、そのファイルを使用してください。",
   "Videos can be up to {1} MB.": "動画は最大 {1} MB です。",
   "Videos over {1} MB can’t be added. Trim or compress this one first.": "{1} MB を超える動画は追加できません。まずトリミングまたは圧縮してください。",
-  "a minute": "1 分",
-  "two and a half minutes": "2 分半",
   "under a minute": "1分未満",
   "{1} minutes": "{1} 分",
   "{1} more videos waiting.": "{1} つの動画が待機中です。",
@@ -773,5 +771,16 @@
   "A newer version of {1} was saved, so that version stays.": "{1} の新しいバージョンが保存されたため、そのまま残します。",
   "Couldn’t delete {1}. Reload the page, then try again.": "{1} を削除できませんでした。ページを再読み込みしてから、もう一度お試しください。",
   "The page is still saving.": "ページを保存しています。",
-  "The last save failed; creating tries it again.": "前回の保存に失敗しました。作成時にもう一度保存を試みます。"
+  "The last save failed; creating tries it again.": "前回の保存に失敗しました。作成時にもう一度保存を試みます。",
+  "Not a color, so it went back to {1}.": "色として認識できないため、{1} に戻しました。",
+  "Not a color, so the field stayed empty.": "色として認識できないため、欄は空のままです。",
+  "Search": "検索",
+  "No matches": "一致なし",
+  "Scroll forward": "次へスクロール",
+  "Scroll back": "前へスクロール",
+  "Search by title or paste a link": "タイトルで検索、またはリンクを貼り付け",
+  "Paste a link to an artifact": "アーティファクトのリンクを貼り付け",
+  "Search results": "検索結果",
+  "No matches. Try a link to the artifact.": "一致するものがありません。アーティファクトのリンクをお試しください。",
+  "1 minute": "1 分"
 }

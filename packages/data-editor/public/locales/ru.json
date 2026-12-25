@@ -959,8 +959,6 @@
   "This video was shrunk to fit, but its sound couldn’t be kept. To keep the sound, trim or compress the file to under {1} MB and use that file instead.": "Это видео было уменьшено для вставки, но его звук не мог быть сохранен. Чтобы сохранить звук, обрежьте или сжимайте файл до менее {1} МБ и используйте этот файл вместо него.",
   "Videos can be up to {1} MB.": "Видео могут быть до {1} МБ.",
   "Videos over {1} MB can’t be added. Trim or compress this one first.": "Видео размером более {1} МБ нельзя добавлять. Сначала обрежьте или сжатое это видео.",
-  "a minute": "одна минута",
-  "two and a half minutes": "две с половиной минуты",
   "under a minute": "меньше минуты",
   "{1} minutes": "{1} минут",
   "{1} more videos waiting.": "Ожидается еще {1} видео.",
@@ -1068,5 +1066,10 @@
   "This artifact runs the queries you approved, using your access, so viewers don’t need their own connectors.": "Этот материал выполняет одобренные вами запросы с вашим доступом, поэтому зрителям не нужны собственные коннекторы.",
   "{1} may still run the earlier query with your access. To change that, click Share or pick Their access in the sources panel.": "Коннектор {1} всё ещё может выполнять прежний запрос с вашим доступом. Чтобы изменить это, нажмите «Поделиться» или выберите «Их доступ» на панели источников.",
   "The latest content failed to load": "Не удалось загрузить новую версию",
-  "Light only": "Только светлый"
+  "Light only": "Только светлый",
+  "Search by title or paste a link": "Введите название или вставьте ссылку",
+  "Paste a link to an artifact": "Вставьте ссылку на артефакт",
+  "Search results": "Результаты поиска",
+  "No matches. Try a link to the artifact.": "Ничего не найдено. Попробуйте вставить ссылку на артефакт.",
+  "1 minute": "1 минута"
 }

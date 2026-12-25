@@ -959,8 +959,6 @@
   "This video was shrunk to fit, but its sound couldn’t be kept. To keep the sound, trim or compress the file to under {1} MB and use that file instead.": "An rage bidiyon amma ba a iya adana sautinsa ba. Don kiyaye sauti, yanke ko matse fayil ɗin zuwa ƙasa da {1} MB sannan ka yi amfani da shi.",
   "Videos can be up to {1} MB.": "Iyakar girman bidiyo ita ce {1} MB.",
   "Videos over {1} MB can’t be added. Trim or compress this one first.": "Bidiyon da ya wuce {1} MB ba za a iya ƙara su ba. Raba ko rage shi na farko.",
-  "a minute": "minti ɗaya",
-  "two and a half minutes": "minti biyu da rabi",
   "under a minute": "ƙasa da minti ɗaya",
   "{1} minutes": "minti {1}",
   "{1} more videos waiting.": "Sauran bidiyoyi {1} suna jira.",
@@ -1068,5 +1066,10 @@
   "This artifact runs the queries you approved, using your access, so viewers don’t need their own connectors.": "Wannan aikin yana gudanar da tambayoyin da ka amince da su ta amfani da damarka, don haka masu kallo ba sa buƙatar mahaɗansu.",
   "{1} may still run the earlier query with your access. To change that, click Share or pick Their access in the sources panel.": "Wataƙila {1} har yanzu yana gudanar da tsohuwar tambayar da damarka. Don canja hakan, danna Raba ko zaɓi Damarsu a ɓangaren tushe.",
   "The latest content failed to load": "An kasa loda sabon abun ciki",
-  "Light only": "Mai haske kawai"
+  "Light only": "Mai haske kawai",
+  "Search by title or paste a link": "Nema da take ko liƙa hanyar haɗi",
+  "Paste a link to an artifact": "Liƙa hanyar haɗi zuwa aiki",
+  "Search results": "Sakamakon nema",
+  "No matches. Try a link to the artifact.": "Babu abin da ya dace. Gwada hanyar haɗin aikin.",
+  "1 minute": "Minti 1"
 }

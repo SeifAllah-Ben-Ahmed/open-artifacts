@@ -959,8 +959,6 @@
   "This video was shrunk to fit, but its sound couldn’t be kept. To keep the sound, trim or compress the file to under {1} MB and use that file instead.": "此视频已缩小以适应，但无法保留声音。若要保留声音，请将文件修剪或压缩至 {1} MB 以下，并使用该文件。",
   "Videos can be up to {1} MB.": "视频最大可达 {1} MB。",
   "Videos over {1} MB can’t be added. Trim or compress this one first.": "超过 {1} MB 的视频无法添加。请先裁剪或压缩该视频。",
-  "a minute": "一分钟",
-  "two and a half minutes": "两分半钟",
   "under a minute": "不到一分钟",
   "{1} minutes": "{1} 分钟",
   "{1} more videos waiting.": "还有 {1} 个视频等待。",
@@ -1068,5 +1066,10 @@
   "This artifact runs the queries you approved, using your access, so viewers don’t need their own connectors.": "此作品使用你的权限运行你批准过的查询，因此查看者无需自己的连接器。",
   "{1} may still run the earlier query with your access. To change that, click Share or pick Their access in the sources panel.": "{1} 可能仍在使用你的权限运行之前的查询。如需更改，请点击“共享”，或在来源面板中选择“各自的权限”。",
   "The latest content failed to load": "最新内容加载失败",
-  "Light only": "仅浅色"
+  "Light only": "仅浅色",
+  "Search by title or paste a link": "按标题搜索或粘贴链接",
+  "Paste a link to an artifact": "粘贴作品链接",
+  "Search results": "搜索结果",
+  "No matches. Try a link to the artifact.": "没有匹配项。请试试粘贴作品链接。",
+  "1 minute": "1 分钟"
 }

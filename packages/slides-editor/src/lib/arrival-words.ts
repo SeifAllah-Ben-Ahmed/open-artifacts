@@ -2,12 +2,16 @@ import { uiFormat, uiText } from '../i18n/locale.ts';
 
 /** What the editor says when an outline lists slides that have not arrived. */
 
-/** "3 of 8 slides have been added." and who can ask for the rest. */
-export function slidesAddedWords(here: number, total: number, canEdit: boolean): string {
-  const added = here === 1
+/** "3 of 8 slides have been added." */
+export function slidesSoFar(here: number, total: number): string {
+  return here === 1
     ? uiFormat`1 of ${total} slides has been added.`
     : uiFormat`${here} of ${total} slides have been added.`;
-  return `${added} ${canEdit ? uiText('Ask the agent to add the rest.') : uiText('Someone who can edit this presentation can ask the agent to add the rest.')}`;
+}
+
+/** How many have been added, and who can ask for the rest. */
+export function slidesAddedWords(here: number, total: number, canEdit: boolean): string {
+  return `${slidesSoFar(here, total)} ${canEdit ? uiText('Ask the agent to add the rest.') : uiText('Someone who can edit this presentation can ask the agent to add the rest.')}`;
 }
 
 /** The question before a download that would leave slides out. `adding`: the agent is still writing them. */
@@ -22,4 +26,4 @@ export function partialDownloadWords(count: number, total: number, adding: boole
 }
 
 /** Said in that question once the missing slides arrive. */
-export const ALL_SLIDES_ARRIVED = uiText('All the slides have arrived now, so the download will include every one.');
+export const ALL_SLIDES_ARRIVED = uiText('All the slides have arrived.');

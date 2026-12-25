@@ -133,6 +133,18 @@ export function FollowingBanner({ name, leading, followers, onStop }: { name: st
   );
 }
 
+/** An arrow, its tip at the top left of the element it is in, with a name beside it (`centred`: under it). */
+export function CursorMark({ color, centred = false, children }: { color: string; centred?: boolean; children: ReactNode }): ReactNode {
+  return (
+    <>
+      <MousePointer2 className="size-4 -translate-x-[3px] -translate-y-[2px] drop-shadow" style={{ color, fill: color }} strokeWidth={1.5} />
+      <span className={cn('absolute whitespace-nowrap rounded px-1 py-px text-[10px] font-medium text-white', centred ? 'left-0 top-4 -translate-x-1/2' : 'left-3 top-3')} style={{ background: color }}>
+        {children}
+      </span>
+    </>
+  );
+}
+
 /** Peers' cursors over one box (positions are 0–1 fractions of it). */
 export function PeerCursorLayer({ cursors, peers }: { cursors: ReadonlyArray<{ peerId: string; x: number; y: number }>; peers: readonly PresencePeer[] }): ReactNode {
   if (cursors.length === 0) return null;
@@ -144,10 +156,7 @@ export function PeerCursorLayer({ cursors, peers }: { cursors: ReadonlyArray<{ p
         const color = peer.color;
         return (
           <div key={peerId} className="absolute transition-[left,top] duration-75 ease-linear" style={{ left: `${x * 100}%`, top: `${y * 100}%` }}>
-            <MousePointer2 className="size-4 -translate-x-[3px] -translate-y-[2px] drop-shadow" style={{ color, fill: color }} strokeWidth={1.5} />
-            <span className="absolute left-3 top-3 whitespace-nowrap rounded px-1 py-px text-[10px] font-medium text-white" style={{ background: color }}>
-              {peer.name}
-            </span>
+            <CursorMark color={color}>{peer.name}</CursorMark>
           </div>
         );
       })}

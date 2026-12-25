@@ -20,7 +20,9 @@ pictures, tables, limits) is the same.
   inline. Never add `format` to it, and never write classes, `var()` or fragments into its slides:
   `open-artifacts check` warns that such a slide needs `project/deck.css`, and adding the key would change how the
   inline slides look. A `format` the page does not know (another `v`, another shared file) is an error.
-- `project/deck.css` in a deck without `format` does nothing (`open-artifacts check` says so).
+- Without `format` each slide is read the way it is written: one with inline styles as it is, one that uses classes
+  or a `<style>` against `project/deck.css`. A `project/deck.css` that no slide is written for does nothing
+  (`open-artifacts check` says so).
 
 ## A slide
 
@@ -111,7 +113,7 @@ it):
   bolder text (a regular phrase). A size, face, padding or pill → a block of its own.
 - Links accept HTTP(S) and `mailto:` addresses. A local fragment alone leaves only the words. Whole objects can link via `data-href` (including `#<slideId>`, `next`, `previous`, `first`, `last`). Preserve existing slide links and `<span data-words>` (including `data-words="math"`).
 - Tables supply clean horizontal rules by default, or full cell-level borders and merges via `<table data-cells>` (`format.md`).
-- Caps: the ranges in `format.md`'s table (`font-size` 8–1000 px, `border` up to 16 px / 32 px on `<img>`, `border-radius` up to 2048 px uniform, `gap` 512, `padding` 1920, `margin` ±1920, 24 grid tracks, 2–8 gradient stops, 8 shadow layers) hold here too: `open-artifacts check` names a value past one and what became of it.
+- Caps: the ranges in `format.md`'s table (`font-size` 2–1000 px, `border` up to 16 px / 32 px on `<img>`, `border-radius` up to 2048 px uniform, `gap` 512, `padding` 1920, `margin` ±1920, 24 grid tracks, 2–8 gradient stops, 8 shadow layers) hold here too: `open-artifacts check` names a value past one and what became of it.
 
 ## Using motion and click steps
 
@@ -134,8 +136,8 @@ plain rule.
 **Click steps.** A click step is for the speaker's pace. `class="fragment"` waits for its click: a pinned one
 (`position:absolute`, a direct child of the section) is a build that fades in, one in the flow fades in at its own
 click; they step in `data-fragment-index` order, and fragments without one follow in document order. The editor,
-thumbnails and exports draw every fragment shown (`.fragment.visible`), so that is the look to style; HTML export
-shows flow fragments from the start. A word inside a line and a table row can't be a step.
+thumbnails and still exports draw every fragment shown (`.fragment.visible`), so that is the look to style; HTML
+export steps through them. A word inside a line and a table row can't be a step.
 
 To move on from a slide, add `data-transition="fade|push|magic"` to the `<section>` of the slide being left.
 
@@ -160,7 +162,7 @@ When presenting, a source slide plays what `project/deck.css` gives it, as the s
 - Fragments: a `class="fragment"` that is pinned (`position:absolute`, a direct child of the section)
   becomes a build that fades in; one in the flow fades in at its own click. Both step in
   `data-fragment-index` order (index N steps with build N + 1); fragments without one follow in
-  document order. HTML export shows flow fragments from the start.
+  document order. HTML export plays the same steps.
 - SVG SMIL (`<animate>`, `<animateTransform>`, `<animateMotion>`, `<set>`) plays only when presenting.
 - Flash guard: nothing changes more than three times a second. A looping animation (or SMIL) faster
   than that stands still or is removed, a finite one is slowed down to it, a two-keyframe one-shot of

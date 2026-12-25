@@ -11,7 +11,8 @@
  */
 
 import { uiText } from '../../i18n/locale.ts';
-import { isPinned, nodeAt, patchNodeStyle, pinnedRectOf, pxValue, rotationOf, round2, setImageCrop, setImageFit, setNodeRect, updateNodeAt, type Crop, type NodePath, type Rect, type Slide } from '@openartifactsai/slides-core';
+import { isPinned, marginEdges, nodeAt, patchNodeStyle, pinnedRectOf, pxValue, readPx, rotationOf, round2, setImageCrop, setImageFit, setNodeRect, updateNodeAt, type Crop, type NodePath, type Rect, type Slide } from '@openartifactsai/slides-core';
+import { svgPicture } from '../../lib/svg-files.ts';
 import { rotate } from './geometry.ts';
 
 /** A width and height, px. */
@@ -153,7 +154,7 @@ export function cropRefusal(slide: Slide, path: NodePath): string | null {
   const node = nodeAt(slide, path);
   if (node?.kind !== 'image') return uiText('Select one picture to crop.');
   if (!node.src) return node.video ? uiText('Choose a cover before cropping this video.') : uiText('Add a picture before cropping.');
-  if (/\.svg(?:[?#]|$)|^data:image\/svg\+xml/i.test(node.src)) return uiText('Use a bitmap image to crop. SVG pictures always fit inside the frame.');
+  if (svgPicture(node.src)) return uiText('Use a bitmap image to crop. SVG pictures always fit inside the frame.');
   for (let depth = 1; depth < path.length; depth++) {
     const parent = nodeAt(slide, path.slice(0, depth));
     const transform = parent?.style.transform;
@@ -194,11 +195,28 @@ export interface PictureEdit {
   bounds: Rect;
   start: CropPreview;
   live: CropPreview;
+  /** The empty room on each side of a contained picture, which its frame does without once it is cropped. */
+  spare?: Size;
+  /** The picture stays stretched to its frame, with a zoom for each axis. */
+  stretched?: true;
+}
+
+/** `crop` of a stretched picture as the format holds it: how far the picture overflows the frame on each axis. */
+function stretchOf({ window }: CropPreview, natural: Size, crop: Crop): Crop {
+  const rect = pictureRect(window, natural, crop);
+  return { ...crop, zoom: rect.w / window.w, down: rect.h / window.h };
+}
+
+/** False when a stretched picture would need more than the largest zoom on one axis. */
+export function zoomFits({ stretched, natural }: Pick<PictureEdit, 'stretched' | 'natural'>, live: CropPreview): boolean {
+  if (!stretched) return true;
+  const { zoom, down = zoom } = stretchOf(live, natural, live.crop);
+  return Math.max(zoom, down) < MAX_CROP_ZOOM + 0.001;
 }
 
 /** Commit only the changed fields, against the latest slide. Preview may temporarily fill a contained picture. */
 export function applyPictureEdit(slide: Slide, session: PictureEdit, preview = false): Slide | null {
-  const { path, identity, natural, live, bounds, start } = session;
+  const { path, identity, natural, live, bounds, start, spare, stretched } = session;
   if (slide.id !== session.slideId || cropTarget(slide, path) !== identity) return null;
   const node = nodeAt(slide, path);
   if (node?.kind !== 'image') return null;
@@ -208,11 +226,21 @@ export function applyPictureEdit(slide: Slide, session: PictureEdit, preview = f
   const before = cleanCrop(start, natural);
   const same = !moved && crop.zoom === before.zoom && crop.x === before.x && crop.y === before.y;
   if (same && !preview) return slide;
-  const changed = updateNodeAt(slide, path, () => setImageCrop(setImageFit(node, 'cover'), preview ? live.crop : crop));
-  if (same || (!moved && crop.zoom === 1 && crop.x === 50 && crop.y === 50)) return changed;
-  if (!moved && [node.style.width, node.style.height].every(v => v && v.endsWith('px'))) return changed;
-  const original = isPinned(node) ? pinnedRectOf(node) ?? bounds : bounds;
+  const shown = preview ? live.crop : crop;
+  const changed = updateNodeAt(slide, path, () => setImageCrop(setImageFit(node, stretched ? 'fill' : 'cover'), stretched ? stretchOf(live, natural, shown) : shown));
+  if (!spare && (same || (!moved && crop.zoom === 1 && crop.x === 50 && crop.y === 50))) return changed;
+  if (!spare && !moved && [node.style.width, node.style.height].every(v => v && v.endsWith('px'))) return changed;
+  const { w: beside, h: above } = spare ?? { w: 0, h: 0 };
+  const frame = isPinned(node) ? pinnedRectOf(node) ?? bounds : bounds;
+  const original = { x: frame.x + beside, y: frame.y + above, w: frame.w - 2 * beside, h: frame.h - 2 * above };
   const rect = resizedWindow(original, window, start.window, rotationOf(node));
   if (isPinned(node)) return setNodeRect(changed, path, rect);
-  return patchNodeStyle(changed, path, { flex: undefined, 'flex-grow': undefined, 'flex-basis': undefined, width: pxValue(rect.w), height: pxValue(rect.h) });
+  return patchNodeStyle(changed, path, { flex: undefined, 'flex-grow': undefined, 'flex-basis': undefined, width: pxValue(rect.w), height: pxValue(rect.h), ...(spare && { margin: widerMargin(node.style.margin, spare) }) });
+}
+
+/** A margin that takes over the room beside a picture in a flow, so that what is around it stays where it is. */
+function widerMargin(margin: string | undefined, spare: Size): string {
+  const { top, right, bottom, left } = marginEdges(margin);
+  const wider = (side: string, by: number): string => (by ? pxValue(round2((readPx(side) ?? 0) + by)) : side);
+  return [wider(top, spare.h), wider(right, spare.w), wider(bottom, spare.h), wider(left, spare.w)].join(' ');
 }

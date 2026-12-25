@@ -15,7 +15,7 @@
 import { uiFormat, uiText } from './language.ts';
 import { uiLocale } from '../language.ts';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type UIEvent, type WheelEvent } from 'react';
-import { isComposingKey, useControlLabels } from '@openartifactsai/ui';
+import { CARET_REACH, isComposingKey, useControlLabels } from '@openartifactsai/ui';
 import type { AgentSessionInfo, CommentMessage, CommentThread } from '@openartifactsai/runtime';
 import { type AuthorColor, useAuthorColor } from './author-colors.tsx';
 import { Avatar, Button, cn, Icon, initials, Menu, MenuItems, MenuPopup, RobotGlyph, Tooltip, type MenuItemSpec } from './cds/cds.tsx';
@@ -1704,7 +1704,7 @@ function ButtonBody<A>({ comments, shortcut, side }: Required<CommentsButtonProp
         <Tooltip content={uiText('More comment options')} disabled={menuOpen} side={side}>
           <Menu.Trigger
             render={
-              <Button variant="ghost" aria-label={uiText('More comment options')} style={{ paddingInline: 2 }}>
+              <Button variant="ghost" aria-label={uiText('More comment options')} className={side === 'bottom' ? CARET_REACH : undefined} style={{ paddingInline: 2 }}>
                 <Icon name="CaretDown" size="xs" />
               </Button>
             }

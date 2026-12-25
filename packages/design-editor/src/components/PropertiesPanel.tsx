@@ -99,12 +99,11 @@ import { isPathNote, NOTE_PALETTE, noteStroke } from '../lib/notes.ts';
 import { NOTE_SIZE_PRESETS } from '../lib/note-style.ts';
 import { noteRect } from '../lib/scene.ts';
 import { describeElement, detailOf, selectorOf } from '../lib/outline.ts';
-import { MOD } from '@openartifactsai/editor-kit';
+import { FONT_FILE_TYPES, MOD } from '@openartifactsai/editor-kit';
 import { Tip } from '@openartifactsai/editor-kit/react';
 import { GuideInspector } from './LayoutGuides.tsx';
 import { Outline } from './Outline.tsx';
 import { ALL_FONTS, familyCss, isFontAvailable, isSystemFamily } from '../lib/fonts.ts';
-import { FONT_FILE_TYPES } from '../lib/font-files.ts';
 import { addedFamilyNames, addFontFiles, copyInstalledFamily, fontFacesFor, installedListed, isInstalledFamily, loadAddedFonts, showInstalledFonts, useAddedFonts } from '../services/added-fonts.ts';
 import { matchSystemStyle, systemStylePatch, styleById, useDesignSystems, useSystemSwatches, useSystemTextStyles } from '../services/design-systems.ts';
 import { ThemePanel } from './ThemePanel.tsx';
@@ -901,7 +900,7 @@ function TextSection({ ctx, colorCtx, solidOnly, contrast, source }: { ctx: Elem
           onChange={(name) => void pickFont(name)}
           footer={
             ctx.locked ? null : (
-              <div data-testid="font-menu-foot" className="-mx-1.5 mt-1.5 flex flex-col border-t border-chrome-border px-1.5 pt-1.5">
+              <div data-testid="font-menu-foot" className="-mx-1.5 mt-1.5 flex flex-col border-t border-chrome-sep px-1.5 pt-1.5">
                 <button type="button" className={FONT_FOOT_ITEM} onClick={() => fontFiles.current?.click()}>
                   {uiText('Add font file')}
                 </button>

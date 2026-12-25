@@ -9,6 +9,7 @@ import { steadyWebKitDecoder } from './webkit-decoder.ts';
 
 export { aacBroken, firstAudioCodec, type AacAsk } from './aac.ts';
 export { fixDecoderConfig, readSpsColour, undoubleAvcHeaders, withColourDescription, escapeNal, unescapeNal } from './avc-config.ts';
+export { fileParts, framePlace, movieParts, partsLength, placeFrame, placeSound, playedCut, playedSpans, type PlayedCut, type PlayedPart } from './edit-list.ts';
 export { firefoxI420Frames, watchEncoders, type EncoderWatch } from './encoders.ts';
 export { colrTransfer, releaseToneMappers, standardRangeStep, type FrameStep, type HdrTransfer } from './hdr.ts';
 export { rgbaToI420 } from './i420.ts';

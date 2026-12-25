@@ -68,11 +68,11 @@ export const SHELL_PARAMS = {
 } as const;
 
 /**
- * Slide links use stable ids. Earlier versions used a one-based page number.
+ * Slide links use stable ids. A one-based page number (`#slide-3`, `#slide3`) opens too.
  * `.only` after an id opens that slide on its own, every build shown; the page
  * reports where it is as `.only.<position>.<count>`.
  */
-export const SLIDE_FRAGMENT = /^#slide-(?:~[A-Za-z0-9_-]{1,64}(?:\.only(?:\.[0-9]{1,4}\.[0-9]{1,4})?)?|[0-9]{1,4})$/;
+export const SLIDE_FRAGMENT = /^#slide(?:-~(?<id>[A-Za-z0-9_-]{1,64})(?<only>\.only(?:\.[0-9]{1,4}\.[0-9]{1,4})?)?|-?(?<page>[0-9]{1,4}))$/;
 
 /**
  * Another page frames a deck at this fragment to show it read only, one
@@ -1034,7 +1034,9 @@ export type ShellToHost =
   /** An embedded Shell's or a live card's: its page's `embed_part`. A card's goes to its parent window (`*`). */
   | { openArtifacts: 'embed_part'; found: boolean }
   /** A live card's, to its parent window (`*`): its page made nothing of an Escape, so the board takes the keyboard back. */
-  | { openArtifacts: 'embed_escape' };
+  | { openArtifacts: 'embed_escape' }
+  /** A live card's, to its parent window (`*`): the slide its deck shows now, on load and at each turn. */
+  | { openArtifacts: 'embed_turn'; hash: string };
 
 /** The save states {@link ChromeSaved} names, for checking a message's. */
 const CHROME_SAVED: readonly ChromeSaved[] = ['saved', 'saving', 'unsaved', 'reconnecting', 'readonly'];

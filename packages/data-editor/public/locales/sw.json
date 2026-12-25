@@ -959,8 +959,6 @@
   "This video was shrunk to fit, but its sound couldn’t be kept. To keep the sound, trim or compress the file to under {1} MB and use that file instead.": "Video hii imefichwa ili ifite, lakini sauti yake haikuweza kuhifadhiwa. Ili kuhifadhi sauti, kipunguza au kushikilia faili hii chini ya {1} MB na tumia faili hiyo badala yake.",
   "Videos can be up to {1} MB.": "Video zinaweza kuwa hadi {1} MB.",
   "Videos over {1} MB can’t be added. Trim or compress this one first.": "Video zenye {1} MB hazijawezekana kuongezwa. Kufuta au kushikilia hii kwanza.",
-  "a minute": "dakika moja",
-  "two and a half minutes": "dakika mbili na nusu",
   "under a minute": "chini ya dakika moja",
   "{1} minutes": "dakika {1}",
   "{1} more videos waiting.": "Video {1} zinaachukua muda.",
@@ -1068,5 +1066,10 @@
   "This artifact runs the queries you approved, using your access, so viewers don’t need their own connectors.": "Kazi hii inatekeleza hoja ulizoidhinisha kwa kutumia ufikiaji wako, kwa hivyo watazamaji hawahitaji viunganishi vyao wenyewe.",
   "{1} may still run the earlier query with your access. To change that, click Share or pick Their access in the sources panel.": "Huenda {1} bado inatekeleza hoja ya awali kwa ufikiaji wako. Ili kubadilisha hilo, bofya Shiriki au uchague Ufikiaji wao kwenye paneli ya vyanzo.",
   "The latest content failed to load": "Maudhui mapya hayakupakiwa",
-  "Light only": "Angavu tu"
+  "Light only": "Angavu tu",
+  "Search by title or paste a link": "Tafuta kwa kichwa au bandika kiungo",
+  "Paste a link to an artifact": "Bandika kiungo cha kazi",
+  "Search results": "Matokeo ya utafutaji",
+  "No matches. Try a link to the artifact.": "Hakuna zinazolingana. Jaribu kiungo cha kazi hiyo.",
+  "1 minute": "Dakika 1"
 }

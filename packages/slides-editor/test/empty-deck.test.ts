@@ -2,11 +2,15 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { emptyDeckMessage, emptyDeckToolbar, startDeckLine } from '../src/lib/empty-deck.ts';
 
-const deck = { editable: true, writing: false, slides: 0, maxSlides: 200 };
+const deck = { editable: true, writing: false, importing: false, slides: 0, maxSlides: 200 };
 
 describe('the bottom toolbar of a deck without slides', () => {
   it('shows where a slide can be added', () => {
     assert.equal(emptyDeckToolbar(deck), true);
+  });
+
+  it('stays hidden while an import has slides to add', () => {
+    assert.equal(emptyDeckToolbar({ ...deck, importing: true }), false);
   });
 
   it('stays hidden read-only, while the agent writes the deck, or once there are slides', () => {

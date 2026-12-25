@@ -55,6 +55,7 @@ import {
   MCP_PRESENT_MS,
   artifactRef,
   emitEvent,
+  findArtifactsFor,
   deliverPageWake,
   queueDataRefresh,
   siteMakesMedia,
@@ -488,6 +489,9 @@ export function createProductRoomHost(options: ProductRoomHostOptions): ProductR
       const owner = await queueDataRefresh(catalog, id, { name: viewer.name, role: viewer.role }, request.queries);
       await hub.emit('outbox', { userId: owner }).catch(() => undefined);
       return { online: await isOnline(owner, id) };
+    },
+    async findArtifacts(id, principal, query, cursor) {
+      return principal ? findArtifactsFor({ catalog, config, now, access, ...(plugins ? { plugins } : {}) }, principal, id, query, cursor) : null;
     },
     // A design system a design or deck installed a copy of: served when the page's person may open it (the canvas's
     // owner for its agent's check, which has no person of its own).

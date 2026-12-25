@@ -959,8 +959,6 @@
   "This video was shrunk to fit, but its sound couldn’t be kept. To keep the sound, trim or compress the file to under {1} MB and use that file instead.": "Video này đã được thu nhỏ để phù hợp, nhưng âm thanh không thể giữ lại. Để giữ âm thanh, hãy cắt ngắn hoặc nén tệp xuống dưới {1} MB và sử dụng tệp đó thay vào.",
   "Videos can be up to {1} MB.": "Video có thể lên đến {1} MB.",
   "Videos over {1} MB can’t be added. Trim or compress this one first.": "Video lớn hơn {1} MB không thể thêm. Hãy cắt hoặc nén video này trước.",
-  "a minute": "một phút",
-  "two and a half minutes": "hai rưỡi phút",
   "under a minute": "dưới một phút",
   "{1} minutes": "{1} phút",
   "{1} more videos waiting.": "{1} video khác đang chờ.",
@@ -1068,5 +1066,10 @@
   "This artifact runs the queries you approved, using your access, so viewers don’t need their own connectors.": "Sản phẩm này chạy các truy vấn bạn đã duyệt bằng quyền truy cập của bạn, nên người xem không cần trình kết nối riêng.",
   "{1} may still run the earlier query with your access. To change that, click Share or pick Their access in the sources panel.": "{1} có thể vẫn đang chạy truy vấn trước đó bằng quyền truy cập của bạn. Để thay đổi, hãy nhấp Chia sẻ hoặc chọn Quyền của họ trong bảng Nguồn.",
   "The latest content failed to load": "Không tải được nội dung mới nhất",
-  "Light only": "Chỉ sáng"
+  "Light only": "Chỉ sáng",
+  "Search by title or paste a link": "Tìm theo tiêu đề hoặc dán liên kết",
+  "Paste a link to an artifact": "Dán liên kết đến sản phẩm",
+  "Search results": "Kết quả tìm kiếm",
+  "No matches. Try a link to the artifact.": "Không có kết quả. Hãy thử dán liên kết đến sản phẩm.",
+  "1 minute": "1 phút"
 }

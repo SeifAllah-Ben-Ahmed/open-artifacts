@@ -16,10 +16,13 @@ import {
   normalizeRuns,
   parseChartNumber,
   runsLength,
+  runsText,
   sliceRuns,
   LIMITS,
   formatFamilies,
   isSlideHref,
+  oneLine,
+  tidyAlt,
   canLinkNode,
   type ChartKind,
   type ChartNode,
@@ -42,7 +45,7 @@ import {
   type TextTabStop,
 } from '@openartifactsai/slides-core';
 import type { ImportMessage, ReportLoss } from './import-messages.ts';
-import { DeckImportError, importedSlideId, type ImportedAsset, type ImportedDeck, type ImportedLayout, type ImportSummaryNote } from './import-model.ts';
+import { DeckImportError, pageNames, type PageNames, type ImportedAsset, type ImportedDeck, type ImportedLayout, type ImportSummaryNote } from './import-model.ts';
 import { allByLocal, firstByLocal, localChildren, parseXml, readRels, type RelEntry } from './presentation-xml.ts';
 import { presentationComments } from './presentation-comments.ts';
 import { objectTimings, slidePlayback } from './presentation-playback.ts';
@@ -70,6 +73,7 @@ function mimeForExt(name: string): { mime: string; kind: 'image' | 'video' | 'so
     case 'svg':
       return { mime: 'image/svg+xml', kind: 'image' };
     case 'mp4':
+    case 'm4v':
       return { mime: 'video/mp4', kind: 'video' };
     case 'webm':
       return { mime: 'video/webm', kind: 'video' };
@@ -79,6 +83,8 @@ function mimeForExt(name: string): { mime: string; kind: 'image' | 'video' | 'so
       return { mime: 'audio/mpeg', kind: 'sound' };
     case 'wav':
       return { mime: 'audio/wav', kind: 'sound' };
+    case 'm4a':
+      return { mime: 'audio/mp4', kind: 'sound' };
     default:
       return null;
   }
@@ -558,7 +564,7 @@ function readChartXml(xml: string, theme: ThemePalette, warn: ReportLoss): Chart
   });
 }
 
-export async function parsePptxFile(bytes: Uint8Array, filename: string, mark = 'source'): Promise<ImportedDeck> {
+export async function parsePptxFile(bytes: Uint8Array, filename: string, nameOf: PageNames = pageNames('', [])): Promise<ImportedDeck> {
   if (isOleCompoundFile(bytes)) {
     throw new DeckImportError(filename.toLowerCase().endsWith('.ppt') ? 'old' : 'locked');
   }
@@ -648,7 +654,7 @@ export async function parsePptxFile(bytes: Uint8Array, filename: string, mark = 
       entry.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
     const rel = key ? presRels.get(key) : undefined;
     const slideNum = index + 1;
-    const slideId = importedSlideId(mark, slideNum);
+    const slideId = nameOf(slideNum);
     if (rel && !rel.external) destinations.set(rel.target, slideId);
     return { rel, slideNum, slideId };
   });
@@ -757,9 +763,10 @@ export async function parsePptxFile(bytes: Uint8Array, filename: string, mark = 
             const font = family(defaultFont);
             if (font) baseStyle['font-family'] = font;
           }
+          const words = textInfo?.runs.length ? textInfo.runs : [{ text: heading ? 'Title' : 'Text' }];
           children.push({
-            kind: 'text', tag: heading ? 'h2' : 'p', starter: true, ...textProps,
-            runs: textInfo?.runs.length ? textInfo.runs : [{ text: heading ? 'Title' : 'Text' }],
+            kind: 'text', tag: heading ? 'h2' : 'p', starter: runsText(words), ...textProps,
+            runs: words,
             style: { ...baseStyle, 'font-size': `${textInfo?.fontSize ?? (heading ? 52 : 28)}px`,
               ...(textInfo?.color ? { color: textInfo.color } : {}) },
           });
@@ -833,17 +840,16 @@ export async function parsePptxFile(bytes: Uint8Array, filename: string, mark = 
         }
         const cNvPr = firstByLocal(el, 'cNvPr');
         const description = cNvPr?.getAttribute('descr') || cNvPr?.getAttribute('name') || '';
-        const alt = description.slice(0, LIMITS.alt);
-        if (alt !== description) warn('alt');
+        const alt = tidyAlt(description);
+        if (oneLine(description).length > LIMITS.alt) warn('alt');
 
         // Check for audio/video media linked from this pic.
-        const audioEl = firstByLocal(el, 'audioFile');
+        const audioEl = firstByLocal(el, 'audioFile') ?? firstByLocal(el, 'wavAudioFile');
         const videoEl = firstByLocal(el, 'videoFile');
-        const mediaRelId =
-          audioEl?.getAttribute('r:link') ??
-          audioEl?.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'link') ??
-          videoEl?.getAttribute('r:link') ??
-          videoEl?.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'link');
+        // A recorded wave is embedded; every other sound and clip is linked.
+        const mediaRelId = [audioEl, videoEl].flatMap((media) => ['link', 'embed'].map((name) =>
+          media?.getAttribute(`r:${name}`) ??
+          media?.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', name))).find(Boolean);
         const mediaRel = mediaRelId ? slideRels.get(mediaRelId) : undefined;
         const mediaAsset = mediaRel && !mediaRel.external ? await registerAsset(mediaRel.target, slideNum) : null;
         if (audioEl && !mediaAsset) warn('audio');
@@ -1042,8 +1048,8 @@ export async function parsePptxFile(bytes: Uint8Array, filename: string, mark = 
       if (tree) await addTree(tree, layer);
     }
     if (timings?.size) warn('animation');
-    if (children.length > LIMITS.elements) warn('complex');
-    return { children: children.slice(0, LIMITS.elements), style };
+    if (children.length > LIMITS.elementsHard) warn('complex');
+    return { children: children.slice(0, LIMITS.elementsHard), style };
   }
 
   const slides: Slide[] = [];

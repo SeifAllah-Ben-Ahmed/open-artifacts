@@ -1,11 +1,14 @@
 /**
- * Native slide chart model (`<x-chart>`): normalization, compact row encoding,
- * Excel serial-date and number formatting, spreadsheet grid editing, and
- * HTML attribute serialization. Pure TypeScript with zero UI dependencies.
+ * Native slide chart model (`<x-chart>`): normalization, Excel serial dates, and
+ * the options a chart, a series and a point take as attributes. Pure TypeScript
+ * with zero UI dependencies.
  */
 
-import { escapeAttribute, type HtmlElement, type HtmlNode } from '@openartifactsai/dc/html';
 import { LIMITS } from '../limits.ts';
+import { CHART_VALUE_LIMIT, readAmountColumns, thousandsIn } from './amounts.ts';
+import { cutText, oneLine } from '../text.ts';
+
+export { formatChartValue } from './number-format.ts';
 
 export const DEFAULT_CHART_GAP = 60;
 export const DEFAULT_CHART_HOLE = 60;
@@ -42,6 +45,8 @@ export interface ChartPointSpec {
   labelAt?: ChartLabelPlace;
   shift?: string;
   error?: string;
+  /** What stands at the value instead of its label; empty shows the usual label, `null` none. */
+  label?: string | null;
 }
 
 export interface ChartSeriesSpec {
@@ -93,6 +98,8 @@ export interface ChartSpec {
   title?: string;
   corner?: string;
   categories: string[];
+  /** Names over runs of rows, each under the row it starts at. */
+  groups?: Record<number, string>;
   series: ChartSeriesSpec[];
   stack?: 'stacked' | 'percent';
   totals?: boolean;
@@ -192,6 +199,8 @@ export interface ChartSpec {
   angle?: number;
   tilt?: number;
   bubbleScale?: number;
+  /** The widest bubble in px; without it the chart's size and `bubbleScale` decide. */
+  bubbleDiameter?: number;
   bubbleBy?: 'width';
   blanks?: 'zero' | 'join';
   build?: 'series' | 'category';
@@ -217,8 +226,12 @@ export type ChartDisplayKind =
 const MAX_CELLS = LIMITS.chartKb * 200;
 const MAX_SERIES = 200;
 const MAX_TEXT = 200;
-const MAX_NUM = 1e15;
-const COMPACT_MIN_CELLS = 300;
+const MAX_LINES = 6;
+/** Rows' worth of room kept free for the headings and the options. */
+const SPARE_ROWS = 20;
+const MAX_NUM = CHART_VALUE_LIMIT;
+/** `bubble-diameter`, in px. */
+const BUBBLE_DIAMETER_RANGE = [1, 2000] as const;
 
 function isHexDigits(s: string): boolean {
   for (let i = 0; i < s.length; i++) {
@@ -243,11 +256,14 @@ export function normalizeChartColor(raw: unknown): string | undefined {
   return undefined;
 }
 
-const optText = (raw: unknown): string | undefined => {
-  if (typeof raw !== 'string') return undefined;
-  const s = raw.replace(/\r\n?/g, '\n').trim().slice(0, MAX_TEXT);
-  return s === '' ? undefined : s;
-};
+/** A title or a name: up to six lines, each with single spaces. */
+function chartLines(text: string): string {
+  const lines = text.split(/\r\n?|\n/).slice(0, MAX_LINES);
+  return lines.map((line) => oneLine(cutText(line, MAX_TEXT))).join('\n').trim();
+}
+
+const lineOption = (raw: unknown): string | undefined =>
+  typeof raw === 'string' ? oneLine(cutText(raw, MAX_TEXT)) || undefined : undefined;
 
 const boolOption = (raw: unknown): boolean | undefined => {
   if (raw === true || raw === 'on' || raw === 'true' || raw === '') return true;
@@ -273,12 +289,12 @@ type OptionParser = (raw: unknown) => unknown;
 
 function axisOptionParsers(prefix: 'x' | 'y' | 'y2'): Record<string, OptionParser> {
   return {
-    [`${prefix}Title`]: optText,
+    [`${prefix}Title`]: lineOption,
     [`${prefix}TitleAt`]: coordsOption(2),
     [`${prefix}Min`]: numOption(-MAX_NUM, MAX_NUM),
     [`${prefix}Max`]: numOption(-MAX_NUM, MAX_NUM),
     [`${prefix}Step`]: numOption(1e-12, MAX_NUM),
-    [`${prefix}Format`]: optText,
+    [`${prefix}Format`]: lineOption,
     [`${prefix}Labels`]: boolOption,
     [`${prefix}Grid`]: boolOption,
     [`${prefix}Reverse`]: boolOption,
@@ -292,7 +308,7 @@ const LABEL_OPTION_PARSERS: Record<string, OptionParser> = {
   labelsColor: normalizeChartColor,
   labelsBackColor: normalizeChartColor,
   labelsEdgeColor: normalizeChartColor,
-  labelsFormat: optText,
+  labelsFormat: lineOption,
 };
 
 export const CHART_OPTION_PARSERS: Readonly<Record<string, OptionParser>> = {
@@ -303,7 +319,7 @@ export const CHART_OPTION_PARSERS: Readonly<Record<string, OptionParser>> = {
   radar: enumOption(['lines', 'filled'] as const),
   legend: enumOption(CHART_LEGEND_POSITIONS),
   align: enumOption(['center'] as const),
-  format: optText,
+  format: lineOption,
   ...LABEL_OPTION_PARSERS,
   labelsSize: numOption(4, 200),
   labelsBold: boolOption,
@@ -362,6 +378,7 @@ export const CHART_OPTION_PARSERS: Readonly<Record<string, OptionParser>> = {
   angle: numOption(0, 360),
   tilt: numOption(10, 90),
   bubbleScale: numOption(0, 300),
+  bubbleDiameter: numOption(...BUBBLE_DIAMETER_RANGE),
   bubbleBy: enumOption(['width'] as const),
   blanks: enumOption(['zero', 'join'] as const),
   build: enumOption(['series', 'category'] as const),
@@ -394,7 +411,7 @@ export const CHART_SERIES_PARSERS: Readonly<Record<string, OptionParser>> = {
   trendBefore: numOption(0, MAX_NUM),
   trendAfter: numOption(0, MAX_NUM),
   trendFrom: numOption(-MAX_NUM, MAX_NUM),
-  trendName: optText,
+  trendName: lineOption,
   trendColor: normalizeChartColor,
   trendWidth: numOption(0.5, 32),
   trendDashed: boolOption,
@@ -422,9 +439,11 @@ export const CHART_POINT_PARSERS: Readonly<Record<string, OptionParser>> = {
     const p = raw.trim().split(/\s+/);
     return p.length === 2 && p.every((s) => /^\d{1,15}(?:\.\d{1,15})?$/.test(s)) ? p.join(' ') : undefined;
   },
+  label: (raw) => (raw === null || raw === 'none' ? null : typeof raw === 'string' ? chartLines(raw) : undefined),
 };
 
-function toKebab(key: string): string {
+/** The attribute an option is written in. */
+export function toKebab(key: string): string {
   return key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 }
 
@@ -471,7 +490,7 @@ export function serializeChartSeriesAttrs(series: ChartSeriesSpec): Array<[strin
 export function parseChartPointAttrs(read: (attrName: string) => unknown): ChartPointSpec {
   const out: Record<string, unknown> = {};
   for (const [key, parse] of Object.entries(CHART_POINT_PARSERS)) {
-    const val = parse(read(`data-${toKebab(key)}`));
+    const val = parse(read(`data-${toKebab(key)}`) ?? undefined);
     if (val !== undefined) out[key] = val;
   }
   return out as ChartPointSpec;
@@ -484,88 +503,73 @@ export function serializeChartPointAttrs(point: ChartPointSpec | undefined): Arr
   for (const key of Object.keys(CHART_POINT_PARSERS)) {
     const val = src[key];
     if (val === undefined) continue;
-    out.push([`data-${toKebab(key)}`, typeof val === 'boolean' ? (val ? 'on' : 'off') : String(val)]);
+    out.push([`data-${toKebab(key)}`, typeof val === 'boolean' ? (val ? 'on' : 'off') : String(val ?? 'none')]);
   }
   return out;
 }
 
-/** Cell count budget check for spreadsheet editing and serialization. */
+/** Whether a chart of this many rows and series is within the size a chart may have. */
 export function chartFitsLimits(rowCount: number, seriesCount: number): boolean {
   if (seriesCount < 1 || seriesCount > MAX_SERIES || rowCount < 1) return false;
-  return rowCount * (seriesCount + 1) <= MAX_CELLS;
+  return rowCount <= Math.floor(MAX_CELLS / (seriesCount + 1)) - SPARE_ROWS;
 }
 
-/** True when a chart should serialize its body rows via compact `data-rows`. */
-export function usesCompactRows(chart: ChartSpec): boolean {
-  const total = chart.categories.length * (chart.series.length + 1);
-  if (total < COMPACT_MIN_CELLS) return false;
-  return chart.series.every((s) => !s.points || Object.keys(s.points).length === 0);
-}
-
-/** Packs category names and series numbers into a flat JSON array `[cols, cat0, v00, v01, ...]`. */
-export function packCompactChartRows(chart: ChartSpec): Array<number | string> {
-  const out: Array<number | string> = [chart.series.length + 1];
-  for (let r = 0; r < chart.categories.length; r++) {
-    out.push(chart.categories[r] ?? '');
-    for (const s of chart.series) {
-      const v = s.values[r];
-      out.push(v === null || v === undefined || !Number.isFinite(v) ? '' : v);
-    }
+/** The settings of `raw` that `parsers` accept; keys they do not know stay as they are. */
+function acceptedOptions(raw: object, parsers: Readonly<Record<string, OptionParser>>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    const parse = parsers[key];
+    const accepted: unknown = parse ? parse(value) : value;
+    if (accepted !== undefined) out[key] = accepted;
   }
   return out;
 }
 
-/** Unpacks a compact `data-rows` JSON string into rows of cell text. */
-export function unpackCompactChartRows(raw: string): string[][] {
-  try {
-    const arr = JSON.parse(raw);
-    if (!Array.isArray(arr) || arr.length < 2) return [];
-    const cols = Number(arr[0]);
-    if (!Number.isInteger(cols) || cols < 2 || cols > MAX_SERIES + 1) return [];
-    const rows: string[][] = [];
-    for (let i = 1; i + cols <= arr.length; i += cols) {
-      const row: string[] = [];
-      for (let c = 0; c < cols; c++) {
-        const cell = arr[i + c];
-        row.push(cell === null || cell === undefined ? '' : String(cell));
-      }
-      rows.push(row);
-    }
-    return rows;
-  } catch {
-    return [];
-  }
+const tidyPoint = (point: ChartPointSpec): ChartPointSpec =>
+  acceptedOptions({ ...point, color: normalizeChartColor(point.color) }, CHART_POINT_PARSERS) as ChartPointSpec;
+
+/** Where a scatter chart's rows sit along the x axis: the number in the row's name, or its place in the table. */
+export function scatterPositions(chart: ChartSpec): number[] {
+  const [names = []] = readAmountColumns([chart.categories]);
+  return names.map((name, row) => {
+    if (!name) return row + 1;
+    return Math.max(-MAX_NUM, Math.min(MAX_NUM, name.value * 1000 ** thousandsIn(name.suffix)));
+  });
 }
 
-/** Parses one chart table cell into a finite number or null (empty/non-numeric). */
-export function parseChartNumber(raw: string): number | null {
-  const cleaned = raw.trim().replace(/[$,%\s]/g, '').replace(/,/g, '');
-  if (!cleaned) return null;
-  const n = Number(cleaned);
-  if (!Number.isFinite(n) || Math.abs(n) > MAX_NUM) return null;
-  return raw.trim().endsWith('%') ? n / 100 : n;
+/** Entries kept by row number, tidied; rows the chart does not have and empty entries are left out. */
+function rowEntries<T extends string | object>(raw: Readonly<Record<number, T>> | undefined, rows: number, tidy: (entry: T) => T): Record<number, T> | undefined {
+  const kept = Object.entries(raw ?? {})
+    .filter(([row]) => Number.isInteger(Number(row)) && Number(row) >= 0 && Number(row) < rows)
+    .map(([row, entry]) => [row, tidy(entry)] as const)
+    .filter(([, entry]) => Object.keys(entry).length > 0);
+  return kept.length > 0 ? Object.fromEntries(kept) : undefined;
 }
 
 /** Normalizes any chart spec into a clean, bounded {@link ChartSpec}. */
 export function normalizeChartSpec(raw: Partial<ChartSpec>): ChartSpec {
-  const kind: ChartKind = CHART_KINDS.includes(raw.kind as ChartKind) ? (raw.kind as ChartKind) : 'column';
-  const categories = (raw.categories ?? []).slice(0, MAX_CELLS).map((c) => String(c ?? '').slice(0, MAX_TEXT));
-  const series = (raw.series ?? []).slice(0, MAX_SERIES).map((s, idx): ChartSeriesSpec => {
-    const values = Array.from({ length: categories.length }, (_, r) => {
-      const v = s.values[r];
-      return typeof v === 'number' && Number.isFinite(v) ? v : null;
-    });
+  const categories = (raw.categories ?? []).slice(0, MAX_CELLS).map((name) => chartLines(String(name ?? '')));
+  const rows = categories.length;
+  const series = (raw.series ?? []).slice(0, MAX_SERIES).map((one, index): ChartSeriesSpec => {
+    const look = { ...one, color: normalizeChartColor(one.color), points: rowEntries(one.points, rows, tidyPoint) };
     return {
-      ...s,
-      name: String(s.name ?? `Series ${idx + 1}`).slice(0, MAX_TEXT),
-      values,
-      ...(s.color ? { color: normalizeChartColor(s.color) } : {}),
+      ...(acceptedOptions(look, CHART_SERIES_PARSERS) as Partial<ChartSeriesSpec>),
+      name: chartLines(String(one.name ?? `Series ${index + 1}`)),
+      values: categories.map((_, row) => {
+        const value = one.values[row];
+        return typeof value === 'number' && Math.abs(value) <= MAX_NUM ? value : null;
+      }),
     };
   });
+  const words = {
+    title: chartLines(raw.title ?? '') || undefined,
+    corner: lineOption(raw.corner),
+    groups: rowEntries(raw.groups, rows, (name) => lineOption(name) ?? ''),
+  };
   return {
-    ...raw,
-    kind,
-    categories: categories.length > 0 ? categories : ['Category 1'],
+    ...(acceptedOptions({ ...raw, ...words }, CHART_OPTION_PARSERS) as Partial<ChartSpec>),
+    kind: CHART_KINDS.find((kind) => kind === raw.kind) ?? 'column',
+    categories: rows > 0 ? categories : ['Category 1'],
     series: series.length > 0 ? series : [{ name: 'Series 1', values: [0] }],
   };
 }
@@ -636,97 +640,6 @@ export function setChartDisplayKind(chart: ChartSpec, next: ChartDisplayKind): C
   }
 }
 
-/** Formats an Excel serial date number (1900 epoch) using a short date format string. */
-export function formatChartDay(serial: number, format = 'd mmm', locale = 'en-US'): string {
-  if (!Number.isFinite(serial)) return '';
-  const ms = (serial - 25569) * 86_400_000;
-  const date = new Date(ms);
-  if (Number.isNaN(date.getTime())) return String(serial);
-  const opts: Intl.DateTimeFormatOptions = { timeZone: 'UTC' };
-  if (/yyyy/i.test(format)) opts.year = 'numeric';
-  else if (/yy/i.test(format)) opts.year = '2-digit';
-  if (/mmmm/i.test(format)) opts.month = 'long';
-  else if (/mmm/i.test(format)) opts.month = 'short';
-  else if (/m/i.test(format)) opts.month = 'numeric';
-  if (/d/i.test(format)) opts.day = 'numeric';
-  return new Intl.DateTimeFormat(locale, opts).format(date);
-}
-
-/** Formats a chart numeric value according to a compact Excel-style format code. */
-export function formatChartValue(value: number | null | undefined, format?: string, locale = 'en-US'): string {
-  if (value === null || value === undefined || !Number.isFinite(value)) return '';
-  const fmt = format?.trim() ?? '';
-  if (!fmt || fmt === 'General') {
-    const abs = Math.abs(value);
-    const digits = abs >= 100 || Number.isInteger(value) ? 0 : abs >= 1 ? 1 : 2;
-    return new Intl.NumberFormat(locale, { maximumFractionDigits: digits }).format(value);
-  }
-  const pct = fmt.includes('%');
-  const scaled = pct ? value * 100 : value;
-  const decMatch = /\.([0#]+)/.exec(fmt);
-  const frac = decMatch ? decMatch[1]!.length : 0;
-  const prefixMatch = /^([^\d#0.,%+-]+)/.exec(fmt);
-  const suffixMatch = /([^\d#0.,%+-]+)$/.exec(fmt.replace(/%/g, ''));
-  const num = new Intl.NumberFormat(locale, {
-    minimumFractionDigits: decMatch && decMatch[1]!.includes('0') ? frac : 0,
-    maximumFractionDigits: frac,
-    useGrouping: fmt.includes(','),
-  }).format(scaled);
-  return `${prefixMatch?.[1] ?? ''}${num}${pct ? '%' : ''}${suffixMatch?.[1] ?? ''}`;
-}
-
-/** Converts a chart's categories and series into a 2D editable grid of strings (row 0 = headers). */
-export function chartToCells(chart: ChartSpec): string[][] {
-  const header = [chart.corner ?? '', ...chart.series.map((s) => s.name)];
-  const rows = chart.categories.map((cat, r) => [
-    cat,
-    ...chart.series.map((s) => {
-      const v = s.values[r];
-      return v === null || v === undefined ? '' : String(v);
-    }),
-  ]);
-  return [header, ...rows];
-}
-
-/** Applies a 2D edited string grid back onto an existing chart spec, preserving series styling. */
-export function applyCellsToChart(chart: ChartSpec, cells: readonly (readonly string[])[]): ChartSpec | null {
-  if (cells.length < 2) return null;
-  const header = cells[0] ?? [];
-  const seriesCount = Math.max(0, header.length - 1);
-  const rowCount = cells.length - 1;
-  if (!chartFitsLimits(rowCount, seriesCount)) return null;
-
-  const categories = cells.slice(1).map((row) => String(row[0] ?? '').slice(0, MAX_TEXT));
-  const series: ChartSeriesSpec[] = Array.from({ length: seriesCount }, (_, sIdx) => {
-    const existing = chart.series[sIdx];
-    const values = cells.slice(1).map((row) => parseChartNumber(String(row[sIdx + 1] ?? '')));
-    return {
-      ...(existing ?? {}),
-      name: String(header[sIdx + 1] ?? `Series ${sIdx + 1}`).slice(0, MAX_TEXT),
-      values,
-    };
-  });
-  const corner = String(header[0] ?? '').trim();
-  return normalizeChartSpec({
-    ...chart,
-    ...(corner ? { corner } : { corner: undefined }),
-    categories,
-    series,
-  });
-}
-
-/** Transposes a chart's rows and columns (switching categories and series). */
-export function transposeChart(chart: ChartSpec): ChartSpec | null {
-  const grid = chartToCells(chart);
-  const rows = grid.length;
-  const cols = grid[0]?.length ?? 0;
-  if (rows < 2 || cols < 2) return null;
-  const transposed: string[][] = Array.from({ length: cols }, (_, c) =>
-    Array.from({ length: rows }, (_, r) => grid[r]?.[c] ?? ''),
-  );
-  return applyCellsToChart({ ...chart, series: [] }, transposed);
-}
-
 /** Lists every visible text label in a chart (for search, clipboard, and comments). */
 export function chartTextStrings(chart: ChartSpec): string[] {
   const out: string[] = [];
@@ -736,6 +649,7 @@ export function chartTextStrings(chart: ChartSpec): string[] {
   if (chart.y2Title) out.push(chart.y2Title);
   for (const s of chart.series) out.push(s.name);
   for (const c of chart.categories) out.push(c);
+  out.push(...Object.values(chart.groups ?? {}));
   return out;
 }
 
@@ -749,6 +663,7 @@ export function mapChartStrings(chart: ChartSpec, fn: (text: string) => string):
     ...(chart.y2Title !== undefined ? { y2Title: fn(chart.y2Title) } : {}),
     series: chart.series.map((s) => ({ ...s, name: fn(s.name) })),
     categories: chart.categories.map(fn),
+    ...(chart.groups ? { groups: Object.fromEntries(Object.entries(chart.groups).map(([row, name]) => [row, fn(name)])) } : {}),
   };
 }
 
@@ -785,6 +700,48 @@ export function mapChartColors(chart: ChartSpec, fn: (color: string) => string):
   return next;
 }
 
+const LENGTH_RANGES = { text: [4, 200], marker: [2, 64], stroke: [0.5, 32], bubble: BUBBLE_DIAMETER_RANGE } as const;
+
+/** Every length a chart, a series or a point sets itself, in px. */
+const CHART_LENGTHS: Readonly<Record<string, keyof typeof LENGTH_RANGES>> = {
+  titleSize: 'text',
+  axisTitlesSize: 'text',
+  labelsSize: 'text',
+  labelSize: 'text',
+  legendSize: 'text',
+  ySize: 'text',
+  markerSize: 'marker',
+  width: 'stroke',
+  gridWidth: 'stroke',
+  axisWidth: 'stroke',
+  trendWidth: 'stroke',
+  errorWidth: 'stroke',
+  bubbleDiameter: 'bubble',
+};
+
+function scaleLengths<T extends object>(part: T, factor: number): T {
+  const scaled = Object.entries(part).map(([key, value]) => {
+    const kind = CHART_LENGTHS[key];
+    if (!kind || typeof value !== 'number') return [key, value];
+    const [least, most] = LENGTH_RANGES[kind];
+    return [key, Math.min(most, Math.max(least, Math.round(value * factor * 100) / 100))];
+  });
+  return Object.fromEntries(scaled) as T;
+}
+
+/** The chart with its own text sizes, line widths, markers and bubbles scaled along with its frame. */
+export function scaleChart(chart: ChartSpec, factor: number): ChartSpec {
+  const scalePoints = (points: Record<number, ChartPointSpec>): Record<number, ChartPointSpec> =>
+    Object.fromEntries(Object.entries(points).map(([row, point]) => [row, scaleLengths(point, factor)]));
+  return {
+    ...scaleLengths(chart, factor),
+    series: chart.series.map((one) => ({
+      ...scaleLengths(one, factor),
+      ...(one.points ? { points: scalePoints(one.points) } : {}),
+    })),
+  };
+}
+
 /** Series color fallback from {@link CHART_PALETTE}. */
 export function seriesColor(chart: ChartSpec, index: number): string {
   return chart.series[index]?.color ?? CHART_PALETTE[index % CHART_PALETTE.length]!;
@@ -792,205 +749,3 @@ export function seriesColor(chart: ChartSpec, index: number): string {
 
 /** Alias kept for slide model references. */
 export type ChartData = ChartSpec;
-
-function attrLookup(el: HtmlElement): Map<string, string | null> {
-  const map = new Map<string, string | null>();
-  for (const attr of el.attrs) map.set(attr.name.toLowerCase(), attr.value);
-  return map;
-}
-
-function innerText(nodes: readonly HtmlNode[]): string {
-  let out = '';
-  for (const n of nodes) {
-    if (n.type === 'text') out += n.value;
-    else if (n.type === 'element') {
-      if (n.tag === 'br') out += '\n';
-      else out += innerText(n.children);
-    }
-  }
-  return out.trim();
-}
-
-function escapeChartText(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/\n/g, '<br>');
-}
-
-/** Reads an `<x-chart>` element (supporting inner `<table>` with `<caption>`, `<thead>`/`<tr>`, and compact `data-rows`). */
-export function readChartElement(
-  el: HtmlElement,
-  attrs: ReadonlyMap<string, string | null>,
-): { ok: true; chart: ChartSpec } | { ok: false; error: string } {
-  const readAttr = (name: string): unknown => attrs.get(name) ?? undefined;
-  const kindRaw = (attrs.get('kind') ?? 'column').trim().toLowerCase();
-  const kind: ChartKind = CHART_KINDS.includes(kindRaw as ChartKind) ? (kindRaw as ChartKind) : 'column';
-  const options = parseChartOptionAttrs(readAttr);
-  const alt = attrs.get('alt')?.trim();
-  const tableEl = el.children.find((c): c is HtmlElement => c.type === 'element' && c.tag === 'table');
-
-  let title = options.title ?? (attrs.get('title')?.trim() || undefined);
-  let corner = options.corner;
-  const categories: string[] = [];
-  const series: ChartSeriesSpec[] = [];
-
-  if (tableEl) {
-    const tableAttrs = attrLookup(tableEl);
-    const captionEl = tableEl.children.find((c): c is HtmlElement => c.type === 'element' && c.tag === 'caption');
-    if (captionEl) {
-      const cap = innerText(captionEl.children);
-      if (cap) title = cap;
-    }
-
-    const rowEls: HtmlElement[] = [];
-    const gatherRows = (nodes: readonly HtmlNode[]): void => {
-      for (const n of nodes) {
-        if (n.type !== 'element') continue;
-        if (n.tag === 'tr') rowEls.push(n);
-        else if (n.tag === 'thead' || n.tag === 'tbody' || n.tag === 'tfoot') gatherRows(n.children);
-      }
-    };
-    gatherRows(tableEl.children);
-
-    if (rowEls.length > 0) {
-      const headerCells = rowEls[0]!.children.filter((c): c is HtmlElement => c.type === 'element' && (c.tag === 'th' || c.tag === 'td'));
-      if (headerCells.length > 0) {
-        const firstText = innerText(headerCells[0]!.children);
-        if (firstText) corner = firstText;
-        for (let i = 1; i < headerCells.length; i++) {
-          const th = headerCells[i]!;
-          const thAttrs = attrLookup(th);
-          const sOpts = parseChartSeriesAttrs((name) => thAttrs.get(name) ?? undefined);
-          const color = normalizeChartColor(thAttrs.get('data-color') ?? undefined);
-          series.push({
-            ...sOpts,
-            name: innerText(th.children) || `Series ${i}`,
-            ...(color ? { color } : {}),
-            values: [],
-          });
-        }
-      }
-    }
-
-    const compactRaw = tableAttrs.get('data-rows') ?? attrs.get('data-rows');
-    if (compactRaw) {
-      const rows = unpackCompactChartRows(compactRaw);
-      for (const row of rows) {
-        categories.push(row[0] ?? '');
-        for (let s = 0; s < series.length; s++) {
-          series[s]!.values.push(parseChartNumber(row[s + 1] ?? ''));
-        }
-      }
-    } else {
-      for (let r = 1; r < rowEls.length; r++) {
-        const cells = rowEls[r]!.children.filter((c): c is HtmlElement => c.type === 'element' && (c.tag === 'td' || c.tag === 'th'));
-        if (cells.length === 0) continue;
-        const rowIdx = categories.length;
-        categories.push(innerText(cells[0]!.children));
-        for (let s = 0; s < series.length; s++) {
-          const td = cells[s + 1];
-          const val = td ? parseChartNumber(innerText(td.children)) : null;
-          series[s]!.values.push(val);
-          if (td) {
-            const tdAttrs = attrLookup(td);
-            const ptOpts = parseChartPointAttrs((name) => tdAttrs.get(name) ?? undefined);
-            const ptColor = normalizeChartColor(tdAttrs.get('data-color') ?? undefined);
-            if (ptColor) ptOpts.color = ptColor;
-            if (Object.keys(ptOpts).length > 0) {
-              series[s]!.points = { ...(series[s]!.points ?? {}), [rowIdx]: ptOpts };
-            }
-          }
-        }
-      }
-    }
-  } else {
-    const compactRaw = attrs.get('data-rows');
-    if (compactRaw) {
-      const rows = unpackCompactChartRows(compactRaw);
-      if (rows.length > 0) {
-        const cols = rows[0]!.length - 1;
-        for (let s = 0; s < cols; s++) series.push({ name: `Series ${s + 1}`, values: [] });
-        for (const row of rows) {
-          categories.push(row[0] ?? '');
-          for (let s = 0; s < cols; s++) series[s]!.values.push(parseChartNumber(row[s + 1] ?? ''));
-        }
-      }
-    }
-  }
-
-  if (categories.length === 0 || series.length === 0) {
-    return { ok: false, error: 'chart has no data rows or series' };
-  }
-  const normalized = normalizeChartSpec({
-    ...options,
-    kind,
-    ...(title !== undefined ? { title } : {}),
-    ...(corner !== undefined ? { corner } : {}),
-    categories,
-    series,
-  });
-  if (alt) (normalized as ChartSpec & { alt?: string }).alt = alt;
-  const approxKb = JSON.stringify(normalized).length / 1024;
-  if (approxKb > LIMITS.chartKb) {
-    return { ok: false, error: `chart data is over ${LIMITS.chartKb} KB` };
-  }
-  return { ok: true, chart: normalized };
-}
-
-/** Serializes `<x-chart>` tag attributes (excluding `id`/`style`/common attributes). */
-export function writeChartAttrs(chart: ChartSpec): Array<[string, string]> {
-  const attrs: Array<[string, string]> = [['kind', chart.kind]];
-  for (const [k, v] of serializeChartOptionAttrs(chart)) {
-    if (k === 'title' || k === 'corner') continue;
-    attrs.push([k, v]);
-  }
-  return attrs;
-}
-
-/** Serializes the inner `<table>…</table>` of `<x-chart>` (automatically switching to compact `data-rows` for large charts). */
-export function writeChartTable(chart: ChartSpec): string {
-  const compact = usesCompactRows(chart);
-  const tableOpen = compact
-    ? `<table data-rows="${escapeAttribute(JSON.stringify(packCompactChartRows(chart)))}">`
-    : '<table>';
-  const lines: string[] = [tableOpen];
-  if (chart.title) lines.push(`<caption>${escapeChartText(chart.title)}</caption>`);
-  const headerCells = [
-    `<th>${escapeChartText(chart.corner ?? '')}</th>`,
-    ...chart.series.map((s) => {
-      const sAttrs = [
-        ...(s.color ? [['data-color', s.color] as [string, string]] : []),
-        ...serializeChartSeriesAttrs(s),
-      ]
-        .map(([k, v]) => ` ${k}="${escapeAttribute(v)}"`)
-        .join('');
-      return `<th${sAttrs}>${escapeChartText(s.name)}</th>`;
-    }),
-  ].join('');
-  lines.push(`<tr>${headerCells}</tr>`);
-  if (!compact) {
-    for (let r = 0; r < chart.categories.length; r++) {
-      const cells = [
-        `<td>${escapeChartText(chart.categories[r] ?? '')}</td>`,
-        ...chart.series.map((s) => {
-          const v = s.values[r];
-          const pt = s.points?.[r];
-          const ptAttrs = pt
-            ? [
-                ...(pt.color ? [['data-color', pt.color] as [string, string]] : []),
-                ...serializeChartPointAttrs(pt),
-              ]
-                .map(([k, val]) => ` ${k}="${escapeAttribute(val)}"`)
-                .join('')
-            : '';
-          return `<td${ptAttrs}>${v === null || v === undefined ? '' : String(v)}</td>`;
-        }),
-      ].join('');
-      lines.push(`<tr>${cells}</tr>`);
-    }
-  }
-  lines.push('</table>');
-  return lines.join('');
-}

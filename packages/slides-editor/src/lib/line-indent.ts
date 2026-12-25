@@ -4,6 +4,8 @@
  * browser, so undo while typing takes it back.
  */
 
+import { deleteCommand } from './touch-apple.ts';
+
 const INDENT = '    ';
 /** How many of the first four characters are spaces (plain or no-break), counting from the start. */
 const leadingSpaces = (text: string): number => {
@@ -59,7 +61,7 @@ export function indentCaretLine(root: HTMLElement, outdent: boolean): boolean {
     const spaces = line ? leadingSpaces(line.text.data.slice(line.at)) : 0;
     if (!line || spaces === 0) return false;
     selection.setBaseAndExtent(line.text, line.at, line.text, line.at + spaces);
-    doc.execCommand('delete');
+    doc.execCommand(deleteCommand(navigator));
     if (node.isConnected) selection.collapse(node, node === line.text ? Math.max(line.at, offset - spaces) : offset);
     return true;
   }

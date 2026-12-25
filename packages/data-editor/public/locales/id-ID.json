@@ -959,8 +959,6 @@
   "This video was shrunk to fit, but its sound couldn’t be kept. To keep the sound, trim or compress the file to under {1} MB and use that file instead.": "Video ini diperkecil untuk muat, tetapi suaranya tidak bisa dipertahankan. Untuk mempertahankan suara, potong atau kompres file menjadi di bawah {1} MB dan gunakan file tersebut.",
   "Videos can be up to {1} MB.": "Video bisa hingga {1} MB.",
   "Videos over {1} MB can’t be added. Trim or compress this one first.": "Video di atas {1} MB tidak bisa ditambahkan. Potong atau kompres video ini terlebih dahulu.",
-  "a minute": "satu menit",
-  "two and a half minutes": "dua setengah menit",
   "under a minute": "kurang dari satu menit",
   "{1} minutes": "{1} menit",
   "{1} more videos waiting.": "{1} video lagi menunggu.",
@@ -1068,5 +1066,10 @@
   "This artifact runs the queries you approved, using your access, so viewers don’t need their own connectors.": "Artefak ini menjalankan kueri yang Anda setujui dengan akses Anda, sehingga pelihat tidak memerlukan konektor sendiri.",
   "{1} may still run the earlier query with your access. To change that, click Share or pick Their access in the sources panel.": "{1} mungkin masih menjalankan kueri sebelumnya dengan akses Anda. Untuk mengubahnya, klik Bagikan atau pilih Akses mereka di panel sumber.",
   "The latest content failed to load": "Gagal memuat konten terbaru",
-  "Light only": "Terang saja"
+  "Light only": "Terang saja",
+  "Search by title or paste a link": "Cari berdasarkan judul atau tempel tautan",
+  "Paste a link to an artifact": "Tempel tautan ke artefak",
+  "Search results": "Hasil pencarian",
+  "No matches. Try a link to the artifact.": "Tidak ada hasil. Coba tautan ke artefaknya.",
+  "1 minute": "1 menit"
 }

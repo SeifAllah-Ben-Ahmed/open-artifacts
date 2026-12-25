@@ -43,6 +43,7 @@ import { deliverPageWake, queueDataRefresh, requestsPresence } from '../core/lin
 import { artifactOfContentHost, checkPageToken, contentOriginOf, pageTokenClaims, signPageToken, snapshotOf, verifyPageToken } from '../core/page-token.ts';
 import type { ArtifactRole, ArtifactRow, HostConfig, Principal } from '../core/types.ts';
 import { emitEvent, type Plugins } from '../core/plugins/index.ts';
+import { findArtifactsFor } from '../core/app/artifact-search.ts';
 import { siteMakesMedia } from '../core/app/site-media.ts';
 import { artifactRef } from '../core/plugins/registry.ts';
 import type { SiteTitles } from '../core/titles.ts';
@@ -315,6 +316,11 @@ export async function createRooms(options: RoomsOptions): Promise<HostRooms> {
         ref = { kind: 'user', id: canvas.ownerUser };
       }
       return systemFor(sourceId, ref);
+    },
+
+    async findArtifacts(id, viewer, query, cursor) {
+      const ref = refOfViewer(viewer);
+      return ref ? findArtifactsFor({ catalog, config, now, access: cache, plugins }, ref, id, query, cursor) : null;
     },
 
     // A copy synced automatically: as who turned it on, by their roles on both now.

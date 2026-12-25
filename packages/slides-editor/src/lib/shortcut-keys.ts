@@ -24,6 +24,22 @@ export function undoRedoKey(event: ModifiedKey): 'undo' | 'redo' | null {
   return null;
 }
 
+/** What comment mode is doing when V is pressed. */
+export interface CommentingNow {
+  /** The annotation tool in hand, when there are any. */
+  tool: string | null;
+  /** The one-slide stage, where those tools draw, is up. */
+  onStage: boolean;
+  /** A press is drawing or dragging. */
+  dragging: boolean;
+}
+
+/** V goes back to editing: from comment mode at once, from a drawing tool once it has put that tool down. */
+export function leavesCommenting(event: ModifiedKey & { repeat: boolean }, { tool, onStage, dragging }: CommentingNow): boolean {
+  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.repeat || dragging) return false;
+  return shortcutLetter(event) === 'v' && (!onStage || tool === null || tool === 'pick');
+}
+
 /** The letter of a ⌘ (Ctrl) shortcut pressed without Option, or null: ⌥⌘D is not ⌘D. */
 export function commandLetter(event: ModifiedKey): string | null {
   return (event.metaKey || event.ctrlKey) && !event.altKey ? shortcutLetter(event) : null;

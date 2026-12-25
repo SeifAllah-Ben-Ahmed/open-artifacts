@@ -959,8 +959,6 @@
   "This video was shrunk to fit, but its sound couldn’t be kept. To keep the sound, trim or compress the file to under {1} MB and use that file instead.": "ಇದನ್ನು ಹೊಂದಿಸಲು ಕಡಿಮೆ ಮಾಡಲಾಗಿದೆ, ಆದರೆ ಅದರ ಶಬ್ದವನ್ನು ಸಾಕಷ್ಟು ಇಡಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ಶಬ್ದವನ್ನು ಇಡಲು, {1} MB ಗಿಂತ ಕಡಿಮೆಗೆ ಕತ್ತರಿಸಿ ಅಥವಾ ಸಂಕೋಚಿಸಿ ಮತ್ತು ಆ ಫೈಲ್‌ನ ಬದಲಿಗೆ ಬಳಸಿ.",
   "Videos can be up to {1} MB.": "ವೀಡಿಯೋಗಳು {1} MB ವರೆಗೆ ಇರಬಹುದು.",
   "Videos over {1} MB can’t be added. Trim or compress this one first.": "{1} MB ಗಿಂತ ಹೆಚ್ಚಿನ ವೀಡಿಯೋಗಳನ್ನು ಸೇರಿಸಲು ಸಾಧ್ಯವಿಲ್ಲ. ಇದನ್ನು ಮೊದಲು ಕತ್ತರಿಸಿ ಅಥವಾ ಸಂಕುಚಿತಗೊಳಿಸಿ.",
-  "a minute": "ಒಂದು ನಿಮಿಷ",
-  "two and a half minutes": "ಎರಡು ಅರ್ಧ ನಿಮಿಷಗಳು",
   "under a minute": "ಒಂದು ನಿಮಿಷಕ್ಕಿಂತ ಕಡಿಮೆ",
   "{1} minutes": "{1} ನಿಮಿಷಗಳು",
   "{1} more videos waiting.": "{1} ವೀಡಿಯೋಗಳು ಕಾಯುತ್ತಿವೆ.",
@@ -1068,5 +1066,10 @@
   "This artifact runs the queries you approved, using your access, so viewers don’t need their own connectors.": "ಈ ಕೃತಿ ನೀವು ಅನುಮೋದಿಸಿದ ಕ್ವೆರಿಗಳನ್ನು ನಿಮ್ಮ ಪ್ರವೇಶ ಬಳಸಿ ಚಲಾಯಿಸುತ್ತದೆ, ಹಾಗಾಗಿ ವೀಕ್ಷಕರಿಗೆ ತಮ್ಮದೇ ಕನೆಕ್ಟರ್‌ಗಳು ಬೇಕಿಲ್ಲ.",
   "{1} may still run the earlier query with your access. To change that, click Share or pick Their access in the sources panel.": "{1} ಈಗಲೂ ನಿಮ್ಮ ಪ್ರವೇಶದೊಂದಿಗೆ ಹಿಂದಿನ ಕ್ವೆರಿ ಚಲಾಯಿಸಬಹುದು. ಅದನ್ನು ಬದಲಿಸಲು “ಹಂಚಿ” ಕ್ಲಿಕ್ ಮಾಡಿ ಅಥವಾ ಮೂಲಗಳು ಫಲಕದಲ್ಲಿ “ಅವರ ಪ್ರವೇಶ” ಆಯ್ಕೆಮಾಡಿ.",
   "The latest content failed to load": "ಇತ್ತೀಚಿನ ವಿಷಯ ಲೋಡ್ ಆಗಿಲ್ಲ",
-  "Light only": "ತಿಳಿ ಮಾತ್ರ"
+  "Light only": "ತಿಳಿ ಮಾತ್ರ",
+  "Search by title or paste a link": "ಶೀರ್ಷಿಕೆಯಿಂದ ಹುಡುಕಿ ಅಥವಾ ಲಿಂಕ್ ಅಂಟಿಸಿ",
+  "Paste a link to an artifact": "ಆರ್ಟಿಫ್ಯಾಕ್ಟ್‌ನ ಲಿಂಕ್ ಅಂಟಿಸಿ",
+  "Search results": "ಹುಡುಕಾಟದ ಫಲಿತಾಂಶಗಳು",
+  "No matches. Try a link to the artifact.": "ಹೊಂದಾಣಿಕೆಗಳಿಲ್ಲ. ಆರ್ಟಿಫ್ಯಾಕ್ಟ್‌ನ ಲಿಂಕ್ ಬಳಸಿ ಪ್ರಯತ್ನಿಸಿ.",
+  "1 minute": "1 ನಿಮಿಷ"
 }

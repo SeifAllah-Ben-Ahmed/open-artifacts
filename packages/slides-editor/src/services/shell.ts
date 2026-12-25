@@ -6,7 +6,7 @@
  * reloads the frame under the viewer.
  */
 
-import { uiFormat, uiText } from '../i18n/locale.ts';
+import { uiText } from '../i18n/locale.ts';
 import type { ChromeExportState, ChromeReport } from '@openartifactsai/runtime';
 import { slideHistory } from './history.ts';
 import { agentChrome, chromeReporter, mayExportHere, openMessageCount } from '@openartifactsai/editor-kit';
@@ -18,7 +18,9 @@ import { useAgent } from './agent.ts';
 import { currentSlide, redo, undo } from './commands.ts';
 import { canComment, elementAnchor, parseAnchor, slidesComments, useComments } from './comments.ts';
 import { writingShortfall, type WritingProgress } from './creation.ts';
-import { ExportCancelled, exportBusy, runExport, type ExportRequest } from './exports.ts';
+import { keepUndelivered, withheldNotice } from './export/delivery.ts';
+import { notesSummary } from './export/notes.ts';
+import { ExportCancelled, exportBusy, runExport, type ExportReport, type ExportRequest, type ExportResult } from './exports.ts';
 import { printDeck, printRefusal } from './print.ts';
 import { announce } from '@openartifactsai/editor-kit';
 import { toast } from '@openartifactsai/ui';
@@ -165,8 +167,18 @@ function clearExportNotice(): void {
   exportNotice = undefined;
 }
 
+/** What the exports waiting in the "Export ready" dialog could not do, by file name. */
+const waiting = new Map<string, ExportReport>();
+
+/** A file saved from the "Export ready" dialog. */
+export function waitingSaved(name: string): void {
+  const report = waiting.get(name);
+  waiting.delete(name);
+  downloaded(report ?? { name, notes: [], fontNotes: 0 });
+}
+
 /** Open the full report only on request. Finishing a download shouldn't interrupt someone typing. */
-function downloaded(name: string, notes: string[]) {
+function downloaded({ name, notes, fontNotes }: ExportReport): void {
   clearExportNotice();
   if (!notes.length) {
     toast.add({ title: uiText('Downloaded'), description: name });
@@ -174,12 +186,39 @@ function downloaded(name: string, notes: string[]) {
   }
   const id = toast.add({
     title: uiText('Downloaded with changes'),
-    description: notes.length === 1 ? notes[0] : uiFormat`${notes.length} export notes for ${name}`,
+    description: notesSummary(notes, fontNotes),
     timeout: 0,
     actionProps: { children: uiText('Details'), onClick: () => useExportUi.getState().setNotes({ name, notes }) },
     onClose: () => { if (exportNotice === id) exportNotice = undefined; },
   });
   exportNotice = id;
+}
+
+function sayWithheld(message: string, report?: ExportReporter): void {
+  report?.('declined', message);
+  toast.add({ title: message });
+}
+
+/** Tells the person, and the Shell, how a finished export was delivered. */
+export function finished({ data, answer, ...result }: ExportResult, report?: ExportReporter): void {
+  const end = 'saved' in answer ? { outcome: 'saved' as const } : keepUndelivered(result.name, data, answer.refusal);
+  switch (end.outcome) {
+    case 'saved':
+    case 'browser':
+      report?.('done');
+      downloaded(result);
+      return;
+    case 'cancelled':
+      report?.('declined', EXPORT_CANCELLED);
+      return;
+    case 'withheld':
+      sayWithheld(end.message, report);
+      return;
+    case 'waiting':
+      waiting.set(result.name, result);
+      // The dialog says why. Told of a failure, the page around the editor would say it again over the dialog.
+      report?.('declined', end.reason);
+  }
 }
 
 /**
@@ -215,14 +254,15 @@ export async function startExport(request: ExportRequest, report?: ExportReporte
   try {
     const result = await runExport(request, (done, total) => {
       if (total > 1 && !stop.signal.aborted) toast.update(progress, { description: `${done} / ${total}` });
-    }, { writing: writing ?? undefined, signal: stop.signal });
-    report?.('done');
-    downloaded(result.name, result.notes);
+    }, { writing: writing ?? undefined, signal: stop.signal, livePictures: true });
+    finished(result, report);
   } catch (error) {
     if (error instanceof ExportCancelled) {
       report?.('declined', EXPORT_CANCELLED);
       return;
     }
+    const withheld = withheldNotice(error);
+    if (withheld !== undefined) return sayWithheld(withheld, report);
     const reason = error instanceof Error ? error.message : String(error);
     report?.('failed', reason);
     useExportUi.getState().setNotes({ name: uiText('Download failed'), notes: [reason], failed: true });

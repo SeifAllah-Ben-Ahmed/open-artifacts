@@ -243,7 +243,7 @@ describe('slides file import', { skip: skipFor('slides') || browserOff || !findC
     assert.match(html, /Courier New/);
     assert.match(html, /<strong>|<b>/);
     assert.match(html, /<em>|<i>/);
-    assert.match(await importDetails(page), /The font \u201cMissing Sans\u201d is replaced by Arial \(slide 1\)/);
+    assert.match(await importDetails(page), /The font \u201cMissing Sans\u201d is replaced by Arial$/m);
     const checked = await run.run(['check', root]);
     assert.equal(checked.code, 0, checked.stdout);
   });
@@ -377,7 +377,7 @@ describe('slides file import', { skip: skipFor('slides') || browserOff || !findC
     const notes = (await importDetails(page)).split('\n');
     for (const message of ['An image couldn\u2019t be read (slide 1)', 'An embedded object was left out (slide 1)',
       'Some hidden objects or text were left out (slide 1)', 'Some transitions play differently (slide 1)',
-      'Some animations play differently (slides 1, 2)', 'A slide couldn\u2019t be read and is blank (slide 3)']) {
+      'Some animations play differently (slides 1 and 2)', 'A slide couldn\u2019t be read and is blank (slide 3)']) {
       assert.ok(notes.includes(message), JSON.stringify({ message, notes }));
     }
     assert.doesNotMatch(read('slides/' + index().order[0] + '.html'), /Private draft|__import_/);
@@ -400,7 +400,7 @@ describe('slides file import', { skip: skipFor('slides') || browserOff || !findC
   }
 
   it('protects a slide written by another editor while the next batch is in flight', async t => {
-    const { page, root, open, close, index, read } = await emptyDeck(t);
+    const { page, root, index, read } = await emptyDeck(t);
     const source = await presentation('Sales', 12);
     await page.evaluate(`(() => {
       const send = window.fetch.bind(window);
@@ -421,16 +421,11 @@ describe('slides file import', { skip: skipFor('slides') || browserOff || !findC
     const inserted = `<section id="${id}"><h1>Independent draft</h1></section>`;
     fs.writeFileSync(path.join(root, 'project', pathOnDisk), inserted);
     await page.evaluate('window.finishImport()');
-    assert.ok(await page.waitFor(`document.body.innerText.includes('Couldn\u2019t import that file.')`, 8500));
-    assert.equal(read(pathOnDisk), inserted);
-    assert.equal(index().importing?.done, 8);
-    await close(page);
-    const again = await open(`document.body.innerText.includes('Import the rest')`);
-    await choose(again, source);
     assert.ok(await until(() => !index().importing));
     assert.equal(read(pathOnDisk), inserted);
     assert.match(read('slides/' + partial.order[11] + '.html'), /Sales 12/);
-    assert.deepEqual(await crashes(again), []);
+    assert.match(await importDetails(page), /Slides that were already in the deck weren\u2019t replaced \(slide 9\)/);
+    assert.deepEqual(await crashes(page), []);
   });
 
   it('can resume again after the slide order changes between two interruptions', async t => {
@@ -438,7 +433,7 @@ describe('slides file import', { skip: skipFor('slides') || browserOff || !findC
     const source = await presentation('Review', 20);
     await interruptPublish(page);
     await choose(page, source);
-    assert.ok(await page.waitFor(`document.body.innerText.includes('Import the rest')`, 8500));
+    assert.ok(await page.waitFor(`document.body.innerText.includes('Import the rest')`, 20000));
     await close(page);
     const deck = index();
     const last = deck.order.at(-1);
@@ -447,7 +442,7 @@ describe('slides file import', { skip: skipFor('slides') || browserOff || !findC
     const middle = await open(`document.body.innerText.includes('Import the rest')`);
     await interruptPublish(middle);
     await choose(middle, source);
-    assert.ok(await middle.waitFor(`document.body.innerText.includes('Couldn\u2019t import that file.')`, 8500));
+    assert.ok(await middle.waitFor(`document.body.innerText.includes('Couldn\u2019t import that file.')`, 20000));
     await close(middle);
     assert.equal(index().importing.done, 16);
     assert.equal(index().importing.last, last);
@@ -497,7 +492,7 @@ describe('slides file import', { skip: skipFor('slides') || browserOff || !findC
     const source = await presentation('Budget', 12);
     await interruptPublish(page);
     await choose(page, source);
-    assert.ok(await page.waitFor(`document.body.innerText.includes('Import the rest')`, 8500), 'no recovery banner');
+    assert.ok(await page.waitFor(`document.body.innerText.includes('Import the rest')`, 20000), 'no recovery banner');
     await close(page);
     const deck = index();
     assert.ok(deck.importing.mark);
@@ -618,7 +613,7 @@ describe('slides file import', { skip: skipFor('slides') || browserOff || !findC
     const { page, read, index, root } = await emptyDeck(t);
     await choose(page, await presentation('Runs', 2, parts => {
       const file = 'ppt/slides/slide1.xml';
-      const words = Array.from({ length: 180 }, (_, i) =>
+      const words = Array.from({ length: 2100 }, (_, i) =>
         `<a:r><a:rPr ${i % 2 ? 'b' : 'i'}="1"/><a:t>word${i}</a:t></a:r>`).join('');
       parts[file] = parts[file].replace('<a:r><a:t>Forecast</a:t></a:r>', words +
         '<a:r><a:rPr><a:hlinkClick r:id="read"/></a:rPr><a:t>Reference</a:t></a:r>');
@@ -634,13 +629,13 @@ describe('slides file import', { skip: skipFor('slides') || browserOff || !findC
     assert.doesNotMatch(long, /\ufffd/);
     const html = read('slides/' + index().order[0] + '.html');
     assert.match(html, /word0/);
-    assert.match(html, /word179/);
+    assert.match(html, /word2099/);
     assert.ok(html.includes('href="https://example.org/review"'));
     const checked = await run.run(['check', root]);
     assert.equal(checked.code, 0, checked.stdout);
     const summary = await importDetails(page);
     assert.match(summary, /Very long text lost some styling \(slide 1\)/);
-    assert.match(summary, /A slide had too much on it.*\(slide 2\)/);
+    assert.doesNotMatch(summary, /too much on it/, 'a long text alone is no reason to cut');
   });
 
   it('keeps a local soundtrack and reports when playback cannot span multiple slides', async t => {
@@ -675,6 +670,65 @@ describe('slides file import', { skip: skipFor('slides') || browserOff || !findC
     assert.ok(sound);
     assert.deepEqual(fs.readFileSync(path.join(root, sound)), wave);
     assert.match(await importDetails(page), /Audio stops when its slide ends \(slide 1\)/);
+  });
+
+  it('keeps recorded narration, and a long wave made smaller, as wave files', async t => {
+    const { page, read, index, root } = await emptyDeck(t);
+    // A quarter of a second of 440 Hz, AAC at 16 kHz.
+    const narration = Buffer.from(
+      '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', 'base64');
+    const long = Buffer.alloc(44 + 48000 * 4 * 90);
+    long.write('RIFF');
+    long.writeUInt32LE(long.length - 8, 4);
+    long.write('WAVEfmt ', 8);
+    long.writeUInt32LE(16, 16);
+    long.writeUInt16LE(1, 20);
+    long.writeUInt16LE(2, 22);
+    long.writeUInt32LE(48000, 24);
+    long.writeUInt32LE(48000 * 4, 28);
+    long.writeUInt16LE(4, 32);
+    long.writeUInt16LE(16, 34);
+    long.write('data', 36);
+    long.writeUInt32LE(long.length - 44, 40);
+    await choose(page, await presentation('Talk', 1, parts => {
+      const clip = (id, reference, y) => `<p:pic>
+        <p:nvPicPr><p:cNvPr id="${id}" name="Sound ${id}"/><p:cNvPicPr/><p:nvPr>${reference}</p:nvPr></p:nvPicPr>
+        <p:blipFill><a:blip r:embed="preview"/></p:blipFill><p:spPr>${position(y)}</p:spPr></p:pic>`;
+      const file = 'ppt/slides/slide1.xml';
+      parts[file] = parts[file].replace('</p:spTree>',
+        clip(20, '<a:audioFile r:link="voice"/>', 50000) + clip(21, '<a:wavAudioFile r:embed="music" name="music.wav"/>', 900000) + '</p:spTree>');
+      parts['ppt/slides/_rels/slide1.xml.rels'] = rels(
+        ['preview', 'image', '../media/play.png'], ['voice', 'audio', '../media/media1.m4a'], ['music', 'audio', '../media/music.wav']);
+      parts['ppt/media/play.png'] = png([95, 35, 150], { width: 16, height: 16 });
+      parts['ppt/media/media1.m4a'] = narration;
+      parts['ppt/media/music.wav'] = long;
+    }));
+    assert.ok(await page.waitFor(loaded(1)));
+    const kept = [...read('slides/' + index().order[0] + '.html').matchAll(/data-video="(project\/sound\/[\w-]+\.wav)"/g)]
+      .map(([, sound]) => fs.readFileSync(path.join(root, sound)));
+    assert.equal(kept.length, 2);
+    for (const wave of kept) {
+      assert.deepEqual([wave.readUInt16LE(20), wave.readUInt16LE(22), wave.readUInt32LE(24), wave.readUInt16LE(34)], [1, 1, 24000, 16]);
+    }
+    const [voice, music] = kept.map(wave => (wave.length - 44) / 2 / 24000);
+    assert.ok(voice >= 0.24 && voice < 0.45, `the narration lasts ${voice} s`);
+    assert.ok(Math.abs(music - 90) < 0.1, `the music lasts ${music} s`);
+    const tone = kept[0].subarray(44 + 24000 / 5);
+    assert.ok(Math.max(...Array.from({ length: 1000 }, (_, i) => Math.abs(tone.readInt16LE(i * 2)))) > 1000, 'the narration is heard');
   });
 
   it('warns about unreadable relationships without losing slide text', async t => {

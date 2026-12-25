@@ -158,6 +158,30 @@ export function guardHeldActivation(
   return end;
 }
 
+/** The parts of a window {@link guardUntilReleased} listens on. */
+export type HeldKeyWindow = Pick<EventTarget, 'addEventListener'>;
+
+/**
+ * After a held `key` closed a dialog, swallows the key's repeats at the window
+ * for as long as it stays down, however long that is: until it is let go,
+ * pressed afresh, or the pointer is pressed.
+ */
+export function guardUntilReleased(win: HeldKeyWindow, key: string): void {
+  const held = new AbortController();
+  const options = { capture: true, signal: held.signal };
+  const release = () => held.abort();
+  const onKey = (event: Event) => {
+    const pressed = event as KeyboardEvent;
+    if (pressed.key !== key) return;
+    if (!pressed.repeat) return release();
+    pressed.preventDefault();
+    pressed.stopImmediatePropagation();
+  };
+  win.addEventListener('keydown', onKey, options);
+  win.addEventListener('keyup', onKey, options);
+  win.addEventListener('pointerdown', release, options);
+}
+
 /** The parts of a window {@link guardComposingKeys} listens on. */
 export interface ComposingGuardWindow {
   addEventListener(type: 'keydown', listener: (event: ComposingGuardEvent) => void, capture: boolean): void;

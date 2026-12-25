@@ -64,7 +64,7 @@ export function RowList({ className, children, ...data }: { className?: string; 
 }
 
 const ROW_FRAME = 'flex w-full items-center gap-2 rounded-lg px-2 text-start';
-const ROW_PRESS = 'outline-none hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent disabled:opacity-45 disabled:hover:bg-transparent';
+const ROW_PRESS = 'outline-none hover:bg-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-accent disabled:opacity-45 disabled:hover:bg-transparent';
 
 /** A row's framed icon. */
 export function RowTile({ children, dashed }: { children: ReactNode; dashed?: boolean }) {

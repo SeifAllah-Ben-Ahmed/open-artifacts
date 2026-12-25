@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  compileSlide, bendHandle, connectorBounds, groupNodes, pinnedRectOf, setNodeRect, ungroupNode, connectorBend, duplicateNodes, parseTarget, serializeSlide, targetValue, translateConnector,
+  compileSlide, bendHandle, connectorBounds, groupNodes, pinnedRectOf, setNodeRect, ungroupNode, connectorBend, duplicateNodes, parseTarget, serializeSlide, targetValue, translateConnector, connectorAtWidth, turnedRound, mirroredTurn, type ConnectorNode,
 } from '../src/index.ts';
 
 const item = '<x-shape kind="rounded" id="Target" style="position:absolute;left:900px;top:240px;width:280px;height:150px"></x-shape>';
@@ -103,5 +103,25 @@ describe('connector spelling and edits', () => {
     assert.equal(moved.points?.y1.value, 114);
     assert.equal(moved.points?.y2.value, 339);
     assert.deepEqual(moved.bend, orig.bend);
+  });
+
+  it('keeps the size of given arrowheads as the line thickens, down to four stroke widths', () => {
+    const line = (width: number, size?: [number, number]): ConnectorNode => ({ kind: 'connector', route: 'straight', headStart: 'none', headEnd: 'filled', style: { 'border-width': `${width}px` }, ...(size ? { headSize: { width: size[0], length: size[1] } } : {}) });
+    assert.deepEqual(connectorAtWidth(line(4, [10, 9]), 6), line(6, [6.67, 6]));
+    assert.deepEqual(connectorAtWidth(line(4, [10, 9]), 12), line(12, [4, 4]));
+    assert.deepEqual(connectorAtWidth(line(4, [3, 9]), 5), line(5, [3, 7.2]));
+    assert.deepEqual(connectorAtWidth(line(4, [10, 9]), 2), line(2, [10, 9]));
+    assert.deepEqual(connectorAtWidth(line(2), 12), line(12));
+    const unset: ConnectorNode = { ...line(2, [8, 8]), style: {} };
+    assert.deepEqual(connectorAtWidth(unset, 3), line(3, [5.33, 5.33]));
+  });
+
+  it('turns placed corners round and mirrors them', () => {
+    assert.deepEqual(turnedRound({ first: 'h', at: 30 }), { first: 'h', at: 70 });
+    assert.deepEqual(turnedRound({ first: 'h', at: 50, stops: ['20', '-40px'] }), { first: 'v', at: 50, stops: ['-40px', '80'] });
+    assert.deepEqual(turnedRound({ first: 'v', at: 50, stops: ['20px', '33.337', '-4px'] }).first, 'v');
+    assert.deepEqual(mirroredTurn({ first: 'h', at: 30 }, 'h'), { first: 'h', at: 30 });
+    assert.deepEqual(mirroredTurn({ first: 'h', at: 50, stops: ['-20px', '30px', '40'] }, 'h').stops, ['20px', '30px', '40']);
+    assert.deepEqual(mirroredTurn({ first: 'h', at: 50, stops: ['-20px', '30px', '40'] }, 'v').stops, ['-20px', '-30px', '40']);
   });
 });

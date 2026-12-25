@@ -9,27 +9,35 @@
  */
 
 import { uiFormat, uiText } from '../i18n/locale.ts';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { LAYOUT_IDS, LAYOUT_NAMES, LIMITS, makeLayout, layoutPath, parseVideoUrl, VIDEO_PROVIDER_LABELS, type LayoutId, type Slide, type VideoProvider } from '@openartifactsai/slides-core';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { LAYOUT_IDS, LAYOUT_NAMES, LIMITS, makeLayout, parseVideoUrl, VIDEO_PROVIDER_LABELS, type LayoutId, type Slide, type VideoProvider } from '@openartifactsai/slides-core';
+import { ArtifactDialog } from './ArtifactDialog.tsx';
 import { LayoutDialog } from './LayoutDialog.tsx';
 import { Button, Dialog, NumberInput, Segmented, SwitchInput, cn, isComposingKey } from '@openartifactsai/ui';
-import { deckFaces, readSlide, useDeck } from '../state/deck.ts';
-import { session } from '../services/session.ts';
+import { useDeck } from '../state/deck.ts';
 import { useOrder } from '../state/outline.ts';
 import { useSelectedNodes } from '../state/selection.ts';
 import { useUi } from '../state/ui.ts';
+import { useView } from '../state/view.ts';
 import { insertVideoLink } from '../services/assets.ts';
 import { addSlide, insertTable } from '../services/commands.ts';
+import { addArtifactSlide, artifactSource, canEmbedArtifacts } from '../services/linked-artifacts.ts';
+import { slideFromLayout } from '../services/new-slide.ts';
+import { ownLayouts, readLayoutFiles, useLayoutFiles } from '../services/own-layouts.ts';
 import { useAgent } from '../services/agent.ts';
 import { plannedIds, useCreation, writingShortfall } from '../services/creation.ts';
 import { ALL_SLIDES_ARRIVED, partialDownloadWords } from '../lib/arrival-words.ts';
+import { rangeWords, settledRange, takesFocus, typedRange, type RangeText, type TypedRange } from '../lib/download-range.ts';
 import { stageDestination } from '../lib/focus-landing.ts';
+import { dropHeldEnter } from '../lib/held-enter.ts';
 import { heldSlideNumbers, type HtmlQuality, type PdfQuality, type SlideRange } from '../services/exports.ts';
 import { clearedLine, exportWarning, warningSpeech, type WarningPart } from '../services/export/warning.ts';
 import { answerPartialExport, startExport, useExportUi } from '../services/shell.ts';
 import { SlideThumb } from './SlideThumb.tsx';
-import { isApplePlatform } from '@openartifactsai/editor-kit';
-import { ShortcutsSheet } from '@openartifactsai/editor-kit/react';
+import { activeEditor } from './TextEditor.tsx';
+import { refocusEditor } from './TextStyleControl.tsx';
+import { announce, isApplePlatform } from '@openartifactsai/editor-kit';
+import { ArtifactPicker, ArtifactTypeIcon, ShortcutsSheet } from '@openartifactsai/editor-kit/react';
 import { keyText, shortcutGroups } from '../lib/shortcut-list.ts';
 import { useSingleKeys } from '../state/single-keys.ts';
 import { useComments } from '../services/comments.ts';
@@ -41,10 +49,16 @@ import { agentNameNow, regenerate, useRegenerate } from '../services/regenerate.
 export function Dialogs(): ReactNode {
   const dialog = useUi((s) => s.dialog);
   const close = (): void => useUi.getState().close();
+  // Read with the deck, so that the picker opens with them.
+  const hasLayouts = useDeck((s) => s.status === 'ready' && !s.readOnly && Boolean(s.index.layouts?.length));
+  useEffect(() => {
+    if (hasLayouts) void readLayoutFiles();
+  }, [hasLayouts]);
   return (
     <>
       {dialog === 'newSlide' ? <NewSlideDialog onClose={close} /> : null}
       {dialog === 'videoLink' ? <VideoLinkDialog onClose={close} /> : null}
+      {dialog === 'artifact' ? <ArtifactDialog onClose={close} /> : null}
       {dialog === 'table' ? <TableDialog onClose={close} /> : null}
       {dialog === 'layoutCheck' ? <LayoutDialog onClose={close} /> : null}
       {dialog === 'regenerate' ? <RegenerateDialog onClose={close} /> : null}
@@ -61,81 +75,93 @@ export function Dialogs(): ReactNode {
 /* New slide                                                                   */
 /* -------------------------------------------------------------------------- */
 
-/** A layout's preview slide (built once per layout). */
+/** A layout's preview slide (built once per layout), as a first slide has it. */
 export function LayoutPreview({ layout }: { layout: LayoutId }): ReactNode {
-  const slide = useMemo(() => makeLayout(layout, `preview-${layout}`), [layout]);
+  const slide = useMemo(() => makeLayout(layout, `preview-${layout}`, uiText), [layout]);
+  return <SlideThumb slide={slide} />;
+}
+
+/** The slide `layout` makes after the current one. */
+function NewSlidePreview({ layout }: { layout: LayoutId }): ReactNode {
+  const after = useView((s) => s.current);
+  const slides = useDeck((s) => s.slides);
+  const slide = useMemo(() => slideFromLayout(layout, `preview-${layout}`, after), [layout, after, slides]);
   return <SlideThumb slide={slide} />;
 }
 
 /**
  * "New slide": pick a layout; the slide goes after the current one (first,
- * in a deck without slides). The focused layout, Blank on opening, shows its
- * ring whether the picker opened by click or key: Enter picks it.
+ * in a deck without slides). A deck with layouts of its own offers those and
+ * no others. The focused layout, the first on opening, shows its ring whether
+ * the picker opened by click or key: Enter picks it. The last choice, Artifact,
+ * picks one in the same dialog for a slide of its own.
  */
 function NewSlideDialog({ onClose }: { onClose: () => void }): ReactNode {
-  const layouts = useDeck(s => s.index.layouts);
-  const [saved, setSaved] = useState<Array<{ name: string; slide: Slide }>>([]);
+  const [page, setPage] = useState<'layouts' | 'artifact' | 'back'>('layouts');
+  const [source] = useState(artifactSource);
+  const search = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (!layouts?.length) {
-      setSaved([]);
-      return;
-    }
-    let active = true;
-    const { artifact } = session();
-    const faces = deckFaces(useDeck.getState().index);
-    void Promise.all(layouts.map(async ({ id, name, file }) => {
-      try {
-        const path = file && /^project\/layouts\/[\w-]+\.html$/.test(file) ? file : layoutPath(id);
-        const result = readSlide(id, await artifact.readText(path), faces);
-        return result.held ? null : { name: name ?? id, slide: result.slide };
-      } catch {
-        // A layout can still be arriving while the first slides are editable.
-        return null;
-      }
-    })).then(choices => {
-      if (active) setSaved(choices.filter(choice => choice !== null));
-    });
-    return () => { active = false; };
-  }, [layouts]);
-  const pick = (layout: LayoutId | Slide): void => {
-    onClose();
-    addSlide(layout);
-  };
+    if (page === 'artifact') search.current?.focus();
+  }, [page]);
+  const files = useLayoutFiles((s) => s.files);
+  useEffect(() => {
+    void readLayoutFiles();
+  }, []);
+  const own = useMemo(() => ownLayouts(files), [files]);
+  if (page === 'artifact') {
+    return (
+      <Dialog open onOpenChange={(open) => !open && onClose()} title={uiText('New slide')} className="w-[min(34rem,calc(100vw-2rem))]" finalFocus={stageDestination}>
+        <ArtifactPicker
+          source={source}
+          inputRef={search}
+          back={{ label: uiText('Back to layouts'), go: () => setPage('back') }}
+          onPick={({ href, type }) => {
+            onClose();
+            addArtifactSlide(href, type);
+          }}
+        />
+      </Dialog>
+    );
+  }
+  const choices: { key: string; name: string; layout: LayoutId | Slide; preview: ReactNode }[] = own.length
+    ? own.map(({ name, slide }) => ({ key: `own:${slide.id}`, name, layout: slide, preview: <SlideThumb slide={slide} /> }))
+    : LAYOUT_IDS.map((layout) => ({ key: layout, name: uiText(LAYOUT_NAMES[layout]), layout, preview: <NewSlidePreview layout={layout} /> }));
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()} title={uiText('New slide')} className="w-[min(34rem,calc(100vw-2rem))]">
       <div role="listbox" aria-label={uiText('Layouts')} className="mt-3 grid max-h-[60vh] grid-cols-2 gap-3 overflow-y-auto p-1">
-        {saved.map(({ name, slide }) => (
+        {choices.map(({ key, name, layout, preview }, i) => (
           <button
-            key={slide.id}
+            key={key}
             type="button"
             role="option"
             aria-label={name}
             aria-selected={false}
+            autoFocus={i === 0 && page === 'layouts'}
             className="group flex min-w-0 flex-col gap-1.5 rounded-[8px] p-1 text-left outline-none hover:bg-hover focus:ring-2 focus:ring-accent"
-            onClick={() => pick(slide)}
+            onClick={() => {
+              onClose();
+              addSlide(layout);
+            }}
           >
-            <span className="block overflow-hidden rounded-[4px] ring-1 ring-line group-hover:ring-line-strong">
-              <SlideThumb slide={slide} />
-            </span>
+            <span className="block overflow-hidden rounded-[4px] ring-1 ring-line group-hover:ring-line-strong">{preview}</span>
             <span className="truncate px-0.5 text-[13px] text-fg-muted group-hover:text-fg group-focus:text-fg">{name}</span>
           </button>
         ))}
-        {LAYOUT_IDS.map((layout, i) => (
+        {canEmbedArtifacts() ? (
           <button
-            key={layout}
             type="button"
             role="option"
             aria-selected={false}
-            autoFocus={i === 0}
+            autoFocus={page === 'back'}
             className="group flex flex-col gap-1.5 rounded-[8px] p-1 text-left outline-none hover:bg-hover focus:ring-2 focus:ring-accent"
-            onClick={() => pick(layout)}
+            onClick={() => setPage('artifact')}
           >
-            <span className="block overflow-hidden rounded-[4px] ring-1 ring-line group-hover:ring-line-strong">
-              <LayoutPreview layout={layout} />
+            <span className="flex aspect-video w-full items-center justify-center gap-4 rounded-[4px] text-fg-muted ring-1 ring-line group-hover:ring-line-strong">
+              {['data', 'design', 'docs'].map((type) => <ArtifactTypeIcon key={type} type={type} className="size-7" />)}
             </span>
-            <span className="px-0.5 text-[13px] text-fg-muted group-hover:text-fg group-focus:text-fg">{uiText(LAYOUT_NAMES[layout])}</span>
+            <span className="px-0.5 text-[13px] text-fg-muted group-hover:text-fg group-focus:text-fg">{uiText('Artifact')}</span>
           </button>
-        ))}
+        ) : null}
       </div>
     </Dialog>
   );
@@ -160,6 +186,7 @@ function VideoLinkDialog({ onClose }: { onClose: () => void }): ReactNode {
     <Dialog
       open
       onOpenChange={(open) => !open && onClose()}
+      onKeyCapture={dropHeldEnter}
       title={existing ? uiText('Change video link') : uiText('Insert video link')}
       description={uiFormat`Paste a link from ${providers}. The video plays on the slide while presenting.`}
       footer={
@@ -271,7 +298,9 @@ function TableDialog({ onClose }: { onClose: () => void }): ReactNode {
   const [rows, setRows] = useState(3);
   const [cols, setCols] = useState(3);
   const [hover, setHover] = useState<[number, number] | null>(null);
+  const inserted = useRef(false);
   const insert = (r: number, c: number): void => {
+    inserted.current = true;
     insertTable(r, c);
     onClose();
   };
@@ -280,7 +309,9 @@ function TableDialog({ onClose }: { onClose: () => void }): ReactNode {
     <Dialog
       open
       onOpenChange={(open) => !open && onClose()}
+      onKeyCapture={dropHeldEnter}
       title={uiText('Insert table')}
+      finalFocus={() => !inserted.current || (activeEditor() ?? stageDestination())}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
@@ -329,9 +360,18 @@ function TableDialog({ onClose }: { onClose: () => void }): ReactNode {
 
 const SINGLE_KEY_SHORTCUTS = uiText('Single-key shortcuts');
 
+/** Back to the link field the shortcuts were opened from, or to the words being typed. */
+function backToTyping(): HTMLElement | boolean {
+  const field = document.querySelector<HTMLElement>('[data-open-artifacts-link-field]');
+  if (field) return field;
+  refocusEditor();
+  return false;
+}
+
 function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () => void }): ReactNode {
   const readOnly = useDeck((s) => s.readOnly);
   const comments = useComments((s) => s.available);
+  const typing = useView((s) => s.textEdit !== null);
   const singleKeys = useSingleKeys((s) => s.on);
   const setSingleKeys = useSingleKeys((s) => s.set);
   const apple = isApplePlatform();
@@ -344,6 +384,7 @@ function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () => void
       title={uiText('Keyboard shortcuts')}
       open={open}
       onOpenChange={(next) => !next && onClose()}
+      {...(typing ? { finalFocus: backToTyping } : {})}
       groups={groups}
       footer={
         <label className="mt-4 flex items-center justify-between gap-3 border-t border-line pt-3 text-[13px]" data-single-keys-switch="">
@@ -464,72 +505,177 @@ function useNotesAvailable(open: boolean, range?: SlideRange): boolean {
   }, [open, range, slides, order]);
 }
 
-function useRangeValidation(open: boolean, enabled: boolean, fromText: string, toText: string): {
+/** The part of the deck a download dialog takes, as typed and as understood. */
+interface DownloadRange {
+  /** Slides in the deck. */
   count: number;
+  enabled: boolean;
+  setEnabled(on: boolean): void;
+  text: RangeText;
+  type(end: keyof RangeText, typed: string): void;
+  /** The person is done with a field: what it holds is put right, or said to be wrong. */
+  leave(end: keyof RangeText): void;
+  /** The slides to download; undefined for the whole deck. */
   range: SlideRange | undefined;
+  /** What is wrong with the fields the person is done with. */
+  problem: TypedRange['problem'];
+  wrong: TypedRange['wrong'];
   error: string | null;
-} {
-  const slides = useDeck((s) => s.slides);
-  const order = useOrder();
-  return useMemo(() => {
-    const count = order.length;
-    if (!open || !enabled || count <= 1) return { count, range: undefined, error: null };
-    const from = /^\d+$/.test(fromText.trim()) ? Number(fromText.trim()) : NaN;
-    const to = /^\d+$/.test(toText.trim()) ? Number(toText.trim()) : NaN;
-    if (!Number.isInteger(from) || !Number.isInteger(to) || from < 1 || to < 1 || from > count || to > count || from > to) {
-      return { count, range: undefined, error: uiFormat`Enter a whole number from 1 to ${count}.` };
-    }
-    const anyPlayable = order.slice(from - 1, to).some((id) => {
-      const item = slides[id];
-      return Boolean(item && !item.held && !item.slide.hidden);
-    });
-    if (!anyPlayable) {
-      return {
-        count,
-        range: { from, to },
-        error: uiText('Every slide in this range is skipped. Change the range to download.'),
-      };
-    }
-    return { count, range: { from, to }, error: null };
-  }, [open, enabled, fromText, toText, slides, order]);
+  /** How often Download was pressed with a range that cannot be used. */
+  refused: number;
+  /** The last thing said about a range put right; `serial` makes the same words read again. */
+  said: { text: string; serial: number };
+  /** Download was pressed: whether the range can be used. */
+  confirm(): boolean;
 }
 
-function DownloadRangeChoice({
-  enabled,
-  setEnabled,
-  fromText,
-  setFromText,
-  toText,
-  setToText,
-  count,
-  error,
-}: {
-  enabled: boolean;
-  setEnabled: (on: boolean) => void;
-  fromText: string;
-  setFromText: (v: string) => void;
-  toText: string;
-  setToText: (v: string) => void;
-  count: number;
-  error: string | null;
-}): ReactNode {
+const RANGE_RIGHT: TypedRange = { problem: null, wrong: { from: false, to: false } };
+const LEFT = { from: true, to: true };
+/** Closing the dialog also leaves its field: what is said waits this long for that. */
+const SAID_AFTER_MS = 200;
+
+function useDownloadRange(open: boolean): DownloadRange {
+  const slides = useDeck((s) => s.slides);
+  const order = useOrder();
+  const count = order.length;
+  const whole = (): RangeText => ({ from: '1', to: String(Math.max(1, count)) });
+  const [enabled, setEnabled] = useState(false);
+  const [text, setText] = useState(whole);
+  const [changed, setChanged] = useState<keyof RangeText>('to');
+  const [left, setLeft] = useState(LEFT);
+  const [refused, setRefused] = useState(0);
+  const [said, setSaid] = useState({ text: '', serial: 0 });
+  const unsaid = useRef<{ text: string; timer: number } | null>(null);
+  const forget = (): void => {
+    if (unsaid.current) clearTimeout(unsaid.current.timer);
+    unsaid.current = null;
+  };
+  useEffect(() => {
+    if (!open) return;
+    setEnabled(false);
+    setText(whole());
+    setLeft(LEFT);
+    return () => {
+      forget();
+      setSaid((last) => ({ ...last, text: '' }));
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+  // Slides that come or go while the dialog is open: a range nobody asked for stays the whole deck.
+  useEffect(() => {
+    setText((last) => (enabled ? settledRange(last, changed, count) : whole()));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [count]);
+
+  const active = open && enabled && count > 1;
+  const settled = settledRange(text, changed, count);
+  const typed = useMemo((): TypedRange => {
+    if (!active) return RANGE_RIGHT;
+    const check = typedRange(settled.from, settled.to, count, (slide) => {
+      const item = slides[order[slide - 1]!];
+      return Boolean(item && !item.held && !item.slide.hidden);
+    });
+    return check.range?.from === 1 && check.range.to === count ? RANGE_RIGHT : check;
+  }, [active, settled.from, settled.to, count, slides, order]);
+
+  const wrong = { from: typed.wrong.from && left.from, to: typed.wrong.to && left.to };
+  const problem = typed.problem === 'skipped' ? (left.from && left.to ? 'skipped' : null) : wrong.from || wrong.to ? typed.problem : null;
+  const error = problem === 'misread' ? uiFormat`Enter a whole number from 1 to ${count}.`
+    : problem === 'skipped' ? uiText('Every slide in this range is skipped. Change the range to download.')
+    : null;
+
+  /** Writes the range put right into the fields; the words for it when it is not the one typed. */
+  const settle = (): string | null => {
+    setText(settled);
+    const ends = { from: Number(settled.from), to: Number(settled.to) };
+    const same = ends.from === Number(text.from) && ends.to === Number(text.to);
+    return same || typed.problem === 'misread' ? null : rangeWords(ends);
+  };
+  return {
+    count, enabled, text, wrong, problem, error, refused, said,
+    range: typed.range,
+    setEnabled(on) {
+      setEnabled(on);
+      setLeft(LEFT);
+      if (!on) forget();
+    },
+    type(end, value) {
+      setText((last) => ({ ...last, [end]: value }));
+      setChanged(end);
+      setLeft((last) => ({ ...last, [end]: false }));
+    },
+    leave(end) {
+      if (!active) return;
+      setLeft((last) => ({ ...last, [end]: true }));
+      const words = settle();
+      if (words === null) return;
+      forget();
+      const timer = window.setTimeout(() => {
+        unsaid.current = null;
+        setSaid((last) => ({ text: words, serial: last.serial + 1 }));
+      }, SAID_AFTER_MS);
+      unsaid.current = { text: words, timer };
+    },
+    confirm() {
+      if (!active) return true;
+      const words = settle() ?? unsaid.current?.text;
+      if (typed.problem) {
+        setLeft(LEFT);
+        setRefused((times) => times + 1);
+        return false;
+      }
+      forget();
+      if (words) announce(words);
+      return true;
+    },
+  };
+}
+
+const TOUCH_SCREEN = '(hover: none) and (pointer: coarse)';
+
+/** Sends the focus to the field to put right when the range of a download cannot be used, or gives the message to read out. */
+function useRangeProblem({ problem, error, refused }: DownloadRange, submit: RefObject<HTMLButtonElement | null>): { group: RefObject<HTMLDivElement | null>; spoken: string } {
+  const group = useRef<HTMLDivElement>(null);
+  const message = useRef(error);
+  const [spoken, setSpoken] = useState('');
+  useEffect(() => {
+    message.current = error;
+  }, [error]);
+  // Once for each problem and each press of Download: not again when only the number of slides in the message changes.
+  useEffect(() => {
+    setSpoken('');
+    if (!problem) return;
+    const frame = requestAnimationFrame(() => {
+      const active = document.activeElement;
+      const field = group.current?.querySelector<HTMLInputElement>('input[aria-invalid="true"]');
+      // Reading the field reads its message too.
+      if (field && field === active) return;
+      const blank = active === null || active === document.body || active === group.current?.closest('[role="dialog"]');
+      const on = blank ? 'nothing' : active === submit.current ? 'download' : 'other';
+      if (field && takesFocus({ here: document.hasFocus(), touch: matchMedia(TOUCH_SCREEN).matches, on })) field.focus();
+      else setSpoken(message.current ?? '');
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [problem, refused, submit]);
+  return { group, spoken };
+}
+
+const RANGE_FIELD = 'h-7 w-14 rounded border border-line bg-surface px-2 text-center tabular-nums text-fg outline-none focus:border-accent aria-invalid:border-danger';
+
+function DownloadRangeChoice({ choice, submit }: { choice: DownloadRange; submit: RefObject<HTMLButtonElement | null> }): ReactNode {
+  const { count, enabled, text, wrong, error, said } = choice;
+  const { group, spoken } = useRangeProblem(choice, submit);
+  const errorId = useId();
   if (count <= 1) return null;
-  const fromNum = Number(fromText);
-  const toNum = Number(toText);
-  const liveMsg =
-    enabled && !error && Number.isInteger(fromNum) && Number.isInteger(toNum)
-      ? fromNum === toNum
-        ? uiFormat`Range set to slide ${fromNum}.`
-        : uiFormat`Range set to slides ${fromNum} to ${toNum}.`
-      : '';
   return (
     <div className="flex flex-col gap-1.5">
       <label className="flex items-center gap-2 text-[13px]">
-        <SwitchInput checked={enabled} onChange={setEnabled} aria-label={uiText('Only some slides')} />
+        <SwitchInput checked={enabled} onChange={choice.setEnabled} aria-label={uiText('Only some slides')} />
         {uiText('Only some slides')}
       </label>
       {enabled ? (
         <div
+          ref={group}
           role="group"
           aria-label={uiFormat`Range of slides, 1 to ${count}`}
           className="flex flex-wrap items-center gap-2 pl-1 text-xs"
@@ -539,9 +685,12 @@ function DownloadRangeChoice({
             <input
               type="text"
               inputMode="numeric"
-              value={fromText}
-              onChange={(e) => setFromText(e.target.value)}
-              className="h-7 w-14 rounded border border-line bg-surface px-2 text-center tabular-nums text-fg outline-none focus:border-accent"
+              value={text.from}
+              aria-invalid={wrong.from || undefined}
+              aria-describedby={wrong.from ? errorId : undefined}
+              onChange={(e) => choice.type('from', e.target.value)}
+              onBlur={() => choice.leave('from')}
+              className={RANGE_FIELD}
             />
           </label>
           <label className="flex items-center gap-1.5">
@@ -549,24 +698,28 @@ function DownloadRangeChoice({
             <input
               type="text"
               inputMode="numeric"
-              value={toText}
-              onChange={(e) => setToText(e.target.value)}
-              className="h-7 w-14 rounded border border-line bg-surface px-2 text-center tabular-nums text-fg outline-none focus:border-accent"
+              value={text.to}
+              aria-invalid={wrong.to || undefined}
+              aria-describedby={wrong.to ? errorId : undefined}
+              onChange={(e) => choice.type('to', e.target.value)}
+              onBlur={() => choice.leave('to')}
+              className={RANGE_FIELD}
             />
           </label>
           <span className="text-fg-muted">{uiFormat`of ${count}`}</span>
         </div>
       ) : null}
       {error ? (
-        <p role="alert" className="text-xs text-danger">
+        <p id={errorId} className="text-xs text-danger">
           {error}
         </p>
       ) : null}
-      {liveMsg ? (
-        <span className="sr-only" role="status" aria-live="polite">
-          {liveMsg}
-        </span>
-      ) : null}
+      <span className="sr-only" role="alert">
+        {spoken}
+      </span>
+      <span className="sr-only" role="status" aria-live="polite">
+        {said.text ? <span key={said.serial}>{said.text}</span> : null}
+      </span>
     </div>
   );
 }
@@ -583,23 +736,13 @@ function NotesChoice({ checked, set, available }: { checked: boolean; set: (valu
 /** PDF options: picture quality, slide range and speaker notes. */
 function PdfDialog(): ReactNode {
   const pdf = useExportUi((s) => s.pdf);
-  const totalSlides = useOrder().length;
   const [quality, setQuality] = useState<PdfQuality>('better');
   const [notes, setNotes] = useState(false);
-  const [onlySome, setOnlySome] = useState(false);
-  const [fromText, setFromText] = useState('1');
-  const [toText, setToText] = useState(() => String(Math.max(1, totalSlides)));
-  useEffect(() => {
-    if (pdf) {
-      setOnlySome(false);
-      setFromText('1');
-      setToText(String(Math.max(1, totalSlides)));
-    }
-  }, [pdf, totalSlides]);
-  const rangeCheck = useRangeValidation(pdf !== null, onlySome, fromText, toText);
-  const available = useNotesAvailable(pdf !== null, rangeCheck.range);
-  const warning = useDownloadWarning(pdf !== null, rangeCheck.range);
+  const slides = useDownloadRange(pdf !== null);
+  const available = useNotesAvailable(pdf !== null, slides.range);
+  const warning = useDownloadWarning(pdf !== null, slides.range);
   const cancel = useRef<HTMLButtonElement>(null);
+  const submit = useRef<HTMLButtonElement>(null);
   const close = (): void => {
     pdf?.report?.('declined');
     useExportUi.getState().closePdf();
@@ -608,6 +751,7 @@ function PdfDialog(): ReactNode {
     <Dialog
       open={pdf !== null}
       onOpenChange={(open) => !open && close()}
+      onKeyCapture={dropHeldEnter}
       title={uiText('Download PDF')}
       description={<WarnedDescription text={uiText('Each slide becomes a page with selectable, searchable text and working links.')} warning={warning} />}
       // With a warning, Enter should not download by reflex.
@@ -618,13 +762,15 @@ function PdfDialog(): ReactNode {
             {uiText('Cancel')}
           </Button>
           <Button
+            ref={submit}
             variant="primary"
-            disabled={rangeCheck.error !== null}
+            aria-disabled={slides.problem !== null}
+            className="aria-disabled:opacity-45"
             onClick={() => {
-              if (!pdf || rangeCheck.error) return;
+              if (!pdf || !slides.confirm()) return;
               const { report } = pdf;
               useExportUi.getState().closePdf();
-              void startExport({ format: 'pdf', quality, notes: available && notes, ...(rangeCheck.range ? { range: rangeCheck.range } : {}) }, report, warnedOfWriting(warning));
+              void startExport({ format: 'pdf', quality, notes: available && notes, ...(slides.range ? { range: slides.range } : {}) }, report, warnedOfWriting(warning));
             }}
           >
             {warning.parts.length ? uiText('Download anyway') : uiText('Download')}
@@ -647,16 +793,7 @@ function PdfDialog(): ReactNode {
           />
           <span className="text-[11px] text-fg-subtle">{uiText('Higher quality makes a larger file.')}</span>
         </div>
-        <DownloadRangeChoice
-          enabled={onlySome}
-          setEnabled={setOnlySome}
-          fromText={fromText}
-          setFromText={setFromText}
-          toText={toText}
-          setToText={setToText}
-          count={rangeCheck.count}
-          error={rangeCheck.error}
-        />
+        <DownloadRangeChoice choice={slides} submit={submit} />
         <NotesChoice checked={notes} set={setNotes} available={available} />
       </div>
     </Dialog>
@@ -666,25 +803,16 @@ function PdfDialog(): ReactNode {
 /** Notes in a web page are readable by anyone with the file, so opt in on each download. */
 function HtmlDialog(): ReactNode {
   const html = useExportUi((s) => s.html);
-  const totalSlides = useOrder().length;
   const [quality, setQuality] = useState<HtmlQuality>('best');
   const [notes, setNotes] = useState(false);
-  const [onlySome, setOnlySome] = useState(false);
-  const [fromText, setFromText] = useState('1');
-  const [toText, setToText] = useState(() => String(Math.max(1, totalSlides)));
+  const slides = useDownloadRange(html !== null);
   useEffect(() => {
-    if (!html) {
-      setNotes(false);
-    } else {
-      setOnlySome(false);
-      setFromText('1');
-      setToText(String(Math.max(1, totalSlides)));
-    }
-  }, [html, totalSlides]);
-  const rangeCheck = useRangeValidation(html !== null, onlySome, fromText, toText);
-  const available = useNotesAvailable(html !== null, rangeCheck.range);
-  const warning = useDownloadWarning(html !== null, rangeCheck.range);
+    if (!html) setNotes(false);
+  }, [html]);
+  const available = useNotesAvailable(html !== null, slides.range);
+  const warning = useDownloadWarning(html !== null, slides.range);
   const cancel = useRef<HTMLButtonElement>(null);
+  const submit = useRef<HTMLButtonElement>(null);
   const close = (): void => {
     html?.report?.('declined');
     useExportUi.getState().closeHtml();
@@ -693,6 +821,7 @@ function HtmlDialog(): ReactNode {
     <Dialog
       open={html !== null}
       onOpenChange={(open) => !open && close()}
+      onKeyCapture={dropHeldEnter}
       title={uiText('Download web page')}
       description={<WarnedDescription text={uiText('One file that presents the deck in any browser, with builds, transitions and videos.')} warning={warning} />}
       initialFocus={warning.parts.length ? cancel : undefined}
@@ -702,13 +831,15 @@ function HtmlDialog(): ReactNode {
             {uiText('Cancel')}
           </Button>
           <Button
+            ref={submit}
             variant="primary"
-            disabled={rangeCheck.error !== null}
+            aria-disabled={slides.problem !== null}
+            className="aria-disabled:opacity-45"
             onClick={() => {
-              if (!html || rangeCheck.error) return;
+              if (!html || !slides.confirm()) return;
               const { report } = html;
               useExportUi.getState().closeHtml();
-              void startExport({ format: 'html', quality, notes: available && notes, ...(rangeCheck.range ? { range: rangeCheck.range } : {}) }, report, warnedOfWriting(warning));
+              void startExport({ format: 'html', quality, notes: available && notes, ...(slides.range ? { range: slides.range } : {}) }, report, warnedOfWriting(warning));
             }}
           >
             {warning.parts.length ? uiText('Download anyway') : uiText('Download')}
@@ -731,16 +862,7 @@ function HtmlDialog(): ReactNode {
           />
           <span className="text-[11px] text-fg-subtle">{uiText('Best keeps images as they are, shrinking them only if the file would pass 200 MB. Better and Good shrink large images to make a smaller file.')}</span>
         </div>
-        <DownloadRangeChoice
-          enabled={onlySome}
-          setEnabled={setOnlySome}
-          fromText={fromText}
-          setFromText={setFromText}
-          toText={toText}
-          setToText={setToText}
-          count={rangeCheck.count}
-          error={rangeCheck.error}
-        />
+        <DownloadRangeChoice choice={slides} submit={submit} />
         <div>
           <NotesChoice checked={notes} set={setNotes} available={available} />
           {notes && available && <p className="mt-1 text-xs text-fg-muted">{uiText('Anyone with the file can open the notes.')}</p>}

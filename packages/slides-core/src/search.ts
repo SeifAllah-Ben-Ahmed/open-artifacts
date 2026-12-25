@@ -6,6 +6,7 @@ import { LIMITS } from './limits.ts';
 import { isLocked } from './locks.ts';
 import { runsText, type Run, type Slide } from './model.ts';
 import { displayedNotes, replaceNoteWords } from './notes.ts';
+import { restsOffSlide } from './off-slide.ts';
 import { countMarks, normalizeRuns, runsLength } from './text.ts';
 
 export interface SearchOptions {
@@ -91,6 +92,7 @@ export function searchSlide(slide: Slide, query: string, options: SearchOptions 
     });
   };
   walkNodes(slide, (node, path) => {
+    if (path.length === 1 && restsOffSlide(node)) return false;
     if (node.kind === 'chart') {
       inspect(path, chartTextStrings(node.chart).map((text) => [{ text }]));
     } else if (node.kind !== 'box') {
@@ -136,8 +138,8 @@ function rewrite(runs: Run[], hits: SlideMatch[], value: string, limit: number):
   return normalizeRuns(out);
 }
 
-/** Re-check the selected occurrence on the current slide. Never truncate the surrounding text. */
-export function replaceOnSlide(slide: Slide, query: string, value: string, options: SearchOptions, only?: SlideMatch) {
+/** Re-check the selected occurrence on the current slide. Never truncate the surrounding text. Elements `leave` names keep their words. */
+export function replaceOnSlide(slide: Slide, query: string, value: string, options: SearchOptions, only?: SlideMatch, leave?: (slide: Slide, path: NodePath) => boolean) {
   const matches = searchSlide(slide, query, { ...options, replacing: true });
   const byElement = new Map<string, SlideMatch[]>();
   for (const match of matches) {
@@ -149,6 +151,7 @@ export function replaceOnSlide(slide: Slide, query: string, value: string, optio
   }
   let changed = 0;
   let locked = 0;
+  let left = 0;
   let tooLong = 0;
   for (const hits of byElement.values()) {
     const path = hits[0]!.path;
@@ -168,6 +171,10 @@ export function replaceOnSlide(slide: Slide, query: string, value: string, optio
     const node = nodeAt(slide, path)!;
     if (isLocked(slide, path)) {
       locked += hits.length;
+      continue;
+    }
+    if (leave?.(slide, path)) {
+      left += hits.length;
       continue;
     }
     if (node.kind === 'chart') {
@@ -217,5 +224,5 @@ export function replaceOnSlide(slide: Slide, query: string, value: string, optio
       changed += hits.length;
     }
   }
-  return { slide, changed, locked, tooLong };
+  return { slide, changed, locked, left, tooLong };
 }

@@ -1,78 +1,120 @@
 /**
- * Safe preservation of slide markup that the editor cannot display on canvas.
+ * Markup a slide's file holds that the slide cannot draw.
  *
- * Benign unrecognized elements (such as `<canvas>`, `<audio>`, `<object>`, or
- * third-party tags) are stored inertly inside `data-not-shown` so saving an
- * edited slide never destroys the author's original content. Executable tags
- * (`<script>`, `<style>`, `<link>`) are never preserved as active content.
+ * An element the format does not know stays in the file. Where it stood the
+ * slide has a stand-in: its words as a line, its blocks as a box, or an empty
+ * picture frame of its size. What a stand-in leaves out is kept as text in
+ * `data-not-shown` and never becomes part of a page, so scripts and style
+ * sheets are kept the same way.
  */
 
-import type { HtmlElement, HtmlNode } from '@openartifactsai/dc/html';
+import { VOID_ELEMENTS, buildStartTag, escapeAttribute, type HtmlElement, type HtmlNode } from '@openartifactsai/dc/html';
+import { splitDeclarations } from './css/properties.ts';
+import { SOURCE_MARK } from './limits.ts';
 import { boxPaints, type Slide, type SlideNode } from './model.ts';
 
-const ACTIVE_TAGS = new Set(['script', 'style', 'link']);
-const PLACEHOLDER_TAGS = new Set([
-  'iframe', 'canvas', 'object', 'embed', 'audio', 'video', 'img', 'svg',
-  'noscript', 'template', 'x-embed', 'x-shape', 'x-icon', 'x-connector',
-]);
 const WORDLESS_TAGS = new Set([
   'script', 'style', 'template', 'noscript', 'noembed', 'noframes', 'title',
   'iframe', 'canvas', 'object', 'audio', 'video', 'dialog', 'x-embed',
 ]);
-const VOID_HTML_TAGS = new Set([
-  'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr',
+/** Tags that stand on their own, not in a line of text. */
+const BLOCKS = new Set([
+  'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'pre', 'ul', 'ol', 'dl', 'dt', 'dd', 'div', 'table', 'hr', 'img', 'video', 'svg',
+  'x-shape', 'x-icon', 'x-connector', 'x-chart',
+  'article', 'header', 'footer', 'main', 'nav', 'figure', 'figcaption', 'blockquote', 'details', 'summary', 'form', 'fieldset', 'legend', 'address',
 ]);
 
+const LINE_BREAKERS = new Set([
+  'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'pre', 'ul', 'ol', 'li', 'dl', 'dt', 'dd', 'div', 'table', 'tr', 'section', 'article', 'aside',
+  'header', 'footer', 'main', 'nav', 'figure', 'figcaption', 'blockquote', 'details', 'summary', 'form', 'fieldset', 'legend', 'address', 'option',
+]);
+const TABLE_PARTS = new Set(['td', 'th', 'thead', 'tbody']);
+const KEEPS_ITS_TAG = new Set(['ul', 'ol', 'dl', 'table', 'pre', 'form']);
+
+/** True for a tag whose words, inside a line of text, stand on lines of their own. */
+export function breaksLine(tag: string): boolean {
+  return LINE_BREAKERS.has(tag);
+}
+
+/** True when a tag inside text did nothing but break the line, so the break says it all. */
+export function onlyBreaksLine(el: HtmlElement): boolean {
+  return el.attrs.every(({ name }) => name.toLowerCase() === SOURCE_MARK) && !KEEPS_ITS_TAG.has(el.tag) && (breaksLine(el.tag) || TABLE_PARTS.has(el.tag));
+}
+
 export const NOT_SHOWN_DIAGNOSTIC =
-  "data-not-shown holds markup that Slides can't show. Write it in this format, then delete the attribute and its empty <script>";
+  "data-not-shown holds markup that Slides can't show. Write it in this format, then delete the attribute";
 
-function hasActiveMarkup(node: HtmlNode): boolean {
-  if (node.type !== 'element') return false;
-  if (ACTIVE_TAGS.has(node.tag.toLowerCase())) return true;
-  for (const attr of node.attrs) {
-    if (attr.name.toLowerCase().startsWith('on')) return true;
-  }
-  return node.children.some(hasActiveMarkup);
-}
-
-function hasVisibleText(node: HtmlNode): boolean {
+/** True for an element with words a reader would see. */
+export function holdsWords(node: HtmlNode): boolean {
   if (node.type === 'text') return node.value.trim() !== '';
-  if (node.type !== 'element') return false;
-  if (WORDLESS_TAGS.has(node.tag.toLowerCase())) return false;
-  return node.children.some(hasVisibleText);
+  if (node.type !== 'element' || WORDLESS_TAGS.has(node.tag)) return false;
+  return node.children.some(holdsWords);
 }
 
-/** Filters a raw `data-not-shown` payload, rejecting active tags or inline event handlers. */
-export function safeKeptMarkup(raw: string | undefined): string | undefined {
-  if (!raw) return undefined;
-  const trimmed = raw.trim();
-  if (!trimmed || trimmed.length > 64 * 1024) return undefined;
-  if (/<\/?(?:script|style|link)\b/i.test(trimmed)) return undefined;
-  if (/\son[a-z]+\s*=/i.test(trimmed)) return undefined;
-  return trimmed;
+function holdsBlocks(el: HtmlElement): boolean {
+  return el.children.some((child) => child.type === 'element' && (BLOCKS.has(child.tag) || holdsBlocks(child)));
 }
 
-/** True when an element may be preserved inertly inside `data-not-shown`. */
-export function isSafeToKeep(node: HtmlNode, allowWithText = false): boolean {
-  if (hasActiveMarkup(node)) return false;
-  if (allowWithText) return true;
-  return node.type === 'element' && PLACEHOLDER_TAGS.has(node.tag.toLowerCase()) && !hasVisibleText(node);
+/** What the slide has in place of an element it does not know. */
+export type StandInKind = 'none' | 'picture' | 'line' | 'box';
+
+export function standInFor(el: HtmlElement): StandInKind {
+  if (el.tag === 'aside' || !placeholderDimensions(el)) return 'none';
+  if (WORDLESS_TAGS.has(el.tag)) return 'picture';
+  if (holdsBlocks(el)) return 'box';
+  return holdsWords(el) ? 'line' : 'picture';
 }
 
-function escapeRaw(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+/** Attributes a stand-in takes over from the element it stands for. */
+const TAKEN_OVER = new Set(['id', 'style', 'alt', 'lang', 'dir', 'data-build-in', 'data-build-out', 'data-timing', 'data-href', 'data-keep-ratio', 'data-item', 'data-locked', 'data-not-shown', SOURCE_MARK]);
+const PLACING = new Set(['position', 'inset', 'top', 'right', 'bottom', 'left', 'width', 'height', 'box-sizing', 'align-self', 'justify-self', 'transform', 'translate', 'z-index', 'aspect-ratio']);
+
+function placesElement(property: string): boolean {
+  return PLACING.has(property) || ['min-', 'max-', 'flex', 'margin', 'grid-column', 'grid-row'].some((start) => property.startsWith(start));
 }
 
-/** Serializes an HTML node into a compact inert markup snippet. */
-export function serializeKeptNode(node: HtmlNode): string {
-  if (node.type === 'text') return escapeRaw(node.value);
-  if (node.type !== 'element') return '';
-  const tag = node.tag.toLowerCase();
-  const attrs = node.attrs
-    .map((a) => (a.value === null ? ` ${a.name}` : ` ${a.name}="${escapeRaw(a.value)}"`))
-    .join('');
-  if (VOID_HTML_TAGS.has(tag)) return `<${tag}${attrs}>`;
-  return `<${tag}${attrs}>${node.children.map(serializeKeptNode).join('')}</${tag}>`;
+function declarations(el: HtmlElement, placing: boolean): string {
+  const style = el.attrs.find(({ name }) => name.toLowerCase() === 'style')?.value ?? '';
+  return splitDeclarations(style).filter(([name]) => placesElement(name.trim().toLowerCase()) === placing).map(([name, value]) => `${name.trim()}:${value.trim()}`).join(';');
+}
+
+/** The element as the tag of its stand-in, with the attributes the stand-in takes over. */
+export function asStandIn(el: HtmlElement, standIn: Exclude<StandInKind, 'none'>): HtmlElement {
+  const attrs = el.attrs.filter(({ name }) => name.toLowerCase() !== 'alt' && TAKEN_OVER.has(name.toLowerCase()));
+  if (standIn !== 'picture') return { ...el, tag: standIn === 'box' ? 'div' : 'p', attrs };
+  const { width, height, alt } = placeholderDimensions(el) ?? {};
+  const placing = declarations(el, true);
+  const given = new Set(splitDeclarations(placing).map(([name]) => name.toLowerCase()));
+  const size = [['width', width], ['height', height]] as const;
+  const style = [placing, ...size.flatMap(([name, px]) => (px === undefined || given.has(name) ? [] : [`${name}:${px}px`]))].filter(Boolean).join(';');
+  const place = { start: el.start, end: el.start };
+  const rest = attrs.filter(({ name }) => name.toLowerCase() !== 'style');
+  if (style) rest.push({ name: 'style', value: style, ...place });
+  if (alt !== undefined) rest.push({ name: 'alt', value: alt, ...place });
+  return { ...el, tag: 'img', attrs: rest, children: [] };
+}
+
+/** What to keep of an element that is not shown at all. A script that only carries kept markup gives that markup. */
+export function keptWhole(el: HtmlElement, source: string): string {
+  const carried = el.tag === 'script' && el.children.length === 0 ? el.attrs.find(({ name }) => name.toLowerCase() === 'data-not-shown') : undefined;
+  return carried ? carried.value ?? '' : source.slice(el.start, el.end);
+}
+
+/** An element's markup without what its stand-in has: the start tag, and the inside unless the stand-in shows it. */
+export function keptMarkup(el: HtmlElement, source: string, standIn: StandInKind): string {
+  if (standIn === 'none') return keptWhole(el, source);
+  const look = standIn === 'picture' ? declarations(el, false) : '';
+  const attrs = el.attrs.filter(({ name }) => !TAKEN_OVER.has(name.toLowerCase()));
+  if (look) attrs.push({ name: 'style', value: look, start: el.start, end: el.start });
+  const open = buildStartTag({ ...el, attrs });
+  if (VOID_ELEMENTS.has(el.tag) || el.selfClosing) return open;
+  const inside = standIn === 'picture' && el.closeStart >= 0 ? source.slice(el.openEnd, el.closeStart) : '';
+  return `${open}${inside}</${el.rawTag || el.tag}>`;
+}
+
+/** The tag of an element whose words stay in the text around it. */
+export function keptTag(el: HtmlElement): string {
+  return `${buildStartTag({ ...el, attrs: el.attrs.filter(({ name }) => name.toLowerCase() !== SOURCE_MARK) })}</${el.rawTag || el.tag}>`;
 }
 
 /** Encodes a `data-not-shown` attribute value so HTML parsers never execute or misread it. */
@@ -82,7 +124,9 @@ export function formatNotShownAttr(value: string | undefined): string {
   return ` data-not-shown="${encoded}"`;
 }
 
-/** Extracts raw attribute strings from an element for hidden/placeholder sizing. */
+const FRAMED_TAGS = new Set(['iframe', 'canvas', 'object', 'embed', 'audio', 'video', 'svg', 'x-embed']);
+
+/** The size and description of an element's empty frame; undefined for one that shows nothing to anyone. */
 export function placeholderDimensions(el: HtmlElement): { width?: number; height?: number; alt?: string } | undefined {
   const tag = el.tag.toLowerCase();
   const map = new Map(el.attrs.map((a) => [a.name.toLowerCase(), a.value ?? '']));
@@ -92,13 +136,14 @@ export function placeholderDimensions(el: HtmlElement): { width?: number; height
   ) {
     return undefined;
   }
-  if (tag === 'audio' && !map.has('controls')) return undefined;
+  if ((tag === 'audio' && !map.has('controls')) || (tag === 'dialog' && !map.has('open'))) return undefined;
   const parsePx = (raw: string | undefined): number | undefined => {
     const m = /^\s*(\d+(?:\.\d+)?)(?:px)?\s*$/i.exec(raw ?? '');
     return m ? Math.round(Number(m[1])) : undefined;
   };
-  const width = parsePx(map.get('width'));
-  const height = parsePx(map.get('height'));
+  const framed = FRAMED_TAGS.has(tag);
+  const width = parsePx(map.get('width')) ?? (framed ? 300 : undefined);
+  const height = parsePx(map.get('height')) ?? (framed ? (tag === 'audio' ? 54 : 150) : undefined);
   const alt = map.get('alt') || map.get('aria-label') || map.get('title') || undefined;
   return {
     ...(width !== undefined ? { width } : {}),
@@ -112,7 +157,7 @@ export function slideNotShownParts(slide: Slide): string[] {
   const parts: string[] = slide.notShown ? [slide.notShown] : [];
   const visit = (node: SlideNode): void => {
     if (node.notShown) parts.push(node.notShown);
-    if (node.kind === 'image' && node.unloaded) parts.push(`<img src="${escapeRaw(node.unloaded)}">`);
+    if (node.kind === 'image' && node.unloaded) parts.push(`<img src="${escapeAttribute(node.unloaded)}">`);
     if (node.kind === 'box') {
       for (const child of node.children) visit(child);
     }

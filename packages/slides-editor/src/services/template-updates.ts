@@ -4,118 +4,50 @@
  * or sharing an id across slides) to every matching slide in one undoable step.
  */
 
-import {
-  LIMITS,
-  nodeAt,
-  pinnedRectOf,
-  unlockedCopy,
-  updateNodeAt,
-  walkNodes,
-  type NodePath,
-  type Rect,
-  type Slide,
-  type SlideNode,
-} from '@openartifactsai/slides-core';
-import { announce } from '@openartifactsai/editor-kit';
+import { nodeAt, type NodePath, type SlideNode } from '@openartifactsai/slides-core';
 import { toast } from '@openartifactsai/ui';
 import { uiFormat, uiText } from '../i18n/locale.ts';
-import { deckOrder, useDeck } from '../state/deck.ts';
+import { isSlideFull, slideWithMatch, updateMatches } from '../lib/repeated-boxes.ts';
+import { deckOrder, slideText, useDeck } from '../state/deck.ts';
 import { useView } from '../state/view.ts';
+import { undoToast } from './undo-toast.ts';
 
-function rectsClose(a: Rect | null, b: Rect | null): boolean {
-  if (!a || !b) return false;
-  return (
-    Math.abs(a.x - b.x) <= 12 &&
-    Math.abs(a.y - b.y) <= 12 &&
-    Math.abs(a.w - b.w) <= 24 &&
-    Math.abs(a.h - b.h) <= 24
-  );
-}
-
-/** Finds a matching element on `slide` by id or kind + pinned box proximity. */
-export function findMatchingOnSlide(slide: Slide, source: SlideNode): NodePath | null {
-  const sourceRect = pinnedRectOf(source);
-  let byId: NodePath | null = null;
-  let byRect: NodePath | null = null;
-  walkNodes(slide, (node, path) => {
-    if (byId) return;
-    if (source.id && node.id === source.id && node.kind === source.kind) {
-      byId = path;
-      return;
-    }
-    if (!byRect && node.kind === source.kind && sourceRect && rectsClose(sourceRect, pinnedRectOf(node))) {
-      byRect = path;
-    }
-  });
-  return byId ?? byRect;
-}
-
-/** Counts how many other slides in the deck have a matching element for `source`. */
+/** Counts the other slides whose element that matches `source` differs from it. */
 export function countOtherSlideMatches(currentSlideId: string, source: SlideNode): number {
-  const deck = useDeck.getState();
-  let count = 0;
-  for (const id of deckOrder(deck)) {
-    if (id === currentSlideId) continue;
-    const entry = deck.slides[id];
-    if (!entry) continue;
-    if (findMatchingOnSlide(entry.slide, source)) count++;
-  }
-  return count;
+  const { slides } = useDeck.getState();
+  return Object.entries(slides).filter(([id, entry]) => id !== currentSlideId && slideWithMatch(entry.slide, source)).length;
 }
 
-/** Updates matching elements across all other slides in one undo step. */
+/** Updates matching elements across all other slides in one undo step; none when one of the slides cannot take it. */
 export function updateOnOtherSlides(sourcePath: NodePath): boolean {
   const deck = useDeck.getState();
   const currentId = useView.getState().current;
   if (!currentId || deck.readOnly) return false;
   const currentEntry = deck.slides[currentId];
   if (!currentEntry || currentEntry.held || currentEntry.conflict) return false;
-  const sourceNode = nodeAt(currentEntry.slide, sourcePath);
-  if (!sourceNode) return false;
+  const source = nodeAt(currentEntry.slide, sourcePath);
+  if (!source) return false;
 
-  const order = deckOrder(deck);
-  const updates: Record<string, Slide> = {};
-
-  for (let i = 0; i < order.length; i++) {
-    const id = order[i]!;
-    if (id === currentId) continue;
-    const entry = deck.slides[id];
-    if (!entry) continue;
-    const matchPath = findMatchingOnSlide(entry.slide, sourceNode);
-    if (!matchPath) continue;
-    if (entry.held || entry.conflict) {
-      toast.add({
-        title: uiFormat`Slide ${i + 1} can\u2019t be edited right now, so nothing changed. Open it to see why.`,
-      });
-      return false;
-    }
-    const replacement = unlockedCopy(sourceNode);
-    const updated = updateNodeAt(entry.slide, matchPath, (existing) => ({
-      ...replacement,
-      ...(existing.id ? { id: existing.id } : {}),
-    }));
-    let elementCount = 0;
-    walkNodes(updated, () => {
-      elementCount++;
+  // A listed slide whose file is not here yet may hold a match too.
+  const ids = [...new Set([...deck.index.order, ...deckOrder(deck)])];
+  const update = updateMatches(
+    ids.map((id) => ({ id, entry: deck.slides[id] })),
+    currentId,
+    source,
+    (slide) => isSlideFull(slide, slideText(slide, deck.slides[slide.id])),
+  );
+  if ('refused' in update) {
+    toast.add({
+      title:
+        update.refused === 'full'
+          ? uiFormat`Slide ${update.number} is full, so nothing changed. Remove an element from it, then try again.`
+          : uiFormat`Slide ${update.number} can\u2019t be edited right now, so nothing changed. Open it to see why.`,
     });
-    if (elementCount > LIMITS.elements) {
-      toast.add({
-        title: uiFormat`Slide ${i + 1} is full, so nothing changed. Remove an element from it, then try again.`,
-      });
-      return false;
-    }
-    updates[id] = updated;
+    return false;
   }
-
-  const changedCount = Object.keys(updates).length;
-  if (changedCount === 0) return false;
-
-  deck.apply(uiText('Update on other slides'), { slides: updates }, { focus: currentId });
-  const msg =
-    changedCount === 1
-      ? uiText('Updated 1 slide.')
-      : uiFormat`Updated ${changedCount} slides.`;
-  toast.add({ title: msg });
-  announce(msg);
+  const changed = Object.keys(update.slides).length;
+  if (changed === 0) return false;
+  deck.apply(uiText('Update on other slides'), { slides: update.slides }, { focus: currentId });
+  undoToast(changed === 1 ? uiText('Updated 1 slide.') : uiFormat`Updated ${changed} slides.`);
   return true;
 }

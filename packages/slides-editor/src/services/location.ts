@@ -1,6 +1,7 @@
 import { isSafeHref } from '@openartifactsai/slides-core';
 import { storedJson } from '@openartifactsai/editor-kit';
 import { SLIDE_FRAGMENT } from '@openartifactsai/protocol';
+import { opensMail } from '@openartifactsai/ui/link-card';
 import { startPartReport } from '@openartifactsai/editor-kit/part-report';
 import { editorInCard } from '../lib/inline-view.ts';
 import { deckLink, linkedSlide, onlySuffix, readSlideLink, type OnlyPlace } from '../lib/slide-link.ts';
@@ -12,20 +13,30 @@ export function localSlide(href: string): string | null {
   return deckLink(href, location.href, deckOrder(useDeck.getState()));
 }
 
+/** Puts a slide on the stage, ending the typing in the one there. */
+export function goToSlide(id: string): void {
+  const view = useView.getState();
+  if (view.textEdit) view.endTextEdit();
+  if (view.mode !== 'edit') view.setMode('edit');
+  view.showSlide(id);
+}
+
 /** Follow a link from the canvas, a text field or a link card. */
 export function openAddress(href: string): void {
   const id = localSlide(href);
-  if (id) {
-    const view = useView.getState();
-    if (view.textEdit) view.endTextEdit();
-    if (view.mode !== 'edit') view.setMode('edit');
-    view.showSlide(id);
-  } else if (isSafeHref(href)) window.open(href, '_blank', 'noopener,noreferrer');
+  if (id) goToSlide(id);
+  else if (opensMail(href)) location.href = href;
+  else if (isSafeHref(href)) window.open(href, '_blank', 'noopener,noreferrer');
 }
 
 /** The marker distinguishes numeric slide ids from older positional links. */
 export function slideHash(id: string): string {
   return `#slide-~${id}`;
+}
+
+/** The address "Copy link to slide" gives: the slide in the deck, and from a card the slide on its own, as the card shows it. */
+export function copiedSlideHash(id: string): string {
+  return slideHash(id) + (editorInCard() ? onlySuffix() : '');
 }
 
 /** True for a slide link that asks for the slide on its own. */

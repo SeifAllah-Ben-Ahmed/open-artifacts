@@ -43,6 +43,7 @@ import {
 import { createPortal } from 'react-dom';
 import { cn, isComposingKey } from '@openartifactsai/ui';
 import { Card, ChromeButton, Tip } from './chrome.tsx';
+import { markMoreEdges } from './scroll-edges.ts';
 import { FOLD_OWNS_ESCAPE, arrowStep, firstInCard, focusExit, foldItems, placeCard, scrollToShow, shownRuns, takesEscape, type FoldRole, type FoldRun } from './toolbar-fold.ts';
 
 const MORE_TOOLS = 'More tools';
@@ -391,6 +392,12 @@ export const FoldToolbar = forwardRef<HTMLDivElement, FoldToolbarProps>(function
   }, [foldable, shortens]);
 
   useLayoutEffect(() => remeasure.current(), [limit]);
+
+  useEffect(() => {
+    const rows = [rowRef.current, cardRowRef.current].filter((row) => row !== null);
+    const stops = rows.map(markMoreEdges);
+    return () => stops.forEach((stop) => stop());
+  }, [foldable]);
 
   // The control in the card that has the focus: when it goes with the selection, the page is left with the focus.
   const cardFocus = useRef<Element | null>(null);

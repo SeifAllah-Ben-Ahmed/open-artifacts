@@ -7,11 +7,12 @@
 
 import { uiText } from '../../i18n/locale.ts';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { formatBackground, isTextPicture, toRgba, type Background, type Gradient } from '@openartifactsai/slides-core';
+import { formatBackground, isTextPicture, toRgba, type Background, type Gradient, type Slide } from '@openartifactsai/slides-core';
 import { errorToast } from '@openartifactsai/ui';
 import { formatPicked } from '../../lib/colorspace.ts';
 import { pickFiles, uploadImage } from '../../services/assets.ts';
-import { maybeSession } from '../../services/session.ts';
+import { maybeSession, resolveSrc } from '../../services/session.ts';
+import { useShownPicture } from '../../render/still-pictures.ts';
 import { Button, Segmented, type Option } from './kit.tsx';
 
 /** What a fill is. */
@@ -26,6 +27,12 @@ export function fillKindOptions(kinds: readonly FillKind[]): Option<FillKind>[] 
 /** What a parsed background is. */
 export function fillKindOf(background: Background | null): FillKind {
   return background?.image ? 'image' : background?.gradient ? 'gradient' : 'color';
+}
+
+/** `background` as its swatch shows it: the picture stands still for a person who asks for reduced motion. */
+export function useShownFill(background: Background | null, slide: Slide): Background | null {
+  const url = useShownPicture(background?.image?.url, slide, resolveSrc);
+  return background?.image && url ? { ...background, image: { ...background.image, url } } : background;
 }
 
 /** The closed field's swatch and label for a gradient or picture fill. */
@@ -50,9 +57,10 @@ export function startGradient(color: string | null | undefined): Gradient {
 }
 
 /** The Image editor of a fill's Custom tab: choose or replace the picture, and how it sizes. */
-export function ImageFillEditor({ image, onImage, stillHere }: { stillHere: () => boolean; image: Background['image'] | null; onImage: (next: NonNullable<Background['image']>) => void }): ReactNode {
+export function ImageFillEditor({ slide, image, onImage, stillHere }: { slide: Slide; stillHere: () => boolean; image: Background['image'] | null; onImage: (next: NonNullable<Background['image']>) => void }): ReactNode {
   const [busy, setBusy] = useState(false);
   const available = Boolean(maybeSession()?.assets);
+  const shown = useShownPicture(image?.url, slide, resolveSrc);
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -85,7 +93,7 @@ export function ImageFillEditor({ image, onImage, stillHere }: { stillHere: () =
     <div className="flex flex-col gap-2">
       <div className="flex min-h-7 items-center gap-2">
         <span className="w-12 shrink-0 text-[12px] text-chrome-muted">{uiText('Image')}</span>
-        {image ? <span className="size-6 shrink-0 rounded-[4px] bg-cover bg-center shadow-[inset_0_0_0_1px_rgb(0_0_0/0.1)]" style={{ backgroundImage: `url("${image.url}")` }} /> : null}
+        {image ? <span className="size-6 shrink-0 rounded-[4px] bg-cover bg-center shadow-[inset_0_0_0_1px_rgb(0_0_0/0.1)]" style={{ backgroundImage: `url("${shown}")` }} /> : null}
         <Button size="sm" className="min-w-0 flex-1" disabled={busy || !available} title={available ? undefined : uiText('Pictures cannot be added in this view.')} onClick={choose}>
           {busy ? uiText('Uploading\u2026') : image ? uiText('Replace') : uiText('Choose image')}
         </Button>

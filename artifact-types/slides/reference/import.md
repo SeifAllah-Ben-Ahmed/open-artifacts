@@ -5,8 +5,8 @@ Viewers can import an existing `.pptx` or `.pdf` directly in the Slides editor w
 ## How browser import works
 
 1. Open an empty deck and choose a file. Save legacy `.ppt` files as `.pptx` first. In Keynote use **File › Export To › PowerPoint**. Remove any password before importing.
-2. PowerPoint slides can include editable objects, tables, charts, notes, backgrounds and decorations inherited from a master. Reuse a saved layout when adding a slide. Existing templates stay in the deck. When a PowerPoint font is unavailable, check **Details** for the name of its replacement. Check timed entrances, exits and transitions in **Present**. A PDF becomes one image per page, with readable page text in the image description when available.
-3. The editor stores media, then saves batches of pages with the index. Slides go in `project/slides/`, layouts in `project/layouts/` and sound files in `project/sound/`. The deck keeps its shared stylesheet.
+2. PowerPoint slides can include editable objects, tables, charts, notes, backgrounds and decorations inherited from a master. Reuse a saved layout when adding a slide. Existing templates stay in the deck. When a PowerPoint font is unavailable, check **Details** for the name of its replacement. Check timed entrances, exits and transitions in **Present**. Recorded narration and other sounds come along as MP3 or WAV files; a long recording is kept in mono at a lower quality, and one of more than about 17 minutes that is not an MP3 is left out. A PDF becomes one image per page, with readable page text in the image description when available.
+3. The editor stores media, then saves batches of pages with the index, trying again up to three times when the connection fails. Slides go in `project/slides/` as `slide-1`, `slide-2`, …, layouts in `project/layouts/` and sound files in `project/sound/`. The deck keeps its shared stylesheet, and an untitled deck takes the file's title.
 4. If saving stops after a batch, choose **Import the rest** and select a byte-for-byte copy of the source. Renaming it is fine. The editor fills missing slide and layout files, keeps edits and the current order, then clears `importing` in `project/deck.json`. If no batch was saved, use the empty deck's file picker again.
 5. When something changed or could not be imported, choose **Details** on the **Import summary** notification. It groups issues by type, with original slide numbers or a count for longer lists. The dialog can show PowerPoint comment previews with their authors. These stay out of the saved deck. Review the affected slides before presenting. Each copied logo can be edited separately. A soundtrack that spanned several slides ends when you leave its slide.
 
@@ -19,9 +19,9 @@ Before sharing, check the original images behind crops, values that a chart does
   - `data-tabs`, `data-lines`, `data-space`, `data-columns` on text blocks
   - `<span data-words="math">` (UnicodeMath equations) and `<span data-words>` inline runs
   - `<table data-cells>` with `colspan`/`rowspan`, `<col>` widths, and `<tr height>`
-  - `<x-chart>` data tables (`data-rows`) and chart styling attributes
+  - `<x-chart>` data tables and chart styling attributes
   - `data-outline`, `data-flip`, `data-reflection`, `data-contact-shadow` on images
-  - `outline`, `lines`, `shades`, `dash`, `text-inset` on shapes, and `head-size`, `dash`, `turn` on connectors
+  - `outline`, `lines`, `shades`, `dash`, `text-inset` on shapes, and `dash`, `turn` on connectors
   - `data-advance`, `data-loop`, `data-transition-style`, `data-timing`, `data-href`, `data-not-shown`, and sound clips (`data-video="project/sound/..."`, `data-video-hidden`)
 - If a viewer hands you a `.pptx` or `.pdf` file in chat and wants an editable deck:
   - Tell them they can drop the file straight into an empty Slides deck for a direct fidelity import, OR

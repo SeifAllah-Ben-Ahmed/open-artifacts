@@ -4,7 +4,8 @@
  */
 
 import { parseColor } from './css/color.ts';
-import type { TextAlign } from './model.ts';
+import { cleanMarker } from './list-markers.ts';
+import type { ListNode, StyleMap, TextAlign, TextBoxNode, TextNode } from './model.ts';
 
 export interface TextTabStop {
   at: number;
@@ -17,7 +18,9 @@ export interface TextColumns {
 }
 
 export interface LineMarkerFont {
+  /** Times the size of the line's words. */
   size?: number;
+  /** The room between the marker's start and the words, in em. */
   gap?: number;
   face?: string;
 }
@@ -51,22 +54,31 @@ function finiteNumber(raw: string | undefined, lo: number, hi: number): number |
   return Math.round(n * 1000) / 1000;
 }
 
-/** Parses `data-space="24"` or `data-space="12 24 0"` (px above each line after the first). */
-export function parseLineSpaces(raw: string | undefined): number[] | undefined {
-  if (!raw) return undefined;
-  const tokens = raw.trim().split(/\s+/).filter(Boolean);
-  if (tokens.length === 0 || tokens.length > 200) return undefined;
-  const out: number[] = [];
-  for (const token of tokens) {
-    const n = finiteNumber(token, 0, 1000);
-    if (n === undefined) return undefined;
-    out.push(n);
-  }
-  return out;
+/** The most space a line can have above it in px, and the most it can move up over the one before. */
+export const LONGEST_LINE_SPACE = 256;
+
+/** Each space within reach, to two decimals. */
+export function cleanLineSpaces(spaces: readonly number[]): number[] {
+  return spaces.map((space) => Math.round(Math.max(-LONGEST_LINE_SPACE, Math.min(LONGEST_LINE_SPACE, space)) * 100) / 100);
 }
 
+/** Parses `data-space="24"` or `data-space="12 24 0"` (px above each line after the first). */
+export function parseLineSpaces(raw: string | undefined): number[] | undefined {
+  const spaces = raw?.trim().split(/\s+/).filter(Boolean).map(Number) ?? [];
+  if (spaces.length === 0 || spaces.length > 200 || !spaces.every(Number.isFinite)) return undefined;
+  return cleanLineSpaces(spaces);
+}
+
+/** The last space also holds for every line after it, so equal ones at the end are written once. */
 export function serializeLineSpaces(spaces: readonly number[]): string {
-  return spaces.map((n) => String(Math.round(n * 100) / 100)).join(' ');
+  const written = spaces.map((n) => String(Math.round(n * 100) / 100));
+  while (written.length > 1 && written.at(-1) === written.at(-2)) written.pop();
+  return written.join(' ');
+}
+
+/** The space above line `line` (0-based); the first line has none. */
+export function lineSpaceAbove(spaces: readonly number[] | undefined, line: number): number | undefined {
+  return line > 0 && spaces?.length ? spaces[Math.min(line, spaces.length - 1)] : undefined;
 }
 
 /** Parses `data-columns="2 48"` (column count 2–8, gap 0–400 px). */
@@ -104,6 +116,31 @@ export function parseTextTabs(raw: string | undefined): TextTabStop[] | undefine
 
 export function serializeTextTabs(stops: readonly TextTabStop[]): string {
   return stops.map((s) => `${s.to ?? ''}${Math.round(s.at * 100) / 100}`).join(' ');
+}
+
+/** Parses `1.2,0.5,Georgia`: the size, the gap and the face of a list's markers, any of them left out. */
+export function parseMarkerFont(raw: string | null | undefined): LineMarkerFont | undefined {
+  const parts = (raw ?? '').split(',');
+  const font: LineMarkerFont = {};
+  const named = parts.some((part) => part.includes('='));
+  for (const [i, part] of parts.entries()) {
+    const [k, v] = named ? part.split('=').map((s) => s.trim()) : [['size', 'gap', 'face'][i], part.trim()];
+    if (k === 'size') {
+      const n = finiteNumber(v, 0.25, 4);
+      if (n !== undefined) font.size = n;
+    } else if (k === 'gap') {
+      const n = finiteNumber(v, 0, 8);
+      if (n !== undefined) font.gap = n;
+    } else if (k === 'face' && v) {
+      font.face = v.slice(0, 80);
+    }
+  }
+  return Object.keys(font).length > 0 ? font : undefined;
+}
+
+export function formatMarkerFont({ size, gap, face }: LineMarkerFont = {}): string | undefined {
+  if (size === undefined && gap === undefined && face === undefined) return undefined;
+  return `${size ?? ''},${gap ?? ''},${face ?? ''}`;
 }
 
 function parseSingleLineLook(chunk: string): LineLook | null {
@@ -144,9 +181,11 @@ function parseSingleLineLook(chunk: string): LineLook | null {
         if (n !== undefined) look.line = n;
         break;
       }
-      case 'type':
-        look.type = val.slice(0, 64);
+      case 'type': {
+        const type = cleanMarker(val);
+        if (type && type !== 'none') look.type = type;
         break;
+      }
       case 'color': {
         const c = parseColor(val);
         if (c) look.color = c;
@@ -169,21 +208,8 @@ function parseSingleLineLook(chunk: string): LineLook | null {
         if (/^(?:\/_blob\/[0-9a-f]{32}|project\/ds\/[^\s"<>]+)$/.test(val)) look.image = val;
         break;
       case 'font': {
-        const parts = val.split(',');
-        const font: LineMarkerFont = {};
-        for (const p of parts) {
-          const [k, v] = p.split('=').map((s) => s.trim());
-          if (k === 'size') {
-            const n = finiteNumber(v, 0.2, 5);
-            if (n !== undefined) font.size = n;
-          } else if (k === 'gap') {
-            const n = finiteNumber(v, 0, 5);
-            if (n !== undefined) font.gap = n;
-          } else if (k === 'face' && v) {
-            font.face = v.slice(0, 80);
-          }
-        }
-        if (Object.keys(font).length > 0) look.font = font;
+        const font = parseMarkerFont(val);
+        if (font) look.font = font;
         break;
       }
     }
@@ -206,15 +232,10 @@ function serializeSingleLineLook(look: LineLook | null): string {
   if (look.end !== undefined) parts.push(`end:${look.end}`);
   if (look.first !== undefined) parts.push(`first:${look.first}`);
   if (look.line !== undefined) parts.push(`line:${look.line}`);
-  if (look.type !== undefined) parts.push(`type:${look.type}`);
+  if (look.type !== undefined) parts.push(`type:${look.type.replaceAll('"', "'")}`);
   if (look.color !== undefined) parts.push(`color:${look.color}`);
-  if (look.font !== undefined) {
-    const f: string[] = [];
-    if (look.font.size !== undefined) f.push(`size=${look.font.size}`);
-    if (look.font.gap !== undefined) f.push(`gap=${look.font.gap}`);
-    if (look.font.face !== undefined) f.push(`face=${look.font.face}`);
-    if (f.length > 0) parts.push(`font:${f.join(',')}`);
-  }
+  const font = formatMarkerFont(look.font);
+  if (font !== undefined) parts.push(`font:${font}`);
   if (look.inside !== undefined) parts.push(`inside:${look.inside}`);
   if (look.start !== undefined) parts.push(`start:${look.start}`);
   if (look.step !== undefined) parts.push(`step:${look.step}`);
@@ -270,4 +291,73 @@ export function formatTextColumns(columns: TextColumns | undefined): string | un
 export function formatTextTabs(stops: readonly TextTabStop[] | undefined): string | undefined {
   if (!stops || stops.length === 0) return undefined;
   return serializeTextTabs(stops);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Aligning some of the lines                                                  */
+/* -------------------------------------------------------------------------- */
+
+type LinedText = TextNode | ListNode | TextBoxNode;
+
+/** The first and the last of some lines, 0-based. */
+export type LineSpan = readonly [first: number, last: number];
+
+/** The words of each line: a line break and a block of a text box start one, and a list item is one. */
+export function lineTexts(node: LinedText): string[] {
+  if (node.kind === 'textbox') return node.blocks.flatMap(lineTexts);
+  if (node.kind === 'list') return node.items.map((item) => item.runs.map((run) => run.text).join(''));
+  return node.runs.map((run) => run.text).join('').split('\n');
+}
+
+type Side = Exclude<TextAlign, 'start' | 'end'>;
+
+function shownSide(align: TextAlign | undefined, rtl: boolean): Side {
+  if (align === undefined || align === 'start') return rtl ? 'right' : 'left';
+  return align === 'end' ? (rtl ? 'left' : 'right') : align;
+}
+
+function alignOf(node: LinedText): TextAlign | undefined {
+  return normalizeAlign(node.style['text-align']);
+}
+
+/** The side each line shows on: its own, else the whole text's. */
+export function lineAligns(node: LinedText, rtl = false): Side[] {
+  return lineTexts(node).map((_, i) => shownSide(node.lineLooks?.[i]?.align ?? alignOf(node), rtl));
+}
+
+function withLooks<N extends { lineLooks?: Array<LineLook | null> }>(node: N, looks: ReadonlyArray<LineLook | null>): N {
+  const { lineLooks: _before, ...rest } = node;
+  const kept = looks.map((look) => (look && Object.keys(look).length ? look : null));
+  return (kept.some(Boolean) ? { ...rest, lineLooks: kept } : rest) as N;
+}
+
+/** The node without one property of every line's own look. */
+export function dropLineLook<N extends { lineLooks?: Array<LineLook | null> }>(node: N, property: keyof LineLook): N {
+  if (!node.lineLooks?.some((look) => look?.[property] !== undefined)) return node;
+  return withLooks(node, node.lineLooks.map((look) => {
+    if (!look) return null;
+    const { [property]: _gone, ...rest } = look;
+    return rest;
+  }));
+}
+
+/**
+ * Puts the lines from `first` to `last` on a side. Once every line sits on the same one, the whole text does and no
+ * line keeps its own; the side text starts on needs no alignment at all unless `spelled` asks for it.
+ */
+export function alignLines<N extends LinedText>(node: N, side: Side, lines?: LineSpan, { rtl = false, spelled = false } = {}): N {
+  const texts = lineTexts(node);
+  let count = texts.length;
+  while (count > 1 && !texts[count - 1]!.trim()) count--;
+  const [first, last] = lines ?? [0, count - 1];
+  const picked = (i: number): boolean => i >= first && i <= last;
+  const sides = lineAligns(node, rtl).slice(0, count);
+  if (sides.every((shown, i) => picked(i) || shown === side)) {
+    const style: StyleMap = { ...node.style };
+    delete style['text-align'];
+    if (spelled || side !== shownSide(undefined, rtl)) style['text-align'] = side;
+    return { ...dropLineLook(node, 'align'), style };
+  }
+  const own: TextAlign = side === 'center' || side === 'justify' ? side : side === shownSide(undefined, rtl) ? 'start' : 'end';
+  return withLooks(node, texts.map((_, i) => (picked(i) ? { ...node.lineLooks?.[i], align: own } : node.lineLooks?.[i] ?? null)));
 }

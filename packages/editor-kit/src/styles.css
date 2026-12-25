@@ -82,3 +82,47 @@
 :root[data-notices-in-corner] [data-toast-viewport] > [data-toast][data-starting-style] {
   translate: 0 -100%;
 }
+
+/* A sideways scroller fades at an end with more to scroll to. */
+[data-more-start],
+[data-more-end] {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--more-start, 0px),
+    #000 calc(100% - var(--more-end, 0px)),
+    transparent
+  );
+}
+[data-more-start] {
+  --more-start: 24px;
+}
+[data-more-end] {
+  --more-end: 24px;
+}
+
+/* The agent's name tag: a band of the tag's own color passes over its words. The tag is positioned. */
+.agent-shine {
+  overflow: clip;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .agent-shine::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-color: inherit;
+    mask-image: linear-gradient(120deg, transparent, rgb(0 0 0 / 38%), transparent);
+    animation: agent-shine 1.45s infinite;
+  }
+}
+@keyframes agent-shine {
+  0%,
+  5.172% {
+    translate: -100%;
+    animation-timing-function: cubic-bezier(0.37, 0, 0.63, 1);
+  }
+  94.828%,
+  100% {
+    translate: 100%;
+  }
+}

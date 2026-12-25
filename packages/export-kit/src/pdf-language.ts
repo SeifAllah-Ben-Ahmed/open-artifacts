@@ -21,6 +21,9 @@ const STOP_WORDS: Record<string, ReadonlySet<string>> = Object.fromEntries(
   }).map(([language, words]) => [language, new Set(words.split(' '))]),
 );
 
+/** Languages with many of those common words, though none of the seven: finding them says little. */
+const NEAR_LISTED = new Set('af an ast ca cy da eo fy gl lb nb nds nn no oc ro'.split(' '));
+
 /** Scripts, and the languages written in each. */
 const SCRIPTS: readonly (readonly [RegExp, string, string])[] = [
   [/[\p{Script=Latin}]/u, 'Latn', ''],
@@ -68,15 +71,16 @@ function tally(words: readonly string[]): Tally[] {
     .sort((a, b) => b.hits - a.hits);
 }
 
-/** The Latin-script language the stop words point to; `sure` when that stands without a declaration. */
-function fromStopWords(text: string): { language: string; sure: boolean } | null {
+/** The Latin-script language the stop words point to: `dense` when one word in twelve is one, `sure` when that stands without a declaration. */
+function fromStopWords(text: string): { language: string; dense: boolean; sure: boolean } | null {
   const words = wordsOf(text);
   const [first, second] = tally(words);
   if (!first || first.hits < 5 || first.hits < 2 * (second?.hits ?? 0)) return null;
   // Portuguese and Italian share too many words with their neighbours for a few hits to settle it.
   const shared = first.language === 'pt' || first.language === 'it';
-  const sure = !shared || (first.distinct >= 6 && first.hits * 12 >= words.length) || (first.distinct >= 4 && first.hits * 5 >= words.length);
-  return { language: first.language, sure };
+  const dense = first.hits * 12 >= words.length;
+  const sure = !shared || (first.distinct >= 6 && dense) || (first.distinct >= 4 && first.hits * 5 >= words.length);
+  return { language: first.language, dense, sure };
 }
 
 /** What the text alone says it is, or null when that is not clear. */
@@ -154,6 +158,16 @@ function checkDeclared(text: string, declared: string): string {
   // `en` is what a page says when nobody chose, so the text is believed over it.
   if (language === 'en') return read === UNKNOWN_LANGUAGE && fromStopWords(text.slice(0, SAMPLE_CHARACTERS)) ? inferTextLanguage(text) : read;
   return primary(inferTextLanguage(text.replace(/[^\p{L}]+/gu, ''), declared)) === language ? declared : read;
+}
+
+/** Whether a text is plainly in another language than the one it is marked as. */
+export function contradictsLanguage(text: string, declared: string): boolean {
+  const language = primary(declared);
+  if (STOP_WORDS[language]) return primary(inferTextLanguage(text, declared)) !== language;
+  // "on" is a common word far beyond English.
+  const rest = text.slice(0, SAMPLE_CHARACTERS).replace(/\bon\b/gi, ' ');
+  const read = fromText(rest);
+  return read !== null && (read === 'en' || !NEAR_LISTED.has(language)) && fromStopWords(rest)?.dense === true;
 }
 
 export interface PdfLanguageSources {

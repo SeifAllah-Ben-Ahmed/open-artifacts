@@ -18,14 +18,14 @@ url, so uploading a file twice is harmless. The one exception is a design system
 with its install (`deck-files.md`): it is not uploaded, and its `src` is its path in the deck,
 `project/ds/<folder>/<path>`, with no leading `/`.
 
-The picture's bytes never go into a slide: never write a `data:` URI, an http(s) URL, a bare file name
-or base64 (all errors). Nothing fetches URLs: save the image as a file and upload it.
+The picture's bytes never go into a slide: never write an http(s) URL or a bare file name (errors), or a `data:`
+URI (it opens, but fills the slide file). Nothing fetches URLs: save the image as a file and upload it.
 
 - `png`, `jpg`, `gif`, `webp` and `avif` upload as they are. A photo much bigger than it will show is
   worth shrinking first to about 2× its box (the page itself downscales pictures people add to a
   2560px edge). One file is 25 MB at most.
 - An `svg` file uploads too and shows through `<img>`, as a static image: scripts never run and external
-  references never load. An SVG drawing up to 500 KB can also go directly into the slide as `<svg>` code
+  references never load. An SVG drawing up to 700 KB (keep it under 500 KB) can also go directly into the slide as `<svg>` code
   (SVG, below).
 - Any other format (`bmp`, `tiff`, `heic`, a PDF page): convert opaque photos to `jpg` and graphics with transparency to `png` first, stripping EXIF location metadata during conversion.
 - Cannot upload? Never write the picture into the slide another way. Leave an empty frame where it
@@ -100,7 +100,9 @@ a still frame of it (a picture), then write the picture as an `<img>` and name t
 With no options set, the clip plays, looping, while its slide is presented (with a play button while it is paused,
 and restart, play and sound controls at its bottom-left) and in a web page someone downloads. In the editor it
 shows its picture (the video's cover image) under a centred play button until it is started; clicking a clip that
-is playing pauses it. Thumbnails, the overview and every other download use that picture alone, which is why a clip
+is playing pauses it. An editable PowerPoint file also holds the clip itself, played once on a click, when it is an MP4
+with its sound on, its still has the clip's proportions, it has no trim and no `data-video-after`, and the file has
+room for it. Thumbnails, the overview and every other download use that picture alone, which is why a clip
 always needs one: without a still the frame is dark. `<video src="/_blob/<clip>"
 poster="/_blob/<still>" aria-label="what it shows">` is read as the same thing and saved as the
 `<img>`. `data-video` takes only an uploaded `/_blob/<id>` (anything else is dropped; the picture
@@ -113,9 +115,10 @@ Options on an uploaded clip:
 - `data-video-start="click"`: when presenting, the picture stays up until the frame is clicked or the
   presenter steps forward (default: it starts with the slide).
 - `data-video-delay="1.5"`: seconds (0–60) a clip that starts by itself waits.
-- `data-video-after="2"`: wait for click step 2 before advancing to a click-triggered clip (`"none"` plays only on direct click).
-- `data-video-trim="5 20"`: play only between seconds 5 and 20.
-- `data-video="project/sound/<name>.mp3"` (or `.wav`) with optional `data-video-hidden`: an embedded slide audio track stored under `project/sound/`, served with byte-range seeking during presentation. Keep these attributes intact when editing imported slides.
+- `data-video-after="2"`: with `data-video-start="click"` or a linked video, wait for click step 2 before advancing to the clip (`"none"` plays
+  only on direct click). Dropped from a clip that starts by itself.
+- `data-video-trim="5 20"`: play only between seconds 5 and 20 (uploaded clips, not linked videos).
+- `data-video="project/sound/<name>.mp3"` (or `.wav`) with optional `data-video-hidden` (sound only): an embedded slide audio track stored under `project/sound/`, served with byte-range seeking during presentation. Leave these attributes as you find them on a slide that has them.
 
 A clip a person adds in the editor gets sound on (when it has a sound track), loop off and start on a
 click. `data-video-still="clip"` marks a still the editor took from the clip itself: don't put it on a
@@ -153,7 +156,8 @@ way the page treats it as a sandboxed image: scripts never run and external refe
   never plays SMIL. The editor, thumbnails, PDF, PNG, PowerPoint and Reduce Motion show the drawing at
   its own attributes, so give each element the look it should have there (no `fill="freeze"` to rely on).
 - A drawing holding `<foreignObject>` is refused in the slide (an error), so it never reaches an
-  export. In PowerPoint export, simple SVG shapes convert to editable geometry while complex SVGs rasterize cleanly to PNG.
+  export. In PowerPoint export, simple SVG shapes become editable shapes. Any other drawing becomes a picture: a vector one when it is
+  plain, otherwise a PNG.
 
 Code in the slide is checked as the browser reads it: no `<script>`, `<foreignObject>`, HTML tags,
 `on*=` handlers, external `href` or `url()`, `javascript:`, or SMIL that animates a handler or `href`

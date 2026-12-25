@@ -217,7 +217,9 @@ function SelectionBar({ view, state, offered, formatting, menuOpen, onMenu, onFo
     }
     // Reserve 28px for More, a 2px gap and the card's 4px end padding.
     const end = node.clientWidth - 34;
-    const cut = [...node.children].findIndex(child => child instanceof HTMLElement && child.offsetLeft + child.offsetWidth > end);
+    // A button's hidden shortcut hint sits beside it and is no control of the row.
+    const shown = [...node.children].filter((child): child is HTMLElement => child instanceof HTMLElement && !child.hidden);
+    const cut = shown.findIndex(child => child.offsetLeft + child.offsetWidth > end);
     if (cut > 0) setOverflow({ key: rowKey, limit: cut });
   });
 

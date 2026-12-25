@@ -5,15 +5,21 @@ import { useControlLabels } from './control-language.ts';
 import { Dialog as BaseDialog } from '@base-ui/react/dialog';
 import { Popover as BasePopover } from '@base-ui/react/popover';
 import { X } from 'lucide-react';
-import { forwardRef, useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
-import { watchPopupBack } from './android-back.ts';
+import { forwardRef, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { Button } from './button.tsx';
 import { cn } from './cn.ts';
+import { noteDialogLeft, noteDialogShown } from './dialog-backdrop.ts';
+import { createFocusReturn, landOnFirstStop } from './dialog-focus.ts';
 import { useDialogRoom, type DialogAnchor } from './dialog-room.ts';
 import { fullyInView } from './focusables.ts';
 import { createEscapeHandoff, EscapeHandoffContext, handEscapeToPopup, useEscapeHandoffRef } from './escape-to-popup.ts';
-import { blocksEarlyPress, guardHeldActivation, isSelectAllLetter, preventRepeatedActivation, type EarlyPressTimes } from './keys.ts';
+import { hiddenByPage, hideBeside } from './hide-beside.ts';
+import { blocksEarlyPress, guardUntilReleased, isSelectAllLetter, preventRepeatedActivation, type EarlyPressTimes } from './keys.ts';
 import { POPUP_CLASS } from './menu.tsx';
+import { watchPopup } from './popup-back.ts';
+import { ignoreOpeningClicks } from './popup-clicks.ts';
+import type { PopoverSubject } from './popover-slide.ts';
+import { usePopoverSlide } from './use-popover-slide.ts';
 
 /** Props of {@link Popover}. */
 export interface PopoverProps {
@@ -27,15 +33,18 @@ export interface PopoverProps {
   /** Where focus goes as it opens (`false`: it stays where it was) and as it closes. */
   initialFocus?: BasePopover.Popup.Props['initialFocus'];
   finalFocus?: BasePopover.Popup.Props['finalFocus'];
+  /** What the popover changes, asked for as it opens: when it would hide most of it, it moves sideways off it. */
+  subject?: () => PopoverSubject | null;
 }
 
 /** A floating panel anchored to a trigger, on any of its four sides. A held Enter opens it once. */
-export function Popover({ trigger, children, side = 'bottom', align = 'center', open, onOpenChange, className, initialFocus, finalFocus }: PopoverProps) {
+export function Popover({ trigger, children, side = 'bottom', align = 'center', open, onOpenChange, className, initialFocus, finalFocus, subject }: PopoverProps) {
+  const slide = usePopoverSlide(subject);
   return (
     <BasePopover.Root open={open} onOpenChange={onOpenChange ? (next) => onOpenChange(next) : undefined}>
-      <BasePopover.Trigger render={trigger} onKeyDown={preventRepeatedActivation} />
+      <BasePopover.Trigger ref={slide.button} render={trigger} onKeyDown={preventRepeatedActivation} />
       <BasePopover.Portal>
-        <BasePopover.Positioner side={side} align={align} sideOffset={8} className="z-[1000]">
+        <BasePopover.Positioner {...slide.positioner} side={side} align={align} sideOffset={8} className="z-[1000]">
           <PopoverPopup className={className} initialFocus={initialFocus} finalFocus={finalFocus}>
             {children}
           </PopoverPopup>
@@ -100,35 +109,61 @@ function useDialogSelectAll(popupRef: RefObject<HTMLElement | null>, open: boole
   }, [popupRef, open]);
 }
 
+interface DialogBoxOptions {
+  open: boolean;
+  anchor?: DialogAnchor;
+  onKeyCapture?: (event: KeyboardEvent<HTMLElement>) => void;
+  finalFocus?: BaseDialog.Popup.Props['finalFocus'];
+}
+
 /**
- * What every dialog does: Select All stays in it, it keeps clear of an on-screen keyboard, and the repeats of a held
- * Enter that closed it don't press what gets the focus next. For the popup: its ref and its key handler.
+ * What every modal dialog does: Select All stays in it, it keeps clear of an on-screen keyboard, screen readers hear
+ * only it and the page's notices, the rest of the double click or held Enter that opened or closed it presses nothing,
+ * and the focus goes back where it came from. For the popup: its ref, its key handler and its `finalFocus`.
  */
-function useDialogBox(open: boolean, anchor: DialogAnchor = 'middle', onKeyCapture?: (event: KeyboardEvent<HTMLElement>) => void) {
+function useDialogBox({ open, anchor = 'middle', onKeyCapture, finalFocus }: DialogBoxOptions) {
   const enterHeld = useRef(false);
-  const wasOpen = useRef(open);
+  const hiddenBefore = useRef<ReadonlySet<Element>>(new Set());
+  const [focusReturn] = useState(createFocusReturn);
   const popup = useRef<HTMLDivElement | null>(null);
   const [mounted, setMounted] = useState(false);
   const popupRef = useCallback((element: HTMLDivElement | null) => {
+    if (element !== null) {
+      noteDialogShown(element, performance.now());
+      focusReturn.shows(element);
+    } else if (popup.current !== null) noteDialogLeft(popup.current);
     popup.current = element;
     setMounted(element !== null);
-  }, []);
+  }, [focusReturn]);
+  const shown = open && mounted;
+  // Before the dialog's own effects hide the page and take the focus.
+  useLayoutEffect(() => {
+    if (!open) return;
+    hiddenBefore.current = hiddenByPage(document);
+    focusReturn.opens(document);
+    return () => focusReturn.closes();
+  }, [open, focusReturn]);
   useEffect(() => {
-    if (open && mounted && popup.current) return watchPopupBack(popup.current);
-  }, [open, mounted]);
-  useDialogSelectAll(popup, open && mounted);
-  useDialogRoom(popup, open && mounted, anchor);
+    const element = popup.current;
+    if (!shown || element === null) return;
+    const portal = element.closest('[data-base-ui-portal]') ?? element;
+    const ends = [watchPopup(element), ignoreOpeningClicks(element), landOnFirstStop(element), hideBeside(portal, hiddenBefore.current)];
+    return () => ends.forEach((end) => end?.());
+  }, [shown]);
+  useDialogSelectAll(popup, shown);
+  useDialogRoom(popup, shown, anchor);
   useEffect(() => {
-    if (open === wasOpen.current) return;
-    wasOpen.current = open;
-    if (!open && enterHeld.current) guardHeldActivation(window, 'Enter', () => false);
-    enterHeld.current = false;
+    if (!open) return;
+    return () => {
+      if (enterHeld.current) guardUntilReleased(window, 'Enter');
+      enterHeld.current = false;
+    };
   }, [open]);
   const keyCapture = (event: KeyboardEvent<HTMLElement>): void => {
     onKeyCapture?.(event);
     if (event.key === 'Enter') enterHeld.current = event.type === 'keydown';
   };
-  return { popupRef, keyCapture };
+  return { popupRef, keyCapture, finalFocus: finalFocus ?? (() => focusReturn.target(document) as HTMLElement | boolean) };
 }
 
 /** Props of {@link Dialog}. */
@@ -175,7 +210,7 @@ export interface DialogPlace {
 export function Dialog({ open, onOpenChange, title, description, children, footer, className, onOpenChangeComplete, onKeyCapture, initialFocus, finalFocus, keepOnOutsideClick, place }: DialogProps) {
   const { uiText } = useControlLabels();
   const [handoff] = useState(createEscapeHandoff);
-  const { popupRef, keyCapture } = useDialogBox(open, 'middle', onKeyCapture);
+  const box = useDialogBox({ open, onKeyCapture, finalFocus });
   return (
     <EscapeHandoffContext.Provider value={handoff}>
     <BaseDialog.Root
@@ -188,13 +223,13 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
     >
       <BaseDialog.Portal>
         {place != null ? (
-          <BaseDialog.Backdrop className="fixed inset-0 z-[900] cursor-progress" />
+          <BaseDialog.Backdrop data-dialog-backdrop="" className="fixed inset-0 z-[900] cursor-progress" />
         ) : (
-          <BaseDialog.Backdrop className="fixed inset-0 z-[900] bg-black/30 transition-opacity data-[starting-style]:opacity-0 data-[ending-style]:opacity-0" />
+          <BaseDialog.Backdrop data-dialog-backdrop="" className="fixed inset-0 z-[900] bg-black/30 transition-opacity data-[starting-style]:opacity-0 data-[ending-style]:opacity-0" />
         )}
         <BaseDialog.Popup
           data-modal-dialog=""
-          ref={popupRef}
+          ref={box.popupRef}
           className={
             place != null
               ? 'fixed z-[901] flex overflow-hidden rounded-md bg-surface/95 text-fg shadow-popup outline-none'
@@ -206,10 +241,10 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
           }
           style={place != null ? { left: place.left, top: place.top, width: place.width, height: place.height } : undefined}
           data-placed={place != null ? '' : undefined}
-          onKeyDownCapture={keyCapture}
-          onKeyUpCapture={keyCapture}
+          onKeyDownCapture={box.keyCapture}
+          onKeyUpCapture={box.keyCapture}
           initialFocus={initialFocus}
-          finalFocus={finalFocus}
+          finalFocus={box.finalFocus}
         >
           {place != null ? (
             <>
@@ -260,7 +295,8 @@ export interface DialogPanelProps extends Partial<Record<`data-${string}`, strin
  */
 export const DialogPanel = forwardRef<HTMLDivElement, DialogPanelProps>(function DialogPanel({ open, onClose, label, children, className, initialFocus, finalFocus, ...data }, ref) {
   const [handoff] = useState(createEscapeHandoff);
-  const { popupRef, keyCapture } = useDialogBox(open, 'top');
+  const box = useDialogBox({ open, anchor: 'top', finalFocus });
+  const { popupRef } = box;
   const setPopup = useCallback(
     (element: HTMLDivElement | null) => {
       popupRef(element);
@@ -279,7 +315,7 @@ export const DialogPanel = forwardRef<HTMLDivElement, DialogPanelProps>(function
         }}
       >
         <BaseDialog.Portal>
-          <BaseDialog.Backdrop className="fixed inset-0 z-[900] bg-(--open-artifacts-scrim,rgb(0_0_0/0.4)) transition-opacity duration-200 ease-out data-[ending-style]:transition-none data-[starting-style]:opacity-0 motion-reduce:transition-none" />
+          <BaseDialog.Backdrop data-dialog-backdrop="" className="fixed inset-0 z-[900] bg-(--open-artifacts-scrim,rgb(0_0_0/0.4)) transition-opacity duration-200 ease-out data-[ending-style]:transition-none data-[starting-style]:opacity-0 motion-reduce:transition-none" />
           <BaseDialog.Popup
             data-modal-dialog=""
             {...data}
@@ -291,10 +327,10 @@ export const DialogPanel = forwardRef<HTMLDivElement, DialogPanelProps>(function
               'transition-[opacity,scale] duration-200 ease-out data-[ending-style]:transition-none data-[starting-style]:scale-[0.98] data-[starting-style]:opacity-0 motion-reduce:transition-none',
               className,
             )}
-            onKeyDownCapture={keyCapture}
-            onKeyUpCapture={keyCapture}
+            onKeyDownCapture={box.keyCapture}
+            onKeyUpCapture={box.keyCapture}
             initialFocus={initialFocus}
-            finalFocus={finalFocus}
+            finalFocus={box.finalFocus}
           >
             {children}
           </BaseDialog.Popup>

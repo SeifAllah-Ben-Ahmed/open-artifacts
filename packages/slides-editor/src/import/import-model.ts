@@ -1,8 +1,14 @@
 import type { DeckSize, Slide } from '@openartifactsai/slides-core';
 import type { ImportMessage } from './import-messages.ts';
 
-export function importedSlideId(mark: string, number: number): string {
-  return `s-${mark.slice(0, 16)}-${number}`;
+/** Names a slide by its number in the file. */
+export type PageNames = (number: number) => string;
+
+/** `slide-1`, `slide-2` and so on. A deck in `order` that began under ids holding the file's mark is finished under them. */
+export function pageNames(mark: string, order: readonly string[]): PageNames {
+  const marked = `s-${mark.slice(0, 16)}-`;
+  const prefix = order.some((id) => id.startsWith(marked)) ? marked : 'slide-';
+  return (number) => prefix + number;
 }
 
 export interface ImportedAsset {
@@ -38,7 +44,7 @@ export interface ImportedDeck {
 }
 
 export class DeckImportError extends Error {
-  readonly why: 'locked' | 'old' | 'empty' | 'big' | 'damaged' | 'other-file';
+  readonly why: 'locked' | 'old' | 'empty' | 'big' | 'damaged' | 'other-file' | 'reload';
   constructor(why: DeckImportError['why'], message?: string) {
     super(message ?? why);
     this.why = why;

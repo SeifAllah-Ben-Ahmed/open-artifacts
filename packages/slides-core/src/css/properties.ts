@@ -6,7 +6,9 @@
  * re-saved slide byte-stable.
  */
 
-import { BLOB_PATTERN, LIMITS } from '../limits.ts';
+import { isDeckPicture } from '../deck-pictures.ts';
+import { FONT_SIZE_RANGE, LIMITS } from '../limits.ts';
+import { LIST_MARKERS } from '../list-markers.ts';
 import type { ItemMargin, ShapeKind } from '../model.ts';
 import { formatClipPath, parseClipPath } from './clip-path.ts';
 import { formatNumber } from './color.ts';
@@ -37,10 +39,9 @@ import {
 } from './values.ts';
 /** Only stored, bundled or self-contained pictures can paint glyphs. */
 export function isTextPicture(src: string): boolean {
-  if (BLOB_PATTERN.test(src)) return true;
-  if (/^project\/ds\/[a-z0-9][a-z0-9_-]{0,63}\/(?:[\w][\w.@-]{0,99}\/){0,8}[\w][\w.@-]{0,99}\.(?:png|jpe?g|gif|webp|avif|svg)$/i.test(src)) return !src.includes('..');
+  if (isDeckPicture(src)) return true;
   if (!/^data:image\/(?:png|jpeg|gif|webp|avif|svg\+xml);base64,[A-Za-z0-9+/]+={0,2}$/.test(src)) return false;
-  return src.length < LIMITS.slideFileBytes && (!src.startsWith('data:image/svg+xml;') || src.length <= LIMITS.svgBytes);
+  return src.length <= (src.startsWith('data:image/svg+xml;') ? LIMITS.svgBytes : LIMITS.inlinePictureBytes);
 }
 
 
@@ -176,6 +177,8 @@ export interface StyleContext {
   shape?: ShapeKind;
   /** The element is `position:absolute`. */
   pinned: boolean;
+  /** It is directly in the section: pinned, it may hang past the slide's edges. */
+  onSlide?: boolean;
   /** The element is a flow child of a `<div>` or `<section>`. */
   flowChild: boolean;
   /** Its parent lays out as a grid. */
@@ -338,7 +341,7 @@ function parseFontShorthand(raw: string, ctx: StyleContext): DeclResult {
     else if (lower === 'bold') set.push(['font-weight', '700']);
     else if (/^[1-9]00$/.test(lower)) set.push(['font-weight', lower]);
   }
-  const size = parseLength(m[2]!, { min: 8, max: 1000, clamp: true });
+  const size = parseLength(m[2]!, { ...FONT_SIZE_RANGE, clamp: true });
   if (!size.ok) return fail(size.reason);
   set.push(['font-size', px(size.value)]);
   if (m[3]) {
@@ -351,6 +354,16 @@ function parseFontShorthand(raw: string, ctx: StyleContext): DeclResult {
   set.push(['font-family', family.value]);
   return { ok: true, set, note: 'font shorthand expanded', warning: family.warning ?? size.warning };
 }
+
+/** True for a declaration that hands the face back to the parent, whatever face the element named before it. */
+export function inheritsFace(name: string, value: string): boolean {
+  return name.trim().toLowerCase() === 'font-family' && /^(?:inherit|unset)$/i.test(value.trim());
+}
+
+/** Text styles a chart has no use for: it lays its words out itself. */
+const NOT_ON_CHARTS: ReadonlySet<string> = new Set(['font-style', 'line-height', 'letter-spacing', 'text-align', 'text-transform', 'white-space', 'text-wrap']);
+
+const chartFont = (font: DeclResult): DeclResult => (font.ok ? { ...font, set: font.set.filter(([property]) => !NOT_ON_CHARTS.has(property)) } : font);
 
 function parseLineHeight(raw: string): DeclResult {
   const value = raw.trim().toLowerCase();
@@ -453,13 +466,19 @@ function backgroundFor(raw: string, ctx: StyleContext): DeclResult {
   const parsed = parseBackground(raw);
   if (!parsed.ok) return fail(parsed.reason);
   const bg = parsed.value;
-  const flatOnly = ctx.element === 'cell' || ctx.element === 'tr' || ctx.element === 'shape' || ctx.element === 'hr';
+  if (ctx.element === 'icon' && bg.gradient) {
+    const reason = 'an icon takes a color behind it, not a gradient';
+    return bg.color ? done('background', bg.color, { warning: `${reason}; the color under it stays` }) : fail(reason);
+  }
+  const plainShape = ctx.element === 'shape' && ctx.shape !== 'line' && !bg.image && bg.gradient?.type !== 'repeating-linear';
+  const flatOnly = ctx.element === 'cell' || ctx.element === 'tr' || (ctx.element === 'shape' && !plainShape) || ctx.element === 'hr';
   if (flatOnly && (bg.gradient || bg.image)) {
     if (ctx.element === 'tr' || ctx.element === 'cell') return fail(`${tagName(ctx)} takes a flat background color`);
-    // Shapes and lines take a flat fill: heal a gradient to its color under, else its first stop.
+    // Lines, and a shape's repeating gradient, become the color under the gradient, else its first stop.
     const color = bg.color ?? bg.gradient?.stops[0]?.color;
     if (!color) return fail('a flat color is needed here');
-    return done('background', color, { warning: `${tagName(ctx)} takes a flat fill; the gradient became ${color}` });
+    const takes = ctx.element === 'shape' && ctx.shape !== 'line' ? 'a gradient that does not repeat' : 'a flat fill';
+    return done('background', color, { warning: `${tagName(ctx)} takes ${takes}; the gradient became ${color}` });
   }
   if (bg.image && !isText(ctx)) return fail('url() backgrounds fill text only (background-clip:text); use an <img>');
   if (bg.image) {
@@ -467,6 +486,11 @@ function backgroundFor(raw: string, ctx: StyleContext): DeclResult {
     if (!isTextPicture(bg.image.url)) return fail('a picture fill needs an uploaded image or a local design image');
   }
   return done('background', formatBackground(bg));
+}
+
+/** True for the `z-index` that puts a pinned element beneath the rest of its container. */
+export function isUnderlayIndex(value: string): boolean {
+  return /^-[1-9]\d*$/.test(value.trim());
 }
 
 /**
@@ -483,6 +507,7 @@ export function parseDeclaration(name: string, raw: string, ctx: StyleContext): 
   const notHere = (): DeclResult => fail(`${property} does not apply to ${tag}`);
   const text = isText(ctx);
   const container = isContainer(ctx);
+  if (ctx.element === 'chart' && NOT_ON_CHARTS.has(property)) return { ok: false, reason: `${property} changes nothing on a chart`, noop: true };
 
   switch (property) {
     case 'margin':
@@ -500,11 +525,17 @@ export function parseDeclaration(name: string, raw: string, ctx: StyleContext): 
     case 'grid-template':
       return value.toLowerCase() === 'none' ? { ok: false, reason: 'grid-template:none is a no-op', noop: true } : fail('grid-template is not supported: use grid-template-columns / rows');
     case 'z-index':
+      // The compiler keeps it as the node's own place beneath the others.
+      if (ctx.pinned && isUnderlayIndex(value)) return { ok: false, reason: 'z-index is kept as a layer', noop: true };
+      if (value.toLowerCase() === 'auto') return { ok: false, reason: 'z-index:auto is a no-op', noop: true };
       return fail('z-index is not supported: paint order is source order');
+    case 'isolation':
+      if (value.toLowerCase() === 'isolate') return { ok: false, reason: 'isolation is written with the layers it is for', noop: true };
+      break;
     case 'font':
       // Input-only shorthand: stored as its longhands.
-      if (!(text || container || ctx.element === 'table')) return notHere();
-      return parseFontShorthand(value, ctx);
+      if (!(text || container || ctx.element === 'table' || ctx.element === 'chart')) return notHere();
+      return ctx.element === 'chart' ? chartFont(parseFontShorthand(value, ctx)) : parseFontShorthand(value, ctx);
     case 'list-style':
       if (ctx.element !== 'list') return notHere();
       return parseListStyle(value);
@@ -532,7 +563,7 @@ export function parseDeclaration(name: string, raw: string, ctx: StyleContext): 
     case 'right':
     case 'bottom':
       if (!ctx.pinned) return fail(`${property} applies to position:absolute elements only (relative does not offset)`);
-      return lengthPercentAuto(property, value, { calc: true, clampNegative: true });
+      return lengthPercentAuto(property, value, { calc: true, clampNegative: !ctx.onSlide });
     case 'width':
     case 'height':
       if (['section', 'span', 'tr', 'connector'].includes(ctx.element)) return notHere();
@@ -624,7 +655,7 @@ export function parseDeclaration(name: string, raw: string, ctx: StyleContext): 
       return parseSpan(property, value);
     case 'padding': {
       if (ctx.element === 'cell') return from(property, parsePadding(value, ctx.ownCells ? 256 : 64));
-      if (!(container || text || ctx.element === 'table')) return notHere();
+      if (!(container || text || ctx.element === 'table' || ctx.element === 'chart')) return notHere();
       return from(property, parsePadding(value, 1920));
     }
     case 'overflow':
@@ -632,7 +663,7 @@ export function parseDeclaration(name: string, raw: string, ctx: StyleContext): 
       return keyword(property, value, ['hidden', 'visible'], { clip: 'hidden' });
     case 'background':
       if (ctx.element === 'span') return fail(`${tag} takes no background`);
-      if (!(container || text || ['img', 'table', 'cell', 'icon', 'tr', 'shape', 'hr'].includes(ctx.element))) return notHere();
+      if (!(container || text || ['img', 'table', 'chart', 'cell', 'icon', 'tr', 'shape', 'hr'].includes(ctx.element))) return notHere();
       return backgroundFor(value, ctx);
     case 'background-clip':
       if (!text) return notHere();
@@ -645,7 +676,7 @@ export function parseDeclaration(name: string, raw: string, ctx: StyleContext): 
       return v === 'transparent' ? done(property, 'transparent') : fail('-webkit-text-fill-color takes transparent (with background-clip:text)');
     }
     case 'color':
-      if (!(text || container || ['span', 'cell', 'icon', 'connector', 'hr', 'table'].includes(ctx.element))) return notHere();
+      if (!(text || container || ['span', 'cell', 'icon', 'connector', 'hr', 'table', 'chart'].includes(ctx.element))) return notHere();
       return from(property, parseColorValue(value));
     case 'font-family': {
       if (!(text || container || ctx.element === 'table' || ctx.element === 'chart' || (ctx.element === 'cell' && ctx.ownCells))) return notHere();
@@ -653,12 +684,12 @@ export function parseDeclaration(name: string, raw: string, ctx: StyleContext): 
     }
     case 'font-size': {
       if (!(text || container || ctx.element === 'table' || ctx.element === 'chart' || (ctx.element === 'cell' && ctx.ownCells))) return notHere();
-      const len = parseLength(value, { min: 8, max: 1000, clamp: true });
-      if (!len.ok) return fail(`font-size:${value} \u2014 use Npx 8\u20131000 (no em, rem, %)`);
+      const len = parseLength(value, { ...FONT_SIZE_RANGE, clamp: true });
+      if (!len.ok) return fail(`font-size:${value} \u2014 use Npx ${FONT_SIZE_RANGE.min}\u2013${FONT_SIZE_RANGE.max} (no em, rem, %)`);
       return done(property, px(len.value), { note: len.note, warning: len.warning });
     }
     case 'font-weight':
-      if (!(text || container || ctx.element === 'span' || ['cell', 'tr', 'table'].includes(ctx.element))) return notHere();
+      if (!(text || container || ctx.element === 'span' || ['cell', 'tr', 'table', 'chart'].includes(ctx.element))) return notHere();
       return parseFontWeight(value, ctx);
     case 'font-style':
       if (!(text || container || ['span', 'cell', 'table'].includes(ctx.element))) return notHere();
@@ -677,10 +708,11 @@ export function parseDeclaration(name: string, raw: string, ctx: StyleContext): 
       if (!(text || (ctx.element === 'cell' && ctx.ownCells))) return notHere();
       const parts = splitTopLevel(value.toLowerCase(), 'space');
       const eachLine = parts.includes('each-line');
-      const lenPart = parts.find((p) => p !== 'each-line') ?? '';
+      const hanging = !text && eachLine && parts.includes('hanging');
+      const lenPart = parts.find((p) => p !== 'each-line' && !(hanging && p === 'hanging')) ?? '';
       const len = parseLength(lenPart, { min: -500, max: 500, clamp: true });
       if (!len.ok) return fail(`text-indent:${value} \u2014 use Npx [each-line]`);
-      return done(property, eachLine ? `${px(len.value)} each-line` : px(len.value), { note: len.note, warning: len.warning });
+      return done(property, [px(len.value), hanging && 'hanging', eachLine && 'each-line'].filter(Boolean).join(' '), { note: len.note, warning: len.warning });
     }
     case 'text-transform':
       if (!(text || container || (ctx.element === 'cell' && ctx.ownCells))) return notHere();
@@ -756,15 +788,15 @@ export function parseDeclaration(name: string, raw: string, ctx: StyleContext): 
       return keyword(property, value, ['solid', 'dashed', 'dotted']);
     case 'border-radius':
       if (ctx.element === 'shape' && ctx.shape !== 'rect' && ctx.shape !== 'rounded') return fail('border-radius applies to rect shapes only');
-      if (!(isDiv(ctx) || text || ['img', 'table', 'shape'].includes(ctx.element))) return notHere();
-      return from(property, parseRadius(value));
+      if (!(isDiv(ctx) || text || ['img', 'table', 'chart', 'shape'].includes(ctx.element))) return notHere();
+      return from(property, parseRadius(value, ctx.element === 'img'));
     case 'clip-path': {
       if (!(isDiv(ctx) || ctx.element === 'img' || ctx.element === 'shape')) return notHere();
       const clip = parseClipPath(value);
       return clip.ok ? done(property, formatClipPath(clip.value)) : fail(clip.reason);
     }
     case 'box-shadow': {
-      if (!(isDiv(ctx) || text || ['img', 'table', 'icon', 'shape'].includes(ctx.element))) return notHere();
+      if (!(isDiv(ctx) || text || ['img', 'table', 'chart', 'icon', 'shape'].includes(ctx.element))) return notHere();
       const s = parseShadows(value);
       return s.ok ? done(property, formatShadows(s.value), { warning: s.warning }) : fail(s.reason);
     }
@@ -812,27 +844,6 @@ export function parseDeclaration(name: string, raw: string, ctx: StyleContext): 
   return fail(`${property} is not in the subset`);
 }
 
-const LIST_MARKERS = [
-  'none',
-  'disc',
-  'circle',
-  'square',
-  'decimal',
-  'decimal-paren',
-  'lower-alpha',
-  'lower-alpha-paren',
-  'lower-alpha-parens',
-  'upper-alpha',
-  'upper-alpha-paren',
-  'upper-alpha-parens',
-  'lower-roman',
-  'lower-roman-paren',
-  'lower-roman-parens',
-  'upper-roman',
-  'upper-roman-paren',
-  'upper-roman-parens',
-  'circled-decimal',
-];
 const LIST_MARKER_TEXT = 8;
 
 /** `list-style-type`: a marker keyword, or a quoted marker of up to eight characters. */
@@ -951,6 +962,21 @@ export function readItemMargin(declarations: Iterable<readonly [string, string]>
   const bottom = parseLength(sides[2], { min: 0, max: 1920 });
   if (!top.ok || !bottom.ok) return { reason: `margin ${sides[0]} ${sides[2]} — an item takes a top and bottom margin of 0 or more px`, sideways };
   return { margin: { top: top.value, bottom: bottom.value }, sideways };
+}
+
+/** What lays a list out as a column of items a gap apart. */
+export const LIST_COLUMN = ['display', 'flex-direction', 'gap'] as const satisfies readonly CssProperty[];
+
+/** Splits the column layout off a list's declarations: the px between its items, and what is left to read. */
+export function readListColumn(css: string): { css: string; gap?: number } {
+  const declarations = splitDeclarations(css).map(([name, value]) => [name.toLowerCase(), value.replace(/!important$/i, '').trim()] as const);
+  const last = (name: string): string | undefined => declarations.findLast(([given]) => given === name)?.[1].toLowerCase();
+  if (last('display') !== 'flex' || last('flex-direction') !== 'column') return { css };
+  const row = splitTopLevel(last('row-gap') ?? last('gap') ?? '0', 'space')[0] ?? '0';
+  const gap = parseLength(row, { min: 0, max: LIMITS.listGap });
+  if (!gap.ok) return { css };
+  const left = declarations.filter(([name]) => name !== 'row-gap' && name !== 'column-gap' && !(LIST_COLUMN as readonly string[]).includes(name));
+  return { css: left.map(([name, value]) => `${name}:${value}`).join(';'), gap: gap.value };
 }
 
 /** The `margin` value of an {@link ItemMargin}: `12px 0`, or `0 0 8px` when top and bottom differ. */

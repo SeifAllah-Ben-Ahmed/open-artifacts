@@ -33,15 +33,6 @@ export const INLINE_FIT_ZOOM = 2;
 /** A whole board's frame is neither flatter nor taller than this, as height over width. */
 const FLATTEST = 0.45;
 const TALLEST = 0.75;
-/** The frame's height, px. */
-const FRAME_MIN_HEIGHT = 120;
-const FRAME_MAX_HEIGHT = 720;
-/** On a low screen the frame still may be this tall. */
-const FRAME_LOW_SCREEN_HEIGHT = 560;
-/** The share of the screen's height one board may take. */
-const FRAME_SCREEN_SHARE = 0.7;
-/** A width that moved no further than this keeps the height it has (a scrollbar coming and going, say). */
-const FRAME_WIDTH_SLACK = 24;
 
 /**
  * The shape (height over width) a frame takes for its content; `undefined` when there is nothing to go by.
@@ -51,19 +42,6 @@ export function frameShape(content: Rect | undefined, place: boolean): number | 
   if (content === undefined || content.w <= 0) return undefined;
   const shape = content.h / content.w;
   return place ? shape : Math.min(TALLEST, Math.max(FLATTEST, shape));
-}
-
-/** The height to ask the embedding page for. `foot`: what a bar under the board takes. */
-export function frameHeight({ width, shape, screenHeight, margin = INLINE_MARGIN, foot = 0 }: { width: number; shape: number; screenHeight: number; margin?: number; foot?: number }): number {
-  const around = 2 * margin;
-  const wanted = (width - around) * Math.min(1, shape) + around + foot;
-  const most = Math.min(FRAME_MAX_HEIGHT, Math.max(FRAME_LOW_SCREEN_HEIGHT, screenHeight * FRAME_SCREEN_SHARE));
-  return Math.round(Math.min(most, Math.max(FRAME_MIN_HEIGHT, wanted)));
-}
-
-/** Whether a frame of this width asks for its height again. `asked`: the width it last asked at. */
-export function asksAgain(asked: number | undefined, width: number): boolean {
-  return asked === undefined || Math.abs(width - asked) > FRAME_WIDTH_SLACK;
 }
 
 /** The view that shows all of the content, centered. */

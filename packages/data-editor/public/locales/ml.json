@@ -959,8 +959,6 @@
   "This video was shrunk to fit, but its sound couldn’t be kept. To keep the sound, trim or compress the file to under {1} MB and use that file instead.": "ഇത് ഉൾപ്പെടുത്താൻ ചെറുത്തു, എന്നാൽ ശബ്ദം സൂക്ഷിക്കാൻ സാധിച്ചില്ല. ശബ്ദം സൂക്ഷിക്കാൻ ഫയലിനെ {1} MB-ൽ താഴെ ക്രോപ്പ് അല്ലെങ്കിൽ കംപ്രസ് ചെയ്ത് ആ ഫയൽ ഉപയോഗിക്കുക.",
   "Videos can be up to {1} MB.": "വീഡിയോകൾ {1} MB വരെ ആകാം.",
   "Videos over {1} MB can’t be added. Trim or compress this one first.": "{1} MB-ൽ കൂടുതലുള്ള വീഡിയോകൾ ചേർക്കാനാവില്ല. ആദ്യം ഇത് മുറിക്കുക അല്ലെങ്കിൽ ചുരുക്കുക.",
-  "a minute": "ഒരു മിനിറ്റ്",
-  "two and a half minutes": "രണ്ട് അർദ്ധ മിനിറ്റ്",
   "under a minute": "ഒരു മിനിറ്റിൽ താഴെ",
   "{1} minutes": "{1} മിനിറ്റ്",
   "{1} more videos waiting.": "കൂടുതൽ {1} വീഡിയോകൾ കാത്തിരിക്കുന്നു.",
@@ -1068,5 +1066,10 @@
   "This artifact runs the queries you approved, using your access, so viewers don’t need their own connectors.": "നിങ്ങൾ അംഗീകരിച്ച ക്വറികൾ ഈ സൃഷ്ടി നിങ്ങളുടെ ആക്സസ് ഉപയോഗിച്ച് പ്രവർത്തിപ്പിക്കുന്നു, അതിനാൽ കാണുന്നവർക്ക് സ്വന്തം കണക്ടറുകൾ ആവശ്യമില്ല.",
   "{1} may still run the earlier query with your access. To change that, click Share or pick Their access in the sources panel.": "{1} ഇപ്പോഴും നിങ്ങളുടെ ആക്സസ് ഉപയോഗിച്ച് പഴയ ക്വറി പ്രവർത്തിപ്പിച്ചേക്കാം. അത് മാറ്റാൻ, “പങ്കിടുക” ക്ലിക്ക് ചെയ്യുക അല്ലെങ്കിൽ ഉറവിടങ്ങൾ പാനലിൽ “അവരുടെ ആക്സസ്” തിരഞ്ഞെടുക്കുക.",
   "The latest content failed to load": "പുതിയ ഉള്ളടക്കം ലോഡ് ആയില്ല",
-  "Light only": "ലൈറ്റ് മാത്രം"
+  "Light only": "ലൈറ്റ് മാത്രം",
+  "Search by title or paste a link": "ശീർഷകം ഉപയോഗിച്ച് തിരയുക അല്ലെങ്കിൽ ലിങ്ക് പേസ്റ്റ് ചെയ്യുക",
+  "Paste a link to an artifact": "ആർട്ടിഫാക്റ്റിന്റെ ലിങ്ക് പേസ്റ്റ് ചെയ്യുക",
+  "Search results": "തിരയൽ ഫലങ്ങൾ",
+  "No matches. Try a link to the artifact.": "പൊരുത്തമില്ല. ആർട്ടിഫാക്റ്റിന്റെ ലിങ്ക് ഉപയോഗിച്ച് ശ്രമിക്കുക.",
+  "1 minute": "1 മിനിറ്റ്"
 }

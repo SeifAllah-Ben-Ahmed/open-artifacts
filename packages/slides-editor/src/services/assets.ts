@@ -1,19 +1,29 @@
 /** Media ingestion, placement and replacement. */
 import { uiFormat, uiText } from '../i18n/locale.ts';
+import { planDrop, type DroppedKind } from '../lib/drop-plan.ts';
+import { SHRINKS, type Point } from '../lib/free-spot.ts';
+import { placeTogether } from '../lib/insert-place.ts';
 import { withoutCoordinates } from '../lib/media-privacy.ts';
 import { pictureEdge, PICTURE_BYTES } from '../lib/picture-size.ts';
+import { hasEmptyPictureBox } from '../lib/replace-selection.ts';
+import { workSlots } from '../lib/work-slots.ts';
 import { useDeck } from '../state/deck.ts';
 import { useView } from '../state/view.ts';
-import { LIMITS, forNewPicture, newImage, parseVideoUrl, pinNode, round2, setImageSource, setVideo, SLIDE_HEIGHT, SLIDE_WIDTH, type ImageNode, type NodePath, type Rect, type Slide, type SlideNode, type VideoSpec } from '@openartifactsai/slides-core';
+import { LIMITS, forNewPicture, isSoundFile, keepPictureBox, newImage, parseVideoUrl, round2, setImageSource, setVideo, setVideoLink, SLIDE_HEIGHT, SLIDE_WIDTH, type ImageNode, type NodePath, type Rect, type ShownPicture, type Slide, type VideoSpec } from '@openartifactsai/slides-core';
 import { drawScaled } from '@openartifactsai/export-kit';
 import { errorToast, toast } from '@openartifactsai/ui';
 import { announce } from '@openartifactsai/editor-kit';
 import { canChange, changeCurrent, changeSlide, centeredRect, currentSlide, editableEntry, insertPinned } from './commands.ts';
+import { shownPicture } from './stage-measure.ts';
+import { emptyBoxSelected, replaceLater, type ReplacedLater } from './paste-replace.ts';
 import { maybeSession, resolveSrc, session } from './session.ts';
-import { exportFileName, saveExport } from './export/files.ts';
+import { deliver, keepUndelivered, withheldNotice } from './export/delivery.ts';
+import { exportFileName } from './export/files.ts';
 import { assertMayExport } from '@openartifactsai/editor-kit';
 import { dataUrlBlob, downloadBase, downloadFailedWords, mediaExtension, type MediaDownload } from '../lib/media-download.ts';
-import { nodeAt, updateNodeAt, videoThumbnailUrl } from '@openartifactsai/slides-core';
+import { countElements, nodeAt, updateNodeAt, videoThumbnailUrl } from '@openartifactsai/slides-core';
+import { leaveSlideList } from './clipboard-region.ts';
+import { freeRect } from './free-place.ts';
 import { isArtifactError } from '@openartifactsai/runtime';
 import { canShrinkVideos, EncoderMissing, queueShrink, shrinkCancelled, ShrinkCancelled, ShrinkFailed, shrinkFailureMessage, setVideoLimit, setShrinkWaiting, useVideoShrink, type ShrinkTicket } from '@openartifactsai/editor-kit/video-shrink';
 import {
@@ -291,14 +301,19 @@ function fitSize(w: number, h: number, maxW: number, maxH: number): { w: number;
   return { w: round2(w * scale), h: round2(h * scale) };
 }
 
-/** A pinned picture / clip node for an upload, centered at `at` (slide px). */
-function nodeFor(upload: Uploaded, video: boolean, at: { x: number; y: number }, n: number): ImageNode {
-  const size = fitSize(upload.width, upload.height, 1200, 760);
-  const rect: Rect = {
-    x: round2(Math.max(0, Math.min(SLIDE_WIDTH - size.w, at.x - size.w / 2 + n * 32))),
-    y: round2(Math.max(0, Math.min(SLIDE_HEIGHT - size.h, at.y - size.h / 2 + n * 32))),
-    ...size,
-  };
+/**
+ * Where the `n`th of `of` pictures and clips placed together goes: the first
+ * into `box` when there is one, else around `at` or the middle. One alone goes
+ * on a clear spot of the slide, smaller when that finds one.
+ */
+function mediaRect(slide: Slide, natural: { width: number; height: number }, at: Point | undefined, n: number, of: number, box?: Rect): Rect {
+  const size = fitSize(natural.width, natural.height, 1200, 760);
+  const free = at || box || of > 1 || hasEmptyPictureBox(slide) ? undefined : freeRect(size, Math.max(size.w, size.h) > 320 ? SHRINKS : [1], slide.id);
+  return free ?? placeTogether(at ?? { x: SLIDE_WIDTH / 2, y: SLIDE_HEIGHT / 2 }, size, { w: SLIDE_WIDTH, h: SLIDE_HEIGHT }, n, of, box);
+}
+
+/** A pinned picture or clip for an upload. */
+function nodeFor(upload: Uploaded, video: boolean, rect: Rect): ImageNode {
   if (!video) return newImage(rect, upload.src);
   return setVideo(newImage(rect, upload.poster), placedClip(upload, true));
 }
@@ -317,52 +332,61 @@ function placedClip(upload: Uploaded, fresh: boolean, muted = upload.muted === t
   };
 }
 
+const droppedKind = (file: File): DroppedKind =>
+  isClipKind(file) ? 'clip' : isVideoFile(file) ? 'refused' : isPlaceable(file) ? 'picture' : 'other';
+
+/** Files read and uploaded side by side. */
+const intake = workSlots(6, 20_000);
+
 /**
- * Places files on the current slide (at most six at once), centered at `at`
- * (slide px; default the slide center). Unsupported files are reported.
+ * Places files on the current slide, as many as it still holds, around `at`
+ * (slide px) or on a clear spot. With `instead` the first picture (the first
+ * clip when there is none) takes the place of what is there, unless that
+ * changed during the upload; so does one picture without a place while an
+ * empty picture box is selected.
  */
-export async function placeFiles(files: readonly File[], at: { x: number; y: number } = { x: SLIDE_WIDTH / 2, y: SLIDE_HEIGHT / 2 }, alt = ''): Promise<void> {
-  const slideId = currentSlide()?.id;
-  if (!slideId || !editableEntry(slideId)) return;
-  const placeable = files.filter(isPlaceable);
-  if (placeable.length < files.length) toast.add({ title: uiText('Some files were skipped'), description: uiText('Choose pictures or videos in MP4, MOV or WebM format.') });
-  if (placeable.length > LIMITS.insertImages) toast.add({ title: uiFormat`Placing the first ${LIMITS.insertImages} files` });
-  const chosen = placeable.slice(0, LIMITS.insertImages);
+export async function placeFiles(files: readonly File[], at?: Point, alt = '', instead: ReplacedLater | null = null): Promise<void> {
+  const slide = currentSlide();
+  const slideId = slide?.id;
+  if (!slide || !slideId || !editableEntry(slideId) || files.length === 0) return;
+  // Pictures come first in what is placed, so the first one is the one that goes in instead.
+  const { place: chosen, words } = planDrop(files, droppedKind, LIMITS.elementsHard - countElements(slide.children));
+  if (words) toast.add({ title: words });
   if (chosen.length === 0) return;
+  leaveSlideList();
+  const swap = instead ?? (!at && chosen.length === 1 && !isVideoFile(chosen[0]!) && emptyBoxSelected() ? replaceLater() : null);
   const pending = toast.add({ title: chosen.length === 1 ? uiText('Uploading\u2026') : uiFormat`Uploading ${chosen.length} files\u2026`, timeout: 0 });
-  const results = new Map<number, { node: SlideNode; ticket?: ShrinkTicket }>();
+  const results = new Map<number, Uploaded>();
   try {
-    // At most two decoders. Completion order must not affect stacking or placement.
-    let next = 0;
-    async function prepare(): Promise<void> {
-      while (next < chosen.length && editableEntry(slideId!)) {
-        const i = next++;
-        const file = chosen[i]!;
-        try {
-          const video = isVideoFile(file);
-          const upload = video ? await uploadVideo(file) : await uploadImage(file);
-          const node = nodeFor(upload, video, at, i);
-          const withAlt = alt && !video && chosen.length === 1 ? setImageSource(node, upload.src, alt) : node;
-          results.set(i, { node: withAlt, ticket: upload.ticket });
-        } catch (error) {
-          refused(file, error);
-        }
+    // Completion order must not affect stacking or placement.
+    await Promise.all(chosen.map((file, i) => intake(async () => {
+      if (!editableEntry(slideId)) return;
+      try {
+        results.set(i, isVideoFile(file) ? await uploadVideo(file) : await uploadImage(file));
+      } catch (error) {
+        refused(file, error);
       }
-    }
-    await Promise.all([prepare(), prepare()]);
+    })));
     if (!results.size) return;
-    const batch = [...results].sort(([a], [b]) => a - b).map(pair => pair[1]);
-    const ready = await Promise.all(batch.map(async ({ node, ticket }) => {
+    const batch = [...results].sort(([a], [b]) => a - b);
+    const waited = await Promise.all(batch.map(async ([, { ticket }]) => {
       try {
         await waitForPlacement(slideId, ticket);
-        return node;
-      } catch { return null; }
+        return true;
+      } catch { return false; }
     }));
-    if (!editableEntry(slideId)) {
+    const now = editableEntry(slideId)?.slide;
+    if (!now) {
       toast.add({ title: uiText('The slide changed. The files were not placed.') });
       return;
     }
-    const nodes = ready.filter((n, i): n is SlideNode => !!n && (!batch[i]!.ticket || !shrinkCancelled(batch[i]!.ticket!.id)));
+    const ready = batch.filter(([, { ticket }], n) => waited[n] && (!ticket || !shrinkCancelled(ticket.id)));
+    const nodes = ready.flatMap(([i, upload]) => {
+      const video = isVideoFile(chosen[i]!);
+      const placed = nodeFor(upload, video, mediaRect(now, upload, at, i, chosen.length, swap?.box));
+      const node = alt && !video && chosen.length === 1 ? setImageSource(placed, upload.src, alt) : placed;
+      return i === 0 && swap?.put(node) ? [] : [node];
+    });
     if (nodes.length) insertPinned(nodes.length === 1 ? uiText('Add picture') : uiFormat`Add ${nodes.length} pictures`, nodes, { slideId });
   } finally {
     for (const { ticket } of results.values()) ticket?.placed();
@@ -382,6 +406,8 @@ export interface MediaAddress {
   id: string;
   path: NodePath;
   key: string;
+  /** Set when another file is to go into the frame, whose box stays: how it showed the picture then (null: not loaded). */
+  shown?: ShownPicture | null;
 }
 
 /** A file picker, a frame capture and a large upload may outlive the original selection. */
@@ -400,7 +426,8 @@ function commitMedia(address: MediaAddress, title: string, apply: (node: ImageNo
   const { id, path, key } = address;
   const ok = changeSlide(id, title, slide => {
     if (mediaAddress(slide, path)?.key !== key) return null;
-    return updateNodeAt(slide, path, node => node.kind === 'image' ? apply(node) : node);
+    const shown = address.shown === undefined ? null : shownPicture(slide, path) ?? address.shown;
+    return updateNodeAt(shown ? keepPictureBox(slide, path, shown) : slide, path, node => node.kind === 'image' ? apply(node) : node);
   });
   if (!ok) toast.add({ title: uiText('The selected media changed before the replacement was ready.') });
   return ok;
@@ -408,7 +435,9 @@ function commitMedia(address: MediaAddress, title: string, apply: (node: ImageNo
 
 /** Where the picture at `path` of the current slide is now, to put a new picture there later; null when it is none. */
 export function pictureAddress(path: NodePath): MediaAddress | null {
-  return mediaAddress(currentSlide(), path);
+  const slide = currentSlide();
+  const address = mediaAddress(slide, path);
+  return slide && address ? { ...address, shown: shownPicture(slide, path) } : null;
 }
 
 /**
@@ -447,8 +476,9 @@ export async function chooseReplacement(path: NodePath, kind: 'image' | 'video' 
 export async function replaceImage(path: NodePath, file: File, picker: 'image' | 'video' = 'image'): Promise<void> {
   const slide = currentSlide();
   const node = slide ? nodeAt(slide, path) : undefined;
-  const address = mediaAddress(slide, path);
+  const address = pictureAddress(path);
   if (!address || !slide || node?.kind !== 'image' || !editableEntry(slide.id)) return;
+  leaveSlideList();
   const key = `${slide.id}:${path.join('.')}`;
   if (replacing.has(key)) {
     toast.add({ title: STILL_UPLOADING });
@@ -456,7 +486,7 @@ export async function replaceImage(path: NodePath, file: File, picker: 'image' |
   }
   const video = isVideoFile(file);
   if (video && (picker !== 'video' || node.video?.src === undefined)) {
-    toast.add({ title: node.video?.src !== undefined ? PICK_IMAGE_FOR_VIDEO : PICK_IMAGE });
+    toast.add({ title: node.video?.src !== undefined && !isSoundFile(node.video.src) ? PICK_IMAGE_FOR_VIDEO : PICK_IMAGE });
     return;
   }
   if (!video && picker === 'video') {
@@ -470,6 +500,8 @@ export async function replaceImage(path: NodePath, file: File, picker: 'image' |
     ticket = upload.ticket;
     await waitForPlacement(slide.id, ticket);
     const ok = commitMedia(address, video ? uiText('Replace clip') : uiText('Replace picture'), current => {
+      // The picture of a sound stands for it: the sound stays.
+      if (!video && isSoundFile(current.video?.src)) return setVideo(setImageSource(current, upload.src, current.alt), { still: 'custom' });
       const fresh = forNewPicture(current);
       if (!video) return setImageSource(setVideo(fresh, null), upload.src, fresh.alt);
       const was = current.video;
@@ -570,6 +602,12 @@ export async function posterFromSite(path: NodePath): Promise<void> {
   }
 }
 
+/** The clip a hosted video's link stands for, in the middle of the slide unless `rect` says where; null for any other link. */
+export function linkedClip(url: string, rect: Rect = centeredRect(960, 540)): ImageNode | null {
+  const link = parseVideoUrl(url.trim());
+  return link ? setVideo(newImage(rect), { link }) : null;
+}
+
 /**
  * Adds a hosted clip from its link (YouTube, Vimeo, Loom, Google Drive).
  * Returns false when the link is not one of those.
@@ -581,12 +619,12 @@ export function insertVideoLink(url: string, path?: NodePath): boolean {
     const slide = currentSlide();
     const node = slide ? nodeAt(slide, path) : undefined;
     if (node?.kind === 'image') {
-      changeCurrent(uiText('Set video link'), (s) => updateNodeAt(s, path, (n) => (n.kind === 'image' ? setVideo(n, { link, src: undefined }) : n)));
+      changeCurrent(uiText('Set video link'), (s) => updateNodeAt(s, path, (n) => (n.kind === 'image' ? setVideoLink(n, link) : n)));
       return true;
     }
   }
-  const node = setVideo(pinNode({ kind: 'image', style: { 'object-fit': 'cover' } }, centeredRect(1120, 630)) as ImageNode, { link });
-  insertPinned(uiText('Add video'), [node]);
+  const node = linkedClip(url, freeRect({ w: 960, h: 540 }, SHRINKS));
+  if (node) insertPinned(uiText('Add video'), [node]);
   return true;
 }
 
@@ -626,8 +664,14 @@ export async function downloadMedia(item: MediaDownload): Promise<void> {
     }
     const extension = mediaExtension(blob.type);
     if (!extension) throw new Error('not a media file');
-    await saveExport(exportFileName(downloadBase(item), extension), blob, maybeSession()?.downloads ?? null);
-  } catch {
-    errorToast({ title: downloadFailedWords(item.kind), description: uiText('Try again.') });
+    const name = exportFileName(downloadBase(item), extension);
+    const answer = await deliver(name, blob, maybeSession()?.downloads ?? null);
+    if ('saved' in answer) return;
+    const end = keepUndelivered(name, blob, answer.refusal);
+    if (end.outcome === 'withheld') toast.add({ title: end.message });
+  } catch (error) {
+    const withheld = withheldNotice(error);
+    if (withheld !== undefined) toast.add({ title: withheld });
+    else errorToast({ title: downloadFailedWords(item.kind), description: uiText('Try again.') });
   }
 }

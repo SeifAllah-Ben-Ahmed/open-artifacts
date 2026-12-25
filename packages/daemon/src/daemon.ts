@@ -54,6 +54,8 @@ import {
   SHELL_PARAMS,
   TYPE_API_ROUTES,
   ARTIFACT_INFO_MAX_LINKS,
+  findArtifacts,
+  mayFindArtifacts,
   RESTRICTED_FRAME_SANDBOX,
   TYPE_SERVER_ROUTES,
   artifactIdOf,
@@ -73,7 +75,9 @@ import {
   type ArtifactRecord,
   type HandedTo,
   type TypeApiArtifactInfo,
+  type TypeApiArtifactSearchRequest,
   type TypeApiArtifactInfoRequest,
+  type TypeApiArtifactPictureRequest,
   type TypeApiSystemSource,
   type TypeApiSystemSourceRequest,
   type ArtifactView,
@@ -181,7 +185,7 @@ import { HarnessHub, SESSION_MODEL_TEXT_MAX, systemBrowse, systemLaunchDesktop, 
 import { embedOrigins, remoteOf, type ViewSink } from './harness-embed.ts';
 import { IdleWaits } from './idle-wait.ts';
 import { Inbox } from './inbox.ts';
-import { linkedArtifacts } from './linked-artifacts.ts';
+import { linkedArtifacts, linkedRecord } from './linked-artifacts.ts';
 import { RequestLedger } from './requests.ts';
 import { LinkHub } from './link.ts';
 import { WebShareHub } from './web-share.ts';
@@ -238,6 +242,7 @@ import {
 } from './type-packages.ts';
 import { githubTypePackage, marketplaceReason, Marketplaces } from './marketplaces.ts';
 import { RuntimeManager } from './runtime.ts';
+import { CardPictures, cardAddress, pictureSize } from './card-pictures.ts';
 import { daemonChangelog } from './changelog.ts';
 import { remoteArchiveBytes, remoteErrorBody } from './remote-archive.ts';
 import { ownRuntime } from './client.ts';
@@ -277,7 +282,7 @@ import { newTemplate, templateFromArtifact, templateFromSkill } from './template
 import { WakeRouter, type WakeItem, type WakeResult } from './wake.ts';
 import { askAttachments, markAskAttachmentsSent, saveAskAttachment } from './ask-attachments.ts';
 import { acceptWebSocket, type WebSocketConnection } from '@openartifactsai/server-sdk/ws';
-import { findChrome, snapshotPage } from '@openartifactsai/server-sdk/snapshot';
+import { findChrome, snapshotPage, snapshotPageAndRead } from '@openartifactsai/server-sdk/snapshot';
 import { areaScript, captureRecipe } from '@openartifactsai/library-page/library';
 import pkg from '../package.json' with { type: 'json' };
 
@@ -508,6 +513,13 @@ async function readJsonBody<T = Record<string, unknown>>(req: IncomingMessage, l
   } catch {
     throw new OpenArtifactsError('invalid_argument', 'The body is not JSON.');
   }
+}
+
+/** The Chrome pictures of artifacts are taken with; refused without one. */
+function pictureChrome(): string {
+  const chrome = findChrome();
+  if (!chrome) throw new OpenArtifactsError('unsupported', 'No Chrome on this computer to take the picture with.', { fix: 'Install Google Chrome, or set OPEN_ARTIFACTS_CHROME.' });
+  return chrome;
 }
 
 /** The first language the browser asks for, as a `{lang}` placeholder takes it. */
@@ -864,6 +876,8 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
   readonly send: SendService;
   /** One-time file addresses of `media.create` calls (`/__media/…`). */
   readonly mediaLinks: MediaLinks;
+  /** The pages live cards are pictured in (`/__card/…`). */
+  private readonly cardPictures = new CardPictures(() => this.origin);
   /** The person's consent to pages' and editors' media calls (`grant/ask` with `cap: 'media'`). */
   readonly mediaConsent: MediaConsent;
   /** Connectors (`connectors.json`), for type servers and for pages' `use("mcp")` (page-mcp.ts). */
@@ -2232,6 +2246,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
     }
     // A `media.create` call's one-time file addresses (an adapter whose files are not on this computer's disk).
     if (this.mediaLinks.handle(req, res, p)) return;
+    if (this.cardPictures.handle(req, res, p)) return;
     if (p === '/favicon.ico') {
       req.resume();
       res.writeHead(204).end();
@@ -2844,8 +2859,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       throw new OpenArtifactsError('invalid_argument', 'width and height: the view in CSS pixels, 320 to 3840 wide and 240 to 2160 high.');
     }
     const hash = typeof request.hash === 'string' && request.hash.startsWith('#') ? request.hash.slice(0, 2000) : '';
-    const chrome = findChrome();
-    if (!chrome) throw new OpenArtifactsError('unsupported', 'No Chrome on this computer to take the picture with.', { fix: 'Install Google Chrome, or set OPEN_ARTIFACTS_CHROME.' });
+    const chrome = pictureChrome();
     const page = await this.openPage(record, { lang });
     const at = new URL(page.page_url);
     at.hash = hash;
@@ -2855,6 +2869,18 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
     const take = this.viewPictures.then(() => snapshotPage(chrome, { url: at.href, width, height, area }));
     this.viewPictures = take.catch(() => undefined);
     return take;
+  }
+
+  /** A PNG of the artifact `request.link` names, as a card on `asker` shows it (card-pictures.ts). */
+  private async linkedPicture(asker: ArtifactRecord, request: Partial<TypeApiArtifactPictureRequest>, gone: AbortSignal): Promise<Buffer> {
+    const link = typeof request.link === 'string' && request.link.length <= 4096 ? request.link : '';
+    const record = linkedRecord(link, this.store.list());
+    if (!record || record.id === asker.id) throw new OpenArtifactsError('not_found', 'The link names no other artifact on this computer.');
+    const size = pictureSize(request);
+    // Its page is on its host, where the browser that takes the picture is not signed in.
+    if (record.remote && this.link.reachable(record.remote.name)) throw new OpenArtifactsError('unsupported', 'A published artifact is not pictured on this computer.');
+    const chrome = pictureChrome();
+    return this.cardPictures.take(cardAddress(record, link), size, (page) => snapshotPageAndRead(chrome, page), gone);
   }
 
   /** Whether `session` is an Antigravity subagent conversation (`metadata.parentConversationId` is set), cached once resolved. */
@@ -3977,6 +4003,25 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         const links = Array.isArray(request.links) ? request.links.filter((link): link is string => typeof link === 'string' && link.length <= 4096).slice(0, ARTIFACT_INFO_MAX_LINKS) : [];
         const answer: TypeApiArtifactInfo = { artifacts: links.length ? linkedArtifacts(links, this.store.list()) : {} };
         return sendJson(res, 200, answer);
+      }
+      case TYPE_API_ROUTES.artifactSearch: {
+        const request = body as Partial<TypeApiArtifactSearchRequest>;
+        const asker = theirs(request.id);
+        if (this.typeOf(asker)?.scope !== 'builtin' || !mayFindArtifacts(asker.type)) {
+          throw new OpenArtifactsError('not_granted', 'Only the built-in editors look up the artifacts on this computer.', { status: 403 });
+        }
+        return sendJson(res, 200, findArtifacts(this.store.list(), String(request.query ?? ''), { except: asker.id, cursor: request.cursor }));
+      }
+      case TYPE_API_ROUTES.artifactPicture: {
+        const asker = theirs((body as Partial<TypeApiArtifactPictureRequest>).id);
+        if (this.typeOf(asker)?.scope !== 'builtin' || !mayFindArtifacts(asker.type)) {
+          throw new OpenArtifactsError('not_granted', 'Only the built-in editors take pictures of the artifacts on this computer.', { status: 403 });
+        }
+        const gone = new AbortController();
+        res.on('close', () => gone.abort());
+        const image = await this.linkedPicture(asker, body as Partial<TypeApiArtifactPictureRequest>, gone.signal);
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store', 'Content-Length': image.length }).end(image);
+        return;
       }
       case TYPE_API_ROUTES.systemSource: {
         const request = body as Partial<TypeApiSystemSourceRequest>;

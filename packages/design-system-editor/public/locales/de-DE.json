@@ -686,8 +686,6 @@
   "This video was shrunk to fit, but its sound couldn’t be kept. To keep the sound, trim or compress the file to under {1} MB and use that file instead.": "Dieses Video wurde verkleinert, um Platz zu finden, aber der Ton konnte nicht erhalten werden. Um den Ton zu erhalten, kürzen oder komprimieren Sie die Datei auf unter {1} MB und verwenden Sie diese Datei stattdessen.",
   "Videos can be up to {1} MB.": "Videos können bis zu {1} MB groß sein.",
   "Videos over {1} MB can’t be added. Trim or compress this one first.": "Videos über {1} MB können nicht hinzugefügt werden. Schneiden oder komprimieren Sie dieses zuerst.",
-  "a minute": "eine Minute",
-  "two and a half minutes": "zwei und eine halbe Minuten",
   "under a minute": "unter einer Minute",
   "{1} minutes": "{1} Minuten",
   "{1} more videos waiting.": "{1} weitere Videos warten.",
@@ -773,5 +771,16 @@
   "A newer version of {1} was saved, so that version stays.": "Eine neuere Version von {1} wurde gespeichert und bleibt erhalten.",
   "Couldn’t delete {1}. Reload the page, then try again.": "{1} konnte nicht gelöscht werden. Lade die Seite neu und versuche es noch einmal.",
   "The page is still saving.": "Die Seite wird noch gespeichert.",
-  "The last save failed; creating tries it again.": "Das letzte Speichern ist fehlgeschlagen. Beim Erstellen wird es erneut versucht."
+  "The last save failed; creating tries it again.": "Das letzte Speichern ist fehlgeschlagen. Beim Erstellen wird es erneut versucht.",
+  "Not a color, so it went back to {1}.": "Keine Farbe, daher wurde {1} wiederhergestellt.",
+  "Not a color, so the field stayed empty.": "Keine Farbe, daher ist das Feld leer geblieben.",
+  "Search": "Suchen",
+  "No matches": "Keine Treffer",
+  "Scroll forward": "Weiterscrollen",
+  "Scroll back": "Zurückscrollen",
+  "Search by title or paste a link": "Nach Titel suchen oder Link einfügen",
+  "Paste a link to an artifact": "Link zu einem Artefakt einfügen",
+  "Search results": "Suchergebnisse",
+  "No matches. Try a link to the artifact.": "Keine Treffer. Versuchen Sie es mit einem Link zum Artefakt.",
+  "1 minute": "1 Minute"
 }

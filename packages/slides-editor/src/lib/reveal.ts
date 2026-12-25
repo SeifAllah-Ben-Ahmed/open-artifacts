@@ -27,6 +27,9 @@ export const ZOOM_STEP_EVENT = 'open-artifacts-slides:zoom-step';
 /** Asks the stage to zoom to the selection. */
 export const ZOOM_SELECTION_EVENT = 'open-artifacts-slides:zoom-selection';
 
+/** Asks the view on screen to show the match the find bar moved to. */
+export const SHOW_MATCH_EVENT = 'open-artifacts-slides:show-match';
+
 /** Room left around the selection when the stage zooms to it, in screen pixels. */
 const SELECTION_ROOM = 48;
 
@@ -67,6 +70,24 @@ export function insetBox(box: Box, inset: Partial<Box>): Box {
 /** True when the two rectangles share some area. */
 export function overlaps(a: Box, b: Box): boolean {
   return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+}
+
+/** True when `inner` stays within `outer`, or sticks out of it by less than `slack`. */
+export function contains(outer: Box, inner: Box, slack = 0): boolean {
+  return inner.left > outer.left - slack && inner.top > outer.top - slack && inner.right < outer.right + slack && inner.bottom < outer.bottom + slack;
+}
+
+/** How far to scroll for the top left corner of `box` to come to the middle of `view`. */
+export function cornerToMiddle(view: Box, box: Box): Offset {
+  return { x: box.left - (view.left + view.right) / 2, y: box.top - (view.top + view.bottom) / 2 };
+}
+
+/** Room between a floating card and what is moved out from under it, in screen pixels. */
+const CARD_GAP = 8;
+
+/** How far to scroll down for `box` to come out below a card lying over it (negative scrolls up); 0 when the card is not over it. */
+export function clearOfCard(card: Box, box: Box): number {
+  return overlaps(card, box) ? box.top - card.bottom - CARD_GAP : 0;
 }
 
 /** Room the caret keeps from the view's edges while typing: a fifth of the view each way. */

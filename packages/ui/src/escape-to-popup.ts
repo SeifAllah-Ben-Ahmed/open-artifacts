@@ -11,7 +11,7 @@
  * the dialog's close asks {@link handEscapeToPopup} first.
  */
 import { createContext, useCallback, useContext, useRef } from 'react';
-import { watchPopupBack } from './android-back.ts';
+import { watchPopup } from './popup-back.ts';
 import { isComposingKey } from './keys.ts';
 
 /** The parts of a popup element the handoff uses. */
@@ -112,7 +112,7 @@ export function useEscapeHandoffRef(): (element: HTMLElement | null) => void {
       detach.current?.();
       detach.current = null;
       if (!element) return;
-      const release = watchPopupBack(element);
+      const release = watchPopup(element);
       if (!handoff) {
         detach.current = release ?? null;
         return;

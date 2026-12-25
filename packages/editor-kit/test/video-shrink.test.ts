@@ -84,7 +84,7 @@ describe('shrink words', () => {
     assert.match(shrinkFailureMessage('too-long'), /fit in 20 MB/);
     assert.equal(shrinkFailureMessage('too-large'), 'Videos over 20 MB can’t be added. Trim or compress this one first.');
     assert.equal(shrinkFailureMessage('failed'), 'Couldn’t shrink this video. Trim or compress it first.');
-    assert.match(shrinkFailureMessage('too-long'), /about two and a half minutes or less/);
+    assert.match(shrinkFailureMessage('too-long'), /about 2 minutes or less/);
   });
 
   it('follows the limit the host gives, and goes back to 20 MB without one', () => {
@@ -102,7 +102,7 @@ describe('shrink words', () => {
       setVideoLimit(undefined);
     }
     assert.equal(videoLimit(), MAX_VIDEO_BYTES);
-    assert.deepEqual([10, 50, 100].map((mb) => longestFittingLength(mb * 1024 * 1024)), ['a minute', '6 minutes', '12 minutes']);
+    assert.deepEqual([2, 10, 20, 32, 50, 100].map((mb) => longestFittingLength(mb * 1024 * 1024)), ['under a minute', '1 minute', '2 minutes', '4 minutes', '6 minutes', '12 minutes']);
   });
   it('holds H.264 High and Main to Baseline at the same level', () => {
     assert.equal(baselineCodec('avc1.640028'), 'avc1.420028');

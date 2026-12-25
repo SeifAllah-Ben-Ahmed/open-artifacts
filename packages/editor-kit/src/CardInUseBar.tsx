@@ -3,6 +3,7 @@
 import { useEffect, type CSSProperties } from 'react';
 import { AppWindow, Clapperboard, FileText, LayoutDashboard, MessageCircle, PenTool, Presentation, Sheet, Shapes, type LucideIcon } from 'lucide-react';
 import { announce } from './announce.ts';
+import { ArtifactNameButton } from './ArtifactName.tsx';
 import { ChromeButton, TipButton, TipGroup } from './chrome.tsx';
 import { cn } from '@openartifactsai/ui';
 
@@ -22,6 +23,8 @@ export interface CardInUseBarProps {
   /** What the person does in the card changes the linked artifact. */
   edits: boolean;
   words: { bar: string; edits: string; comment: string; commentTip: string; done: string };
+  /** Starts the bar with the artifact's name, which opens it, in place of the type's icon alone. */
+  opens?: { name: string; onOpen(): void };
   onComment?: () => void;
   onDone: () => void;
   /** How the words are read out, where the editor has its own announcer. */
@@ -30,7 +33,7 @@ export interface CardInUseBarProps {
   style?: CSSProperties;
 }
 
-export function CardInUseBar({ type, edits, words, onComment, onDone, say = announce, className, style }: CardInUseBarProps) {
+export function CardInUseBar({ type, edits, words, opens, onComment, onDone, say = announce, className, style }: CardInUseBarProps) {
   const Icon = (type ? ICONS[type] : undefined) ?? AppWindow;
   const said = words.edits;
   useEffect(() => {
@@ -47,9 +50,13 @@ export function CardInUseBar({ type, edits, words, onComment, onDone, say = anno
       onDoubleClick={(event) => event.stopPropagation()}
     >
       <TipGroup>
-        <span aria-hidden="true" className="grid size-7 place-items-center">
-          <Icon className="size-4" />
-        </span>
+        {opens ? (
+          <ArtifactNameButton type={type} {...opens} />
+        ) : (
+          <span aria-hidden="true" className="grid size-7 place-items-center">
+            <Icon className="size-4" />
+          </span>
+        )}
         {edits ? <span className="whitespace-nowrap pr-1 text-[12px]">{words.edits}</span> : null}
         <span aria-hidden="true" className="h-3.5 w-px bg-chrome-sep" />
         {onComment ? (

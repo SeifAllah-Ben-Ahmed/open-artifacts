@@ -15,6 +15,7 @@ import { FIELD_NOTICE_MS, showFieldNoticesWith } from './field-announce.ts';
 import { watchKeyboardLift } from './keyboard-lift.ts';
 import { toastBodyLimit, toastRoom, type ToastExtent } from './toast-fit.ts';
 import { escapeEndsInToast } from './toast-escape.ts';
+import { closeUnderFocus } from './toast-focus.ts';
 import { failureTone, troubleToast, type ToastWords } from './toast-tone.ts';
 import { sayToastWhenFocusSettles, watchFocusForToasts } from './toast-voice.ts';
 
@@ -51,7 +52,7 @@ export function Tabs<T extends string>({ value, onChange, items, className, trai
             <BaseTabs.Tab
               key={item.value}
               value={item.value}
-              className="h-7 rounded-md px-2 text-[13px] font-medium text-fg-muted outline-none hover:text-fg data-[active]:bg-hover data-[active]:text-fg focus-visible:outline-2 focus-visible:outline-accent"
+              className="h-7 rounded-md px-2 text-[13px] font-medium text-fg-muted outline-none hover:text-fg data-[active]:bg-hover data-[active]:text-fg focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-accent"
             >
               {item.label}
             </BaseTabs.Tab>
@@ -67,7 +68,7 @@ export function Tabs<T extends string>({ value, onChange, items, className, trai
           key={item.value}
           value={item.value}
           keepMounted={item.keepMounted}
-          className="min-h-0 flex-1 overflow-auto outline-none focus-visible:rounded focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-accent data-[ending-style]:hidden"
+          className="min-h-0 flex-1 overflow-auto outline-none focus-visible:rounded focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-1 focus-visible:outline-accent data-[ending-style]:hidden"
         >
           {item.content}
         </BaseTabs.Panel>
@@ -333,6 +334,11 @@ function ToastCard({ item, returnTo }: { item: ToastItem; returnTo: () => HTMLEl
     const body = element?.querySelector<HTMLElement>('[data-toast-body]');
     return element && body ? sayToastWhenFocusSettles(element, body) : undefined;
   }, []);
+  const leaving = item.transitionStatus === 'ending';
+  // Closed by the page while the keyboard was in it, with no other toast to go on to.
+  useLayoutEffect(() => {
+    if (leaving && card.current?.ownerDocument.activeElement?.matches(':focus-visible')) closeUnderFocus(card.current, () => {}, returnTo);
+  }, [leaving]);
   return (
     <Toast.Root
       ref={card}
@@ -353,7 +359,15 @@ function ToastCard({ item, returnTo }: { item: ToastItem; returnTo: () => HTMLEl
           />
         ) : null}
       </ToastBody>
-      <Toast.Close aria-label={close} title={close === uiText('Dismiss') ? undefined : close} onKeyDown={guardToastClose} className="rounded p-0.5 text-fg-muted hover:bg-hover">
+      <Toast.Close
+        aria-label={close}
+        title={close === uiText('Dismiss') ? undefined : close}
+        onKeyDown={guardToastClose}
+        onClick={(event: MouseEvent<HTMLButtonElement>) => {
+          if (event.detail === 0 && card.current) closeUnderFocus(card.current, () => toast.close(item.id), returnTo);
+        }}
+        className="rounded p-0.5 text-fg-muted hover:bg-hover"
+      >
         <X className="size-3.5" />
       </Toast.Close>
     </Toast.Root>

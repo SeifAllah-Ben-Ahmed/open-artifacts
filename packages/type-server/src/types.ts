@@ -5,7 +5,7 @@
  */
 
 import { checkDesignProject, emptyCanvas, serializeCanvas, validateViewContext } from '@openartifactsai/design-core';
-import { checkDesignSystem, emptySystemIndex } from '@openartifactsai/design-system-core';
+import { checkDesignSystem, emptySystemIndex, normalizeTokens } from '@openartifactsai/design-system-core';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -166,7 +166,11 @@ export const TYPES: Record<TypeName, TypeDefinition> = {
         ...(source && !existsSync(join(dir, DECK_CSS_FILE)) ? { [DECK_CSS_FILE]: NEW_DECK_STYLESHEET } : {}),
       };
     },
-    check: (files, context = {}) => checkSlidesProject(files, { ...(context.blobExists && context.fileExists ? { exists: slidesRefExists(context) } : {}) }),
+    check: (files, context = {}) =>
+      checkSlidesProject(files, {
+        ...(context.blobExists && context.fileExists ? { exists: slidesRefExists(context) } : {}),
+        readTokens: (text) => normalizeTokens(JSON.parse(text)).tokens,
+      }),
     validateContext: (value) => validateSlidesContext(value),
     // Threads live in `comments.json` beside `project/` (no document store).
     comments: true,

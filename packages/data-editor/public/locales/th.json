@@ -959,8 +959,6 @@
   "This video was shrunk to fit, but its sound couldn’t be kept. To keep the sound, trim or compress the file to under {1} MB and use that file instead.": "วิดีโอนี้ถูกย่อขนาดให้พอดี แต่ไม่สามารถเก็บเสียงไว้ได้ หากต้องการเก็บเสียง ให้ตัดส่วนเกินหรือบีบอัดไฟล์ให้มีขนาดไม่เกิน {1} MB แล้วใช้ไฟล์นั้นแทน",
   "Videos can be up to {1} MB.": "วิดีโอสามารถมีขนาดได้สูงสุด {1} MB",
   "Videos over {1} MB can’t be added. Trim or compress this one first.": "วิดีโอที่มีขนาดเกิน {1} MB ไม่สามารถเพิ่มได้ กรุณาตัดหรือบีบอัดวิดีโอนี้ก่อน",
-  "a minute": "หนึ่งนาที",
-  "two and a half minutes": "สองครึ่งนาที",
   "under a minute": "ไม่ถึงหนึ่งนาที",
   "{1} minutes": "{1} นาที",
   "{1} more videos waiting.": "มีวิดีโออีก {1} รายการรออยู่",
@@ -1068,5 +1066,10 @@
   "This artifact runs the queries you approved, using your access, so viewers don’t need their own connectors.": "ผลงานนี้เรียกใช้คำสั่งค้นที่คุณอนุมัติโดยใช้สิทธิ์ของคุณ ผู้ชมจึงไม่ต้องมีตัวเชื่อมต่อของตนเอง",
   "{1} may still run the earlier query with your access. To change that, click Share or pick Their access in the sources panel.": "{1} อาจยังเรียกใช้คำสั่งค้นเดิมด้วยสิทธิ์ของคุณ หากต้องการเปลี่ยน ให้คลิกแชร์หรือเลือกสิทธิ์ของผู้ชมในแผงแหล่งข้อมูล",
   "The latest content failed to load": "โหลดเนื้อหาล่าสุดไม่ได้",
-  "Light only": "สว่างเท่านั้น"
+  "Light only": "สว่างเท่านั้น",
+  "Search by title or paste a link": "ค้นหาด้วยชื่อหรือวางลิงก์",
+  "Paste a link to an artifact": "วางลิงก์ของชิ้นงาน",
+  "Search results": "ผลการค้นหา",
+  "No matches. Try a link to the artifact.": "ไม่พบผลลัพธ์ ลองใช้ลิงก์ของชิ้นงาน",
+  "1 minute": "1 นาที"
 }

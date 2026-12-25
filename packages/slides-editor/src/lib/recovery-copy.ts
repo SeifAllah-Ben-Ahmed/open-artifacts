@@ -29,23 +29,50 @@ export function parseRecovery(value: unknown): Recovery | null {
   return value as unknown as Recovery;
 }
 
+/** The copies found at opening: what to offer of them now, and what stays of them for the visit after. */
+export interface FoundCopies {
+  /** Null when nothing in them is news. */
+  offer: Recovery | null;
+  /** Under the key of the copy they came from: earlier versions of slides offered in a newer one. */
+  later: StoredCopy[];
+}
+
+/** What the deck holds already, which needs no offer. */
+export interface Known {
+  slide(id: string, text: string | null): boolean;
+  index(text: string): boolean;
+}
+
 /** Several closed tabs may have edited different slides. Take each file's most recent copy, including deletions. */
-export function combineCopies(copies: readonly StoredCopy[]): Recovery | null {
-  const ordered = [...copies].sort((a, b) => b.value.at - a.value.at);
-  if (!ordered[0]) return null;
-  const result: Recovery = { at: ordered[0].value.at, slides: {}, bases: {} };
-  for (const { value } of ordered) {
-    if (result.index === undefined && value.index !== undefined) {
-      result.index = value.index;
-      result.outlineBase = value.outlineBase;
+export function combineCopies(copies: readonly StoredCopy[], known: Known = { slide: () => false, index: () => false }): FoundCopies {
+  const offer: Recovery = { at: 0, slides: {}, bases: {} };
+  const later: StoredCopy[] = [];
+  let outlineDone = false;
+  for (const { key, value } of [...copies].sort((a, b) => b.value.at - a.value.at)) {
+    const earlier: Files = {};
+    const news = Object.entries(value.slides).filter(([id, text]) => {
+      if (known.slide(id, text)) return false;
+      if (!Object.hasOwn(offer.slides, id)) return true;
+      if (text !== null && text !== offer.slides[id]) earlier[id] = text;
+      return false;
+    });
+    for (const [id, text] of news) {
+      offer.slides[id] = text;
+      if (value.bases && Object.hasOwn(value.bases, id)) offer.bases![id] = value.bases[id]!;
     }
-    for (const [id, text] of Object.entries(value.slides)) {
-      if (Object.hasOwn(result.slides, id)) continue;
-      result.slides[id] = text;
-      if (value.bases && Object.hasOwn(value.bases, id)) result.bases![id] = value.bases[id]!;
+    // An earlier outline holds no work of its own: the newest one is offered or none.
+    const outline = !outlineDone && value.index !== undefined;
+    if (outline) {
+      outlineDone = true;
+      if (!known.index(value.index!)) Object.assign(offer, { index: value.index, outlineBase: value.outlineBase });
+    }
+    if (news.length || (outline && offer.index !== undefined)) offer.at ||= value.at;
+    if (Object.keys(earlier).length) {
+      const bases = Object.fromEntries(Object.entries(value.bases ?? {}).filter(([id]) => Object.hasOwn(earlier, id)));
+      later.push({ key, value: { at: value.at, slides: earlier, bases } });
     }
   }
-  return result;
+  return { offer: offer.at ? offer : null, later };
 }
 
 export function recoveryPrefix(artifact: string, viewer: string): string {
@@ -54,11 +81,12 @@ export function recoveryPrefix(artifact: string, viewer: string): string {
 
 const store = (key: string) => storedJson<Recovery & { v?: 1 }>(key, parseRecovery);
 
-/** Never discard a newer write that appeared after the restore prompt. */
-export function forgetCopies(copies: readonly StoredCopy[]): void {
+/** Clears what was answered and keeps `later`. Never discard a newer write that appeared after the restore prompt. */
+export function forgetCopies(copies: readonly StoredCopy[], later: readonly StoredCopy[] = []): void {
   for (const { key, value } of copies) {
     const slot = store(key);
-    if (JSON.stringify(slot.read()) === JSON.stringify(value)) slot.clear();
+    if (JSON.stringify(slot.read()) !== JSON.stringify(value)) continue;
+    slot.write(later.find((copy) => copy.key === key)?.value ?? null);
   }
 }
 

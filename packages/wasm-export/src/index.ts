@@ -15,7 +15,7 @@
 
 import type { Job, PdfOptions, PdfPage, PngOptions, Progress, WorkerMessage, ZipEntry, ZipOptions } from './types.ts';
 
-export type { ExportBytes, PdfBlock, PdfLink, PdfOptions, PdfPage, PdfTextRun, PngOptions, Progress, ZipEntry, ZipOptions } from './types.ts';
+export type { ExportBytes, ListNumbering, PdfBlock, PdfLink, PdfOptions, PdfPage, PdfTextRun, PngOptions, Progress, ZipEntry, ZipOptions } from './types.ts';
 
 /** CSS pixels to points (96 px = 72 pt, as browsers print). */
 export const PT_PER_PX = 0.75;

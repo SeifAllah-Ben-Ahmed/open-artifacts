@@ -59,17 +59,17 @@ describe('reading the warning out', () => {
   });
 
   it('says what cleared, one part or both', () => {
-    assert.equal(warningSpeech(writing, []), 'All the slides have arrived now, so the download will include every one.');
-    assert.equal(warningSpeech(both, held), 'All the slides have arrived now, so the download will include every one.');
-    assert.equal(warningSpeech(both, []), 'All the slides have arrived now, so the download will include every one. Every slide can be included now.');
+    assert.equal(warningSpeech(writing, []), 'All the slides have arrived.');
+    assert.equal(warningSpeech(both, held), 'All the slides have arrived.');
+    assert.equal(warningSpeech(both, []), 'All the slides have arrived. Every slide can be included now.');
   });
 
   it('says what appeared before what cleared', () => {
-    assert.equal(warningSpeech(writing, held), '1 slide will be left out. All the slides have arrived now, so the download will include every one.');
+    assert.equal(warningSpeech(writing, held), '1 slide will be left out. All the slides have arrived.');
   });
 
   it('shows what cleared once nothing is left', () => {
-    assert.equal(clearedLine(both), 'All the slides have arrived now, so the download will include every one. Every slide can be included now.');
+    assert.equal(clearedLine(both), 'All the slides have arrived. Every slide can be included now.');
     assert.equal(clearedLine([]), null);
   });
 });

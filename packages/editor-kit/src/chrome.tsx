@@ -20,7 +20,7 @@ import { Menu as BaseMenu } from '@base-ui/react/menu';
 import { Popover as BasePopover } from '@base-ui/react/popover';
 import { Tooltip as BaseTooltip } from '@base-ui/react/tooltip';
 import { Check, ChevronDown, ChevronRight } from 'lucide-react';
-import { forwardRef, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentProps, type CSSProperties, type HTMLAttributes, type ReactElement, type ReactNode } from 'react';
+import { forwardRef, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentProps, type CSSProperties, type HTMLAttributes, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import type { ChromeDraw, ShellConnection } from '@openartifactsai/runtime';
 import {
   ariaPressed,
@@ -34,8 +34,9 @@ import {
   useMenuShortcutPopup,
   useFocusReturn,
   usePopupBackRef,
+  useShortcutHint,
   useTipClosesOnDialogEscape,
-  watchPopupBack,
+  watchPopup,
   type KeyChord,
 } from '@openartifactsai/ui';
 import { menuFit, plannedSide, type SidePlan } from './menu-fit.ts';
@@ -76,9 +77,11 @@ export function Tip({
   children: ReactElement<Record<string, unknown>>;
 }): ReactNode {
   const escape = useTipClosesOnDialogEscape();
+  const { trigger, hint } = useShortcutHint(children, label, shortcut);
   return (
     <BaseTooltip.Root disabled={disabled} actionsRef={escape.actionsRef} onOpenChange={escape.onOpenChange}>
-      <BaseTooltip.Trigger ref={escape.triggerRef} render={children} />
+      <BaseTooltip.Trigger ref={escape.triggerRef} render={trigger} />
+      {hint}
       <BaseTooltip.Portal>
         <BaseTooltip.Positioner side={side} sideOffset={8} className="z-[1000]">
           <BaseTooltip.Popup onMouseDown={keepFocusOnTipPress} className="flex max-w-80 items-center gap-1.5 rounded-[6px] bg-tip px-2 py-[5px] text-[13px] leading-[18px] text-tip-fg shadow-[0_1px_2px_rgb(11_11_11/0.06),0_2px_8px_rgb(11_11_11/0.08)] transition-opacity data-[ending-style]:opacity-0 data-[starting-style]:opacity-0">
@@ -145,18 +148,50 @@ export const ChromeButton = forwardRef<HTMLButtonElement, ChromeButtonProps>(fun
   );
 });
 
-/** A {@link ChromeButton} with a tooltip that still shows while it is disabled. */
+/** Enter and Space on a button that can't be used do nothing, and don't scroll the page. */
+function pressNothing(event: KeyboardEvent<HTMLElement>): void {
+  if (event.key === 'Enter' || event.key === ' ') event.preventDefault();
+}
+
+/**
+ * A {@link ChromeButton} with a tooltip that still shows while it is disabled. A tip that says more than the button's
+ * name is then the reason it can't be used: the keyboard reaches it, and a screen reader reads it after the name.
+ */
 export const TipButton = forwardRef<HTMLButtonElement, ChromeButtonProps & { tip: ReactNode; shortcut?: string; side?: ChromeSide }>(function TipButton(
   { tip, shortcut, side, disabled, ...rest },
   ref,
 ) {
   // The wrapper below remounts the button, so this component keeps track of its focus.
   const kept = useFocusReturn(disabled === true, ref);
-  const button = <ChromeButton ref={kept} disabled={disabled} {...rest} />;
+  const reasonId = useId();
+  const { 'aria-label': name, 'aria-haspopup': popup, 'aria-expanded': expanded, pressed } = rest;
+  const explained = disabled === true && name !== undefined && tip !== name;
+  const button = <ChromeButton ref={kept} disabled={disabled} {...rest} aria-hidden={explained || rest['aria-hidden']} />;
   // A disabled button gets no pointer events, so the tooltip hangs on a wrapper.
+  const wrapped = explained ? (
+    <span
+      role="button"
+      tabIndex={0}
+      aria-disabled
+      aria-label={name}
+      aria-describedby={reasonId}
+      aria-haspopup={popup}
+      aria-expanded={expanded}
+      aria-pressed={ariaPressed(pressed, popup)}
+      onKeyDown={pressNothing}
+      className="inline-flex rounded outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-chrome-focus"
+    >
+      {button}
+      <span id={reasonId} hidden>
+        {tip}
+      </span>
+    </span>
+  ) : (
+    <span className="inline-flex">{button}</span>
+  );
   return (
     <Tip label={tip} shortcut={shortcut} side={side}>
-      {disabled ? <span className="inline-flex">{button}</span> : button}
+      {disabled ? wrapped : button}
     </Tip>
   );
 });
@@ -567,7 +602,7 @@ export function ChromeSubmenu({
       </BaseMenu.SubmenuTrigger>
       <BaseMenu.Portal>
         <BaseMenu.Positioner sideOffset={4} className="z-[1000]">
-          <BaseMenu.Popup ref={watchPopupBack} {...marked(mark)} {...popupProps} className={cn(popupBase, className)} style={menuFit(className)}>
+          <BaseMenu.Popup ref={watchPopup} {...marked(mark)} {...popupProps} className={cn(popupBase, className)} style={menuFit(className)}>
             {children}
           </BaseMenu.Popup>
         </BaseMenu.Positioner>
@@ -699,7 +734,7 @@ export function ChromePopover({
           className="z-[1000]"
         >
           <BasePopover.Popup
-            ref={watchPopupBack}
+            ref={watchPopup}
             {...marked(mark)}
             aria-label={label}
             initialFocus={typeof initialFocus === 'function' ? (openedBy) => initialFocus(openedBy) ?? true : initialFocus ? undefined : false}
@@ -757,7 +792,7 @@ export function SwatchRow({
               aria-checked={on}
               aria-label={swatch.label}
               onClick={() => onPick(swatch.name)}
-              className="grid shrink-0 place-items-center rounded-full outline-none transition-shadow focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-chrome-focus"
+              className="grid shrink-0 place-items-center rounded-full outline-none transition-shadow focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-chrome-focus"
               style={{ width: size + 8, height: size + 8 }}
             >
               <span

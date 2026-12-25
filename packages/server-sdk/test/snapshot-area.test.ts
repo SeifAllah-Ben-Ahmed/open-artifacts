@@ -25,6 +25,20 @@ describe('snapshot area', { skip: SKIP }, () => {
     if (CHROME) sharedChrome = await startSharedChrome(CHROME);
     server = createServer((request, response) => {
       response.setHeader('content-type', 'text/html');
+      if (request.url === '/framed') {
+        response.end('<!doctype html><body style="margin:0"><iframe sandbox="allow-scripts" src="/late" style="display:block;width:200px;height:100px;border:0"></iframe>');
+        return;
+      }
+      if (request.url === '/late') {
+        response.end(`<!doctype html><body style="margin:0;background:rgb(255,0,0)">drawn<script>
+          let looks = 0;
+          const moving = setInterval(() => {
+            document.body.style.background = ++looks < 10 ? 'rgb(255,' + looks * 10 + ',0)' : 'rgb(0,0,255)';
+            if (looks === 10) clearInterval(moving);
+          }, 150);
+        </script>`);
+        return;
+      }
       if (request.url === '/thumbnail') {
         response.end(`<!doctype html><script type="module">
           window.thumbnail = document.documentElement.hasAttribute('data-frame-capture')
@@ -63,6 +77,15 @@ describe('snapshot area', { skip: SKIP }, () => {
   it('cuts an area that runs past the window to the window', async () => {
     const image = readPng(await snapshotPage(CHROME!, { url, width: 400, height: 300, settleMs: 100, area: box('edge') }));
     assert.deepEqual([image.width, image.height], [50, 60]);
+  });
+
+  it('draws more pixels for each CSS pixel, a sandboxed frame’s too, and waits until the page stops changing', async () => {
+    const image = readPng(await snapshotPage(CHROME!, { url: url + 'framed', width: 200, height: 100, scale: 1.5, ready: 'true', settleMs: 0, stillMs: 8000 }));
+    assert.deepEqual([image.width, image.height], [300, 150]);
+    for (const [x, y] of [[150, 75], [295, 145]] as const) {
+      const [red, , blue] = image.pixel(x, y);
+      assert.ok(blue > 200 && red < 40, `the last colour at ${x},${y}, not ${image.pixel(x, y)}`);
+    }
   });
 
   it('sets thumbnail mode before modules start, on the top document only, and reads back the page state', async () => {

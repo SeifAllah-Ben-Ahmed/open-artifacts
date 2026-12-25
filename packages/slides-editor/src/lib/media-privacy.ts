@@ -5,6 +5,8 @@
  */
 import { cleanMovie } from './movie-tags.ts';
 
+interface Span { from: number; end: number }
+
 export class Metadata {
   readonly view: DataView;
   changed = false;
@@ -19,7 +21,12 @@ export class Metadata {
   }
 
   check(valid: unknown): asserts valid {
-    if (!valid || ++this.reads > 250_000) throw new Error('Cannot safely read embedded location information.');
+    this.expect(valid && ++this.reads <= 250_000);
+  }
+
+  /** A check that costs nothing, for a walk that always moves on and so ends by itself. */
+  expect(valid: unknown): asserts valid {
+    if (!valid) throw new Error('Cannot safely read embedded location information.');
   }
 
   text(at: number, size: number): string {
@@ -54,6 +61,20 @@ export class Metadata {
       this.erase(from + start, from + stop, 32);
       field.lastIndex = stop + closing.length;
     }
+  }
+
+  /** One XML packet kept in several pieces: a value may run from one piece into the next. */
+  xmlAcross(pieces: readonly Span[]): void {
+    const packet = new Metadata(new Uint8Array(pieces.reduce((size, piece) => size + piece.end - piece.from, 0)));
+    let at = 0;
+    const placed = pieces.map(({ from, end }) => ({ from, end, at: (at += end - from) - (end - from) }));
+    for (const piece of placed) packet.bytes.set(this.bytes.subarray(piece.from, piece.end), piece.at);
+    packet.xml(0, packet.bytes.length);
+    if (!packet.changed) return;
+    for (const piece of placed) {
+      this.bytes.set(packet.bytes.subarray(piece.at, piece.at + piece.end - piece.from), piece.from);
+    }
+    this.changed = true;
   }
 
   /** PNG chunks and Matroska CRC elements use the same polynomial, with different byte order. */
@@ -121,21 +142,60 @@ function exif(m: Metadata, base: number, limit: number): void {
   walk(u32(base + 4), false, 0);
 }
 
+const LONG_XMP = 'http://ns.adobe.com/xmp/extension/\0';
+
+/** Consecutive segments that carry on the same long XMP packet, each where the one before stopped. */
+class LongXmp {
+  private pieces: Span[] = [];
+  private id = '';
+  private next = 0;
+  private readonly m: Metadata;
+
+  constructor(m: Metadata) {
+    this.m = m;
+  }
+
+  add(from: number, end: number): void {
+    const m: Metadata = this.m;
+    const id = from + LONG_XMP.length;
+    const body = id + 40;
+    m.check(body <= end);
+    const name = m.text(id, 32);
+    const offset = m.view.getUint32(id + 36);
+    if (name !== this.id || offset !== this.next) this.flush();
+    this.id = name;
+    this.next = offset + end - body;
+    this.pieces.push({ from: body, end });
+  }
+
+  flush(): void {
+    if (this.pieces.length) this.m.xmlAcross(this.pieces);
+    this.pieces = [];
+    this.id = '';
+  }
+}
+
 function jpeg(m: Metadata): void {
+  const long = new LongXmp(m);
   for (let pos = 2; pos < m.bytes.length;) {
     m.check(m.bytes[pos] === 255);
     while (m.bytes[pos] === 255) pos++;
     const marker = m.bytes[pos++]!;
-    if (marker === 0xda || marker === 0xd9) return;
+    if (marker === 0xda || marker === 0xd9) break;
     if (marker === 1 || (marker >= 0xd0 && marker <= 0xd8)) continue;
     const size = m.view.getUint16(pos);
     m.check(size >= 2 && pos + size <= m.bytes.length);
-    if (marker === 0xe1) {
-      if (m.text(pos + 2, 6) === 'Exif\0\0') exif(m, pos + 2, pos + size);
-      else m.xml(pos + 2, pos + size);
+    if (marker === 0xe1 && m.text(pos + 2, LONG_XMP.length) === LONG_XMP) long.add(pos + 2, pos + size);
+    else {
+      long.flush();
+      if (marker === 0xe1) {
+        if (m.text(pos + 2, 6) === 'Exif\0\0') exif(m, pos + 2, pos + size);
+        else m.xml(pos + 2, pos + size);
+      }
     }
     pos += size;
   }
+  long.flush();
 }
 
 /** Strip opaque compressed location profiles as a whole. Ancillary padding keeps all other chunks in place. */
@@ -186,15 +246,21 @@ function gif(m: Metadata): void {
     m.check(code === 0x21 || code === 0x2c);
     const extension = code === 0x21 ? m.bytes[pos++] : undefined;
     if (code === 0x2c) pos += 10 + colors(m.bytes[pos + 8]!);
-    const xmp = extension === 255 && m.text(pos + 1, 11) === 'XMP DataXMP';
+    const xmp = extension === 255 && m.text(pos, 12) === '\u000bXMP DataXMP' ? pos + 12 : 0;
+    const blocks: Span[] = [];
     while (pos < m.bytes.length) {
       const count = m.bytes[pos++]!;
       if (!count) break;
       m.check(pos + count <= m.bytes.length);
-      if (xmp && m.text(pos, 11) !== 'XMP DataXMP') m.erase(pos, pos + count, 32);
+      if (pos > xmp) blocks.push({ from: pos, end: pos + count });
       if (extension === 254) m.xml(pos, pos + count);
       pos += count;
     }
+    if (!xmp) continue;
+    // Most writers put the packet down as plain text and end it with bytes that lead any reader of
+    // sub-blocks to its end. Only a packet really cut into full sub-blocks has lengths inside it.
+    if (m.bytes[xmp] === 255 && m.bytes[xmp + 1] !== 254) m.xmlAcross(blocks);
+    else m.xml(xmp, pos);
   }
 }
 

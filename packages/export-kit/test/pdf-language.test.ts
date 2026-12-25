@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { inferTextLanguage, pdfLanguage } from '../src/pdf-language.ts';
+import { contradictsLanguage, inferTextLanguage, pdfLanguage } from '../src/pdf-language.ts';
 
 const chinese = '这个季度我们把订单处理时间缩短了一半，客户满意度也随之上升。';
 const japanese = '今期は注文の処理時間を半分に短縮し、お客様の満足度も上がりました。';
@@ -56,5 +56,23 @@ describe('the language read from text', () => {
   it('needs five common words and twice those of the next language', () => {
     assert.equal(inferTextLanguage(english), 'en');
     assert.equal(inferTextLanguage('Revenue Margin Churn Forecast'), 'und');
+  });
+});
+
+describe('a declaration the text contradicts', () => {
+  it('is one of the languages with common words, and the text reads as another', () => {
+    assert.equal(contradictsLanguage(french, 'fr-FR'), false);
+    assert.equal(contradictsLanguage(french, 'de'), true);
+    assert.equal(contradictsLanguage('Q3 1500', 'de'), false);
+  });
+
+  it('is a language without a word list, and the text is full of the common words of another', () => {
+    assert.equal(contradictsLanguage(english, 'sv'), true);
+    assert.equal(contradictsLanguage(german, 'pl'), true);
+  });
+
+  it('is kept for the languages close to those with a list, English aside', () => {
+    assert.equal(contradictsLanguage(german, 'nb'), false);
+    assert.equal(contradictsLanguage(english, 'nb'), true);
   });
 });

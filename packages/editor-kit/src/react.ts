@@ -29,6 +29,10 @@ export * from './NoticeCorner.tsx';
 export * from './PanelEdge.tsx';
 export { useWheelZooms, WheelZoomMenuItem } from './WheelZoomItem.tsx';
 export { useCardPart } from './use-card-part.tsx';
+export * from './ArtifactPicker.tsx';
+export * from './artifact-icons.tsx';
+export { ArtifactName, ArtifactNameButton, type ArtifactNameProps } from './ArtifactName.tsx';
+export { CardControls, type CardControlsProps } from './CardControls.tsx';
 export { CardInUseBar, type CardInUseBarProps } from './CardInUseBar.tsx';
 /** Key labels for the chrome's shortcut chips (also in the pure entry). */
 export { ALT, MOD, SHIFT } from './keys.ts';

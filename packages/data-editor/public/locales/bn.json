@@ -959,8 +959,6 @@
   "This video was shrunk to fit, but its sound couldn’t be kept. To keep the sound, trim or compress the file to under {1} MB and use that file instead.": "এই ভিডিওটিকে ফিট করতে ছোট করা হয়েছে, কিন্তু এর শব্দটি রাখা সম্ভব হয়নি। শব্দটি রাখতে ফাইলটি {1} এমবি-এর নিচে কাটা বা সংকুচিত করে সেই ফাইলটি ব্যবহার করুন।",
   "Videos can be up to {1} MB.": "ভিডিওগুলোর আকার {1} MB পর্যন্ত হতে পারে।",
   "Videos over {1} MB can’t be added. Trim or compress this one first.": "{1} এমবি এর বেশি ভিডিও যোগ করা যাবে না। প্রথমে এটি কেটে বা সংকুচিত করুন।",
-  "a minute": "এক মিনিট",
-  "two and a half minutes": "দুই এবং অর্ধেক মিনিট",
   "under a minute": "এক মিনিটের কম",
   "{1} minutes": "{1} মিনিট",
   "{1} more videos waiting.": "আরও {1}টি ভিডিও অপেক্ষমান।",
@@ -1068,5 +1066,10 @@
   "This artifact runs the queries you approved, using your access, so viewers don’t need their own connectors.": "এই কাজটি আপনার অনুমোদিত কোয়েরিগুলো আপনার অ্যাক্সেস ব্যবহার করে চালায়, তাই দর্শকদের নিজস্ব কানেক্টর লাগে না।",
   "{1} may still run the earlier query with your access. To change that, click Share or pick Their access in the sources panel.": "{1} এখনও আপনার অ্যাক্সেস দিয়ে আগের কোয়েরি চালাতে পারে। এটি বদলাতে “শেয়ার করুন”-এ ক্লিক করুন বা উৎস প্যানেলে “তাঁদের অ্যাক্সেস” বেছে নিন।",
   "The latest content failed to load": "সাম্প্রতিক বিষয়বস্তু লোড হয়নি",
-  "Light only": "শুধু হালকা"
+  "Light only": "শুধু হালকা",
+  "Search by title or paste a link": "শিরোনাম দিয়ে খুঁজুন বা লিংক পেস্ট করুন",
+  "Paste a link to an artifact": "আর্টিফ্যাক্টের লিংক পেস্ট করুন",
+  "Search results": "অনুসন্ধানের ফলাফল",
+  "No matches. Try a link to the artifact.": "কোনো মিল নেই। আর্টিফ্যাক্টের লিংক দিয়ে দেখুন।",
+  "1 minute": "১ মিনিট"
 }

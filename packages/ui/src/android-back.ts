@@ -1,10 +1,13 @@
+import { onAndroid, type NavigatorLike } from './android.ts';
+import { holdPull } from './pull-refresh.ts';
+
 interface Watcher {
   onclose: (() => void) | null;
   destroy(): void;
 }
 
 interface BackWindow extends EventTarget {
-  navigator: { userAgent: string; userAgentData?: { platform?: string } };
+  navigator: NavigatorLike;
   CloseWatcher?: new () => Watcher;
 }
 
@@ -60,23 +63,29 @@ const stacks = new WeakMap<BackWindow, ReturnType<typeof backStack>>();
 
 export function androidBack(view: BackWindow) {
   const { navigator, CloseWatcher } = view;
-  if (!CloseWatcher || !/android/i.test(navigator.userAgentData?.platform ?? '') && !/android/i.test(navigator.userAgent)) return;
+  if (!CloseWatcher || !onAndroid(navigator)) return;
   if (!stacks.has(view)) stacks.set(view, backStack(view, CloseWatcher));
   return stacks.get(view);
 }
 
-/** Use the popup's own Escape handling, including draft cancellation and focus restoration. Serves as the popup's `ref`. */
+/**
+ * On Android, while the popup is open: Back closes it, and the page does not refresh when pulled down. Back uses the
+ * popup's own Escape handling, including draft cancellation and focus restoration. Serves as the popup's `ref`.
+ */
 export function watchPopupBack(popup: HTMLElement | null): (() => void) | undefined {
   const view = popup?.ownerDocument.defaultView;
-  if (!popup || !view) return;
+  if (!popup || !view || !onAndroid(view.navigator)) return;
   const register = androidBack(view);
-  if (!register) return;
   const dismiss = () => popup.dispatchEvent(new view.KeyboardEvent('keydown', {
     key: 'Escape', code: 'Escape', bubbles: true, cancelable: true, composed: true,
   }));
   let release: (() => void) | undefined;
+  const hold = () => {
+    const letGo = [register?.(dismiss), holdPull(view)];
+    return () => letGo.forEach((end) => end?.());
+  };
   const sync = () => {
-    if (popup.hasAttribute('data-open')) release ??= register(dismiss);
+    if (popup.hasAttribute('data-open')) release ??= hold();
     else {
       release?.();
       release = undefined;

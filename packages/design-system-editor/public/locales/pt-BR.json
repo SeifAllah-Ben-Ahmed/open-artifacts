@@ -686,8 +686,6 @@
   "This video was shrunk to fit, but its sound couldn’t be kept. To keep the sound, trim or compress the file to under {1} MB and use that file instead.": "Este vídeo foi reduzido para caber, mas seu som não pôde ser mantido. Para manter o som, recorte ou comprima o arquivo para menos de {1} MB e use esse arquivo em vez dele.",
   "Videos can be up to {1} MB.": "Vídeos podem ter até {1} MB.",
   "Videos over {1} MB can’t be added. Trim or compress this one first.": "Vídeos maiores que {1} MB não podem ser adicionados. Recorte ou comprima este primeiro.",
-  "a minute": "um minuto",
-  "two and a half minutes": "dois minutos e meio",
   "under a minute": "menos de um minuto",
   "{1} minutes": "{1} minutos",
   "{1} more videos waiting.": "{1} vídeos aguardando.",
@@ -773,5 +771,16 @@
   "A newer version of {1} was saved, so that version stays.": "Uma versão mais recente de {1} foi salva e será mantida.",
   "Couldn’t delete {1}. Reload the page, then try again.": "Não foi possível excluir {1}. Recarregue a página e tente novamente.",
   "The page is still saving.": "A página ainda está sendo salva.",
-  "The last save failed; creating tries it again.": "O último salvamento falhou. Ao criar, o sistema tentará salvar de novo."
+  "The last save failed; creating tries it again.": "O último salvamento falhou. Ao criar, o sistema tentará salvar de novo.",
+  "Not a color, so it went back to {1}.": "Não é uma cor, então o campo voltou para {1}.",
+  "Not a color, so the field stayed empty.": "Não é uma cor, então o campo ficou vazio.",
+  "Search": "Pesquisar",
+  "No matches": "Nenhum resultado",
+  "Scroll forward": "Rolar para a frente",
+  "Scroll back": "Rolar para trás",
+  "Search by title or paste a link": "Pesquise por título ou cole um link",
+  "Paste a link to an artifact": "Cole um link para um artefato",
+  "Search results": "Resultados da pesquisa",
+  "No matches. Try a link to the artifact.": "Nenhum resultado. Tente um link para o artefato.",
+  "1 minute": "1 minuto"
 }

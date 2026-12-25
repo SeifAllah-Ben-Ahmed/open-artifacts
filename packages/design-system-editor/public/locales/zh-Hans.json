@@ -686,8 +686,6 @@
   "This video was shrunk to fit, but its sound couldn’t be kept. To keep the sound, trim or compress the file to under {1} MB and use that file instead.": "此视频已缩小以适应，但无法保留声音。若要保留声音，请将文件修剪或压缩至 {1} MB 以下，并使用该文件。",
   "Videos can be up to {1} MB.": "视频最大可达 {1} MB。",
   "Videos over {1} MB can’t be added. Trim or compress this one first.": "超过 {1} MB 的视频无法添加。请先裁剪或压缩该视频。",
-  "a minute": "一分钟",
-  "two and a half minutes": "两分半钟",
   "under a minute": "不到一分钟",
   "{1} minutes": "{1} 分钟",
   "{1} more videos waiting.": "还有 {1} 个视频等待。",
@@ -773,5 +771,16 @@
   "A newer version of {1} was saved, so that version stays.": "{1} 已有更新的版本，已保留新版。",
   "Couldn’t delete {1}. Reload the page, then try again.": "无法删除 {1}。请刷新页面后重试。",
   "The page is still saving.": "页面仍在保存。",
-  "The last save failed; creating tries it again.": "上次保存失败，创建时会再次尝试保存。"
+  "The last save failed; creating tries it again.": "上次保存失败，创建时会再次尝试保存。",
+  "Not a color, so it went back to {1}.": "这不是颜色，已恢复为 {1}。",
+  "Not a color, so the field stayed empty.": "这不是颜色，输入框保持为空。",
+  "Search": "搜索",
+  "No matches": "无匹配项",
+  "Scroll forward": "向前滚动",
+  "Scroll back": "向后滚动",
+  "Search by title or paste a link": "按标题搜索或粘贴链接",
+  "Paste a link to an artifact": "粘贴作品链接",
+  "Search results": "搜索结果",
+  "No matches. Try a link to the artifact.": "没有匹配项。请试试粘贴作品链接。",
+  "1 minute": "1 分钟"
 }

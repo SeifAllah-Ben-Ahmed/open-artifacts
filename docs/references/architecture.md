@@ -1081,6 +1081,12 @@ when its controller is released, another replaces it or the page reloads.
   whether a share link is on, or a guest has ever changed the artifact (`guestsWrote` in its sharing file, never taken
   back). Told to the owner's pages on this computer only: the session's `outsiders`, then an `outsiders` event. A
   whiteboard gives a connected page none of its content while it is true.
+- **A page can find and picture other artifacts** (runtime contract 1.12.0): `artifact.search(query, {cursor})` answers
+  the artifacts the person can open whose title has the words, latest first; Slides asks it when someone adds a live
+  artifact. `artifact.picture(link, {width, height, scale, timeoutMs})` answers a PNG of the artifact a link names, which
+  the host takes with its own headless Chrome from what is saved; Slides puts it in downloads and prints in place of a
+  live frame. `search` is there for the owner and editors where the host keeps such a list, `picture` for the owner on
+  this computer; free pages have neither.
 - **A refused call says which rule refused it**: a type's data action can answer with a `refusal` word beside `code` and
   `message` (a Sheet's `unknownSheetName`, `answerTooLarge`). It passes through the daemon's Artifact tool
   (`OpenArtifactsError.refusal` in `packages/protocol/src/errors.ts`), so a page reads the word and not the sentence.

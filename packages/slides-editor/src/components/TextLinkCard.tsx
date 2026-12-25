@@ -8,9 +8,10 @@
 import { uiFormat, uiText } from '../i18n/locale.ts';
 import { useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { LinkCard, errorToast, isComposingKey, toast } from '@openartifactsai/ui';
+import { LinkCard, addressToCopy, errorToast, isComposingKey, toast } from '@openartifactsai/ui';
 import { announce, isApplePlatform, writeClipboardText } from '@openartifactsai/editor-kit';
 import { activeEditor, LINK_CARD, relinkSelection } from './TextEditor.tsx';
+import { linkRange } from '../lib/editor-link.ts';
 import { typedLink } from '../lib/link.ts';
 import { isLinkKey } from '../lib/shortcut-keys.ts';
 import { openAddress } from '../services/location.ts';
@@ -32,8 +33,7 @@ function returnTo(anchor: HTMLAnchorElement): void {
   if (!editor) return;
   editor.focus({ preventScroll: true });
   if (!anchor.isConnected) return;
-  const range = document.createRange();
-  range.selectNodeContents(anchor);
+  const range = linkRange(anchor, editor);
   range.collapse(false);
   const selection = window.getSelection();
   selection?.removeAllRanges();
@@ -48,8 +48,7 @@ function onLink(anchor: HTMLAnchorElement, command: 'createLink' | 'unlink', val
   const editor = activeEditor();
   if (!editor || !anchor.isConnected) return;
   editor.focus({ preventScroll: true });
-  const range = document.createRange();
-  range.selectNodeContents(anchor);
+  const range = linkRange(anchor, editor);
   const selection = window.getSelection();
   selection?.removeAllRanges();
   selection?.addRange(range);
@@ -63,7 +62,7 @@ function onLink(anchor: HTMLAnchorElement, command: 'createLink' | 'unlink', val
 
 export async function copyLink(target: string): Promise<boolean> {
   try {
-    await writeClipboardText(target, maybeSession()?.shell);
+    await writeClipboardText(addressToCopy(target), maybeSession()?.shell);
     toast.add({ title: uiText('Link copied') });
     return true;
   } catch {
@@ -75,6 +74,8 @@ export async function copyLink(target: string): Promise<boolean> {
 export function TextLinkCard(): ReactNode {
   const editing = useView((s) => s.textEdit !== null);
   const [link, setLink] = useState<HTMLAnchorElement | null>(null);
+  /** Typing can change where the link goes: the card is drawn again for the new address. */
+  const [, setAddress] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
   const [editNow, setEditNow] = useState(false);
   useEffect(() => {
@@ -95,6 +96,7 @@ export function TextLinkCard(): ReactNode {
       const anchor = caretLink();
       if (!anchor || anchor !== dismissed) dismissed = null;
       setLink(dismissed ? null : anchor);
+      setAddress(anchor?.getAttribute('href') ?? null);
       setEditNow(false);
     };
     const press = (event: KeyboardEvent): void => {

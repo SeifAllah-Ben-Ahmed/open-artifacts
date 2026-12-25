@@ -7,6 +7,7 @@ export * from './security.ts';
 export * from './views.ts';
 export * from './pages.ts';
 export * from './library.ts';
+export { findArtifactsFor } from './artifact-search.ts';
 export * from './share.ts';
 export { folderRoutes } from './folders.ts';
 export { folderPagePath, folderShareRoutes } from './folder-share.ts';

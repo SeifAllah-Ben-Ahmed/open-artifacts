@@ -5,7 +5,8 @@
  */
 
 import { uiText } from '../i18n/locale.ts';
-import { chordLabel, type KeyChord } from '@openartifactsai/ui';
+import { chordLabel, type KeyChord } from '@openartifactsai/ui/key-chord';
+import { SLIDE_MOVE_KEYS } from './slide-order-key.ts';
 
 /** A key of a row: a chord, or words shown as they are (`1–9`). */
 export type ListedKey = KeyChord | { text: string; single: boolean };
@@ -62,6 +63,10 @@ export function shortcutGroups({ readOnly, comments, singleKeys, apple }: Shortc
       { label: uiText('Previous slide'), keys: [k('PageUp'), k('ArrowLeft'), k('ArrowUp')] },
       { label: uiText('First and last slides'), keys: [k('Home'), k('End')] },
       { label: uiText('Extend a slide selection'), keys: [k('ArrowDown', { shift: true }), k('ArrowUp', { shift: true })] },
+      ...(readOnly ? [] : [
+        { label: uiText('Move a slide up or down'), keys: [SLIDE_MOVE_KEYS.earlier, SLIDE_MOVE_KEYS.later] },
+        { label: uiText('Move a slide to the beginning or end'), keys: [SLIDE_MOVE_KEYS.start, SLIDE_MOVE_KEYS.end] },
+      ]),
       { label: uiText('Go to slide 1 to 9'), keys: singleKeys ? [{ text: '1\u20139', single: true }] : [] },
       { label: uiText('Present'), keys: [mod('Enter')] },
       { label: uiText('Present from the beginning'), keys: [mod('Enter', { shift: true })] },
@@ -106,10 +111,13 @@ export function shortcutGroups({ readOnly, comments, singleKeys, apple }: Shortc
             { label: uiText('Bold'), keys: [mod('B')] },
             { label: uiText('Italic'), keys: [mod('I')] },
             { label: uiText('Underline'), keys: [mod('U')] },
-            { label: uiText('Strikethrough'), keys: [mod('X', { shift: true })] },
+            { label: uiText('Strikethrough'), keys: [mod('X', { shift: true }), ...(apple ? [] : [k('5', { alt: true, shift: true })])] },
             { label: uiText('Link'), keys: [mod('K')] },
             { label: uiText('Bulleted list'), keys: [mod('8', { shift: true })] },
             { label: uiText('Numbered list'), keys: [mod('7', { shift: true })] },
+            { label: uiText('Center text'), keys: [mod('E', { shift: true })] },
+            { label: uiText('Align text right'), keys: [mod('R', { shift: true })] },
+            { label: uiText('Justify text'), keys: [mod('J', { shift: true })] },
             { label: uiText('Bigger text'), keys: [mod('.', { shift: true })] },
             { label: uiText('Smaller text'), keys: [mod(',', { shift: true })] },
           ],
@@ -118,9 +126,8 @@ export function shortcutGroups({ readOnly, comments, singleKeys, apple }: Shortc
           name: uiText('While typing'),
           rows: [
             { label: uiText('Align text left'), keys: [mod('L', { shift: true })] },
-            { label: uiText('Center text'), keys: [mod('E', { shift: true })] },
-            { label: uiText('Align text right'), keys: [mod('R', { shift: true })] },
-            { label: uiText('Change list level'), keys: [k('Tab'), k('Tab', { shift: true })] },
+            { label: uiText('Indent list item'), keys: [k('Tab'), mod(']')] },
+            { label: uiText('Outdent list item'), keys: [k('Tab', { shift: true }), mod('[')] },
             { label: uiText('Move between cells'), keys: [k('Tab'), k('Tab', { shift: true })] },
           ],
         },
@@ -128,6 +135,7 @@ export function shortcutGroups({ readOnly, comments, singleKeys, apple }: Shortc
           name: uiText('Objects'),
           rows: [
             { label: uiText('Edit or open what is selected'), keys: [k('Enter')] },
+            { label: uiText('Paste to replace'), keys: [mod('R', { shift: true })] },
             { label: uiText('Duplicate'), keys: [mod('D')] },
             { label: uiText('Group'), keys: [mod('G')] },
             { label: uiText('Ungroup'), keys: [mod('G', { shift: true })] },

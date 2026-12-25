@@ -12,19 +12,22 @@ import { importSize } from './import-size.ts';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {
   LIMITS,
+  tidyAlt,
   type ImageNode,
   type Slide,
 } from '@openartifactsai/slides-core';
-import { DeckImportError, importedSlideId, type ImportedAsset, type ImportedDeck, type ImportSummaryNote } from './import-model.ts';
+import { DeckImportError, type PageNames, type ImportedAsset, type ImportedDeck, type ImportSummaryNote } from './import-model.ts';
 
 const MAX_PDF_PAGES = LIMITS.slides;
 
-export async function parsePdfFile(bytes: Uint8Array, filename: string, mark = 'source'): Promise<ImportedDeck> {
-  const pdfjs = await import('pdfjs-dist');
+export async function parsePdfFile(bytes: Uint8Array, filename: string, nameOf: PageNames): Promise<ImportedDeck> {
+  const pdfjs = await import('pdfjs-dist').catch(() => {
+    throw new DeckImportError('reload');
+  });
   pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
   const task = pdfjs.getDocument({ data: bytes.slice(), useWorkerFetch: false, useSystemFonts: true });
   try {
-    return await readPages(await task.promise, filename, mark);
+    return await readPages(await task.promise, filename, nameOf);
   } catch (error) {
     if (error instanceof DeckImportError) throw error;
     if (error instanceof Error && error.name === 'PasswordException') throw new DeckImportError('locked');
@@ -34,7 +37,7 @@ export async function parsePdfFile(bytes: Uint8Array, filename: string, mark = '
   }
 }
 
-async function readPages(doc: import('pdfjs-dist').PDFDocumentProxy, filename: string, mark: string): Promise<ImportedDeck> {
+async function readPages(doc: import('pdfjs-dist').PDFDocumentProxy, filename: string, nameOf: PageNames): Promise<ImportedDeck> {
   const totalPages = doc.numPages;
   if (totalPages === 0) throw new DeckImportError('empty');
 
@@ -87,7 +90,7 @@ async function readPages(doc: import('pdfjs-dist').PDFDocumentProxy, filename: s
         .join(' ')
         .replace(/\s+/g, ' ')
         .trim();
-      if (extracted) alt = extracted.slice(0, LIMITS.alt);
+      if (extracted) alt = tidyAlt(extracted);
     } catch {
       // Text layer is optional.
     }
@@ -120,7 +123,7 @@ async function readPages(doc: import('pdfjs-dist').PDFDocumentProxy, filename: s
     page.cleanup();
     canvas.width = canvas.height = 0;
     slides.push({
-      id: importedSlideId(mark, p),
+      id: nameOf(p),
       hidden: false,
       style: { background: '#ffffff' },
       children,

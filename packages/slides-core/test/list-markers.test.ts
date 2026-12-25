@@ -3,8 +3,14 @@ import { describe, it } from 'node:test';
 import {
   compileSlide,
   createSourceDeck,
+  defaultMarker,
   flattenSlide,
+  itemKind,
+  levelStyle,
+  lineMarkers,
   mapRuns,
+  markerCounterStyles,
+  markerText,
   patchNodeStyle,
   patchSourceSlide,
   readSourceSlide,
@@ -12,8 +18,12 @@ import {
   setListKind,
   setPlainText,
   setRuns,
+  typedMarkerSigns,
+  withItems,
+  type LineLook,
   type ListNode,
   type TextBoxNode,
+  type TextNode,
 } from '../src/index.ts';
 
 const compile = (body: string) => compileSlide(`<section id="a">${body}</section>`, { id: 'a', lints: false });
@@ -170,6 +180,27 @@ describe('list markers in a source deck', () => {
     const fresh = readSourceSlide(patched, deck, { id: 'a', index: 0 }).slide.children[0] as ListNode;
     assert.deepEqual(fresh.markerColors, list.markerColors);
     assert.deepEqual(fresh.levels, list.levels);
+  });
+
+  it('gives each level the marker font its list names, and writes it back as it stood', () => {
+    const input = '<section id="a"><ul data-marker-font="1.5,0.4,Georgia"><li>Sun<ol data-marker-font="0.75,,"><li>Moon</li></ol></li><li>Stars</li></ul></section>';
+    const { slide, diagnostics } = readSourceSlide(input, deck, { id: 'a', index: 0 });
+    const list = slide.children[0] as ListNode;
+    const fonts = { 0: { size: 1.5, gap: 0.4, face: 'Georgia' }, 1: { size: 0.75 } };
+    assert.deepEqual(list.markerFonts, fonts);
+    assert.deepEqual(diagnostics.filter((d) => d.message.includes('data-marker-font')), []);
+    assert.deepEqual((compileSlide(serializeSlide(slide), { id: 'a' }).slide.children[0] as ListNode).markerFonts, fonts);
+    const patched = patchSourceSlide(input, slide, setRuns(slide, [0], [{ text: 'Earth' }], undefined, 0), deck, { id: 'a', index: 0 });
+    assert.match(patched ?? '', /Earth/);
+    assert.deepEqual((readSourceSlide(patched!, deck, { id: 'a', index: 0 }).slide.children[0] as ListNode).markerFonts, fonts);
+  });
+
+  it('drops a marker font that says nothing, and one two lists of a level disagree on', () => {
+    const compiled = (html: string) => compileSlide(`<section id="a">${html}</section>`, { id: 'a' });
+    assert.equal('markerFonts' in compiled('<ul data-marker-font="9,-1,"><li>Sun</li></ul>').slide.children[0]!, false);
+    const { slide, diagnostics } = compiled('<ul><li>Sun<ul data-marker-font="2"><li>Moon</li></ul></li><li>Stars<ul data-marker-font="3"><li>Dust</li></ul></li></ul>');
+    assert.equal('markerFonts' in slide.children[0]!, false);
+    assert.ok(diagnostics.some((d) => d.message.includes('disagree on styling')));
   });
 
   it('reads markers from the sheet and numbering from the tag', () => {
@@ -369,5 +400,174 @@ describe('the space between list items in a source deck', () => {
     const flat = compileSlide(flattenSlide(saved), { id: 'a', lints: false });
     assert.deepEqual(flat.diagnostics.filter((d) => d.level !== 'note'), []);
     assert.deepEqual((flat.slide.children[0] as ListNode).itemMargin, { top: 12, bottom: 12 });
+  });
+});
+
+const roundTrip = (body: string) => {
+  const first = compile(body);
+  const written = serializeSlide(first.slide);
+  assert.equal(serializeSlide(compileSlide(written, { id: 'a', lints: false }).slide), written);
+  return { ...first, written: written.replace(/\n\s*/g, '') };
+};
+
+describe('the text of a number marker', () => {
+  it('counts in every style', () => {
+    const counts = [1, 4, 20, 21, 28];
+    const table: Record<string, string[]> = {
+      decimal: ['1.', '4.', '20.', '21.', '28.'],
+      'decimal-paren': ['1)', '4)', '20)', '21)', '28)'],
+      'decimal-parens': ['(1)', '(4)', '(20)', '(21)', '(28)'],
+      'decimal-plain': ['1', '4', '20', '21', '28'],
+      'lower-alpha': ['a.', 'd.', 't.', 'u.', 'ab.'],
+      'upper-alpha': ['A.', 'D.', 'T.', 'U.', 'AB.'],
+      'lower-alpha-paren': ['a)', 'd)', 't)', 'u)', 'ab)'],
+      'upper-alpha-parens': ['(A)', '(D)', '(T)', '(U)', '(AB)'],
+      'lower-roman': ['i.', 'iv.', 'xx.', 'xxi.', 'xxviii.'],
+      'upper-roman-paren': ['I)', 'IV)', 'XX)', 'XXI)', 'XXVIII)'],
+      'circled-decimal': ['\u2460', '\u2463', '\u2473', '21', '28'],
+      'filled-circled-decimal': ['\u2776', '\u2779', '\u24f4', '21', '28'],
+    };
+    for (const [type, texts] of Object.entries(table)) assert.deepEqual(counts.map((n) => markerText(type, n)), texts, type);
+    assert.equal(markerText('lower-roman-parens', 3), '(iii)');
+    assert.equal(markerText('filled-circled-decimal', 12), '\u24ec');
+    assert.equal(markerText('"\u2192 "', 7), '\u2192 ');
+    assert.equal(markerText('none', 1), '');
+  });
+
+  it('reads every number style, and gives the ones a browser does not know a counter style', () => {
+    const css = markerCounterStyles();
+    for (const type of ['decimal-parens', 'decimal-plain', 'filled-circled-decimal', 'lower-roman-paren']) {
+      assert.deepEqual(roundTrip(`<ol style="list-style-type:${type}"><li>a</li></ol>`).diagnostics, []);
+      assert.ok(css.includes(`@counter-style ${type}{`), type);
+    }
+  });
+
+  it('leaves no number style on a list that turns to bullets', () => {
+    for (const type of ['decimal-paren', 'decimal-plain', 'circled-decimal']) {
+      const list = firstList(`<ol style="list-style-type:${type}"><li>a</li></ol>`);
+      assert.deepEqual(setListKind(list, 'ul').style, {});
+    }
+  });
+});
+
+describe('the markers of single lines', () => {
+  const shown = (blank: boolean[], looks: Array<LineLook | null>, typing?: number) =>
+    lineMarkers(blank, looks, undefined, typing).map((marker) => marker && markerText(marker.type, marker.number));
+
+  it('counts past a blank line and past the lines further in', () => {
+    const one = { type: 'decimal' };
+    assert.deepEqual(shown([false, true, false, false, false], [one, one, one, { type: 'lower-alpha', shift: 40 }, one]), ['1.', undefined, '2.', 'a.', '3.']);
+    assert.deepEqual(shown([false, true], [one, one], 1), ['1.', '2.']);
+  });
+
+  it('starts at the number a line names, and again after a line without a marker', () => {
+    const one = { type: 'decimal' };
+    assert.deepEqual(shown([false, false, false, false], [{ ...one, start: 6 }, one, null, one]), ['6.', '7.', undefined, '1.']);
+  });
+});
+
+describe('bullets and numbers at one level', () => {
+  const mixed = (first: string, second: string) => `<ul><li>a${first}</li><li>b${second}</li></ul>`;
+
+  it('keeps each kind with its own marker', () => {
+    const { slide, diagnostics, written } = roundTrip(mixed('<ul><li>c</li></ul>', '<ol style="list-style-type:upper-alpha"><li>d</li><li>e</li></ol>'));
+    assert.deepEqual(diagnostics, []);
+    assert.match(written, /<ul><li>c<\/li><\/ul>/);
+    assert.match(written, /<ol style="list-style-type:upper-alpha"><li>d<\/li><li>e<\/li><\/ol>/);
+    const list = slide.children[0] as ListNode;
+    const looks = list.items.map((item) => ({ ...levelStyle(list, item.level ?? 0, itemKind(list, item)) }));
+    assert.deepEqual(looks, [{}, {}, {}, { 'list-style-type': 'upper-alpha' }, { 'list-style-type': 'upper-alpha' }]);
+    assert.deepEqual([defaultMarker('ul', 1), defaultMarker('ol', 1), defaultMarker('ol', 2)], ['circle', 'lower-alpha', 'lower-roman']);
+  });
+
+  it('gives a marker named by bullets to the bullets alone', () => {
+    const { slide, diagnostics } = roundTrip(mixed('<ul style="list-style-type:square"><li>c</li></ul>', '<ol><li>d</li></ol>'));
+    assert.deepEqual(diagnostics, []);
+    const list = slide.children[0] as ListNode;
+    assert.deepEqual(levelStyle(list, 1, 'ul'), { 'list-style-type': 'square' });
+    assert.deepEqual(levelStyle(list, 1, 'ol'), {});
+  });
+
+  it('draws the default markers of the level where both kinds name one', () => {
+    const { slide, diagnostics } = compile(mixed('<ul style="list-style-type:square"><li>c</li></ul>', '<ol style="list-style-type:upper-alpha"><li>d</li></ol>'));
+    assert.equal(diagnostics.length, 1);
+    const list = slide.children[0] as ListNode;
+    assert.equal(list.levels?.[1]?.['list-style-type'], undefined);
+    assert.deepEqual(list.items.map((item) => itemKind(list, item)), ['ul', 'ul', 'ul', 'ol']);
+  });
+
+  it('drops the kinds with the list kind, and keeps them while its words change', () => {
+    const list = firstList(mixed('<ul><li>c</li></ul>', '<ol style="list-style-type:upper-alpha"><li>d</li></ol>'));
+    const numbered = setListKind(list, 'ol') as ListNode;
+    assert.deepEqual(numbered.items.map((item) => itemKind(numbered, item)), ['ol', 'ol', 'ol', 'ol']);
+    const again = withItems(list, list.items);
+    assert.deepEqual(again.items, list.items);
+    assert.deepEqual(levelStyle(again, 1, 'ul'), {});
+  });
+});
+
+describe('the look of a nested list', () => {
+  it('keeps its own line height and alignment', () => {
+    const { diagnostics, written } = roundTrip('<ul><li>a<ul style="line-height:48px;text-align:right"><li>b</li></ul></li></ul>');
+    assert.deepEqual(diagnostics, []);
+    assert.match(written, /<ul style="line-height:48px;text-align:right">/);
+  });
+
+  it('keeps them in a deck with classes', () => {
+    const deck = createSourceDeck('.in{line-height:48px;text-align:right}');
+    const source = '<section id="a"><ul><li>a<ul class="in"><li>b</li></ul></li></ul></section>';
+    const { slide } = readSourceSlide(source, deck, { id: 'a', index: 0, lints: false });
+    assert.equal((slide.children[0] as ListNode).levels?.[1]?.['text-align'], 'right');
+    assert.equal(patchSourceSlide(source, slide, slide, deck, { id: 'a', index: 0 }), source);
+  });
+});
+
+describe('where text stands when a list opens or closes', () => {
+  const text = (attributes: string) => compile(`<p ${attributes}>a</p>`).slide.children[0] as TextNode;
+  const stops = (node: TextNode | ListNode) => node.tabs?.map((stop) => stop.at);
+
+  it('moves the tab stops back by the room the markers take', () => {
+    const open = setListKind(text('style="font-size:32px" data-tabs="300 700"'), 'ul') as ListNode;
+    assert.deepEqual(stops(open), [260, 660]);
+    assert.deepEqual(stops(setListKind(open, null)), [300, 700]);
+    assert.deepEqual(stops(setListKind(text('style="font-size:32px" data-tabs="20"'), 'ul')), [0]);
+  });
+
+  it('takes the markers into a box that is even on both sides', () => {
+    const open = setListKind(text('style="padding:0 24px;align-content:center"'), 'ul');
+    assert.equal(open.style.padding, '0 24px 0 64px');
+    assert.equal(setListKind(open, null).style.padding, '0 24px');
+    const wider = { ...open, style: { ...open.style, padding: '0 24px 0 70px' } };
+    assert.equal(setListKind(wider, null).style.padding, '0 24px 0 70px');
+    assert.equal(setListKind(text('style="padding:0 240px;align-content:center"'), 'ul').style.padding, '0 240px 0 256px');
+  });
+
+  it('takes them in on the side the writing starts from', () => {
+    assert.equal(setListKind(text('style="padding:0 24px;align-content:center"'), 'ul', 'rtl').style.padding, '0 64px 0 24px');
+  });
+
+  it('leaves a box alone that sets its words at the top', () => {
+    assert.equal(setListKind(text('style="padding:0 24px"'), 'ul').style.padding, '0 24px');
+  });
+});
+
+describe('characters typed as markers', () => {
+  const signs = (body: string): string => compile(body).slide.children.map(typedMarkerSigns).join('');
+
+  it('are found on lists, their levels and the lines of text boxes', () => {
+    assert.equal(signs(`<ul style="list-style-type:'\u2192 '"><li>One</li></ul>`), '\u2192 ');
+    assert.equal(signs(`<ul><li>One<ul style="list-style-type:'\u2605'"><li>Two</li></ul></li></ul>`), '\u2605');
+    assert.equal(signs(`<div><div data-textbox><p>One</p><ul><li>Two<ul style="list-style-type:'\u2192 '"><li>Three</li></ul></li></ul></div></div>`), '\u2192 ');
+  });
+
+  it('are found in the lines of a table cell', () => {
+    const cell = { runs: [{ text: 'One' }], style: {}, lineLooks: [{ type: '"\u2605"' }] };
+    const table = compile('<table><tr><td>One</td></tr></table>').slide.children[0]!;
+    assert.ok(table.kind === 'table');
+    assert.equal(typedMarkerSigns({ ...table, rows: [{ ...table.rows[0]!, cells: [{ ...table.rows[0]!.cells[0]!, ...cell }] }] }), '\u2605');
+  });
+
+  it('are none for the markers a browser draws', () => {
+    assert.equal(signs('<ul style="list-style-type:square"><li>One</li></ul><ol><li>Two</li></ol><p>Three</p>'), '');
   });
 });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { guardFileDrops, type FileDragEvent, type FileDropTarget, type FileDropWindow } from '../src/file-drop.ts';
+import { closeMenusForFiles, guardFileDrops, type FileDragEvent, type FileDropTarget, type FileDropWindow } from '../src/file-drop.ts';
 
 function fakeWindow() {
   const listeners = new Map<string, Set<(event: FileDragEvent) => void>>();
@@ -86,5 +86,79 @@ describe('guardFileDrops', () => {
     assert.equal(enabled.defaultPrevented, false);
     const disabled = fire('drop', ['Files'], { target: { tagName: 'INPUT', type: 'file', disabled: true } });
     assert.equal(disabled.defaultPrevented, true);
+  });
+});
+
+describe('closeMenusForFiles', () => {
+  class KeyboardEvent extends Event {
+    readonly key: string;
+    constructor(type: string, init: EventInit & { key: string }) {
+      super(type, init);
+      this.key = init.key;
+    }
+  }
+
+  /** A page with these menus open; `closed` lists the ones an Escape reached, in order. */
+  function pageWith(menus: readonly { name: string; width?: number }[], { focused = true, active = null as string | null } = {}) {
+    const closed: string[] = [];
+    const elements = menus.map(({ name, width = 100 }) => {
+      const menu = Object.assign(new EventTarget(), { offsetWidth: width });
+      menu.addEventListener('keydown', (event) => void ((event as unknown as KeyboardEvent).key === 'Escape' && closed.push(name)));
+      return menu;
+    });
+    const doc = {
+      hasFocus: () => focused,
+      activeElement: active === null ? null : { matches: (selector: string) => selector.split(', ').includes(active) },
+      querySelectorAll: () => elements,
+      defaultView: { KeyboardEvent },
+    } as unknown as Document;
+    return { doc, closed, elements };
+  }
+
+  const dragOnto = (target: EventTarget | null = null) => {
+    const event = { type: 'dragenter', defaultPrevented: false, target, dataTransfer: { types: ['Files'], dropEffect: 'none' }, preventDefault() { this.defaultPrevented = true; } };
+    return event satisfies FileDragEvent;
+  };
+
+  it('closes the open menus, the innermost first, and takes the drag', () => {
+    const { doc, closed } = pageWith([{ name: 'menu' }, { name: 'hidden', width: 0 }, { name: 'submenu' }]);
+    const event = dragOnto();
+    closeMenusForFiles(event, doc);
+    assert.deepEqual(closed, ['submenu', 'menu']);
+    assert.equal(event.defaultPrevented, true);
+    assert.equal(event.dataTransfer.dropEffect, 'copy');
+  });
+
+  it('leaves the drag alone with no menu open, and the menus of a page without the focus', () => {
+    const alone = dragOnto();
+    closeMenusForFiles(alone, pageWith([]).doc);
+    assert.equal(alone.defaultPrevented, false);
+    for (const active of [null, 'body', 'iframe']) {
+      const { doc, closed } = pageWith([{ name: 'menu' }], { focused: false, active });
+      closeMenusForFiles(dragOnto(), doc);
+      assert.deepEqual(closed, []);
+    }
+    const { doc, closed } = pageWith([{ name: 'menu' }], { focused: false, active: 'input' });
+    closeMenusForFiles(dragOnto(), doc);
+    assert.deepEqual(closed, ['menu']);
+  });
+
+  it('places nothing for a file let go on the closing menu, until the drag has left it', () => {
+    const drop = (on: EventTarget): Event => {
+      const event = new Event('drop', { cancelable: true });
+      on.dispatchEvent(event);
+      return event;
+    };
+    const { doc, elements } = pageWith([{ name: 'menu' }]);
+    const over = Object.assign(elements[0]!, { closest: () => elements[0] });
+    closeMenusForFiles(dragOnto(over), doc);
+    assert.equal(drop(over).defaultPrevented, true);
+    assert.equal(drop(over).defaultPrevented, false, 'one drop only');
+    closeMenusForFiles(dragOnto(over), doc);
+    over.dispatchEvent(new Event('dragleave'));
+    assert.equal(drop(over).defaultPrevented, false);
+    const page = Object.assign(new EventTarget(), { closest: () => null });
+    closeMenusForFiles(dragOnto(page), doc);
+    assert.equal(drop(page).defaultPrevented, false);
   });
 });

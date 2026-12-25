@@ -69,12 +69,12 @@ impl PdfWriter {
 
     /// Adds a page: a JPEG of `pixel_width` × `pixel_height` filling a page
     /// of `width` × `height` pt. `texts` holds the text-layer runs joined by
-    /// `\0`, `text_boxes` nine numbers per run (x, baseline, size, width,
-    /// turn, block, item, link, after), `uris`, `link_titles` and `link_boxes`
-    /// (x, y, width, height, id) the same for links. A tagged page also gives
-    /// `blocks`, ten numbers per block (id, role, parent block, parent item,
-    /// link, boxed, x, y, width, height), and their `alts`. -1 stands for
-    /// none.
+    /// `\0`, `text_boxes` ten numbers per run (x, baseline, size, width,
+    /// turn, block, item, link, after, label), `uris`, `link_titles` and
+    /// `link_boxes` (x, y, width, height, id, page) the same for links. A
+    /// tagged page also gives `blocks`, eleven numbers per block (id, role,
+    /// parent block, parent item, link, boxed, x, y, width, height,
+    /// numbering), and their `alts`. -1 stands for none.
     #[allow(clippy::too_many_arguments)]
     #[wasm_bindgen(js_name = addPage)]
     pub fn add_page(
@@ -94,8 +94,8 @@ impl PdfWriter {
         bookmark: Option<String>,
     ) -> Result<(), JsError> {
         let pdf = self.pdf.as_mut().ok_or_else(|| JsError::new("The PDF is finished."))?;
-        let text = split(texts, text_boxes.len() / 9)
-            .zip(text_boxes.chunks_exact(9))
+        let text = split(texts, text_boxes.len() / 10)
+            .zip(text_boxes.chunks_exact(10))
             .map(|(text, b)| pdf::TextRun {
                 text: text.to_string(),
                 x: b[0],
@@ -111,16 +111,26 @@ impl PdfWriter {
                 item: some(b[6]),
                 link: some(b[7]),
                 after: some(b[8]).unwrap_or(0),
+                label: b[9] > 0.0,
             })
             .collect();
-        let links = split(uris, link_boxes.len() / 5)
-            .zip(split(link_titles, link_boxes.len() / 5))
-            .zip(link_boxes.chunks_exact(5))
-            .map(|((uri, title), b)| pdf::Link { uri: uri.to_string(), x: b[0], y: b[1], width: b[2], height: b[3], id: some(b[4]), title: title.to_string() })
+        let links = split(uris, link_boxes.len() / 6)
+            .zip(split(link_titles, link_boxes.len() / 6))
+            .zip(link_boxes.chunks_exact(6))
+            .map(|((uri, title), b)| pdf::Link {
+                uri: uri.to_string(),
+                page: some(b[5]).map(|page| page as usize),
+                x: b[0],
+                y: b[1],
+                width: b[2],
+                height: b[3],
+                id: some(b[4]),
+                title: title.to_string(),
+            })
             .collect();
         let blocks = blocks.map(|numbers| {
-            split(alts, numbers.len() / 10)
-                .zip(numbers.chunks_exact(10))
+            split(alts, numbers.len() / 11)
+                .zip(numbers.chunks_exact(11))
                 .map(|(alt, b)| tags::Block {
                     id: some(b[0]).unwrap_or(0),
                     role: match b[1] as u8 {
@@ -134,6 +144,8 @@ impl PdfWriter {
                     link: some(b[4]),
                     alt: alt.to_string(),
                     bbox: (b[5] > 0.0).then(|| [b[6], b[7], b[8], b[9]]),
+                    inline: b[5] == 2.0,
+                    numbering: some(b[10]).and_then(|kind| tags::Numbering::ALL.get(kind as usize).copied()),
                 })
                 .collect()
         });

@@ -1,45 +1,96 @@
 /** A live local view is only mounted on the stage or in a show. The ordinary
  * slide content remains available for print, export and disconnected hosts. */
-import { useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ArrowUpRight, File, Link } from 'lucide-react';
-import { samePath, type ArtifactCard, type NodePath } from '@openartifactsai/slides-core';
+import { samePath, type ArtifactCard, type BoxNode, type NodePath } from '@openartifactsai/slides-core';
 import { useCardPart } from '@openartifactsai/editor-kit/react';
-import { uiText } from '../i18n/locale.ts';
+import { watchCardEscape } from '@openartifactsai/editor-kit/part-report';
+import { uiFormat, uiText } from '../i18n/locale.ts';
+import { liveFace, rowColors } from '../lib/card-face.ts';
 import { cardDestination } from '../lib/cards.ts';
-import { cardHost, useLinkedCards } from '../services/linked-artifacts.ts';
+import { walkedAddress } from '../lib/live-show.ts';
+import { useCoverShown } from '../services/card-cover.ts';
+import { useFramePlace } from '../services/card-turn.ts';
+import { useDeckWalk, type WalkedDeck } from '../services/deck-walk.ts';
+import { cardHost, useCardInfo } from '../services/linked-artifacts.ts';
 import { useView } from '../state/view.ts';
 import { useDeck } from '../state/deck.ts';
 
 interface Props {
   path: NodePath;
   card: ArtifactCard;
+  node: BoxNode;
   presenting: boolean;
+  /** In a show: its slide is the one shown, not the next or the last. */
+  onScreen: boolean;
+  /** The show walks the artifact in the frame, if that is a deck. */
+  walked?: WalkedDeck | undefined;
   allowFrame: boolean;
-  children: ReactNode;
+  underlined: boolean;
+  /** Draws what the slide keeps in the card. */
+  draw: (card: BoxNode) => ReactNode;
 }
 
-export function LinkedCard({ path, card, presenting, allowFrame, children }: Props): ReactNode {
-  const info = useLinkedCards(s => s.known.get(card.href));
+/** A link laid over the whole card, its content placed as the card places it. */
+const AROUND: CSSProperties = {
+  display: 'inherit', flexDirection: 'inherit', alignItems: 'inherit', justifyContent: 'inherit', gap: 'inherit', gridTemplateColumns: 'inherit',
+  flex: '1 1 auto', alignSelf: 'stretch', minWidth: 0, minHeight: 0, textDecoration: 'none', color: 'inherit',
+};
+
+/** The keyboard goes in and out of a frame in a show: Escape comes back to `stop`, and a frame that leaves the screen gives it back. */
+function useFrameKeyboard(frame: HTMLIFrameElement | null, url: string | undefined, on: boolean) {
+  const stop = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (frame && url && on) return watchCardEscape(frame, url, () => stop.current?.focus({ preventScroll: true }));
+  }, [frame, url, on]);
+  useLayoutEffect(() => {
+    if (!frame || !on) return;
+    return () => {
+      if (document.activeElement !== frame) return;
+      frame.blur();
+      window.focus();
+    };
+  }, [frame, on]);
+  return stop;
+}
+
+export function LinkedCard({ path, card, node, presenting, onScreen, walked, allowFrame, underlined, draw }: Props): ReactNode {
+  const info = useCardInfo(card.href);
+  const coverShown = useCoverShown(path);
   const selected = useView(s => !s.textEdit && s.selection.length === 1 && samePath(path, s.selection[0]!));
   const readOnly = useDeck(s => s.readOnly);
   const target = cardDestination(card, cardHost(presenting || readOnly), info);
   const [missing, failed] = useState<string>();
-  const frame = allowFrame && card.live ? target?.frame : undefined;
+  const shown = allowFrame && card.live && !coverShown ? target?.frame : undefined;
+  const deck = info?.type === 'slides' ? walked : undefined;
+  const frame = shown && deck ? walkedAddress(shown) : shown;
   const part = useCardPart(frame ?? null);
-  if (!info || !target) return children;
+  const [element, setElement] = useState<HTMLIFrameElement | null>(null);
+  const { ref: partRef } = part;
+  const place = useFramePlace(frame, { path, href: card.href }, useCallback((next: HTMLIFrameElement | null) => {
+    partRef(next);
+    setElement(next);
+  }, [partRef]));
+  useDeckWalk(element, frame, deck, onScreen);
+  const stop = useFrameKeyboard(element, frame, presenting && onScreen);
+  if (!info || !target) return draw(node);
   const usable = presenting || selected || readOnly;
   if (frame && missing !== frame) {
+    const name = card.call || info.title;
     return (
       <>
         <iframe
-          ref={part.ref}
-          data-open-artifacts-card={target.editable ? 'edit' : 'read'} title={card.call || info.title}
-          src={frame} referrerPolicy="no-referrer" tabIndex={usable && !part.missing ? 0 : -1}
+          ref={place.ref}
+          data-open-artifacts-card={target.editable ? 'edit' : 'read'} title={name}
+          src={place.src} allow="fullscreen" referrerPolicy="no-referrer" tabIndex={usable && !presenting && !part.missing ? 0 : -1}
           onError={() => failed(frame)}
           style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0,
             borderRadius: 'inherit', background: 'white', pointerEvents: usable ? 'auto' : 'none',
             visibility: part.missing ? 'hidden' : undefined }}
         />
+        {presenting && !part.missing ? (
+          <button ref={stop} type="button" data-presenter-frame="" aria-label={uiFormat`${name}, interact`} onClick={() => element?.focus()} />
+        ) : null}
         {part.missing ? (
           <div data-part-missing="" style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 24, textAlign: 'center', fontSize: 30 }}>
             <span role="status">{uiText('This part can\u2019t be found.')}</span>
@@ -52,18 +103,25 @@ export function LinkedCard({ path, card, presenting, allowFrame, children }: Pro
       </>
     );
   }
-  if (card.live) return children;
+  if (card.live) return draw(node);
+  const face = liveFace(node, info.title, info.type.charAt(0).toUpperCase() + info.type.slice(1));
+  const colors = rowColors(node);
+  const line = { display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } as const;
   return (
     <a href={target.href} target="_blank" rel="noopener noreferrer" tabIndex={usable ? 0 : -1}
       data-open-artifacts-card="link" aria-label={card.call}
       onClick={event => { if (!presenting && !readOnly && !event.metaKey && !event.ctrlKey) event.preventDefault(); event.stopPropagation(); }}
-      style={{ display: 'flex', alignItems: 'center', gap: 20, overflow: 'hidden', textDecoration: 'none', color: 'inherit' }}>
-      <span style={{ flexShrink: 0 }}>{presenting ? <File size={38} /> : <Link size={38} />}</span>
-      <span style={{ minWidth: 0, flex: 1, lineHeight: '1.15' }}>
-        <strong style={{ display: 'block', fontSize: 30, textOverflow: 'ellipsis', whiteSpace: 'nowrap', overflow: 'hidden' }}>{info.title}</strong>
-        <span style={{ display: 'block', fontSize: 22, opacity: 0.75, textTransform: 'capitalize' }}>{info.type}</span>
+      style={face.untouched ? { display: 'flex', flex: '1 1 auto', minWidth: 0, alignItems: 'center', gap: 20, overflow: 'hidden', textDecoration: 'none', color: 'inherit' } : AROUND}>
+      {face.untouched ? <>
+      <span style={{ display: 'flex', flexShrink: 0, alignItems: 'center', justifyContent: 'center', width: 72, height: 72, borderRadius: 20, background: colors.tile, color: colors.icon }}>
+        {presenting ? <File size={44} /> : <Link size={44} />}
       </span>
-      <ArrowUpRight size={30} />
+      <span style={{ flex: 1, minWidth: 0, lineHeight: 1.25 }}>
+        <strong style={{ ...line, fontSize: 28, fontWeight: 600, color: colors.title, textDecoration: underlined ? 'underline' : undefined }}>{info.title}</strong>
+        <span style={{ ...line, marginTop: 2, fontSize: 24, textTransform: 'capitalize', color: colors.detail }}>{info.type}</span>
+      </span>
+      <ArrowUpRight size={32} style={{ flexShrink: 0 }} color={colors.detail} />
+      </> : draw(face.node)}
     </a>
   );
 }

@@ -51,8 +51,9 @@ export function targetKeyUp(k: TargetKey, spaceDownHere: boolean): boolean {
   return spaceDownHere && isSpace(k) && plain(k);
 }
 
-/** What a screen reader hears after a target's name: how to comment and where Tab goes. */
-export function targetInstructions(kind: 'slide' | 'element', hasElements: boolean): string {
+/** What a screen reader hears after a target's name: how to comment and where Tab goes (`away`: the slide is out of view). */
+export function targetInstructions(kind: 'slide' | 'element' | 'away', hasElements: boolean): string {
+  if (kind === 'away') return uiText('This slide is scrolled out of view; zoom out or scroll back to comment on it; Escape leaves comment mode');
   if (kind === 'element') return uiText('Enter or Space comments on this; Escape leaves comment mode');
   return hasElements
     ? uiText('Enter or Space comments on this slide; Tab moves to the things on it; Escape leaves comment mode')

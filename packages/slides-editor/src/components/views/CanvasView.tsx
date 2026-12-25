@@ -1,7 +1,7 @@
 /**
- * The Canvas view: every slide laid out on a zoomable canvas, one row per
- * section, its label (and one-sentence description) on the left. Slides are
- * selected and dragged here as in the grid (a section label drags its row);
+ * The Canvas view: every slide laid out on a zoomable canvas, section by
+ * section in rows that wrap, its label (and one-sentence description) on the left. Slides are
+ * selected and dragged here as in the grid (a section label drags its rows);
  * the "+" after a slide adds a slide or starts a section there. Wheel pans, ⌘/Ctrl-wheel or a pinch
  * zooms (with "Scroll to zoom" on, the plain wheel zooms too), dragging the background pans, and "Fit all slides" frames the deck.
  *
@@ -15,17 +15,18 @@
  */
 
 import { uiFormat, uiText } from '../../i18n/locale.ts';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, Plus } from 'lucide-react';
 import { SLIDE_HEIGHT, SLIDE_WIDTH, slideTitle } from '@openartifactsai/slides-core';
 import { Button, cn } from '@openartifactsai/ui';
 import { useDeck } from '../../state/deck.ts';
+import { useImportPending } from '../../services/creation.ts';
 import { useCommentCounts, useOrder, useOutline, usePeersBySlide } from '../../state/outline.ts';
 import { useView } from '../../state/view.ts';
 import { addSlide, canChange } from '../../services/commands.ts';
 import { watchSlideZoom } from '../../services/slide-zoom.ts';
 import { useElementSize } from '../../render/SlideView.tsx';
-import { installRightDragPan, wheelZooms } from '@openartifactsai/editor-kit';
+import { installRightDragPan, onControl, wheelZooms } from '@openartifactsai/editor-kit';
 import { Card, ChromeButton, ChromeDivider, Tip } from '@openartifactsai/editor-kit/react';
 import { SlideThumb } from '../SlideThumb.tsx';
 import { noteThumbsMoved } from '../../services/live.ts';
@@ -34,12 +35,11 @@ import { useSlideDrag } from '../useSlideDrag.ts';
 import { useSectionDrag } from './sectionDrag.ts';
 import { CanvasControls } from './CanvasControls.tsx';
 import { GapAdd, SectionLabel, SlideTile } from './shared.tsx';
-import { canvasLayout, tileBounds, CAPTION_H, GAP_X, GAP_Y, LABEL_W, TILE_W } from './canvasLayout.ts';
+import { SHOW_MATCH_EVENT } from '../../lib/reveal.ts';
+import { canvasLayout, groupBoxes, rowSlides, sectionLineY, showsWhole, tileBounds, GAP_X, LABEL_W, TILE_W } from './canvasLayout.ts';
 import { CanvasEngineBoard } from './CanvasEngineBoard.tsx';
 import { engineOff, WHEEL_ZOOM_MAX } from './engineBoard.ts';
 
-/** Height of a tile: the slide (16:9 or 4:3) plus its caption line. */
-const tileHeight = (): number => (TILE_W * SLIDE_HEIGHT) / SLIDE_WIDTH + CAPTION_H;
 /** Margin kept around the deck by "Fit all slides", screen px. */
 const FIT_MARGIN = 48;
 const MIN_SCALE = 0.05;
@@ -75,19 +75,23 @@ function editSlide(id: string): void {
 /** The canvas view (or a slide being edited on it). */
 export function CanvasView(): ReactNode {
   const editing = useView((s) => s.canvasEdit);
-  return editing ? <CanvasEdit /> : <CanvasBoard />;
+  const { groups } = useOutline();
+  // Set when the view opens and kept, also while a slide is edited in place: the board comes back as it was.
+  const [columns] = useState(() => rowSlides(groups, SLIDE_WIDTH, SLIDE_HEIGHT));
+  return editing ? <CanvasEdit /> : <CanvasBoard columns={columns} />;
 }
 
 /** The engine failed to start once: the DOM board from then on. */
 let engineFailed = false;
 
 /** All slides on the zoomable canvas: drawn by the canvas engine, or by the DOM (`?open_artifacts_engine=off`, no WebGL2, or no slides). */
-function CanvasBoard(): ReactNode {
+function CanvasBoard({ columns }: { columns: number }): ReactNode {
   const empty = useOrder().length === 0;
   const [, setFailed] = useState(engineFailed);
-  if (engineOff || engineFailed || empty) return <DomBoard />;
+  if (engineOff || engineFailed || empty) return <DomBoard columns={columns} />;
   return (
     <CanvasEngineBoard
+      columns={columns}
       onFail={(error) => {
         console.warn('Canvas engine unavailable; drawing the canvas with the DOM.', error);
         engineFailed = true;
@@ -98,12 +102,13 @@ function CanvasBoard(): ReactNode {
 }
 
 /** All slides on the zoomable canvas, as DOM. */
-function DomBoard(): ReactNode {
+function DomBoard({ columns }: { columns: number }): ReactNode {
   const { order, groups } = useOutline();
   const counts = useCommentCounts();
   const peers = usePeersBySlide();
   const dropGap = useView((s) => s.dropGap);
   const editable = useDeck((s) => !s.readOnly) && canChange();
+  const importing = useImportPending();
   const viewport = useRef<HTMLDivElement>(null);
   const size = useElementSize(viewport);
   const { drag, onPointerDown } = useSlideDrag(viewport, 'grid');
@@ -112,10 +117,8 @@ function DomBoard(): ReactNode {
 
   // Tiles follow the deck's size (deck.json `size`, 16:9 or 4:3).
   useDeck((s) => s.index.size);
-  const TILE_H = tileHeight();
-  const columns = Math.max(1, ...groups.map((g) => g.ids.length));
-  const worldW = LABEL_W + columns * TILE_W + (columns - 1) * GAP_X;
-  const worldH = Math.max(1, groups.length) * (TILE_H + GAP_Y) - GAP_Y;
+  const layout = useMemo(() => canvasLayout(groups, SLIDE_WIDTH, SLIDE_HEIGHT, columns), [groups, columns, SLIDE_WIDTH, SLIDE_HEIGHT]);
+  const { width: worldW, height: worldH } = layout;
 
   const [camera, setCamera] = useState<Camera | null>(savedCamera);
   const cameraRef = useRef<Camera | null>(camera);
@@ -176,6 +179,19 @@ function DomBoard(): ReactNode {
         const rect = el.getBoundingClientRect();
         zoomAt(scale / cam.scale, x - rect.left, y - rect.top);
       },
+      pinch(wanted, from, to) {
+        const cam = cameraRef.current;
+        if (!cam) return;
+        const rect = el.getBoundingClientRect();
+        const scale = clampScale(wanted);
+        const k = scale / cam.scale;
+        move({ scale, x: to.x - rect.left - (from.x - rect.left - cam.x) * k, y: to.y - rect.top - (from.y - rect.top - cam.y) * k });
+      },
+      pan(dx, dy) {
+        const cam = cameraRef.current;
+        if (cam) move({ ...cam, x: cam.x + dx, y: cam.y + dy });
+      },
+      pansFrom: (target) => onControl(target) && el.contains(target as Element) && !(target as Element).closest('[data-section-label], [data-canvas-controls]'),
     });
   }, [zoomAt, move]);
 
@@ -192,6 +208,19 @@ function DomBoard(): ReactNode {
     });
   }, [move]);
 
+  // A find step to a slide out of sight pans to it.
+  useEffect(() => {
+    const show = (): void => {
+      const cam = cameraRef.current;
+      const tile = layout.byId.get(useView.getState().current ?? '');
+      if (!cam || !size || !tile) return;
+      if (showsWhole({ x: -cam.x / cam.scale, y: -cam.y / cam.scale, w: size.w / cam.scale, h: size.h / cam.scale }, tile)) return;
+      move({ ...cam, x: size.w / 2 - cam.scale * (tile.x + tile.w / 2), y: size.h / 2 - cam.scale * (tile.y + tile.h / 2) });
+    };
+    window.addEventListener(SHOW_MATCH_EVENT, show);
+    return () => window.removeEventListener(SHOW_MATCH_EVENT, show);
+  }, [layout, size, move]);
+
   const center = (): { x: number; y: number } => ({ x: (size?.w ?? 0) / 2, y: (size?.h ?? 0) / 2 });
 
   // Dragging the background pans; a click on it clears the selection.
@@ -202,18 +231,20 @@ function DomBoard(): ReactNode {
     const cam = cameraRef.current;
     if (!cam) return;
     event.preventDefault();
-    const startX = event.clientX;
-    const startY = event.clientY;
+    const { pointerId, clientX: startX, clientY: startY } = event;
     let moved = false;
     const onMove = (e: PointerEvent): void => {
+      if (e.pointerId !== pointerId) return;
       if (!moved && Math.hypot(e.clientX - startX, e.clientY - startY) < 3) return;
       moved = true;
       move({ ...cam, x: cam.x + e.clientX - startX, y: cam.y + e.clientY - startY });
     };
-    const onUp = (): void => {
+    const onUp = (e: PointerEvent): void => {
+      if (e.pointerId !== pointerId) return;
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
-      if (!moved) {
+      window.removeEventListener('pointercancel', onUp);
+      if (!moved && e.type === 'pointerup') {
         const view = useView.getState();
         view.selectSections([]);
         view.selectSlides(view.current ? [view.current] : []);
@@ -221,14 +252,8 @@ function DomBoard(): ReactNode {
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   };
-
-  let start = 0;
-  const starts = groups.map((group) => {
-    const at = start;
-    start += group.ids.length;
-    return at;
-  });
 
   return (
     <div
@@ -243,7 +268,7 @@ function DomBoard(): ReactNode {
       {order.length === 0 ? (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-sm text-chrome-muted">
           <p>{uiText('No slides yet.')}</p>
-          {editable ? (
+          {editable && !importing ? (
             <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => addSlide('blank', null)}>
               {uiText('Add slide')}
             </Button>
@@ -251,46 +276,47 @@ function DomBoard(): ReactNode {
         </div>
       ) : camera ? (
         <div data-section-rows className="absolute left-0 top-0 origin-top-left" style={{ width: worldW, height: worldH, transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.scale})` }}>
-          {groups.map((group, row) => {
-            const top = row * (TILE_H + GAP_Y);
-            const first = starts[row]!;
+          {sectionDrag && sectionDrag.gap !== null ? (
+            <div aria-hidden className="pointer-events-none absolute left-0 h-1 rounded bg-accent" style={{ top: sectionLineY(layout, sectionDrag.gap), width: worldW }} />
+          ) : null}
+          {groupBoxes(layout).map(({ head, rows, top, height }) => {
+            const { section, run, empty, group } = head;
             return (
               <section
-                key={group.section?.key ?? '-'}
-                aria-label={group.section?.description || uiFormat`Section ${row + 1}`}
-                className={cn(group.section && sectionDrag?.keys.includes(group.section.key) && 'opacity-40')}
+                key={head.key ?? '-'}
+                aria-label={section?.description || uiFormat`Section ${group + 1}`}
+                className={cn(section && sectionDrag?.keys.includes(section.key) && 'opacity-40')}
               >
-                {/* The row's extent, for section drags (its children are placed absolutely). */}
-                <div data-section-row={row} data-section-key={group.section?.key ?? ''} aria-hidden className="pointer-events-none absolute left-0" style={{ top, width: 1, height: TILE_H }} />
-                {sectionDrag?.gap === row ? <div aria-hidden className="pointer-events-none absolute left-0 h-1 rounded bg-accent" style={{ top: top - GAP_Y / 2, width: worldW }} /> : null}
+                {/* The section's extent, for section drags (its children are placed absolutely). */}
+                <div data-section-row={group} data-section-key={head.key ?? ''} aria-hidden className="pointer-events-none absolute left-0" style={{ top, width: 1, height }} />
                 <div className="absolute" style={{ left: 0, top, width: LABEL_W - GAP_X }}>
                   {/* Labels stay readable when zoomed out: they scale up against the camera, up to 4×. */}
                   <div className="origin-top-left" style={{ transform: `scale(${Math.min(4, Math.max(1, 0.6 / camera.scale))})`, width: (LABEL_W - GAP_X) / Math.min(4, Math.max(1, 0.6 / camera.scale)) }}>
                     <SectionLabel
-                      section={group.section}
-                      n={row}
-                      ids={group.ids}
-                      previousGap={row > 0 ? row - 1 : null}
-                      nextGap={row < groups.length - 1 ? row + 2 : null}
+                      section={section}
+                      n={group}
+                      ids={run}
+                      previousGap={group > 0 ? group - 1 : null}
+                      nextGap={group < groups.length - 1 ? group + 2 : null}
                     />
                   </div>
                 </div>
-                {group.ids.length === 0 ? (
+                {empty ? (
                   <div
-                    data-empty-section={group.section?.key}
+                    data-empty-section={section?.key}
                     className={cn(
                       'absolute flex items-center justify-center rounded-lg border-2 border-dashed border-line text-lg text-fg-subtle',
-                      drag?.section === group.section?.key && 'border-accent bg-accent-soft text-accent',
+                      drag?.section === section?.key && 'border-accent bg-accent-soft text-accent',
                     )}
-                    style={{ left: LABEL_W, top, width: TILE_W, height: TILE_H - CAPTION_H }}
+                    style={{ left: empty.x, top: empty.y, width: empty.w, height: empty.h }}
                   >
                     {uiText('An empty section. Drop slides here.')}
                   </div>
                 ) : (
-                  group.ids.map((id, i) => {
-                    const index = first + i;
+                  rows.flatMap((row) => row.ids.map((id, i) => {
+                    const index = row.first + i;
                     return (
-                      <div key={id} className="group/gap absolute" style={{ left: LABEL_W + i * (TILE_W + GAP_X), top, width: TILE_W }}>
+                      <div key={id} className="group/gap absolute" style={{ left: LABEL_W + i * (TILE_W + GAP_X), top: row.top, width: TILE_W }}>
                         <SlideTile
                           id={id}
                           index={index}
@@ -299,18 +325,18 @@ function DomBoard(): ReactNode {
                           peers={peers.get(id)}
                           dragging={dragging.has(id)}
                           dropBefore={drag !== null && dropGap === index}
-                          dropAfter={drag !== null && i === group.ids.length - 1 && dropGap === index + 1}
+                          dropAfter={drag !== null && i === row.ids.length - 1 && dropGap === index + 1}
                           onPointerDown={onPointerDown}
                           onOpen={editSlide}
                         />
                         {editable && !drag ? (
-                          <div className="absolute top-0 z-10 flex items-center justify-center" style={{ left: TILE_W, width: GAP_X, height: TILE_H - CAPTION_H }}>
+                          <div className="absolute top-0 z-10 flex items-center justify-center" style={{ left: TILE_W, width: GAP_X, height: layout.slideH }}>
                             <GapAdd gap={index + 1} after={id} />
                           </div>
                         ) : null}
                       </div>
                     );
-                  })
+                  }))
                 )}
               </section>
             );
@@ -322,7 +348,7 @@ function DomBoard(): ReactNode {
         if (action === 'fit') return fit();
         if (!size || !camera) return;
         if (action === 'selection') {
-          const box = tileBounds(canvasLayout(groups, SLIDE_WIDTH, SLIDE_HEIGHT), useView.getState().slideSelection);
+          const box = tileBounds(layout, useView.getState().slideSelection);
           if (!box) return;
           const scale = clampScale(Math.min((size.w - FIT_MARGIN * 2) / box.w, (size.h - FIT_MARGIN * 2) / box.h));
           move({ scale, x: center().x - scale * (box.x + box.w / 2), y: center().y - scale * (box.y + box.h / 2) });
@@ -355,7 +381,7 @@ function Neighbour({ id, n }: { id: string; n: number }): ReactNode {
       onClick={() => useView.getState().showSlide(id)}
     >
       <div className="overflow-hidden rounded-[6px] opacity-60 shadow-[0_0_0_1px_var(--chrome-line)] transition group-hover:opacity-100">
-        <SlideThumb slide={slide} />
+        <SlideThumb slide={slide} edited />
       </div>
       <div className="truncate pt-1 text-[11px] text-chrome-muted">
         <span className="tabular-nums">{n}</span> {slideTitle(slide)}

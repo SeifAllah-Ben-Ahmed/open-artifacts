@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { compileSlide, nodeAt, type Slide } from '@openartifactsai/slides-core';
-import { applyPictureEdit, CENTER, cleanCrop, cropRefusal, cropTarget, handleState, pictureRect, placePicture, resizedWindow, resizeCropFrame, trimPicture, type CropBox, type PictureEdit } from '../src/components/stage/crop.ts';
+import { compileSlide, nodeAt, pinnedRectOf, type ImageNode, type Slide } from '@openartifactsai/slides-core';
+import { applyPictureEdit, CENTER, cleanCrop, cropRefusal, cropTarget, handleState, pictureRect, placePicture, resizedWindow, resizeCropFrame, trimPicture, zoomFits, type CropBox, type PictureEdit } from '../src/components/stage/crop.ts';
+import { cropStart } from '../src/components/stage/crop-start.ts';
 
 const close = (a: number, b: number, eps = 1e-6): void => assert.ok(Math.abs(a - b) < eps, `${a} ≉ ${b}`);
 
@@ -111,5 +112,99 @@ describe('picture crop session', () => {
     assert.match(cropRefusal(make(`<div style="transform:rotate(30deg)">${source}</div>`), [0, 0])!, /transformed/);
     assert.deepEqual(handleState(slide, [0]), {});
     assert.ok(handleState(make(source.replace('position:absolute;', '')), [0])?.nw);
+  });
+});
+
+describe('crop a picture that does not cover its frame', () => {
+  const square = { w: 800, h: 800 };
+  const outer = { w: 1000, h: 400 };
+  const pinned = (style = '', attrs = ''): Slide =>
+    compileSlide(`<section id="fit"><img alt="chart" src="project/pics/chart.png"${attrs} style="position:absolute;left:100px;top:50px;width:1000px;height:400px;${style}"></section>`, { id: 'fit', lints: false }).slide;
+  const open = (slide: Slide, path = [0], inner = outer): PictureEdit => {
+    const opened = cropStart(slide, path, square, inner, outer);
+    return { slideId: 'fit', path, identity: cropTarget(slide, path)!, bounds: { x: 100, y: 50, ...outer }, ...opened, live: opened.start };
+  };
+  const picture = (slide: Slide, path = [0]): ImageNode => {
+    const node = nodeAt(slide, path);
+    assert.ok(node?.kind === 'image');
+    return node;
+  };
+
+  it('starts from the picture that is seen', () => {
+    const edit = open(pinned('object-fit:contain'));
+    assert.deepEqual(edit.start, { window: { x: 0, y: 0, w: 400, h: 400 }, crop: CENTER });
+    assert.deepEqual(edit.spare, { w: 300, h: 0 });
+  });
+
+  it('writes nothing when nothing changed, and shows the smaller frame meanwhile', () => {
+    const slide = pinned('object-fit:contain');
+    assert.equal(applyPictureEdit(slide, open(slide)), slide);
+    assert.deepEqual(pinnedRectOf(picture(applyPictureEdit(slide, open(slide), true)!)), { x: 400, y: 50, w: 400, h: 400 });
+  });
+
+  it('leaves the frame as large as the window, filled by the picture', () => {
+    const slide = pinned('object-fit:contain');
+    const edit = open(slide);
+    const node = picture(applyPictureEdit(slide, { ...edit, live: placePicture(edit.start, edit.natural, 0, 0, 2) })!);
+    assert.equal(node.style.width, '400px');
+    assert.equal(node.style.height, '400px');
+    assert.equal(node.style.left, '400px');
+    assert.equal(node.style['object-fit'], 'cover');
+    assert.equal(node.crop?.zoom, 2);
+    const trimmed = picture(applyPictureEdit(slide, { ...edit, live: trimPicture(edit.start, edit.natural, 'e', -100, 0, 8) })!);
+    assert.deepEqual(pinnedRectOf(trimmed), { x: 400, y: 50, w: 300, h: 400 });
+  });
+
+  it('gives the room to the margins of a picture in a row', () => {
+    const slide = (margin: string): Slide =>
+      compileSlide(`<section id="fit"><div style="display:flex;flex-direction:row"><img alt="chart" src="project/pics/chart.png" style="width:1000px;height:400px;object-fit:contain${margin}"></div></section>`, { id: 'fit', lints: false }).slide;
+    const crop = (from: Slide): ImageNode => {
+      const edit = open(from, [0, 0]);
+      return picture(applyPictureEdit(from, { ...edit, live: placePicture(edit.start, edit.natural, 0, 0, 2) })!, [0, 0]);
+    };
+    assert.deepEqual([crop(slide('')).style.width, crop(slide('')).style.margin], ['400px', '0px 300px 0px 300px']);
+    assert.equal(crop(slide(';margin:10px 20px')).style.margin, '10px 320px 10px 320px');
+    // An auto margin already decides the room beside the picture.
+    assert.equal(open(slide(';margin:0 auto'), [0, 0]).spare, undefined);
+  });
+
+  it('keeps a frame that is seen or that something else sizes', () => {
+    for (const style of ['background:#fff', 'border:2px solid #000', 'box-shadow:0 2px 8px #0008', 'transform:skewX(10deg)']) {
+      assert.equal(open(pinned(`object-fit:contain;${style}`)).spare, undefined, style);
+    }
+    assert.deepEqual(open(pinned('object-fit:contain;background:transparent')).spare, { w: 300, h: 0 });
+    assert.equal(cropStart(pinned('object-fit:contain'), [0], square, { w: 401, h: 400 }, { w: 401, h: 400 }).spare, undefined);
+    assert.equal(cropStart(pinned('object-fit:contain'), [0], { w: 999, h: 400 }, outer, outer).spare, undefined, 'less than 2px');
+  });
+
+  it('crops a stretched picture as it is stretched', () => {
+    const slide = pinned('object-fit:fill', ' data-crop="2 3 25% 75%"');
+    const edit = open(slide);
+    assert.deepEqual(edit.natural, { w: 2000, h: 1200 });
+    assert.deepEqual(edit.start.crop, { zoom: 2, x: 25, y: 75 });
+    assert.equal(applyPictureEdit(slide, edit), slide);
+    const larger = picture(applyPictureEdit(slide, { ...edit, live: placePicture(edit.start, edit.natural, 0, 0, 4) })!);
+    assert.equal(larger.style['object-fit'], 'fill');
+    assert.deepEqual([larger.crop?.zoom, larger.crop?.down], [4, 6]);
+    // Trimming the frame to half its width doubles the zoom across only.
+    const half = picture(applyPictureEdit(slide, { ...edit, live: trimPicture(edit.start, edit.natural, 'e', -500, 0, 8) })!);
+    assert.deepEqual([half.style.width, half.crop?.zoom, half.crop?.down], ['500px', 4, 3]);
+  });
+
+  it('keeps an evenly zoomed stretched picture stretched, and drops a zoom that is back at 1', () => {
+    const slide = pinned('object-fit:fill');
+    const edit = open(slide);
+    const zoomed = picture(applyPictureEdit(slide, { ...edit, live: placePicture(edit.start, edit.natural, 0, 0, 2) })!);
+    assert.deepEqual([zoomed.crop?.zoom, zoomed.crop?.down], [2, 2]);
+    const cropped = pinned('object-fit:fill', ' data-crop="2 2 50% 50%"');
+    const back = open(cropped);
+    assert.equal(picture(applyPictureEdit(cropped, { ...back, live: placePicture(back.start, back.natural, 0, 0, 1) })!).crop, undefined);
+  });
+
+  it('stops a stretched picture at the largest zoom on either axis', () => {
+    const edit = open(pinned('object-fit:fill', ' data-crop="1 2 50% 50%"'));
+    assert.equal(zoomFits(edit, placePicture(edit.start, edit.natural, 0, 0, 25)), true);
+    assert.equal(zoomFits(edit, placePicture(edit.start, edit.natural, 0, 0, 25.01)), false);
+    assert.equal(zoomFits({ natural: square }, placePicture(edit.start, square, 0, 0, 50)), true);
   });
 });

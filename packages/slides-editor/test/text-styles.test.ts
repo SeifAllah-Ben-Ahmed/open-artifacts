@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { compileSlide, type Slide } from '@openartifactsai/slides-core';
+import { compileSlide, serializeSlide, type Slide } from '@openartifactsai/slides-core';
 import { deckTextStyles, restyleText, textStyleDetail, textStyleSummary, textStyleTitle, textStylesCount } from '../src/lib/text-styles.ts';
 
 const slide = (id: string, body: string): Slide => compileSlide(`<section id="${id}" style="font-family:Inter, sans-serif">\n  ${body}\n</section>\n`, { id, lints: false }).slide;
@@ -45,6 +45,15 @@ describe('text styles', () => {
     assert.equal(textStyleSummary(second, detail), 'Line height 1.6 · 32 px');
     const heading = styles[0]!;
     assert.equal(textStyleSummary(heading, textStyleDetail(heading, styles, (f) => f)), 'Semibold · 96 px');
+  });
+
+  it('takes sizes from 2 to 1000 px, which the file keeps', () => {
+    const style = deckTextStyles(deck)[0]!;
+    for (const fontSize of [2, 640, 1000]) {
+      const { slide: read, diagnostics } = compileSlide(serializeSlide(restyleText(deck[0]!, style.key, { fontSize })), { id: 'a', lints: false });
+      assert.deepEqual(diagnostics.filter((one) => /font-size/.test(one.message)), []);
+      assert.equal(deckTextStyles([read]).find((one) => one.role === style.role)?.fontSize, fontSize);
+    }
   });
 
   it('changes every element wearing a style, and only those', () => {

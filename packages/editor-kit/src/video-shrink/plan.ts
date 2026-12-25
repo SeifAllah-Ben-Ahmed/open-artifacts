@@ -170,14 +170,12 @@ export function encoderQueueSize(reported: number, framesIn: number, chunksOut: 
 
 const limitMb = (): number => Math.round(limitBytes / (1024 * 1024));
 
-/** The longest video that fits under `limit` at the smallest step's lowest bitrate, in words. */
+/** The longest video that fits under `limit` at the smallest step's lowest bitrate, in whole minutes. */
 export function longestFittingLength(limit: number, { uiText, uiFormat }: MessageLabels = plainLabels): string {
   const seconds = (shrinkTarget(limit) * 8) / SHRINK_STEPS[SHRINK_STEPS.length - 1]!.minBitrate;
-  const halves = Math.floor(seconds / 30);
-  if (halves < 2) return uiText('under a minute');
-  if (halves < 3) return uiText('a minute');
-  if (halves < 20) return halves === 5 ? uiText('two and a half minutes') : uiFormat`${halves / 2} minutes`;
-  return uiFormat`${Math.floor(seconds / 60)} minutes`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 1) return uiText('under a minute');
+  return minutes === 1 ? uiText('1 minute') : uiFormat`${minutes} minutes`;
 }
 
 export function shrinkFailureMessage(failure: ShrinkFailure, words: MessageLabels = plainLabels): string {

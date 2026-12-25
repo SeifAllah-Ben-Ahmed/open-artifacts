@@ -31,12 +31,13 @@ export function ClipSign({ small = false }: { small?: boolean }): ReactNode {
 }
 
 /** The play button of a video that waits to be played. */
-export function ClipPlayButton({ label = uiText('Play video'), onPlay, waiting }: { label?: string; onPlay(): void; waiting?: boolean }): ReactNode {
+export function ClipPlayButton({ label = uiText('Play video'), onPlay, waiting, after }: { label?: string; onPlay(): void; waiting?: boolean; after?: number | 'none' }): ReactNode {
   return (
     <span className="open-artifacts-clip-play">
       <button
         type="button"
         data-clip-waits={waiting ? '' : undefined}
+        data-clip-turn={after}
         className="open-artifacts-clip-button"
         aria-label={label}
         onClick={(event) => {

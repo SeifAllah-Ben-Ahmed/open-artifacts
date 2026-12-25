@@ -685,6 +685,50 @@ describe('rooms', () => {
     assert.equal((await at(own.id, 'GET', `/whiteboard/${foreign}/_api/session`)).status, 403);
   });
 
+  it('finds artifacts by title for the picker: only what the person asking can open', async () => {
+    const search = async (artifact: ArtifactRow, path: string, query: string): Promise<{ status: number; titles: string[] }> => {
+      const answer = await at(artifact.id, 'POST', `${path}_api/artifact-search`, {}, { query });
+      return { status: answer.status, titles: answer.status === 200 ? (json(answer).results as { title: string }[]).map((found) => found.title).sort() : [] };
+    };
+    const offered = async (artifact: ArtifactRow, path: string): Promise<unknown> => (json(await at(artifact.id, 'GET', `${path}_api/session`)).stores as Record<string, unknown>).artifactSearch;
+    const talk = await catalog.createArtifact({ type: 'slides', title: 'Quarterly talk', ownerUser: ada.id, generalAccess: 'link' });
+    await mkdir(rooms.rootOf(talk.id), { recursive: true });
+    await catalog.upsertGrant({ artifactId: talk.id, subjectKind: 'user', subject: eve.id, role: 'editor', createdBy: ada.id });
+    await catalog.upsertGrant({ artifactId: talk.id, subjectKind: 'user', subject: cam.id, role: 'commenter', createdBy: ada.id });
+    const hers = await catalog.createArtifact({ type: 'docs', title: 'Eve\u2019s poster notes', ownerUser: eve.id });
+
+    // Eve edits Ada's deck. Bob's private poster is not hers to find.
+    const evePath = await pathFor(talk, userOf(eve), 'editor');
+    assert.equal(await offered(talk, evePath), true);
+    assert.deepEqual(await search(talk, evePath, 'poster'), { status: 200, titles: ['Eve\u2019s poster notes'] });
+    // The deck itself is left out.
+    assert.deepEqual((await search(talk, evePath, 'quarterly')).titles, []);
+    // Shared with her, Bob's poster is found; taken back, it is not.
+    await catalog.upsertGrant({ artifactId: design.id, subjectKind: 'user', subject: eve.id, role: 'viewer', createdBy: bob.id });
+    assert.deepEqual((await search(talk, evePath, 'POSTER')).titles, ['Eve\u2019s poster notes', 'Poster']);
+    await catalog.removeGrant(design.id, 'user', eve.id);
+    assert.deepEqual((await search(talk, evePath, 'poster')).titles, ['Eve\u2019s poster notes']);
+
+    // The owner of the deck asks: hers are Ada's, not Eve's.
+    assert.deepEqual((await search(talk, await pathFor(talk, userOf(ada), 'owner'), 'poster')).titles, []);
+    // Whoever may not change the deck, or has no account, is not offered it and is refused.
+    const { link } = await catalog.createLink(talk.id, 'commenter');
+    const joined = (await catalog.joinGuest(link.id, 'Gus')).guest;
+    const linked = (await catalog.getArtifact(talk.id))!;
+    for (const person of [userOf(cam), { kind: 'guest', id: joined.id, name: joined.name, link: joined.linkId, artifact: talk.id } as const]) {
+      const path = await pathFor(linked, person, 'commenter');
+      assert.equal(await offered(linked, path), undefined);
+      assert.equal((await search(linked, path, '')).status, 403);
+    }
+    // A canvas runs its authors' code at its own address, so its page never gets the list.
+    const canvas = (await catalog.getArtifact(design.id))!;
+    const canvasPath = await pathFor(canvas, userOf(bob), 'owner');
+    assert.equal(await offered(canvas, canvasPath), undefined);
+    assert.equal((await search(canvas, canvasPath, '')).status, 403);
+    await catalog.trashArtifact(hers.id);
+    assert.deepEqual((await search(talk, evePath, 'poster')).titles, []);
+  });
+
   // A design system's copy (#193): everyone who can open the canvas sees how it compares, but only through a system
   // they can open themselves; only the owner and editors sync.
   it('compares a canvas\u2019s design system copy only for whoever may open the system', async () => {

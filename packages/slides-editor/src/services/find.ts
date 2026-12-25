@@ -4,9 +4,14 @@ import { create } from 'zustand';
 import { comparePaths, pathKey, replaceOnSlide, searchOffsets, searchSlide, type SlideMatch } from '@openartifactsai/slides-core';
 import { clearFindHighlights, createFind, paintFindRanges } from '@openartifactsai/editor-kit';
 import { toast } from '@openartifactsai/ui';
+import { noteRange } from '../lib/notes-dom.ts';
+import { SHOW_MATCH_EVENT } from '../lib/reveal.ts';
 import { deckOrder, useDeck } from '../state/deck.ts';
 import { useView } from '../state/view.ts';
 import { canChange, changeSlides } from './commands.ts';
+import { keptForFont } from '../lib/font-words.ts';
+import { missingAt } from '../lib/missing-fonts.ts';
+import { missingNow } from './installed-fonts.ts';
 
 const defaults = { matchCase: false, thisSlide: false, notes: true, replacing: false, replacement: '' };
 export const useSearchOptions = create(() => defaults);
@@ -26,19 +31,25 @@ export function findMatches(query: string): FindMatch[] {
 
 function reveal(match: SlideMatch): void {
   const view = useView.getState();
-  if (view.mode !== 'edit') view.setMode('edit');
   if (view.current !== match.slideId) view.showSlide(match.slideId);
-  useView.getState().select(match.path.length ? [match.path] : []);
-  if (!match.path.length) {
-    view.toggle('showNotes', true);
-    requestAnimationFrame(() => {
-      const notes = document.querySelector<HTMLTextAreaElement>('[data-speaker-notes]');
-      if (notes && currentMatch()?.slideId === match.slideId && currentMatch()?.start === match.start && !currentMatch()?.path.length) {
-        notes.setSelectionRange(match.start, match.end);
-        notes.scrollTop = notes.scrollHeight * match.start / Math.max(1, notes.value.length) - notes.clientHeight / 2;
-      }
-    });
-  }
+  if (view.mode === 'edit' || view.canvasEdit) useView.getState().select(match.path.length ? [match.path] : []);
+  if (!match.path.length) view.toggle('showNotes', true);
+  window.dispatchEvent(new Event(SHOW_MATCH_EVENT));
+}
+
+/** The words of the current match as last highlighted. */
+let currentRange: Range | null = null;
+
+/** Where the current match is drawn on the stage, or null before it is. */
+export function shownMatch(): { range: Range; inNotes: boolean } | null {
+  const match = currentMatch();
+  return match && currentRange ? { range: currentRange, inNotes: !match.path.length } : null;
+}
+
+/** Matches in the speaker notes under the stage, as ranges of the words drawn there. */
+function notesRanges(doc: Document, matches: readonly SlideMatch[]): Range[] {
+  const field = doc.querySelector<HTMLElement>('[data-open-artifacts-notes] [data-speaker-notes]');
+  return field ? matches.map((match) => noteRange(field, match.start, match.end)) : [];
 }
 
 function currentMatch(): SlideMatch | undefined {
@@ -89,18 +100,24 @@ export function replaceFound(all: boolean): void {
   const options = useSearchOptions.getState();
   if (!current || !canChange() || !options.replacing) return;
   const ids = all ? [...new Set(matches.map((m) => m.slideId))] : [current.slideId];
+  const missing = missingNow();
+  let byFont = 0;
   let tooLong = 0;
   let locked = 0;
   let changed = 0;
   changeSlides(ids, all ? uiText('Replace all') : uiText('Replace'), (slide) => {
-    const result = replaceOnSlide(slide, query, options.replacement, options, all ? undefined : current);
+    const result = replaceOnSlide(slide, query, options.replacement, options, all ? undefined : current, (on, path) => missingAt(on, path, missing) !== null);
+    byFont += result.left;
     tooLong += result.tooLong;
     locked += result.locked;
     changed += result.changed;
     return result.slide;
   });
-  if (tooLong) toast.add({ title: uiText('Skipped text that would exceed the limit.') });
-  if (locked) toast.add({ title: uiText('Skipped locked elements.') });
+  if (byFont) toast.add({ title: keptForFont(byFont, tooLong + locked) });
+  else {
+    if (tooLong) toast.add({ title: uiText('Skipped text that would exceed the limit.') });
+    if (locked) toast.add({ title: uiText('Skipped locked elements.') });
+  }
   if (all && changed) toast.add({ title: changed === 1 ? uiText('Replaced 1 match.') : uiFormat`Replaced ${changed} matches.` });
   const fresh = findMatches(query);
   // Skip the inserted words, even if the replacement itself contains the query.
@@ -118,6 +135,7 @@ export function replaceFound(all: boolean): void {
 }
 
 export function clearHighlights(): void {
+  currentRange = null;
   clearFindHighlights(document);
 }
 
@@ -169,5 +187,9 @@ export function highlightMatches(root: HTMLElement, query: string, current?: Sli
     line += node.nodeValue;
   }
   flush();
+  const inNotes = useFind.getState().matches.filter((match) => match.slideId === useView.getState().current && !match.path.length);
+  normal.push(...notesRanges(doc, inNotes.filter((match) => match !== current)));
+  strong.push(...notesRanges(doc, inNotes.filter((match) => match === current)));
+  currentRange = strong[0] ?? null;
   paintFindRanges(doc, normal, strong);
 }

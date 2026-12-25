@@ -98,6 +98,12 @@
   }
 }
 
+/* A popup is open on an Android phone: a swipe down on it does not refresh the page. */
+html[data-pull-held],
+html[data-pull-held] body {
+  overscroll-behavior-y: none;
+}
+
 /*
  * The toasts' column placed by the page (`Toaster`): while `--toast-top` is set on it, it hangs from there instead of
  * sitting in the bottom corner, its end side `--toast-end` from the window's end edge, `--toast-width` wide, and its

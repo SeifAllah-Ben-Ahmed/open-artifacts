@@ -31,7 +31,7 @@
  */
 
 import type { CameraState, CanvasEngine, CanvasEvents, CanvasItem, HoleRect, Point } from '@openartifactsai/canvas-engine';
-import { installRightDragPan, onWheelZoomsChange, watchCanvasPinches, wheelZooms } from '@openartifactsai/editor-kit';
+import { installRightDragPan, onControl, onWheelZoomsChange, watchCanvasPinches, watchTouchZoom, wheelZooms } from '@openartifactsai/editor-kit';
 import { parseColor } from '@openartifactsai/canvas-engine/protocol';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { reconcileSections, sectionGroups, sectionsOf, SLIDE_HEIGHT, SLIDE_WIDTH, type Slide } from '@openartifactsai/slides-core';
@@ -42,7 +42,8 @@ import { noteThumbsMoved, registerSnapshotSource, setDraggedSlides, SNAPSHOT_SCA
 import { pressSlide } from '../useSlideDrag.ts';
 import { useSectionDrag } from './sectionDrag.ts';
 import type { CanvasZoom } from '../../lib/canvas-zoom.ts';
-import { canvasLayout, dropGapAt, emptySectionAt, tileAt, tileBounds, tilesIn, TILE_W, type Box, type CanvasLayout } from './canvasLayout.ts';
+import { SHOW_MATCH_EVENT } from '../../lib/reveal.ts';
+import { canvasLayout, dropGapAt, emptySectionAt, showsWhole, tileAt, tileBounds, tilesIn, TILE_W, type Box, type CanvasLayout } from './canvasLayout.ts';
 
 /** `?open_artifacts_engine=off`: the Canvas view stays DOM (for comparing in benchmarks, and as a way out). */
 export const engineOff = (() => {
@@ -95,13 +96,13 @@ export interface EngineBoardState {
 /** Where the camera was when the board was last shown (restored when it comes back, e.g. after editing a slide). */
 let savedCamera: CameraState | null = null;
 
-/** The outline's layout from the deck store, and a key that changes when it does. */
-function layoutOfDeck(): { layout: CanvasLayout; key: string } {
+/** The outline's layout from the deck store, `columns` slides to a row, and a key that changes when it does. */
+function layoutOfDeck(columns: number): { layout: CanvasLayout; key: string } {
   const deck = useDeck.getState();
   const order = deckOrder(deck);
   const groups = sectionGroups(reconcileSections(sectionsOf({ sections: deck.index.sections }), order), order);
   const key = `${SLIDE_WIDTH}:${JSON.stringify(groups)}`;
-  return { layout: canvasLayout(groups, SLIDE_WIDTH, SLIDE_HEIGHT), key };
+  return { layout: canvasLayout(groups, SLIDE_WIDTH, SLIDE_HEIGHT, columns), key };
 }
 
 /** `css` when the engine reads it as a colour, else null. */
@@ -190,8 +191,12 @@ export class EngineBoard {
   /** A slide drag: the dragged slides (deck order) and where the pointer pressed (world). */
   #drag: { ids: string[]; origin: Point } | null = null;
 
-  constructor() {
-    const { layout, key } = layoutOfDeck();
+  readonly #columns: number;
+
+  /** `columns`: how many slides go in a row, for as long as the view is open. */
+  constructor(columns: number) {
+    this.#columns = columns;
+    const { layout, key } = layoutOfDeck(columns);
     this.#layoutKey = key;
     this.store = createStore<EngineBoardState>()(() => ({ layout, view: null, zoom: 1, hover: null, live: [], drag: null, menu: null }));
   }
@@ -257,7 +262,7 @@ export class EngineBoard {
         if (this.#marquee) this.#selectFromMarquee(c.ids);
       } else if (c.op === 'move') this.#onMoved();
     });
-    this.#listen(surface, canvas);
+    this.#listen(engine, surface, canvas);
     this.#subscribe();
     this.#snapshotsChanged();
     this.#sync();
@@ -306,6 +311,13 @@ export class EngineBoard {
       return;
     }
     engine.zoomAt(action === 'actual' ? 1 / engine.camera.zoom : 1.25 ** action);
+  }
+
+  /** Brings the current slide into view without changing the zoom. */
+  #showCurrent(): void {
+    const engine = this.#engine;
+    const tile = this.store.getState().layout.byId.get(useView.getState().current ?? '');
+    if (engine && tile && !showsWhole(engine.viewport(), tile)) engine.glideTo(tile, { duration: 240, padding: FIT_MARGIN, maxZoom: engine.camera.zoom });
   }
 
   /** Moves `el` with the camera (an element in world units, `transform-origin: 0 0`). Returns the detach function. */
@@ -468,7 +480,7 @@ export class EngineBoard {
   }
 
   #relayout(): void {
-    const { layout, key } = layoutOfDeck();
+    const { layout, key } = layoutOfDeck(this.#columns);
     if (key !== this.#layoutKey) {
       this.#layoutKey = key;
       this.store.setState({ layout });
@@ -492,6 +504,9 @@ export class EngineBoard {
       }),
     );
     add(useSectionDrag.subscribe(() => this.#sync()));
+    const showCurrent = (): void => this.#showCurrent();
+    window.addEventListener(SHOW_MATCH_EVENT, showCurrent);
+    add(() => window.removeEventListener(SHOW_MATCH_EVENT, showCurrent));
     add(
       useLive.subscribe((s, prev) => {
         if (s.snapshots !== prev.snapshots) this.#snapshotsChanged();
@@ -676,7 +691,7 @@ export class EngineBoard {
     return tileAt(this.store.getState().layout, world.x, world.y);
   }
 
-  #listen(surface: HTMLElement, canvas: HTMLCanvasElement): void {
+  #listen(engine: CanvasEngine, surface: HTMLElement, canvas: HTMLCanvasElement): void {
     const add = <K extends keyof HTMLElementEventMap>(type: K, fn: (e: HTMLElementEventMap[K]) => void, capture = false): void => {
       surface.addEventListener(type, fn, capture);
       this.#cleanup.push(() => surface.removeEventListener(type, fn, capture));
@@ -692,10 +707,27 @@ export class EngineBoard {
       event.preventDefault();
       wheel(event);
     });
-    this.#cleanup.push(watchCanvasPinches(surface.closest('main') ?? surface, surface, {
-      enabled: () => !useView.getState().presenting,
+    const area = surface.closest('main') ?? surface;
+    const enabled = (): boolean => !useView.getState().presenting;
+    // The engine follows fingers that are all on its canvas. With one on a label, a button or a floating card, this does.
+    const touch = watchTouchZoom(area, {
+      enabled,
+      native: canvas,
+      scale: () => engine.camera.zoom,
+      pinch: (scale, from, to) => {
+        const rect = canvas.getBoundingClientRect();
+        engine.panBy(from.x - to.x, from.y - to.y);
+        engine.zoomAt(scale / engine.camera.zoom, { x: to.x - rect.left, y: to.y - rect.top });
+      },
+      pan: (dx, dy) => engine.panBy(-dx, -dy),
+      pansFrom: (target) => onControl(target) && surface.contains(target as Element) && !(target as Element).closest('[data-section-label]'),
+    });
+    this.#cleanup.push(() => touch.stop());
+    this.#cleanup.push(watchCanvasPinches(area, surface, {
+      enabled,
       wheel,
       gesture: ({ type, scale, clientX, clientY }) => {
+        if (touch.pinching()) return;
         const phase = type === 'gesturestart' ? 'start' : type === 'gesturechange' ? 'change' : 'end';
         const rect = canvas.getBoundingClientRect();
         this.#engine?.input.gesture({ phase, scale, x: clientX - rect.left, y: clientY - rect.top });
@@ -713,7 +745,7 @@ export class EngineBoard {
     this.#cleanup.push(
       installRightDragPan(surface, {
         accepts: (e) => !(e.target as Element).closest('[data-canvas-controls]'),
-        pan: (dx, dy) => this.#engine?.panBy(-dx, -dy),
+        pan: (dx, dy) => engine.panBy(-dx, -dy),
       }),
     );
   }

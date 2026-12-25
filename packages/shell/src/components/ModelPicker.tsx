@@ -223,7 +223,7 @@ function ModelList({
               onRefresh();
               inputRef.current?.focus();
             }}
-            className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-fg-subtle outline-none hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-45"
+            className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-fg-subtle outline-none hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-accent disabled:opacity-45"
           >
             <RefreshCw className="size-3" />
           </button>

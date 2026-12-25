@@ -686,8 +686,6 @@
   "This video was shrunk to fit, but its sound couldn’t be kept. To keep the sound, trim or compress the file to under {1} MB and use that file instead.": "Este video se redujo para caber, pero no se pudo mantener el sonido. Para mantener el sonido, recorta o comprime el archivo a menos de {1} MB y usa ese archivo en su lugar.",
   "Videos can be up to {1} MB.": "Los videos pueden tener hasta {1} MB.",
   "Videos over {1} MB can’t be added. Trim or compress this one first.": "Los vídeos de más de {1} MB no se pueden añadir. Recorta o comprime este primero.",
-  "a minute": "un minuto",
-  "two and a half minutes": "dos minutos y medio",
   "under a minute": "menos de un minuto",
   "{1} minutes": "{1} minutos",
   "{1} more videos waiting.": "{1} videos más en espera.",
@@ -773,5 +771,16 @@
   "A newer version of {1} was saved, so that version stays.": "Se ha guardado una versión más reciente de {1} y se conservará.",
   "Couldn’t delete {1}. Reload the page, then try again.": "No se pudo eliminar {1}. Vuelve a cargar la página e inténtalo de nuevo.",
   "The page is still saving.": "La página aún se está guardando.",
-  "The last save failed; creating tries it again.": "No se pudo guardar la última vez. Se volverá a intentar al crear el sistema."
+  "The last save failed; creating tries it again.": "No se pudo guardar la última vez. Se volverá a intentar al crear el sistema.",
+  "Not a color, so it went back to {1}.": "No es un color, así que se ha restaurado {1}.",
+  "Not a color, so the field stayed empty.": "No es un color, así que el campo se ha quedado vacío.",
+  "Search": "Buscar",
+  "No matches": "Sin coincidencias",
+  "Scroll forward": "Desplazar hacia adelante",
+  "Scroll back": "Desplazar hacia atrás",
+  "Search by title or paste a link": "Buscar por título o pegar un enlace",
+  "Paste a link to an artifact": "Pegar un enlace a un artefacto",
+  "Search results": "Resultados de la búsqueda",
+  "No matches. Try a link to the artifact.": "Sin coincidencias. Prueba con un enlace al artefacto.",
+  "1 minute": "1 minuto"
 }

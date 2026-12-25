@@ -1,5 +1,12 @@
+import type { waitingClip } from '../../lib/waiting-clip.ts';
+
+/** What the link to a hosted video is called: its description, or the site it is on. */
+export function watchName(alt: string | undefined, page: string): string {
+  return alt?.trim() || new URL(page).hostname.replace(/^www\./, '');
+}
+
 /** Local clips are stored once per file, even when the deck shows them many times. */
-export function createPageMedia(videoLabel: string) {
+export function createPageMedia(videoLabel: string, nextClip: typeof waitingClip, changed: () => void) {
   const buffers = new Map<string, { url: string; count: number }>();
   const scheduled = new Map<HTMLElement, number>();
   const started = new Set<HTMLElement>();
@@ -54,6 +61,7 @@ export function createPageMedia(videoLabel: string) {
     item.querySelector('.open-artifacts-hosted-player')?.remove();
     const button = buttonFor(item);
     if (button && !button.disabled) button.hidden = false;
+    changed();
   }
 
   function start(item: HTMLElement) {
@@ -65,6 +73,7 @@ export function createPageMedia(videoLabel: string) {
     const button = buttonFor(item);
     const focused = button && button === document.activeElement;
     if (button) button.hidden = true;
+    changed();
     const video = videoFor(item);
     if (video) {
       if (!load(video)) return;
@@ -86,7 +95,7 @@ export function createPageMedia(videoLabel: string) {
       const embed = document.createElement('iframe');
       embed.className = 'open-artifacts-hosted-player';
       embed.src = source;
-      embed.title = item.getAttribute('aria-label') || videoLabel;
+      embed.title = item.querySelector('.open-artifacts-watch')?.getAttribute('aria-label') || videoLabel;
       embed.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
       embed.referrerPolicy = 'strict-origin-when-cross-origin';
       embed.allowFullscreen = true;
@@ -95,10 +104,12 @@ export function createPageMedia(videoLabel: string) {
     }
   }
 
+  // Hosted players ask which site shows them, and a page opened from disk has none: there its link is the way to the video.
+  const onSite = /^https?:$/.test(location.protocol);
   for (const item of items(document.body)) {
     const button = buttonFor(item);
     const video = videoFor(item);
-    if (video && !document.getElementById('open-artifacts-video-' + video.dataset.openArtifactsClip)?.textContent) {
+    if (video ? !document.getElementById('open-artifacts-video-' + video.dataset.openArtifactsClip)?.textContent : !onSite) {
       button?.remove();
       item.removeAttribute('data-open-artifacts-media');
       continue;
@@ -117,14 +128,17 @@ export function createPageMedia(videoLabel: string) {
       const delay = Number(item.dataset.openArtifactsDelay) || 0;
       scheduled.set(item, window.setTimeout(() => start(item), delay * 1000));
     }
+    changed();
   }
 
-  function playWaiting(frame: HTMLElement) {
-    const ready = items(frame).filter(item => {
-      const button = buttonFor(item);
-      return button && !button.hidden && !scheduled.has(item) && shown(item);
-    });
-    const choice = ready.find(item => item.contains(document.activeElement)) ?? ready[0];
+  const waiting = (frame: HTMLElement) => items(frame).filter(item => {
+    const button = buttonFor(item);
+    return button && !button.hidden && !scheduled.has(item) && shown(item);
+  });
+
+  function playWaiting(frame: HTMLElement, played: number) {
+    const ready = waiting(frame);
+    const choice = ready[nextClip(ready.map(item => ({ after: item.dataset.openArtifactsAfter, focused: item.contains(document.activeElement) })), played)];
     if (!choice) return false;
     start(choice);
     return true;
@@ -145,5 +159,9 @@ export function createPageMedia(videoLabel: string) {
 
   const leave = (frame: HTMLElement) => items(frame).forEach(stop);
   window.addEventListener('pagehide', () => leave(document.body));
-  return { enter, leave, playWaiting, shortcut };
+  return {
+    enter, leave, playWaiting, shortcut,
+    /** Whether a step forward will still start a clip here. */
+    waits: (frame: HTMLElement) => waiting(frame).some(item => item.dataset.openArtifactsAfter !== 'none'),
+  };
 }

@@ -8,12 +8,13 @@
 
 import { create } from 'zustand';
 import { isComposingKey } from '@openartifactsai/ui/keys';
+import { asksAgain, frameHeight } from '@openartifactsai/editor-kit/frame-height';
 import { startPartReport } from '@openartifactsai/editor-kit/part-report';
 import type { ChromeCommand } from '@openartifactsai/runtime';
 import { boardPageAnchor, elementAnchor, groupAnchor, type BoardElement, type PageId } from '@openartifactsai/whiteboard-core';
 import { surfaceRef } from '../canvas/surface.ts';
 import { panBy, type Camera, type Point, type Rect } from '../lib/camera.ts';
-import { asksAgain, fitInline, frameHeight, frameShape, holdInFrame, inlineKeyAction, itemsShownAt, pageShownAt, showsWholePage, typingZoom, zoomToField } from '../lib/inline-view.ts';
+import { INLINE_MARGIN, fitInline, frameShape, holdInFrame, inlineKeyAction, itemsShownAt, pageShownAt, showsWholePage, typingZoom, zoomToField } from '../lib/inline-view.ts';
 import { setOpenPage, useBoard } from '../state/board.ts';
 import { boundCamera, useCamera } from '../state/camera.ts';
 import { useMeasures } from '../state/measures.ts';
@@ -93,7 +94,7 @@ function askForHeight(): void {
   const { width } = useCamera.getState();
   if (width <= 1 || !asksAgain(asked.width, width)) return;
   asked.width = width;
-  maybeSession()?.shell?.embedSize?.(frameHeight({ width, shape: asked.shape, screenHeight: window.screen.availHeight }));
+  maybeSession()?.shell?.embedSize?.(frameHeight({ width, shape: asked.shape, screenHeight: window.screen.availHeight, margin: INLINE_MARGIN }));
 }
 
 /* -------------------------------------------------------------------------- */

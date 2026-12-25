@@ -1,4 +1,5 @@
 /** Negotiate the session in parallel with downloading the editor. */
+import './older-browsers.ts';
 import '@openartifactsai/runtime/legacy-storage';
 import { shellOrigin } from '@openartifactsai/runtime';
 import { loadLanguage, uiText } from './i18n/locale.ts';

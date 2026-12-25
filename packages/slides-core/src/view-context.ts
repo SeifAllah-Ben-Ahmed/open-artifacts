@@ -264,15 +264,15 @@ export const FIX_REQUEST_LIMIT = 1800;
 
 /**
  * The text of an "Ask agent to fix" request for held slides: each slide id
- * and its error messages, cut to {@link FIX_REQUEST_LIMIT} characters. The
- * caller fences it as untrusted data before it reaches a prompt.
+ * and its error messages, without the data of embedded files, cut to
+ * {@link FIX_REQUEST_LIMIT} characters. The caller fences it as untrusted
+ * data before it reaches a prompt.
  */
 export function buildFixRequest(errors: readonly { slide: string; messages: readonly string[] }[]): string {
   const lines: string[] = [];
   for (const { slide, messages } of errors) {
     lines.push(`project/slides/${slide}.html:`);
-    for (const message of messages) lines.push(`  - ${message.replace(/\s+/g, ' ').trim()}`);
+    for (const message of messages) lines.push(`  - ${message.replace(/data:[^"]*/g, 'data:').replace(/\s+/g, ' ').trim()}`);
   }
-  const text = lines.join('\n');
-  return text.length > FIX_REQUEST_LIMIT ? `${text.slice(0, FIX_REQUEST_LIMIT - 1)}…` : text;
+  return truncate(lines.join('\n'), FIX_REQUEST_LIMIT);
 }

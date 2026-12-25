@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { compileSlide, isSafeHref, isTextPicture, patchNodeStyle, serializeSlide } from '../src/index.ts';
+import { compileSlide, isSafeHref, isTextPicture, LIMITS, patchNodeStyle, serializeSlide } from '../src/index.ts';
 
 const blob = '/_blob/' + 'a'.repeat(32);
 const read = (body: string) => compileSlide(`<section id="sample">${body}</section>`, { id: 'sample', lints: false });
@@ -24,7 +24,7 @@ describe('pictures in letters', () => {
       assert.equal(result.slide.children[0]!.style['-webkit-text-fill-color'], undefined);
     }
     assert.equal(isTextPicture('data:image/png;base64,AQID'), true);
-    assert.equal(isTextPicture('data:image/svg+xml;base64,' + 'a'.repeat(520000)), false);
+    assert.equal(isTextPicture('data:image/svg+xml;base64,' + 'a'.repeat(LIMITS.svgBytes)), false);
   });
 
   it('keeps the color of the shape behind a filled label', () => {

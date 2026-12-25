@@ -272,6 +272,48 @@ test('artifact has info only when the Shell grants it with it, and carries it as
   });
 });
 
+test('artifact has search only when the Shell grants it with it, and carries it as a call', async () => {
+  await withFakeWindow(async ({ posted, answer, provider }) => {
+    const pending = provider.get('artifact') as Promise<ArtifactCapability | null>;
+    answer({ openArtifacts: 'cap_grant', cap: 'artifact', ok: true, gen: 0, config: { id: 'art_canvas0001', search: true } });
+    const asked = (await pending)!.search!('menu', { cursor: '10' });
+    const call = posted.find((m) => m.openArtifacts === 'cap' && m.method === 'search')!;
+    assert.deepEqual(call.args, ['menu', { cursor: '10' }]);
+    answer({ openArtifacts: 'cap_r', id: call.id, result: { results: [] } });
+    assert.deepEqual(await asked, { results: [] });
+  });
+  await withFakeWindow(async ({ answer, provider }) => {
+    const pending = provider.get('artifact') as Promise<ArtifactCapability | null>;
+    answer({ openArtifacts: 'cap_grant', cap: 'artifact', ok: true, gen: 0, config: { id: 'art_canvas0001', info: true } });
+    assert.equal((await pending)?.search, undefined);
+  });
+});
+
+test('artifact takes pictures only when the Shell grants it, leaves the signal behind and stops the call with it', async () => {
+  await withFakeWindow(async ({ posted, answer, provider }) => {
+    const pending = provider.get('artifact') as Promise<ArtifactCapability | null>;
+    answer({ openArtifacts: 'cap_grant', cap: 'artifact', ok: true, gen: 0, config: { id: 'art_canvas0001', picture: true } });
+    const artifact = (await pending)!;
+    const link = 'open-artifacts://artifact/art_board00001';
+    const taken = artifact.picture!(link, { width: 960, height: 540, scale: 1.5, timeoutMs: 9000, signal: new AbortController().signal });
+    const call = posted.find((m) => m.openArtifacts === 'cap' && m.method === 'picture')!;
+    assert.deepEqual(call.args, [link, { width: 960, height: 540, scale: 1.5, timeoutMs: 9000 }]);
+    const png = new Blob(['png'], { type: 'image/png' });
+    answer({ openArtifacts: 'cap_r', id: call.id, result: png });
+    assert.equal(await taken, png);
+
+    const leaving = new AbortController();
+    const left = artifact.picture!(link, { width: 960, height: 540, signal: leaving.signal });
+    leaving.abort(new Error('no longer needed'));
+    await assert.rejects(left, /no longer needed/);
+  });
+  await withFakeWindow(async ({ answer, provider }) => {
+    const pending = provider.get('artifact') as Promise<ArtifactCapability | null>;
+    answer({ openArtifacts: 'cap_grant', cap: 'artifact', ok: true, gen: 0, config: { id: 'art_canvas0001', search: true } });
+    assert.equal((await pending)?.picture, undefined);
+  });
+});
+
 test('artifact tells whether people from outside are on it only when the Shell grants it, and hears it change', async () => {
   await withFakeWindow(async ({ posted, answer, provider }) => {
     const pending = provider.get('artifact') as Promise<ArtifactCapability | null>;

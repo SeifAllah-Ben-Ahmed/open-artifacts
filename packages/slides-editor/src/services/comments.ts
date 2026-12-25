@@ -9,7 +9,9 @@
  * - an area drawn on the slide (`{slide, x, y, w, h}`),
  * - or the whole artifact (`{}`).
  * A point dropped on a list item or a table cell also records which one
- * (`item`, `cell`); anchors written without them read as before.
+ * (`item`, `cell`); anchors written without them read as before. An element
+ * without an id is found again by its print (slides-core, comment-prints.ts)
+ * when its slide was written anew.
  *
  * Comment mode (C, or the Shell's Comment button) turns clicks on the stage
  * into new threads, and its toolbar draws marks on the slide that are posted
@@ -18,16 +20,19 @@
  */
 
 import { uiFormat, uiText } from '../i18n/locale.ts';
-import type { NodePath, Slide } from '@openartifactsai/slides-core';
+import { SLIDE_HEIGHT, SLIDE_WIDTH, type NodePath, type Rect, type Slide } from '@openartifactsai/slides-core';
 import type { CommentThread, JsonRecord } from '@openartifactsai/runtime';
-import { canSendComment, createComments } from '@openartifactsai/editor-kit';
+import { canSendComment, createComments, type AnchorState } from '@openartifactsai/editor-kit';
 import { toast } from '@openartifactsai/ui';
 import { deckOrder, useDeck } from '../state/deck.ts';
 import { useView } from '../state/view.ts';
 import { useAgent } from './agent.ts';
 import { maybeSession } from './session.ts';
-import { slidesAnnotate, slidesPlace } from './annotate.ts';
-import { anchoredPath, anchorLocation, describeAnchor, makeAnchor, readAnchor, type AnchorPart, type SlideAnchor } from '../lib/comment-anchor.ts';
+import { endShow } from './show.ts';
+import { slidesAnnotate, slidesPlace, stageOf, type AnnotateStage } from './annotate.ts';
+import { elementOf, measure, toSlidePoint } from '../components/stage/geometry.ts';
+import { keepInside, type Spot } from '../lib/comment-place.ts';
+import { anchoredElement, anchorLocation, describeAnchor, makeAnchor, readAnchor, type AnchorPart, type SlideAnchor } from '../lib/comment-anchor.ts';
 
 export type { AnchorPart, SlideAnchor } from '../lib/comment-anchor.ts';
 
@@ -46,6 +51,10 @@ export const slidesComments = createComments<SlideAnchor>({
   location: (anchor) => locationOf(anchor),
   // The element (or area) and the slide's pixels, in the shape every type shares.
   place: (anchor) => slidesPlace(anchor),
+  state: (anchor) => {
+    const slide = anchor.slide ? useDeck.getState().slides[anchor.slide]?.slide : undefined;
+    return slide ? anchorPlace(slide, anchor).state : 'ok';
+  },
   // Comment mode draws on the slide on stage (services/annotate.ts).
   annotate: slidesAnnotate,
   reveal: (anchor) => revealAnchor(anchor),
@@ -122,9 +131,10 @@ export function openCounts(threads: readonly CommentThread[]): Map<string, numbe
   return counts;
 }
 
-/** The element path an anchor names on its slide, if it still resolves. */
-export function anchorPath(slide: Slide, anchor: SlideAnchor): NodePath | null {
-  return anchoredPath(slide, anchor);
+/** The element an anchor is on now, and what became of it: a thread whose element is gone is in the list only. */
+export function anchorPlace(slide: Slide, anchor: SlideAnchor): { path: NodePath | null; state: AnchorState } {
+  const { path, state } = anchoredElement(slide, anchor);
+  return { path, state: state === 'gone' ? 'orphaned' : state === 'moved' ? 'moved' : 'ok' };
 }
 
 /** A short label of an anchor: `Slide 3 › Text "Q3 revenue"`. */
@@ -135,8 +145,26 @@ export function anchorLabel(anchor: SlideAnchor): string {
 }
 
 /** The anchor of an element (and an optional point on it, and the list item or table cell there). */
-export function elementAnchor(slide: Slide, path: NodePath | null, point?: { x: number; y: number }, area?: { w: number; h: number }, part?: AnchorPart): SlideAnchor {
-  return makeAnchor(slide, path, point, area, part);
+export function elementAnchor(slide: Slide, path: NodePath | null, point?: { x: number; y: number }, area?: { w: number; h: number }, part?: AnchorPart, box?: Rect): SlideAnchor {
+  return makeAnchor(slide, path, point, area, part, box);
+}
+
+/** The slide's own box, in slide pixels. */
+export const slidePage = (): Rect => ({ x: 0, y: 0, w: SLIDE_WIDTH, h: SLIDE_HEIGHT });
+
+/** The anchor of a comment put at a point (slide px) of an element as `stage` draws it, or of the slide: kept on the slide, then on the element. */
+export function pointAnchor(stage: Pick<AnnotateStage, 'root' | 'scale'>, slide: Slide, path: NodePath | null, point: Spot, part?: AnchorPart): SlideAnchor {
+  const drawn = path ? elementOf(stage.root, path) : null;
+  const box = drawn ? measure(stage.root, drawn, stage.scale) : undefined;
+  const at = box ? keepInside(point, slidePage(), box) : keepInside(point, slidePage());
+  return elementAnchor(slide, path, at, undefined, part, box);
+}
+
+/** The anchor of a comment asked for where the stage was pressed (`press`, client px): that point, when the slide is on stage. */
+export function pressedAnchor(slide: Slide, path: NodePath | null, press: Spot | null): SlideAnchor {
+  const stage = press ? stageOf(slide.id) : null;
+  if (!press || !stage) return elementAnchor(slide, path);
+  return pointAnchor(stage, slide, path, toSlidePoint(stage.root, press.x, press.y, stage.scale));
 }
 
 /** Location details the agent reads alongside the label. */
@@ -150,6 +178,7 @@ function locationOf(anchor: SlideAnchor): JsonRecord {
 function revealAnchor(anchor: SlideAnchor): void {
   const view = useView.getState();
   if (anchor.slide && useDeck.getState().slides[anchor.slide]) {
+    endShow();
     if (view.mode !== 'edit') view.setMode('edit');
     view.showSlide(anchor.slide);
   }

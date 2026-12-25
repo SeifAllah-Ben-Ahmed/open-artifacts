@@ -12,12 +12,12 @@ import { useStarted } from '../state/started.ts';
 import { changeLayoutChoices, slideInLayout } from '../lib/start-layouts.ts';
 import { changeSlide } from '../services/commands.ts';
 import { inCurrentLook } from '../services/theme/theme.ts';
-import { LayoutPreview } from './Dialogs.tsx';
+import { StartCardSlide } from './StartCardSlide.tsx';
 
 function changeLayout(layout: LayoutId): void {
   const started = useStarted.getState().started;
   if (!started || started.layout === layout) return;
-  const changed = changeSlide(started.slideId, uiText('Change layout'), (slide) => inCurrentLook(slide.id, slideInLayout(slide, started.layout, layout)));
+  const changed = changeSlide(started.slideId, uiText('Change layout'), (slide) => inCurrentLook(slide.id, slideInLayout(slide, layout)));
   if (changed) useStarted.setState({ started: { ...started, layout } });
 }
 
@@ -40,7 +40,7 @@ export function ChangeLayout({ slideId }: { slideId: string }): ReactNode {
   if (!shown || !started || !slide) return null;
   return (
     <div role="group" aria-label={uiText('Change layout')} data-change-layout="" className="mt-4 flex max-w-full gap-2 overflow-x-auto px-1 pb-1">
-      {changeLayoutChoices(slide, started).map((layout) => (
+      {changeLayoutChoices(slide).map((layout) => (
         <button
           key={layout}
           type="button"
@@ -48,9 +48,7 @@ export function ChangeLayout({ slideId }: { slideId: string }): ReactNode {
           className="group flex w-24 shrink-0 flex-col gap-1 rounded-[6px] p-1 text-left text-[12px] text-chrome-muted outline-none hover:bg-chrome-hover focus-visible:ring-2 focus-visible:ring-chrome-focus aria-[current]:text-chrome-fg"
           onClick={() => changeLayout(layout)}
         >
-          <span aria-hidden="true" className="block overflow-hidden rounded-[4px] ring-1 ring-line group-aria-[current]:ring-2 group-aria-[current]:ring-chrome-accent">
-            <LayoutPreview layout={layout} />
-          </span>
+          <StartCardSlide layout={layout} className="group-aria-[current]:ring-2 group-aria-[current]:ring-chrome-accent" />
           <span data-start-name="" title={uiText(LAYOUT_NAMES[layout])} className="block truncate px-0.5">
             {uiText(LAYOUT_NAMES[layout])}
           </span>

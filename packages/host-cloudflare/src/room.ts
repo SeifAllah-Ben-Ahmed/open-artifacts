@@ -46,7 +46,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writ
 import type { IncomingMessage } from 'node:http';
 import { dirname, join } from 'node:path';
 import type { PrincipalRef } from '@openartifactsai/host';
-import type { LinkFile, LinkWrite, LinkWriteResult, OpenArtifactsErrorCode } from '@openartifactsai/protocol';
+import type { ArtifactMatches, LinkFile, LinkWrite, LinkWriteResult, OpenArtifactsErrorCode } from '@openartifactsai/protocol';
 import type { Viewer } from '@openartifactsai/runtime/capabilities';
 import {
   archiveEntries,
@@ -129,6 +129,8 @@ export interface RoomHost {
   systemSource?(artifactId: string, viewer: Viewer, principal: PrincipalRef | null, source: string): Promise<HostedSystemSource | null>;
   /** {@link systemSource} for a copy synced automatically, by the access of who turned it on (see `TypeServerHosting.systemSourceFor`). */
   systemSourceFor?(artifactId: string, person: PrincipalRef, source: string): Promise<HostedSystemSource | null>;
+  /** The artifacts the page's person (`principal`) can open whose title has the words of `query` (see `TypeServerHosting.findArtifacts`). */
+  findArtifacts?(artifactId: string, principal: PrincipalRef | null, query: string, cursor?: string): Promise<ArtifactMatches | null>;
   /** The design systems the artifact syncs automatically while a page is open: the hub tells the room when one changes. */
   followSystems?(artifactId: string, systems: string[]): void;
   /** A dashboard's page asked for its live data to be refreshed: queue it for the owner's Link (see `TypeServerHosting`). */
@@ -932,6 +934,7 @@ export class ArtifactRoom {
       ...(host.dataRefresh ? { dataRefresh: (_: string, viewer: Viewer, request: { queries?: string[] }) => host.dataRefresh!(id, viewer, request) } : {}),
       ...(host.systemSource ? { systemSource: (_: string, viewer: Viewer, source: string) => host.systemSource!(id, viewer, refOfViewer(viewer), source) } : {}),
       ...(host.systemSourceFor ? { personOf: refOfViewer, systemSourceFor: (_: string, person: { kind: string; id: string }, source: string) => host.systemSourceFor!(id, person as PrincipalRef, source) } : {}),
+      ...(host.findArtifacts ? { findArtifacts: (_: string, viewer: Viewer, query: string, cursor?: string) => host.findArtifacts!(id, refOfViewer(viewer), query, cursor) } : {}),
       ...(host.followSystems ? { followSystems: (_: string, systems: string[]) => host.followSystems!(id, systems) } : {}),
       resolve: async (token, type, req, use) => {
         const request = this.requests.get(req);

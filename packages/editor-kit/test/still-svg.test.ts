@@ -120,3 +120,35 @@ describe('still SVG pictures', () => {
     assert.equal(stillSvgText('not a picture'), 'not a picture');
   });
 });
+
+describe('animations that never end', () => {
+  const swing = '<rect width="4" height="4" opacity="1"><animate attributeName="opacity" values="1;0.4;1" dur="2s" repeatCount="indefinite"/></rect>';
+  const spin = '<rect width="4" height="4"><animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="2s" repeatCount="indefinite"/></rect>';
+  const fade = '<rect width="4" height="4"><animate attributeName="opacity" values="1;0;1" dur="2s" repeatCount="indefinite"/></rect>';
+  const grow = '<rect width="4" height="0"><animate attributeName="height" values="0;5;0" dur="2s" repeatCount="indefinite"/></rect>';
+  const whole = (inner: string): string => stillSvgText(svg(inner), { endless: 'whole' });
+
+  it('stop where the drawing keeps all of its parts', () => {
+    assert.equal(whole(swing), still('<rect width="4" height="4" opacity="1"></rect>'));
+    assert.equal(whole(spin), still('<rect width="4" height="4"></rect>'));
+    const css = '<style>.a{animation:turn 2s infinite}@keyframes turn{to{transform:rotate(1turn)}}</style><rect class="a"/>';
+    assert.notEqual(whole(css), svg(css));
+  });
+
+  it('go on where a part would go missing', () => {
+    for (const picture of [fade, grow]) assert.equal(whole(picture), svg(picture));
+    const css = '<style>.a{opacity:0;animation:show 2s infinite}@keyframes show{to{opacity:1}}</style><rect class="a"/>';
+    assert.equal(whole(css), svg(css));
+    const off = '<rect x="-20" width="4" height="4"><animate attributeName="opacity" values="1;0.5" dur="1s" repeatCount="indefinite"/></rect>';
+    assert.equal(whole(off), svg(off));
+  });
+
+  it('all stop when asked to', () => {
+    for (const picture of [swing, spin, fade, grow]) assert.doesNotMatch(stillSvgText(svg(picture), { endless: 'none' }), /<animate/);
+  });
+
+  it('leave one that ends at its end either way', () => {
+    const once = '<circle r="4" opacity="0"><animate attributeName="opacity" from="0" to="1" dur="1s" fill="freeze"/></circle>';
+    for (const endless of ['whole', 'none'] as const) assert.equal(stillSvgText(svg(once), { endless }), stillSvgText(svg(once)));
+  });
+});

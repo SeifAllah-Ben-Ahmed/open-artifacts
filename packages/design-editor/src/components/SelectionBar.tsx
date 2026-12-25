@@ -87,7 +87,7 @@ import { rootElementOf } from '../lib/page-fill.ts';
 import { FontSizes } from './FontSizes.tsx';
 import { TableMenu } from './TableMenu.tsx';
 import { selectedTable } from '../services/table.ts';
-import { ChromeButton, ChromeMenu, ChromeMenuItem, FoldDivider, FoldGroup, FoldToolbar, MOD, Tip, TipButton, TipGroup } from '@openartifactsai/editor-kit/react';
+import { CardControls, ChromeButton, ChromeMenu, ChromeMenuItem, FoldDivider, FoldGroup, FoldToolbar, MOD, Tip, TipButton, TipGroup } from '@openartifactsai/editor-kit/react';
 import { toggleSelectionLock, useDeleteLockedWhy, useLockedWhy, useSelectionLock } from '../services/locks.ts';
 import { isLockable, LOCKED_REASON } from '../lib/locks.ts';
 import { PColor, PIconButton, PInput, PSegments, PSelect, isTransparent, roundPx, toHex, withoutUnit } from './fields.tsx';
@@ -1950,10 +1950,18 @@ const LINE_STYLES = [
   { value: 'dotted', label: uiText('Dotted') },
 ] as const;
 
-/** The look controls of a shape, a line or a link card. */
-/** Types whose page, shown in a card, changes only its words on a double-click. */
-const TEXT_ONLY_EDITS = new Set(['slides', 'whiteboard', 'design']);
+const CARD_WORDS = {
+  page: uiText('Show in page'),
+  card: uiText('Show as card'),
+  edits: uiText('Allow edits'),
+  editing: {
+    none: uiText('View only here'),
+    words: uiText('People with edit access can double-click text here to change it.'),
+    all: uiText('People with edit access can edit it here.'),
+  },
+};
 
+/** The look controls of a shape, a line or a link card. */
 function NoteShapeControls({ id, note }: { id: string; note: CanvasNote }) {
   const inline = useInlinePage(note.kind === 'link' ? note.href : undefined);
   const linked = useLinkedArtifact(note.kind === 'link' ? note.href : undefined);
@@ -1971,17 +1979,16 @@ function NoteShapeControls({ id, note }: { id: string; note: CanvasNote }) {
           <ExternalLink {...ICON} />
         </StripButton>
         {inline || note.live ? (
-          <ChromeButton disabled={!!note.locked} onClick={() => patchNote(id, linkDisplay(note), 'Link display')}>
-            {note.live ? uiText('Show as card') : uiText('Show in page')}
-          </ChromeButton>
-        ) : null}
-        {inline && note.live ? (
-          <Tip label={!note.live.editable ? uiText('View only here') : TEXT_ONLY_EDITS.has(linked?.type ?? '') ? uiText('People with edit access can double-click text here to change it.') : uiText('People with edit access can edit it here.')}>
-            <ChromeButton disabled={!!note.locked} pressed={!!note.live.editable}
-              onClick={() => patchNote(id, { live: { ...note.live, editable: !note.live?.editable } }, 'Link permissions')}>
-              {uiText("Allow edits")}
-            </ChromeButton>
-          </Tip>
+          <CardControls
+            live={!!note.live}
+            type={linked?.type}
+            offersEdits={!!inline}
+            editable={!!note.live?.editable}
+            words={CARD_WORDS}
+            disabled={!!note.locked}
+            onDisplay={() => patchNote(id, linkDisplay(note), 'Link display')}
+            onEdits={() => { if (note.live) patchNote(id, { live: { ...note.live, editable: !note.live.editable } }, 'Link permissions'); }}
+          />
         ) : null}
       </>
     );

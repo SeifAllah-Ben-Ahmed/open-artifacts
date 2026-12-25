@@ -959,8 +959,6 @@
   "This video was shrunk to fit, but its sound couldn’t be kept. To keep the sound, trim or compress the file to under {1} MB and use that file instead.": "Denna video minskades för att passa, men ljudet kunde inte behållas. För att behålla ljudet, klipp eller komprimera filen till under {1} MB och använd den filen istället.",
   "Videos can be up to {1} MB.": "Videor kan vara upp till {1} MB.",
   "Videos over {1} MB can’t be added. Trim or compress this one first.": "Videor större än {1} MB kan inte läggas till. Klipp eller komprimer denna först.",
-  "a minute": "en minut",
-  "two and a half minutes": "två och en halv minut",
   "under a minute": "under en minut",
   "{1} minutes": "{1} minuter",
   "{1} more videos waiting.": "{1} videor väntar.",
@@ -1068,5 +1066,10 @@
   "This artifact runs the queries you approved, using your access, so viewers don’t need their own connectors.": "Den här artefakten kör frågorna du har godkänt med din åtkomst, så läsare behöver inga egna anslutningar.",
   "{1} may still run the earlier query with your access. To change that, click Share or pick Their access in the sources panel.": "{1} kanske fortfarande kör den tidigare frågan med din åtkomst. Om du vill ändra det klickar du på Dela eller väljer Deras åtkomst i källpanelen.",
   "The latest content failed to load": "Det gick inte att läsa in det senaste innehållet",
-  "Light only": "Endast ljust"
+  "Light only": "Endast ljust",
+  "Search by title or paste a link": "Sök på titel eller klistra in en länk",
+  "Paste a link to an artifact": "Klistra in en länk till en artefakt",
+  "Search results": "Sökresultat",
+  "No matches. Try a link to the artifact.": "Inga träffar. Prova en länk till artefakten.",
+  "1 minute": "1 minut"
 }

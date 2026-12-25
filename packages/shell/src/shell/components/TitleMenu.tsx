@@ -292,7 +292,7 @@ export function TitleMenu() {
             ref={folder.trigger}
             title={`${title} · ${boot.typeTitle}`}
             aria-label={t('artifactOptions')}
-            className="inline-flex h-8 min-w-0 max-w-full items-center gap-1 rounded-control px-2.5 text-sm font-medium text-fg outline-none hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent data-[popup-open]:bg-hover"
+            className="inline-flex h-8 min-w-0 max-w-full items-center gap-1 rounded-control px-2.5 text-sm font-medium text-fg outline-none hover:bg-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-accent data-[popup-open]:bg-hover"
           >
             <span className="truncate">{title}</span>
             <ChevronDown className="size-3.5 shrink-0 text-fg-muted" />

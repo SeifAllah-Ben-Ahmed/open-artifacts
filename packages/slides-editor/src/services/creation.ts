@@ -13,6 +13,7 @@
 import { toast } from '@openartifactsai/ui';
 import { create } from 'zustand';
 import type { Slide } from '@openartifactsai/slides-core';
+import { importPending, useImportStage } from '../import/import-progress.ts';
 import { slidesAddedWords } from '../lib/arrival-words.ts';
 import { useDeck } from '../state/deck.ts';
 import { followAgentWrites, useAgent } from './agent.ts';
@@ -44,13 +45,25 @@ interface CreationState {
 /** Creation progress. */
 export const useCreation = create<CreationState>()(() => ({ writing: false, creating: false, startedAt: 0, fresh: new Set(), announcement: null }));
 
+/** An import is adding slides or stopped before its last one. */
+export function useImportPending(): boolean {
+  const stage = useImportStage((s) => s.stage);
+  return useDeck(({ index, slides }) => importPending({ index, slides, stage }));
+}
+
+function awaitsImport(): boolean {
+  const { index, slides } = useDeck.getState();
+  return importPending({ index, slides, stage: useImportStage.getState().stage });
+}
+
 /** Slides planned in the outline that have no file yet. */
 export function usePlanned(): string[] {
   const order = useDeck((s) => s.index.order);
   const slides = useDeck((s) => s.slides);
   const writing = useCreation((s) => s.writing);
+  const importing = useImportPending();
   // Planned cells only show while someone is writing them: an outline left half-written stays quiet.
-  return writing ? plannedIds(order, slides) : [];
+  return writing && !importing ? plannedIds(order, slides) : [];
 }
 
 /**
@@ -60,7 +73,7 @@ export function usePlanned(): string[] {
 export function writingShortfall(): WritingProgress | null {
   const deck = useDeck.getState();
   if (deck.status !== 'ready') return null;
-  const adding = useAgent.getState().status.busy || useCreation.getState().writing;
+  const adding = !awaitsImport() && (useAgent.getState().status.busy || useCreation.getState().writing);
   const missing = plannedIds(deck.index.order, deck.slides).length;
   if (missing === 0) return null;
   const written = Object.keys(deck.slides).length;
@@ -96,7 +109,7 @@ let settleTimer: ReturnType<typeof setTimeout> | undefined;
 
 function begin(): void {
   clearTimeout(settleTimer);
-  if (useCreation.getState().writing) return;
+  if (useCreation.getState().writing || awaitsImport()) return;
   const deck = useDeck.getState();
   const count = Object.keys(deck.slides).length;
   touched.clear();
@@ -113,6 +126,7 @@ function finish(): void {
     if (useAgent.getState().status.busy) return;
     const { creating } = useCreation.getState();
     useCreation.setState({ writing: false });
+    if (awaitsImport()) return;
     const deck = useDeck.getState();
     const after = Object.keys(deck.slides).length;
     const changed = [...touched].filter((id) => deck.slides[id]?.slide !== baseline.slides[id]).length;
@@ -126,6 +140,7 @@ function finish(): void {
 
 /** Planned slides arriving with no agent status: writing until they stop arriving. */
 function maybeStartUnreported(): void {
+  if (awaitsImport()) return;
   const deck = useDeck.getState();
   if (plannedIds(deck.index.order, deck.slides).length === 0 && !useCreation.getState().writing) return;
   begin();

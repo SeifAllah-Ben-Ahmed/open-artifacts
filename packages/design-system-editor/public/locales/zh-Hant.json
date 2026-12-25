@@ -686,8 +686,6 @@
   "This video was shrunk to fit, but its sound couldn’t be kept. To keep the sound, trim or compress the file to under {1} MB and use that file instead.": "此影片已縮放以適應，但無法保留音訊。若要保留音訊，請將檔案剪輯或壓縮至 {1} MB 以下，並使用該檔案。",
   "Videos can be up to {1} MB.": "影片大小可達 {1} MB。",
   "Videos over {1} MB can’t be added. Trim or compress this one first.": "超過 {1} MB 的影片無法新增。請先剪輯或壓縮此檔案。",
-  "a minute": "一分鐘",
-  "two and a half minutes": "兩分半鐘",
   "under a minute": "不到一分鐘",
   "{1} minutes": "{1} 分鐘",
   "{1} more videos waiting.": "還有 {1} 部影片待處理。",
@@ -773,5 +771,16 @@
   "A newer version of {1} was saved, so that version stays.": "{1} 已有較新的版本，已保留新版。",
   "Couldn’t delete {1}. Reload the page, then try again.": "無法刪除 {1}。請重新載入頁面後再試。",
   "The page is still saving.": "頁面仍在儲存中。",
-  "The last save failed; creating tries it again.": "上次儲存失敗，建立時會再次嘗試儲存。"
+  "The last save failed; creating tries it again.": "上次儲存失敗，建立時會再次嘗試儲存。",
+  "Not a color, so it went back to {1}.": "這不是顏色，已恢復為 {1}。",
+  "Not a color, so the field stayed empty.": "這不是顏色，輸入欄位保持空白。",
+  "Search": "搜尋",
+  "No matches": "找不到相符項目",
+  "Scroll forward": "向前捲動",
+  "Scroll back": "向後捲動",
+  "Search by title or paste a link": "依標題搜尋或貼上連結",
+  "Paste a link to an artifact": "貼上作品連結",
+  "Search results": "搜尋結果",
+  "No matches. Try a link to the artifact.": "沒有符合的項目。請試試貼上作品連結。",
+  "1 minute": "1 分鐘"
 }

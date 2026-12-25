@@ -4,10 +4,20 @@
  * Map through viewport coordinates to account for zoom and nested rotations.
  */
 import { useLayoutEffect, useState, type RefObject } from 'react';
-import { round2, type ConnectorNode, type ConnectorTarget } from '@openartifactsai/slides-core';
+import { SIDE_CENTERS, nearestPorts, round2, type ConnectorNode, type ConnectorTarget } from '@openartifactsai/slides-core';
+import { withoutBleeds } from '../services/bleed.ts';
 import { resolveCoord, type Point } from './geometry.ts';
 
-export const SIDE_CENTERS: readonly Point[] = [[0, 50], [100, 50], [50, 0], [50, 100]];
+/** How an element's own px are turned and scaled on the screen. Only the linear part means anything. */
+export function screenAxes(el: Element): DOMMatrix {
+  const axes = new DOMMatrix();
+  for (let p: Element | null = el; p; p = p.parentElement) {
+    const style = getComputedStyle(p);
+    if (style.transform && style.transform !== 'none') axes.preMultiplySelf(new DOMMatrix(style.transform));
+    if (style.rotate && style.rotate !== 'none') axes.preMultiplySelf(new DOMMatrix().rotate(parseFloat(style.rotate)));
+  }
+  return axes;
+}
 
 /** Maps a percentage pair in an element to a screen point. */
 export function screenProjector(el: Element): (position: Point) => Point {
@@ -15,13 +25,7 @@ export function screenProjector(el: Element): (position: Point) => Point {
   const cx = r.x + r.width / 2;
   const cy = r.y + r.height / 2;
   // Start at the drawn center. Only the linear parts of the parent transforms matter.
-  let axes = new DOMMatrix();
-  for (let p: Element | null = el; p; p = p.parentElement) {
-    const style = getComputedStyle(p);
-    if (style.transform && style.transform !== 'none') axes.preMultiplySelf(new DOMMatrix(style.transform));
-    if (style.rotate && style.rotate !== 'none') axes.preMultiplySelf(new DOMMatrix().rotate(parseFloat(style.rotate)));
-  }
-  const { a, b, c, d } = axes;
+  const { a, b, c, d } = screenAxes(el);
   if (Math.abs(b) + Math.abs(c) < 1e-7) {
     return ([u, v]) => [cx + Math.sign(a) * r.width * (u / 100 - 0.5), cy + Math.sign(d) * r.height * (v / 100 - 0.5)];
   }
@@ -34,28 +38,19 @@ export function screenProjector(el: Element): (position: Point) => Point {
   };
 }
 
-/** Automatic sides choose the shortest route between the two sets of ports. */
-export function nearestPorts(starts: readonly Point[], ends: readonly Point[]): [Point, Point] {
-  let shortest = Infinity;
-  let result: [Point, Point] = [starts[0]!, ends[0]!];
-  for (const a of starts) for (const b of ends) {
-    const dist = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    if (dist < shortest - 0.5) {
-      shortest = dist;
-      result = [a, b];
-    }
-  }
-  return result;
-}
-
 function rootFor(el: Element): Element | null {
   return el.closest('[data-open-artifacts-slide]');
 }
 
 /** Compute the painted coordinates without changing the document or its percentage fallbacks. */
 export function drawnConnector(svg: Element | null, node: ConnectorNode): ConnectorNode {
+  if (!node.points || (!node.startTarget && !node.endTarget) || !svg || !(svg instanceof SVGSVGElement)) return node;
+  return withoutBleeds(svg, () => measuredConnector(svg, node));
+}
+
+function measuredConnector(svg: SVGSVGElement, node: ConnectorNode): ConnectorNode {
   const coords = node.points;
-  if (!coords || (!node.startTarget && !node.endTarget) || !svg || !(svg instanceof SVGSVGElement)) return node;
+  if (!coords) return node;
   const root = rootFor(svg);
   const ctm = svg.getScreenCTM();
   if (!root || !ctm || !svg.clientWidth || !svg.clientHeight || !svg.viewBox.baseVal.width) return node;

@@ -686,8 +686,6 @@
   "This video was shrunk to fit, but its sound couldn’t be kept. To keep the sound, trim or compress the file to under {1} MB and use that file instead.": "Cette vidéo a été réduite pour tenir, mais son son n'a pas pu être conservé. Pour conserver le son, coupez ou compressez le fichier en dessous de {1} Mo et utilisez ce fichier à la place.",
   "Videos can be up to {1} MB.": "Les vidéos peuvent atteindre {1} Mo.",
   "Videos over {1} MB can’t be added. Trim or compress this one first.": "Les vidéos de plus de {1} Mo ne peuvent pas être ajoutées. Coupez ou compressez cette vidéo en premier.",
-  "a minute": "une minute",
-  "two and a half minutes": "deux minutes et demie",
   "under a minute": "moins d’une minute",
   "{1} minutes": "{1} minutes",
   "{1} more videos waiting.": "{1} vidéos en attente.",
@@ -773,5 +771,16 @@
   "A newer version of {1} was saved, so that version stays.": "Une version plus récente de {1} a été enregistrée. Elle sera conservée.",
   "Couldn’t delete {1}. Reload the page, then try again.": "Impossible de supprimer {1}. Rechargez la page et réessayez.",
   "The page is still saving.": "L’enregistrement de la page est en cours.",
-  "The last save failed; creating tries it again.": "Le dernier enregistrement a échoué. Un nouvel essai aura lieu à la création."
+  "The last save failed; creating tries it again.": "Le dernier enregistrement a échoué. Un nouvel essai aura lieu à la création.",
+  "Not a color, so it went back to {1}.": "Ce n’est pas une couleur, {1} a donc été rétabli.",
+  "Not a color, so the field stayed empty.": "Ce n’est pas une couleur, le champ est donc resté vide.",
+  "Search": "Rechercher",
+  "No matches": "Aucun résultat",
+  "Scroll forward": "Faire défiler vers l’avant",
+  "Scroll back": "Faire défiler vers l’arrière",
+  "Search by title or paste a link": "Rechercher par titre ou coller un lien",
+  "Paste a link to an artifact": "Coller un lien vers un artefact",
+  "Search results": "Résultats de recherche",
+  "No matches. Try a link to the artifact.": "Aucun résultat. Essayez un lien vers l’artefact.",
+  "1 minute": "1 minute"
 }

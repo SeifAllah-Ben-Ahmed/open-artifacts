@@ -12,6 +12,8 @@
     "./video-shrink/notice": "./src/VideoShrinkNotice.tsx",
     "./card-in-use": "./src/card-in-use.ts",
     "./part-report": "./src/part-report.ts",
+    "./frame-height": "./src/frame-height.ts",
+    "./show-steps": "./src/show-steps.ts",
     "./video-codecs": "./src/video-codecs/index.ts",
     "./styles.css": "./src/styles.css"
   },

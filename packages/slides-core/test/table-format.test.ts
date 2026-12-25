@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  alignTableColumns, compileSlide, fillTableCells, formatTableCells, serializeSlide, stepTableCell,
-  cellStyle, tableCellStyles, tableMarkActive, toggleTableMark, type TableNode, type TableScope,
+  alignTableColumns, changeTableCell, clearTableFormat, compileSlide, fillTableCells, formatTableCells, isListedCell, serializeSlide, stepTableCell, strikeTableWords,
+  cellStyle, tableCellStyles, tableIsStruck, tableMarkActive, toggleTableMark, toggleTableScript, unlistedCell, withoutNearestPicture, type CellPicture, type TableCell, type TableNode, type TableScope,
 } from '../src/index.ts';
 
 const slide = compileSlide(
@@ -63,5 +63,102 @@ describe('table formatting', () => {
     assert.deepEqual(stepTableCell(table, [1, 1], 'Enter', true), [0, 1]);
     assert.equal(stepTableCell(table, [0, 0], 'Tab', true), null);
     assert.equal(stepTableCell(table, [2, 0], 'Enter', false), null);
+  });
+
+  it('clears the format of whole cells, but not where their words link to', () => {
+    const linked: TableNode = {
+      ...table,
+      rows: table.rows.map((row, r) => (r !== 1 ? row : {
+        ...row,
+        cells: row.cells.map((one) => ({
+          ...one,
+          style: { 'font-weight': '700', 'font-style': 'italic', background: '#eeeeee' },
+          runs: [{ text: 'see ', marks: { b: true as const } }, { text: 'this', marks: { href: 'https://example.com/', i: true as const, look: { background: '#ffec99' } } }],
+        })),
+      })),
+    };
+    const plain = clearTableFormat(linked, cell);
+    assert.deepEqual(plain.rows[1]!.cells[0]!.style, { background: '#eeeeee' });
+    assert.deepEqual(plain.rows[1]!.cells[0]!.runs, [{ text: 'see ' }, { text: 'this', marks: { href: 'https://example.com/' } }]);
+    assert.equal(plain.rows[1]!.cells[1], linked.rows[1]!.cells[1]);
+  });
+});
+
+describe('raised and lowered words of table cells', () => {
+  const marks = (node: TableNode, r: number, c: number) => node.rows[r]!.cells[c]!.runs[0]!.marks;
+
+  it('go back to the line only when all the picked ones are off it', () => {
+    const raised = toggleTableScript(table, cell, 'sup');
+    assert.deepEqual(marks(raised, 1, 0), { b: true, sup: true });
+    assert.equal(marks(raised, 1, 1), undefined);
+    const row = toggleTableScript(raised, { axis: 'row', lines: [1] }, 'sup');
+    assert.deepEqual([marks(row, 1, 0), marks(row, 1, 1)], [{ b: true, sup: true }, { sup: true }]);
+    const plain = toggleTableScript(row, { axis: 'row', lines: [1] }, 'sup');
+    assert.deepEqual([marks(plain, 1, 0), marks(plain, 1, 1)], [{ b: true }, undefined]);
+    assert.deepEqual(marks(toggleTableScript(row, cell, 'sub'), 1, 0), { b: true, sub: true });
+  });
+});
+
+describe('struck words of table cells', () => {
+  const row: TableScope = { axis: 'row', lines: [1] };
+  const struck = (node: TableNode): string[] => node.rows.flatMap((line) => line.cells.flatMap(({ runs }) => runs.filter((run) => run.marks?.look?.['text-decoration-line']).map((run) => run.text)));
+
+  it('are those of the picked cells, and keep their other marks', () => {
+    const one = strikeTableWords(table, cell, true);
+    assert.deepEqual(struck(one), ['A']);
+    assert.equal(one.rows[1]!.cells[0]!.runs[0]!.marks?.b, true);
+    assert.deepEqual([tableIsStruck(one, cell), tableIsStruck(one, row)], [true, false]);
+    const both = strikeTableWords(one, row, true);
+    assert.deepEqual(struck(both), ['A', 'B']);
+    assert.deepEqual(strikeTableWords(both, row, false).rows, table.rows);
+  });
+
+  it('leave the line of the whole table on the other cells', () => {
+    const whole: TableNode = { ...table, style: { ...table.style, 'text-decoration': 'line-through' } };
+    assert.equal(tableIsStruck(whole, row), true);
+    assert.equal(strikeTableWords(whole, row, true), whole);
+    const rest = strikeTableWords(whole, row, false);
+    assert.equal(rest.style['text-decoration'], undefined);
+    assert.deepEqual(struck(rest), ['Kind', 'N', 'C', 'D']);
+  });
+
+  it('stay as they are in cells without words', () => {
+    const empty = changeTableCell(table, [1, 0], (one) => ({ ...one, runs: [] }));
+    assert.equal(tableIsStruck(empty, cell), false);
+    assert.equal(strikeTableWords(empty, cell, true), empty);
+  });
+
+  it('come back from the file', () => {
+    const saved = serializeSlide({ ...slide, children: [strikeTableWords(table, row, true)] });
+    assert.deepEqual(struck(compileSlide(saved, { id: 'qa' }).slide.children[0] as TableNode), ['A', 'B']);
+  });
+});
+
+describe('one cell of a table', () => {
+  const picture = (name: string): CellPicture => ({ kind: 'image', src: `${name}.png`, style: {} });
+  const words: TableCell = { tag: 'td', style: {}, runs: [{ text: 'a' }] };
+
+  it('loses the picture nearest its words, from either end', () => {
+    const [far, near] = [picture('far'), picture('near')];
+    const cell: TableCell = { ...words, before: [far, near], after: [near, far] };
+    assert.deepEqual(withoutNearestPicture(cell, 'before'), { ...words, before: [far], after: [near, far] });
+    assert.deepEqual(withoutNearestPicture(cell, 'after'), { ...words, before: [far, near], after: [far] });
+    assert.deepEqual(withoutNearestPicture({ ...words, before: [near], stacked: true }, 'before'), words);
+  });
+
+  it('stops being a list with the room its markers had', () => {
+    const listed: TableCell = { ...words, style: { 'list-style-type': 'disc', 'text-indent': '24px', color: '#222222' }, lineSpaces: [0, 8], lineLooks: [{ shift: 24 }] };
+    assert.equal(isListedCell(listed), true);
+    assert.equal(isListedCell({ ...words, lineLooks: [{ type: 'decimal' }] }), true);
+    assert.equal(isListedCell({ ...words, style: { 'list-style-type': 'none' } }), false);
+    assert.deepEqual(unlistedCell(listed), { ...words, style: { color: '#222222' }, lineSpaces: [0, 8] });
+  });
+
+  it('changes alone, and the table stays the same object when nothing did', () => {
+    const changed = changeTableCell(table, [1, 0], (one) => ({ ...one, style: { color: '#222222' } }));
+    assert.deepEqual(changed.rows[1]!.cells[0]!.style, { color: '#222222' });
+    assert.equal(changed.rows[1]!.cells[1], table.rows[1]!.cells[1]);
+    assert.equal(changeTableCell(table, [1, 0], (one) => one), table);
+    assert.equal(changeTableCell(table, [9, 9], () => words), table);
   });
 });

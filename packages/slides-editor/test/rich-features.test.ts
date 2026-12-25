@@ -11,7 +11,6 @@ import { writePptx, type PptxDeck } from '../src/services/export/ooxml.ts';
 import { moveAnimationItem, nextAnimationStep, setNodeTiming, slideAnimations } from '../src/services/animation-order.ts';
 import { rulerLabel, rulerStep, snapCoordToGuides } from '../src/services/rulers.ts';
 import { checkMultiResize, ratioLocked, resizeMultipleNodes } from '../src/lib/multi-resize.ts';
-import { hostExportTitle } from '../src/services/export/files.ts';
 import { analyzeFlashSamples, meanLuminance } from '../src/code-frames/flash-analysis.ts';
 
 const encoder = new TextEncoder();
@@ -35,6 +34,12 @@ describe('zip-read and pptx import/export roundtrip', () => {
       () => parsePptxFile(ole, 'legacy.ppt'),
       (err: unknown) => err instanceof PptxImportError && err.why === 'old',
     );
+  });
+
+  it('writes the x of a scatter chart as the numbers its first column holds', () => {
+    const chart = normalizeChartSpec({ kind: 'scatter', categories: ['1,000', '2K', 'n/a'], series: [{ name: 'Sales', values: [1, 2, 3] }] });
+    const [xValues] = /<c:xVal>.*?<\/c:xVal>/s.exec(buildChartXml(chart, 'rId1')) ?? [''];
+    assert.deepEqual([...xValues.matchAll(/<c:v>([^<]*)<\/c:v>/g)].map(([, value]) => value), ['1000', '2000', '3']);
   });
 
   it('exports native PPTX with charts, merged tables, math, transitions, rich notes, and imports it back', async () => {
@@ -94,6 +99,8 @@ describe('zip-read and pptx import/export roundtrip', () => {
               name: 'Revenue Chart',
               box: { x: 120, y: 240, w: 700, h: 420 },
               chart,
+              shown: { width: 700, height: 420, look: { size: 30, ink: '#123456', bold: true, ground: '#ffffff' }, typeface: 'Georgia' },
+              description: 'Column chart: Revenue',
             },
             {
               type: 'table',
@@ -150,9 +157,14 @@ describe('zip-read and pptx import/export roundtrip', () => {
     const outZip = new ZipArchive(pptxBytes);
     assert.ok(outZip.has('ppt/charts/chart1.xml'));
     assert.ok(outZip.has('ppt/embeddings/chart1.xlsx'));
+    const drawnXml = (await outZip.readText('ppt/charts/chart1.xml'))!;
+    assert.match(drawnXml, /sz="1500" b="1"/);
+    assert.match(drawnXml, /123456/);
+    assert.match(drawnXml, /typeface="Georgia"/);
     const slide1Xml = (await outZip.readText('ppt/slides/slide1.xml'))!;
     assert.match(slide1Xml, /<a14:m\b|<m:oMath/);
     assert.match(slide1Xml, /gridSpan="2"/);
+    assert.match(slide1Xml, /name="Revenue Chart" descr="Column chart: Revenue"/);
     assert.match(slide1Xml, /<p:transition/);
     assert.match(slide1Xml, /advTm="5000"/);
     const slide2Xml = (await outZip.readText('ppt/slides/slide2.xml'))!;
@@ -166,13 +178,38 @@ describe('zip-read and pptx import/export roundtrip', () => {
 });
 
 describe('office math, playback xml, animations, rulers, multi-resize, flash guard, and export title', () => {
-  it('converts UnicodeMath fractions, roots, and scripts to OMML', () => {
-    const omml = unicodeMathToOmml('(a^2+b^2)/c + \u221a(x_1)');
-    assert.match(omml, /<m:oMath\b/);
-    assert.match(omml, /<m:f>/);
-    assert.match(omml, /<m:sSup>/);
-    assert.match(omml, /<m:rad>/);
-    assert.match(omml, /<m:sSub>/);
+  const look = { slanted: '<a:rPr i="1"/>', upright: '<a:rPr i="0"/>' };
+  const omml = (source: string): string => unicodeMathToOmml(source, look).replace(/^.*?<m:oMath[^>]*>|<\/m:oMath>.*$/g, '');
+  const control = '<m:ctrlPr><a:rPr i="1"/></m:ctrlPr>';
+  const letters = (text: string): string => `<m:r><a:rPr i="1"/><m:t>${text}</m:t></m:r>`;
+
+  it('writes the fractions, scripts and roots of an equation, with its letters slanted', () => {
+    assert.equal(omml('a/2'), `<m:f><m:fPr>${control}</m:fPr><m:num>${letters('\u{1d44e}')}</m:num><m:den>${letters('2')}</m:den></m:f>`);
+    assert.equal(omml('h_1'), `<m:sSub><m:sSubPr>${control}</m:sSubPr><m:e>${letters('\u210e')}</m:e><m:sub>${letters('1')}</m:sub></m:sSub>`);
+    assert.equal(omml('\u221ax'), `<m:rad><m:radPr><m:degHide m:val="on"/>${control}</m:radPr><m:deg></m:deg><m:e>${letters('\u{1d465}')}</m:e></m:rad>`);
+  });
+
+  it('keeps the names of functions and words upright, and leaves an empty place without a box', () => {
+    assert.match(omml('sin x'), /^<m:r><m:rPr><m:sty m:val="p"\/><\/m:rPr><a:rPr i="0"\/><m:t>sin<\/m:t><\/m:r>/);
+    assert.match(omml('"if" x'), /^<m:r><m:rPr><m:nor\/><\/m:rPr><a:rPr i="0"\/><m:t>if<\/m:t><\/m:r>/);
+    assert.match(omml('x^'), /<m:sup><m:r><a:rPr i="1"\/><m:t>\u200b<\/m:t><\/m:r><\/m:sup>/);
+  });
+
+  it('gives a large operator its limits, and hides those it has not', () => {
+    assert.match(omml('\u2211_(i=1)^n x'), /<m:naryPr><m:chr m:val="\u2211"\/><m:limLoc m:val="undOvr"\/><m:ctrlPr>/);
+    assert.match(omml('\u222b x'), /<m:limLoc m:val="subSup"\/><m:subHide m:val="on"\/><m:supHide m:val="on"\/>.*<m:sub><\/m:sub><m:sup><\/m:sup>/);
+  });
+
+  it('fills the short rows of a matrix', () => {
+    const matrix = omml('\u25a0(a&b@c)');
+    assert.match(matrix, /<m:count m:val="2"\/><m:mcJc m:val="center"\/>/);
+    assert.equal(matrix.match(/<m:mr>/g)?.length, 2);
+    assert.equal(matrix.match(/<m:e>/g)?.length, 4);
+  });
+
+  it('places an equation that has the paragraph to itself', () => {
+    assert.match(unicodeMathToOmml('x', look, 'center'), /<m:oMathPara xmlns:m="[^"]+"><m:oMathParaPr><m:jc m:val="center"\/><\/m:oMathParaPr><m:oMath>/);
+    assert.doesNotMatch(unicodeMathToOmml('x', look), /oMathPara/);
   });
 
   it('builds OOXML transition and click timing blocks', () => {
@@ -242,13 +279,6 @@ describe('office math, playback xml, animations, rulers, multi-resize, flash gua
     assert.equal(resized.children[0]!.style.width, '400px');
     assert.equal(resized.children[1]!.style.left, '700px');
     assert.equal(resized.children[1]!.style.height, '200px');
-  });
-
-  it('picks host export title when local title is placeholder, and keeps local title once renamed', () => {
-    assert.equal(hostExportTitle('Untitled deck', 'Q4 Strategy', 'Untitled'), 'Q4 Strategy');
-    assert.equal(hostExportTitle('', 'Q4 Strategy', 'Untitled'), 'Q4 Strategy');
-    assert.equal(hostExportTitle('Renamed Local', 'Q4 Strategy', 'Untitled'), 'Renamed Local');
-    assert.equal(hostExportTitle('Untitled', 'Untitled', 'Fallback'), 'Fallback');
   });
 
   it('detects rapid luminance flashing in code-frame analysis', () => {

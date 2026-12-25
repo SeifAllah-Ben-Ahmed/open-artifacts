@@ -35,12 +35,14 @@ import type { TableChange } from '../../lib/cell-reentry.ts';
 import type { MenuCloseReason } from '../ContextMenu.tsx';
 import { activeEditor, cellMenuFromKeyboard, focusEditorAtEnd } from '../TextEditor.tsx';
 import { lockMenuRow } from '../../lib/locks.ts';
+import { isVideoMedia, replaceMediaWords } from '../../lib/media-words.ts';
 import { hasMemory, pasteFromMemory } from '../../services/clipboard.ts';
-import { canPasteToReplace, pasteToReplace } from '../../services/paste-replace.ts';
+import { pasteToReplace, pasteToReplaceRow } from '../../services/paste-replace.ts';
+import { hasSelectedText } from '../../services/text-commands.ts';
 import { countOtherSlideMatches, updateOnOtherSlides } from '../../services/template-updates.ts';
 import { chooseReplacement } from '../../services/assets.ts';
 import { openRegenerate, useRegenerateOffer } from '../../services/regenerate.ts';
-import { canComment, elementAnchor, requestAnchoredComment } from '../../services/comments.ts';
+import { canComment, pressedAnchor, requestAnchoredComment } from '../../services/comments.ts';
 import {
   copyStyle,
   currentSlide,
@@ -66,7 +68,7 @@ import {
   tableRemoveRefusal,
   unmergeTableCells,
 } from '../../services/commands.ts';
-import { lineWords } from '../../lib/table-lines.ts';
+import { cellBox, lineMoves, lineWords } from '../../lib/table-lines.ts';
 import { announce } from '@openartifactsai/editor-kit';
 import { SlideMenuItems } from '../SlideMenu.tsx';
 import { useStageGesture } from './store.ts';
@@ -113,8 +115,9 @@ function RegenerateItem({ path, src }: { path: NodePath; src: string | undefined
   );
 }
 
-/** Items of the stage menu. */
-export function StageMenuItems(): ReactNode {
+/** Items of the stage menu. Opened `onStage` itself, Comment is written where the stage was pressed. */
+export function StageMenuItems({ onStage = false }: { onStage?: boolean }): ReactNode {
+  const [pressedAt] = useState(() => (onStage ? useStageGesture.getState().pressedAt : null));
   // Opened while typing, Cut, Copy and Duplicate leave their keys to the text.
   const [typingAtOpen] = useState(() => useView.getState().textEdit !== null);
   const [cellAtOpen] = useState(() => useView.getState().textEdit?.cell ?? null);
@@ -137,7 +140,7 @@ export function StageMenuItems(): ReactNode {
           {uiText('Select all')}
         </MenuItem>
         {canComment() ? (
-          <MenuItem icon={<MessageCircle className="size-4" />} onSelect={() => requestAnchoredComment(elementAnchor(slide, null))}>
+          <MenuItem icon={<MessageCircle className="size-4" />} onSelect={() => requestAnchoredComment(pressedAnchor(slide, null, pressedAt))}>
             {uiText('Comment on slide')}
           </MenuItem>
         ) : null}
@@ -161,6 +164,7 @@ export function StageMenuItems(): ReactNode {
   const lockRow = lockMenuRow(slide, paths);
   const why = (reason: string | null) => ({ disabled: reason !== null, title: reason ?? undefined });
   const lockedTable = locked !== null;
+  const replaceRow = pasteToReplaceRow(cellAtOpen !== null);
   return (
     <>
       {editable ? (
@@ -176,14 +180,17 @@ export function StageMenuItems(): ReactNode {
           <MenuItem icon={<ClipboardPaste className="size-4" />} keys={{ mod: true, key: 'V' }} disabled={!hasMemory()} onSelect={() => pasteFromMemory()}>
             {uiText('Paste')}
           </MenuItem>
-          <MenuItem
-            icon={<ClipboardPaste className="size-4" />}
-            keys={{ mod: true, shift: true, key: 'R' }}
-            disabled={!canPasteToReplace()}
-            onSelect={() => pasteToReplace()}
-          >
-            {uiText('Paste to replace')}
-          </MenuItem>
+          {replaceRow.listed ? (
+            <MenuItem
+              icon={<ClipboardPaste className="size-4" />}
+              // On text the chord aligns it to the right.
+              keys={hasSelectedText() ? undefined : { mod: true, shift: true, key: 'R' }}
+              {...why(replaceRow.needsCopy ? uiText('This menu can only paste right after you copy or cut here.') : null)}
+              onSelect={pasteToReplace}
+            >
+              {uiText('Paste to replace')}
+            </MenuItem>
+          ) : null}
           {single && node && countOtherSlideMatches(slide.id, node) > 0 ? (
             <MenuItem onSelect={() => updateOnOtherSlides(single)}>
               {uiText('Update on other slides')}
@@ -225,9 +232,9 @@ export function StageMenuItems(): ReactNode {
           {node?.kind === 'image' && single && !node.video?.link ? (
             <MenuItem
               icon={<ImageUp className="size-4" />}
-              onSelect={() => void chooseReplacement(single, node.video?.src ? 'video' : 'image')}
+              onSelect={() => void chooseReplacement(single, isVideoMedia(node) ? 'video' : 'image')}
             >
-              {node.video?.src ? uiText('Replace video') : uiText('Replace image')}
+              {replaceMediaWords(node)}
             </MenuItem>
           ) : null}
           {node?.kind === 'image' && single && !node.video ? <RegenerateItem path={single} src={node.src} /> : null}
@@ -269,7 +276,7 @@ export function StageMenuItems(): ReactNode {
       {canComment() && single ? (
         <>
           <MenuSeparator />
-          <MenuItem icon={<MessageCircle className="size-4" />} onSelect={() => requestAnchoredComment(elementAnchor(slide, single))}>
+          <MenuItem icon={<MessageCircle className="size-4" />} onSelect={() => requestAnchoredComment(pressedAnchor(slide, single, pressedAt))}>
             {uiText('Comment')}
           </MenuItem>
         </>
@@ -290,6 +297,7 @@ function TableMenuItems({ table, path }: { table: TableNode; path: NodePath }): 
   });
   const [keyboard] = useState(() => opened.cell !== undefined && cellMenuFromKeyboard(opened.slide, opened.path, opened.cell));
   const cell = opened.cell ?? null;
+  const box = cellBox(table, cell ?? [0, 0]);
   // The cell is outlined on the stage while the menu is open.
   useEffect(() => {
     if (!opened.cell) return;
@@ -309,7 +317,9 @@ function TableMenuItems({ table, path }: { table: TableNode; path: NodePath }): 
   const moves = cell
     ? TABLE_MOVES.flatMap((move) => {
         const line = tableLineMove(table, cell, move);
-        return line ? [{ move, line }] : [];
+        if (!line) return [];
+        const edge = line.to > line.from ? line.to + 1 : line.to;
+        return [{ move, line, edge, splits: lineMoves(table, line.axis, [line.from], edge).length === 0 }];
       })
     : [];
   const removeRow = tableRemoveRefusal(table, 'row');
@@ -320,29 +330,31 @@ function TableMenuItems({ table, path }: { table: TableNode; path: NodePath }): 
         <>
           <MenuSubmenu label={uiText('Insert')}>
             {header && cell[0] === 0 ? null : (
-              <MenuItem disabled={addRow !== null} title={addRow ?? undefined} onSelect={() => change('addRow', cell[0])}>
+              <MenuItem disabled={addRow !== null} title={addRow ?? undefined} onSelect={() => change('addRow', box.row)}>
                 {uiText('Row above')}
               </MenuItem>
             )}
-            <MenuItem disabled={addRow !== null} title={addRow ?? undefined} onSelect={() => change('addRow', cell[0] + 1)}>
+            <MenuItem disabled={addRow !== null} title={addRow ?? undefined} onSelect={() => change('addRow', box.row + box.rowspan)}>
               {uiText('Row below')}
             </MenuItem>
-            <MenuItem disabled={addColumn !== null} title={addColumn ?? undefined} onSelect={() => change('addColumn', cell[1])}>
+            <MenuItem disabled={addColumn !== null} title={addColumn ?? undefined} onSelect={() => change('addColumn', box.col)}>
               {uiText('Column left')}
             </MenuItem>
-            <MenuItem disabled={addColumn !== null} title={addColumn ?? undefined} onSelect={() => change('addColumn', cell[1] + 1)}>
+            <MenuItem disabled={addColumn !== null} title={addColumn ?? undefined} onSelect={() => change('addColumn', box.col + box.colspan)}>
               {uiText('Column right')}
             </MenuItem>
           </MenuSubmenu>
           {moves.length ? (
             <MenuSubmenu label={lineWords.move}>
-              {moves.map(({ move, line }) => (
+              {moves.map(({ move, line, edge, splits }) => (
                 <MenuItem
                   key={move}
+                  disabled={splits}
+                  title={splits ? uiText('This would split a merged cell. Unmerge it first.') : undefined}
                   onSelect={() => {
                     if (keyboardCellMenu?.target === opened) keyboardCellMenu.rowChosen = true;
                     const row = line.axis === 'row';
-                    moveTableLines(opened.path, line.axis, [line.from], line.to > line.from ? line.to + 1 : line.to, () => announce(lineWords.moved(row)));
+                    moveTableLines(opened.path, line.axis, [line.from], edge, () => announce(lineWords.moved(row)));
                   }}
                 >
                   {lineWords.moveTo[move]}
@@ -410,7 +422,7 @@ function TableDeleteMenu({ table, path, cell }: { table: TableNode; path: NodePa
   if (removeRow !== null && removeColumn !== null) return tableItem(uiText('Delete table'));
   const remove = (axis: 'row' | 'column'): void => {
     if (keyboardCellMenu?.target === opened) keyboardCellMenu.rowChosen = true;
-    editTable(opened.path, axis === 'row' ? 'removeRow' : 'removeColumn', axis === 'row' ? cell[0] : cell[1], opened);
+    editTable(opened.path, axis === 'row' ? 'removeRow' : 'removeColumn', axis === 'row' ? cell[0] : cellBox(table, cell).col, opened);
   };
   return (
     <MenuSubmenu label={uiText('Delete')} icon={<Trash2 className="size-4" />}>

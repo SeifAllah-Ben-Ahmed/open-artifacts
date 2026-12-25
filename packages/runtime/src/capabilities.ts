@@ -38,12 +38,13 @@ import type {
 } from './doc-api.ts';
 import type { AgentSessionInfo, ArtifactRequest, CommentAnnotation, CommentAnnotationInput, SelectionSnapshot, SelectionSnapshotItem } from '@openartifactsai/protocol';
 import type { ImageRequest, ImageResult, MediaOffers, MediaProvenance, MusicRequest, MusicResult, SfxRequest, SfxResult, SpeechRequest, SpeechResult, TranscriptRequest, TranscriptResult, VideoRequest, VideoResult } from '@openartifactsai/protocol';
+import type { ArtifactMatch, ArtifactMatches } from '@openartifactsai/protocol';
 import type { SampleCapability } from './sample.ts';
 
-export type { AgentSessionInfo, SelectionSnapshot, SelectionSnapshotItem };
+export type { AgentSessionInfo, ArtifactMatch, ArtifactMatches, SelectionSnapshot, SelectionSnapshotItem };
 
 /** Version of the capability contract described in this file. */
-export const CONTRACT_VERSION = '1.11.0';
+export const CONTRACT_VERSION = '1.12.0';
 
 /* -------------------------------------------------------------------------- */
 /* Errors                                                                     */
@@ -194,6 +195,18 @@ export interface LinkedArtifact {
   type: string;
 }
 
+/** How {@link ArtifactCapability.picture} lays the artifact out (CSS pixels) and how long it may take. */
+export interface ArtifactPictureOptions {
+  width: number;
+  height: number;
+  scale?: number;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+}
+
+/** Default and largest {@link ArtifactPictureOptions.timeoutMs}. */
+export const ARTIFACT_PICTURE_TIMEOUT_MS = 60_000;
+
 export interface ArtifactCapability {
   /**
    * Compare (`status`, anyone who can open the artifact) or refresh (`sync`, its owner and editors) an installed design
@@ -208,6 +221,20 @@ export interface ArtifactCapability {
    * page, a hosted copy).
    */
   info?(links: readonly string[]): Promise<Record<string, LinkedArtifact>>;
+  /**
+   * The artifacts the person can open whose title has the words of `query` (up to 100 characters, empty for all), the
+   * latest first and never this one (since 1.12.0). `cursor` asks for the matches after an earlier answer. Absent
+   * where the host has no such list for this person, and on every free page.
+   */
+  search?(query: string, options?: { cursor?: string }): Promise<ArtifactMatches>;
+  /**
+   * A PNG of the artifact a link names, at the place it names, as a live card of that size shows it (since 1.12.0). The
+   * host opens the artifact again out of sight, so the picture has what is saved, and takes a few seconds. `scale` is
+   * its pixels for each CSS pixel (1 by default); the host gives up after `timeoutMs` (a minute by default, and at
+   * most). Rejects when there is no picture to be had. Absent where the host never has one for this person (a guest's
+   * page, a hosted copy), and on every free page.
+   */
+  picture?(link: string, options: ArtifactPictureOptions): Promise<Blob>;
   /**
    * Whether people from outside can open the artifact now, or have changed what is in it (since 1.11.0). Absent where
    * {@link info} is, and for the same reason.

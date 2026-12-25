@@ -36,6 +36,11 @@ export function linkCardShowDelay(now: number, lastOpened: number | null): numbe
 /* Clicks                                                                   */
 /* ------------------------------------------------------------------------ */
 
+/** True for an address a mail program takes. In a new tab it would leave an empty one behind. */
+export function opensMail(href: string): boolean {
+  return /^mailto:/i.test(href);
+}
+
 /** What a click on a link does: open it now, the editor's own plain click, or nothing. */
 export type LinkClickAction = 'now' | 'later' | 'none';
 
@@ -219,4 +224,19 @@ export function placeLinkCard(link: { top: number; bottom: number; left: number 
 /** True when a link's box moved or resized by more than `tolerance` pixels (default half a pixel). */
 export function linkBoxMoved(before: ScreenBox, after: ScreenBox, tolerance = 0.5): boolean {
   return Math.abs(before.x - after.x) > tolerance || Math.abs(before.y - after.y) > tolerance || Math.abs(before.w - after.w) > tolerance || Math.abs(before.h - after.h) > tolerance;
+}
+
+/* ------------------------------------------------------------------------ */
+/* Copying                                                                  */
+/* ------------------------------------------------------------------------ */
+
+/**
+ * An address as it goes on the clipboard, ready to paste and open: written out
+ * in full when the browser can read it; otherwise as written, on one line,
+ * with the characters nobody would see percent-encoded.
+ */
+export function addressToCopy(target: string): string {
+  if (URL.canParse(target)) return new URL(target).href;
+  const unseen = /\p{Cc}|\p{Cf}/u;
+  return Array.from(target, (char) => ('\t\n\r'.includes(char) ? '' : unseen.test(char) ? encodeURIComponent(char) : char)).join('');
 }

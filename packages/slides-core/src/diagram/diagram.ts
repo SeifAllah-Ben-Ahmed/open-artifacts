@@ -1,351 +1,191 @@
 /**
- * Editable structured diagrams (`<div data-group data-diagram="<kind>">`).
- *
- * Supports 9 layouts: `list`, `row`, `steps`, `grid`, `cycle`, `hub`, `tree`,
- * `pyramid`, and `venn`. Steps are represented as ordinary pinned boxes/shapes
- * plus connectors inside the diagram container so they remain standard, human-
- * editable slide HTML while allowing layout switching, adding/removing steps,
- * indenting substeps, and reordering with automatic reflow.
+ * Diagrams people edit by their steps (`<div data-group data-diagram="<kind>">`): one is changed in the drawing it has,
+ * and drawn again from its steps when that cannot be done.
  */
 
-import type { BoxNode, ConnectorNode, SlideNode, StyleMap, TextNode } from '../model.ts';
-import { nodeText } from '../model.ts';
+import type { Rgba } from '../css/color.ts';
+import { plainPx } from '../off-slide.ts';
+import { pxValue, uniqueId } from '../edit.ts';
+import { nodeText, type BoxNode, type SlideNode } from '../model.ts';
+import { keptStarter, saysStarter } from '../starter.ts';
+import { drawDiagram, type DrawingRules } from './draw.ts';
+import { fitDiagramWords, type RoomLeft } from './fit-words.ts';
+import { keepDrawing } from './keep.ts';
+import type { DiagramKind } from './kinds.ts';
+import { everyStep, readOutline, stepAt, wordsOf, type DiagramOutline, type DrawnSizes, type OutlineStep } from './outline.ts';
+import { paintOfDiagram } from './paint.ts';
+import type { StepPlace } from './part-mark.ts';
+import { keepsPlan, planEdit, planOf, type PlanStep, type StepMove } from './plan.ts';
+import { leftovers, mayRedraw, mayStay, withoutStep } from './redraw.ts';
+import { inOneLine, retyped, withLinesChanged, withWordedNodes, type StepLine } from './step-lines.ts';
 
-export const DIAGRAM_KINDS = [
-  'list',
-  'row',
-  'steps',
-  'grid',
-  'cycle',
-  'hub',
-  'tree',
-  'pyramid',
-  'venn',
-] as const;
-export type DiagramKind = (typeof DIAGRAM_KINDS)[number];
+export type DiagramEdit =
+  | { do: StepMove; step: StepPlace }
+  | { do: 'say'; step: StepPlace; words: string }
+  | { do: 'draw as'; kind: DiagramKind };
 
-export interface DiagramStep {
-  id: string;
-  label: string;
-  level: number;
-  node: SlideNode;
+/** What an edit has to know of the slide the diagram is on. */
+export interface DiagramSetting {
+  /** The ids of everything on the slide that is not in the diagram. */
+  taken: ReadonlySet<string>;
+  background: Rgba;
+  /** The color of a step in a diagram without any. */
+  accent: string;
+  /** What an added step says until someone types in it. */
+  starter: string;
+  drawn?: DrawnSizes;
+  /** Measures the words, which then get smaller where they no longer fit. */
+  roomLeft?: RoomLeft;
 }
 
-export function isDiagramKind(raw: unknown): raw is DiagramKind {
-  return typeof raw === 'string' && (DIAGRAM_KINDS as readonly string[]).includes(raw);
+export interface EditedDiagram {
+  diagram: BoxNode;
+  /** The step the edit was about, or the one before it when that is gone. */
+  step: StepPlace;
+  /** Whether a locked element is other than it was. */
+  touchesLocked: boolean;
 }
 
-export function isDiagramNode(node: SlideNode | undefined): node is BoxNode {
-  return Boolean(node && node.kind === 'box' && node.group === true && node.diagram !== undefined);
+const idsIn = (nodes: readonly SlideNode[]): string[] => nodes.flatMap((node) => [...(node.id ? [node.id] : []), ...(node.kind === 'box' ? idsIn(node.children) : [])]);
+
+const isLocked = (node: SlideNode): boolean => node.locked === true || (node.kind === 'box' && node.children.some(isLocked));
+
+function touchesLocked(before: BoxNode, after: BoxNode): boolean {
+  const bare = (node: SlideNode): string => JSON.stringify(withoutStep(node));
+  const now = new Set(after.children.map(bare));
+  return before.children.some((child) => isLocked(child) && !now.has(bare(child)));
 }
 
-function pxNum(val: string | undefined, fallback: number): number {
-  if (!val) return fallback;
-  const n = parseFloat(val);
-  return Number.isFinite(n) ? n : fallback;
-}
+/** Whether every length the drawing needs came out as a number. */
+const isDrawable = (nodes: readonly SlideNode[]): boolean => !nodes.some((node) => /NaN|Infinity/.test(`${Object.values(node.style).join()}${node.kind === 'connector' ? JSON.stringify(Object.values(node.points ?? {}).map(({ value }) => String(value))) : ''}`));
 
-/** Extracts ordered diagram steps from a diagram box (ignoring auto-generated connectors). */
-export function readDiagramSteps(diagram: BoxNode): DiagramStep[] {
-  const steps: DiagramStep[] = [];
-  for (let i = 0; i < diagram.children.length; i++) {
-    const child = diagram.children[i]!;
-    if (child.kind === 'connector') continue;
-    const level = Math.max(0, Math.min(3, child.diagramLevel ?? 0));
-    steps.push({
-      id: child.id ?? `step-${i + 1}`,
-      label: nodeText(child).trim() || `Step ${steps.length + 1}`,
-      level,
-      node: child,
-    });
+/** The diagram with `edit` done, or null when it cannot be. */
+export function editDiagram(diagram: BoxNode, edit: DiagramEdit, setting: DiagramSetting): EditedDiagram | null {
+  const outline = readOutline(diagram, setting.drawn);
+  const done = (next: BoxNode, step: StepPlace, from: BoxNode = diagram): EditedDiagram => ({
+    diagram: setting.roomLeft ? fitDiagramWords(next, from, setting.roomLeft) : next,
+    step,
+    touchesLocked: touchesLocked(diagram, next),
+  });
+  if (edit.do === 'say') {
+    const next = withWords(diagram, outline, edit.step, edit.words);
+    return next && done(next, edit.step);
   }
-  return steps;
-}
-
-function makeStepNode(label: string, template: SlideNode | undefined, id: string, level: number): SlideNode {
-  const baseStyle: StyleMap = template
-    ? { ...template.style }
-    : {
-        position: 'absolute',
-        background: '#eef4ff',
-        border: '2px solid #257de0',
-        'border-radius': '12px',
-        padding: '16px 20px',
-        'font-size': '24px',
-        color: '#1a1a1a',
-        'text-align': 'center',
-        'align-content': 'center',
-      };
-  const node: TextNode = {
-    kind: 'text',
-    tag: 'p',
-    id,
-    ...(level > 0 ? { diagramLevel: level } : {}),
-    style: baseStyle,
-    runs: [{ text: label }],
-  };
-  return node;
-}
-
-function makeConnector(x1: number, y1: number, x2: number, y2: number, color: string, headEnd: 'filled' | 'none' = 'filled'): ConnectorNode {
-  return {
-    kind: 'connector',
-    points: {
-      x1: { value: Math.round(x1), unit: 'px' },
-      y1: { value: Math.round(y1), unit: 'px' },
-      x2: { value: Math.round(x2), unit: 'px' },
-      y2: { value: Math.round(y2), unit: 'px' },
-    },
-    headStart: 'none',
-    headEnd,
-    route: 'straight',
-    style: { color, 'border-width': '3px' },
-  };
-}
-
-function setBox(node: SlideNode, x: number, y: number, w: number, h: number, extraStyle?: StyleMap): SlideNode {
-  return {
-    ...node,
-    style: {
-      ...node.style,
-      position: 'absolute',
-      left: `${Math.round(x)}px`,
-      top: `${Math.round(y)}px`,
-      width: `${Math.round(w)}px`,
-      height: `${Math.round(h)}px`,
-      ...(extraStyle ?? {}),
-    },
-  };
-}
-
-/**
- * Reflows all steps of a diagram box into the requested {@link DiagramKind},
- * recomputing step boxes and connectors inside the diagram's current dimensions.
- */
-export function reflowDiagram(diagram: BoxNode, kind: DiagramKind = diagram.diagram ?? 'steps'): BoxNode {
-  const steps = readDiagramSteps(diagram);
-  if (steps.length === 0) return { ...diagram, diagram: kind };
-
-  const W = Math.max(240, pxNum(diagram.style.width, 1520));
-  const H = Math.max(160, pxNum(diagram.style.height, 640));
-  const strokeColor = diagram.children.find((c): c is ConnectorNode => c.kind === 'connector')?.style.color ?? '#475569';
-  const placed: SlideNode[] = [];
-  const links: ConnectorNode[] = [];
-  const n = steps.length;
-
-  switch (kind) {
-    case 'list': {
-      const gap = Math.min(20, Math.max(8, Math.round(H * 0.03)));
-      const rowH = Math.max(48, Math.floor((H - gap * (n - 1)) / n));
-      steps.forEach((step, i) => {
-        const indent = step.level * 48;
-        placed.push(setBox(step.node, indent, i * (rowH + gap), Math.max(120, W - indent), rowH));
-      });
-      break;
-    }
-
-    case 'row':
-    case 'steps': {
-      const gap = kind === 'steps' ? Math.max(36, Math.round(W * 0.04)) : Math.max(20, Math.round(W * 0.02));
-      const boxW = Math.max(100, Math.floor((W - gap * (n - 1)) / n));
-      const boxH = Math.min(H, Math.max(96, Math.round(H * 0.48)));
-      const top = Math.round((H - boxH) / 2);
-      steps.forEach((step, i) => {
-        const x = i * (boxW + gap);
-        placed.push(setBox(step.node, x, top, boxW, boxH));
-        if (kind === 'steps' && i > 0) {
-          links.push(makeConnector(x - gap + 4, top + boxH / 2, x - 4, top + boxH / 2, strokeColor, 'filled'));
-        }
-      });
-      break;
-    }
-
-    case 'grid': {
-      const cols = Math.min(n, Math.max(2, Math.ceil(Math.sqrt(n))));
-      const rows = Math.ceil(n / cols);
-      const gap = 24;
-      const cellW = Math.max(100, Math.floor((W - gap * (cols - 1)) / cols));
-      const cellH = Math.max(72, Math.floor((H - gap * (rows - 1)) / rows));
-      steps.forEach((step, i) => {
-        const col = i % cols;
-        const row = Math.floor(i / cols);
-        placed.push(setBox(step.node, col * (cellW + gap), row * (cellH + gap), cellW, cellH));
-      });
-      break;
-    }
-
-    case 'cycle': {
-      const boxW = Math.min(260, Math.max(130, Math.round(W / Math.max(3, n * 0.85))));
-      const boxH = Math.min(120, Math.max(72, Math.round(H * 0.22)));
-      const rx = Math.max(40, (W - boxW) / 2 - 12);
-      const ry = Math.max(40, (H - boxH) / 2 - 12);
-      const cx = W / 2;
-      const cy = H / 2;
-      const centers: Array<[number, number]> = [];
-      steps.forEach((step, i) => {
-        const a = (i / n) * Math.PI * 2 - Math.PI / 2;
-        const x = cx + Math.cos(a) * rx - boxW / 2;
-        const y = cy + Math.sin(a) * ry - boxH / 2;
-        centers.push([x + boxW / 2, y + boxH / 2]);
-        placed.push(setBox(step.node, x, y, boxW, boxH));
-      });
-      for (let i = 0; i < n && n > 1; i++) {
-        const [ax, ay] = centers[i]!;
-        const [bx, by] = centers[(i + 1) % n]!;
-        const dx = bx - ax;
-        const dy = by - ay;
-        const len = Math.hypot(dx, dy) || 1;
-        const trim = Math.min(len * 0.3, Math.max(boxW, boxH) * 0.45);
-        links.push(makeConnector(ax + (dx / len) * trim, ay + (dy / len) * trim, bx - (dx / len) * trim, by - (dy / len) * trim, strokeColor, 'filled'));
-      }
-      break;
-    }
-
-    case 'hub': {
-      const hubW = Math.min(280, Math.round(W * 0.24));
-      const hubH = Math.min(130, Math.round(H * 0.24));
-      const cx = W / 2;
-      const cy = H / 2;
-      placed.push(setBox(steps[0]!.node, cx - hubW / 2, cy - hubH / 2, hubW, hubH));
-      const spokes = steps.slice(1);
-      const spokeW = Math.min(240, Math.max(120, Math.round(W * 0.2)));
-      const spokeH = Math.min(110, Math.max(68, Math.round(H * 0.19)));
-      const rx = Math.max(60, (W - spokeW) / 2 - 8);
-      const ry = Math.max(60, (H - spokeH) / 2 - 8);
-      spokes.forEach((step, i) => {
-        const a = (i / Math.max(1, spokes.length)) * Math.PI * 2 - Math.PI / 2;
-        const sx = cx + Math.cos(a) * rx;
-        const sy = cy + Math.sin(a) * ry;
-        placed.push(setBox(step.node, sx - spokeW / 2, sy - spokeH / 2, spokeW, spokeH));
-        links.push(makeConnector(cx, cy, sx, sy, strokeColor, 'none'));
-      });
-      break;
-    }
-
-    case 'tree': {
-      const rootW = Math.min(340, Math.round(W * 0.3));
-      const rowH = Math.min(120, Math.max(72, Math.round(H * 0.24)));
-      placed.push(setBox(steps[0]!.node, (W - rootW) / 2, 0, rootW, rowH));
-      const leaves = steps.slice(1);
-      if (leaves.length > 0) {
-        const gap = 24;
-        const leafW = Math.max(110, Math.floor((W - gap * (leaves.length - 1)) / leaves.length));
-        const leafY = H - rowH;
-        const busY = Math.round((rowH + leafY) / 2);
-        links.push(makeConnector(W / 2, rowH, W / 2, busY, strokeColor, 'none'));
-        const centers: number[] = [];
-        leaves.forEach((step, i) => {
-          const lx = i * (leafW + gap);
-          const lcx = lx + leafW / 2;
-          centers.push(lcx);
-          placed.push(setBox(step.node, lx, leafY, leafW, rowH));
-          links.push(makeConnector(lcx, busY, lcx, leafY, strokeColor, 'filled'));
-        });
-        if (centers.length > 1) {
-          links.push(makeConnector(centers[0]!, busY, centers[centers.length - 1]!, busY, strokeColor, 'none'));
-        }
-      }
-      break;
-    }
-
-    case 'pyramid': {
-      const gap = 12;
-      const tierH = Math.max(52, Math.floor((H - gap * (n - 1)) / n));
-      steps.forEach((step, i) => {
-        const frac = n === 1 ? 1 : 0.36 + (0.64 * i) / (n - 1);
-        const tw = Math.round(W * frac);
-        placed.push(setBox(step.node, (W - tw) / 2, i * (tierH + gap), tw, tierH));
-      });
-      break;
-    }
-
-    case 'venn': {
-      const count = Math.min(n, 4);
-      const diam = Math.round(Math.min(W * 0.56, H * 0.82));
-      const cx = W / 2;
-      const cy = H / 2;
-      const offset = diam * 0.28;
-      steps.forEach((step, i) => {
-        let ox = 0;
-        let oy = 0;
-        if (count === 2) {
-          ox = i === 0 ? -offset : offset;
-        } else if (count >= 3) {
-          const a = (i / n) * Math.PI * 2 - Math.PI / 2;
-          ox = Math.cos(a) * offset;
-          oy = Math.sin(a) * offset;
-        }
-        placed.push(
-          setBox(step.node, cx + ox - diam / 2, cy + oy - diam / 2, diam, diam, {
-            'border-radius': '9999px',
-            opacity: '0.82',
-          }),
-        );
-      });
-      break;
-    }
+  const plan = edit.do === 'draw as' ? { steps: planOf(outline.steps), at: [0] } : planEdit(outline.steps, edit.do, edit.step);
+  if (!plan) return null;
+  if (edit.do !== 'draw as') {
+    const rules: DrawingRules = { starter: setting.starter, taken: setting.taken };
+    const children = keepDrawing(outline, plan.steps, diagram.children, rules);
+    const next = children && { ...diagram, children };
+    if (next && isDrawable(next.children) && keepsPlan(readOutline(next, setting.drawn).steps, plan.steps, setting.starter)) return done(next, plan.at);
+    if (!mayRedraw(outline)) return null;
   }
+  if (!outline.sized || !plan.steps.length) return null;
+  const next = drawnAgain(diagram, outline, edit.do === 'draw as' ? edit.kind : outline.kind, plan.steps, setting);
+  return done(next, plan.at, { ...next, children: [] });
+}
 
+function drawnAgain(diagram: BoxNode, outline: DiagramOutline, kind: DiagramKind, steps: readonly PlanStep[], { taken, background, accent, starter }: DiagramSetting): BoxNode {
+  const { room } = outline;
+  const [behind, over] = [outline.behind, outline.over].map((parts) => parts.filter((part) => mayStay(part, room)).map(({ node }) => node)) as [SlideNode[], SlideNode[]];
+  const paint = paintOfDiagram(diagram, outline, background, accent);
+  const inUse = new Set([...taken, ...idsIn([...behind, ...over])]);
+  const { parts, used } = drawDiagram(kind, steps, room, paint, { starter, taken: inUse });
+  const planned = new Set<OutlineStep>();
+  const note = (list: readonly PlanStep[]): void => {
+    for (const { was, steps: under } of list) {
+      if (was) planned.add(was);
+      note(under);
+    }
+  };
+  note(steps);
+  const given = new Set([...inUse, ...idsIn(parts)]);
+  const kept = leftovers(outline, used, (step) => !planned.has(step)).map((node) => withFreeIds(node, given));
+  const { style } = diagram;
   return {
     ...diagram,
     diagram: kind,
-    children: [...links, ...placed],
+    style: {
+      ...style,
+      ...(plainPx(style.width) === undefined ? { width: pxValue(room.w) } : {}),
+      ...(plainPx(style.height) === undefined ? { height: pxValue(room.h) } : {}),
+    },
+    children: [...behind, ...parts, ...over, ...kept],
   };
 }
 
-/** Adds a step (or indented substep) after `afterIndex` and reflows the diagram. */
-export function addDiagramStep(
-  diagram: BoxNode,
-  label: string,
-  options: { afterIndex?: number; level?: number } = {},
-): BoxNode {
-  const steps = readDiagramSteps(diagram);
-  const after = options.afterIndex ?? steps.length - 1;
-  const level = Math.max(0, Math.min(3, options.level ?? 0));
-  const template = steps[Math.max(0, Math.min(after, steps.length - 1))]?.node;
-  const usedIds = new Set(steps.map((s) => s.id));
-  let seq = steps.length + 1;
-  while (usedIds.has(`step-${seq}`)) seq++;
-  const added = makeStepNode(label, template, `step-${seq}`, level);
-  const nextNodes = steps.map((s) => s.node);
-  nextNodes.splice(Math.max(0, Math.min(after + 1, nextNodes.length)), 0, added);
-  const connectors = diagram.children.filter((c) => c.kind === 'connector');
-  return reflowDiagram({ ...diagram, children: [...connectors, ...nextNodes] });
+function withFreeIds(node: SlideNode, given: Set<string>): SlideNode {
+  const next = { ...node };
+  if (next.id) {
+    next.id = uniqueId(next.id, given);
+    given.add(next.id);
+  }
+  if (next.kind === 'box') next.children = next.children.map((child) => withFreeIds(child, given));
+  return next;
 }
 
-/** Removes the step at `index` (if more than one remains) and reflows. */
-export function removeDiagramStep(diagram: BoxNode, index: number): BoxNode {
-  const steps = readDiagramSteps(diagram);
-  if (steps.length <= 1 || index < 0 || index >= steps.length) return diagram;
-  const nextNodes = steps.filter((_, i) => i !== index).map((s) => s.node);
-  const connectors = diagram.children.filter((c) => c.kind === 'connector');
-  return reflowDiagram({ ...diagram, children: [...connectors, ...nextNodes] });
-}
-
-/** Moves the step at `index` earlier (`delta = -1`) or later (`delta = 1`) and reflows. */
-export function moveDiagramStep(diagram: BoxNode, index: number, delta: -1 | 1): BoxNode {
-  const steps = readDiagramSteps(diagram);
-  const target = index + delta;
-  if (index < 0 || index >= steps.length || target < 0 || target >= steps.length) return diagram;
-  const nextNodes = steps.map((s) => s.node);
-  const [moved] = nextNodes.splice(index, 1);
-  nextNodes.splice(target, 0, moved!);
-  const connectors = diagram.children.filter((c) => c.kind === 'connector');
-  return reflowDiagram({ ...diagram, children: [...connectors, ...nextNodes] });
-}
-
-/** Changes a step's indentation level (`0..3`) and reflows. */
-export function setDiagramStepLevel(diagram: BoxNode, index: number, level: number): BoxNode {
-  const steps = readDiagramSteps(diagram);
-  if (index < 0 || index >= steps.length) return diagram;
-  const clamped = Math.max(0, Math.min(3, Math.round(level)));
-  const nextNodes = steps.map((s, i) => {
-    if (i !== index) return s.node;
-    const copy = { ...s.node };
-    if (clamped > 0) copy.diagramLevel = clamped;
-    else delete copy.diagramLevel;
-    return copy;
+/** The words of a step changed to `words`, each line and letter that stays the same keeping its look. */
+function withWords(diagram: BoxNode, { steps }: DiagramOutline, place: StepPlace, words: string): BoxNode | null {
+  const step = stepAt(steps, place);
+  const part = step?.card ?? step?.on?.part;
+  if (!step || !part) return null;
+  const [from, count] = step.on ? [step.on.line, 1] : [0, step.lines.length];
+  const typed = step.on ? inOneLine(words) : words;
+  const said = withLinesChanged(part.node, (lines) => {
+    const [first, ...rest] = lines.slice(from, from + count);
+    const own = first ? retyped([first, ...rest], typed) : [{ runs: [{ text: typed }], look: null, block: 0, text: 0 } satisfies StepLine & { text: number }];
+    return [...lines.slice(0, from), ...own, ...lines.slice(from + count)];
   });
-  const connectors = diagram.children.filter((c) => c.kind === 'connector');
-  return reflowDiagram({ ...diagram, children: [...connectors, ...nextNodes] });
+  if (nodeText(said) === nodeText(part.node)) return diagram;
+  const node = withWordedNodes(said, (text) => {
+    if (text.kind === 'textbox' || text.starter === undefined || keptStarter(text) !== undefined) return text;
+    const { starter: _starter, ...rest } = text;
+    return rest;
+  });
+  return { ...diagram, children: diagram.children.map((child, i) => (i === part.index ? node : child)) };
+}
+
+export interface ReadStep {
+  place: StepPlace;
+  /** Its words, lines and all. */
+  words: string;
+  /** Whether nobody has typed in it since it was added. */
+  untouched: boolean;
+  /** The child of the diagram its words are in. */
+  index: number | undefined;
+  /** How many steps are under it. */
+  under: number;
+}
+
+/** The steps of a diagram in the order they are read. */
+export function readSteps(diagram: BoxNode, starter?: string): ReadStep[] {
+  return everyStep(readOutline(diagram).steps).map(({ step, place }) => {
+    const words = wordsOf(step);
+    const label = step.card?.node;
+    let sample = false;
+    if (label) withWordedNodes(label, (text) => ((sample ||= text.kind !== 'textbox' && saysStarter(text, text.starter)), text));
+    return {
+      place,
+      words,
+      untouched: step.on ? words === starter : sample,
+      index: step.card?.index ?? step.shown[0]?.index ?? step.on?.part.index,
+      under: step.steps.length,
+    };
+  });
+}
+
+/** The step the child at `index` of the diagram belongs to. */
+export function stepOfChild(diagram: BoxNode, index: number): StepPlace | null {
+  const own = everyStep(readOutline(diagram).steps).find(({ step }) =>
+    [...step.shown, ...step.onward, ...step.inward, ...(step.said ? [step.said] : [])].some((part) => part.index === index),
+  );
+  return own?.place ?? null;
+}
+
+/** The step an added one goes after when none is chosen: the last around the middle of a hub or under the root of a tree, else the last of all. */
+export function lastStep(diagram: BoxNode): StepPlace {
+  const { kind, steps } = readOutline(diagram);
+  const [root] = steps;
+  if ((kind === 'hub' || kind === 'tree') && steps.length === 1 && root?.steps.length) return [0, root.steps.length - 1];
+  return [Math.max(0, steps.length - 1)];
 }
