@@ -157,11 +157,11 @@ export async function startFakeWechat(options = {}) {
   function articleOf(article) {
     if (typeof article !== 'object' || article === null || Array.isArray(article)) return { refusal: no(47001, 'data format error') };
     if (!article.title) return { refusal: no(45003, 'title is empty') };
-    if (characters(article.title) > 32) return { refusal: no(45003, 'title size out of limit') };
+    if (characters(article.title) > 64) return { refusal: no(45003, 'title size out of limit') };
     if (characters(article.author) > 16) return { refusal: no(45110, 'author size out of limit') };
     if (characters(article.digest) > 120) return { refusal: no(45004, 'description size out of limit') };
     const seen = String(article.content ?? '').replace(/<[^>]*>/g, '');
-    if (Buffer.byteLength(article.content ?? '') >= 1024 * 1024 || characters(seen) >= 20_000) return { refusal: no(45002, 'content size out of limit') };
+    if (Buffer.byteLength(article.content ?? '') >= 1024 * 1024 || characters(seen) > 50_000) return { refusal: no(45002, 'content size out of limit') };
     if (!article.content) return { refusal: no(44004, 'empty content') };
     if (Buffer.byteLength(article.content_source_url ?? '') > 1024) return { refusal: no(45005, 'url size out of limit') };
     if (article.content_source_url && !/^https?:\/\//.test(article.content_source_url)) return { refusal: no(41039, 'invalid content_source_url') };

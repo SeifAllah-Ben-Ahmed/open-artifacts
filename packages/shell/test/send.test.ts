@@ -148,8 +148,8 @@ describe('the form', () => {
   it('is checked before it is sent, by the field that is wrong', () => {
     const form = newForm(WECHAT, answer(), '');
     assert.equal(formProblem(WECHAT, form), null);
-    const long = formProblem(WECHAT, changeForm(form, 'title', '长'.repeat(33)));
-    assert.deepEqual([long?.code, long?.data?.field, long?.data?.limit, long?.data?.actual], ['too_large', 'title', 32, 33]);
+    const long = formProblem(WECHAT, changeForm(form, 'title', '长'.repeat(65)));
+    assert.deepEqual([long?.code, long?.data?.field, long?.data?.limit, long?.data?.actual], ['too_large', 'title', 64, 65]);
     assert.equal(errorField(long, WECHAT), 'title');
     assert.equal(errorField(formProblem(WECHAT, changeForm(form, 'author', 'a'.repeat(17))), WECHAT), 'author');
     assert.equal(errorField(failure('invalid_request', { field: 'folder' }), FEISHU), '');
@@ -233,7 +233,7 @@ describe('what the store keeps', () => {
 
   it('drops an error when what caused it changes', () => {
     const open = openPage(read(), 'mp');
-    const wrong = { ...open, errors: { mp: failure('too_large', { field: 'title', limit: 32, actual: 40 }) } };
+    const wrong = { ...open, errors: { mp: failure('too_large', { field: 'title', limit: 64, actual: 70 }) } };
     assert.ok(editForm(wrong, 'mp', 'author', 'Ana').errors.mp);
     assert.equal(editForm(wrong, 'mp', 'title', 'Short').errors.mp, undefined);
     const gone = withRun(open, run({ state: 'failed', endedAt: new Date().toISOString(), error: failure('previous_gone') }));
@@ -308,7 +308,7 @@ describe('a send in words', () => {
 describe('a failure', () => {
   it('has words in every language for every code', () => {
     for (const lang of LANGS) for (const code of SEND_ERROR_CODES) {
-      const words = sendErrorWords(failure(code, { limit: 32, actual: 40, ip: '203.0.113.7' }), { target: 'Field Notes', provider: 'wechat' });
+      const words = sendErrorWords(failure(code, { limit: 64, actual: 70, ip: '203.0.113.7' }), { target: 'Field Notes', provider: 'wechat' });
       const text = sendText(words, (key, params) => translate(lang, key, params));
       assert.ok(words.key && text && !text.includes('{'), `${lang} ${code}: ${text}`);
       if (lang !== 'en') assert.notEqual(text, sendText(words, (key, params) => translate('en', key, params)), `${lang} ${code}`);
@@ -421,7 +421,7 @@ describe('the calls behind it', () => {
     answers = (route) => (route === 'send.start' ? { body: run() } : { body: answer() });
     await actions.loadSend();
     actions.openSendPage('mp');
-    await actions.changeSend('mp', 'title', '长'.repeat(40));
+    await actions.changeSend('mp', 'title', '长'.repeat(70));
     calls.length = 0;
     await actions.startSend('mp');
     assert.equal(calls.length, 0);

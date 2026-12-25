@@ -124,11 +124,11 @@ test('what WeChat would refuse is said first, with nothing sent', async () => {
   const p = picture();
   const refused: [string, SendJob, SendErrorCode, string][] = [
     ['no picture at all', articleJob([]), 'missing_field', 'cover'],
-    ['a long title', articleJob([p], { title: '题'.repeat(33) }), 'too_large', 'title'],
+    ['a long title', articleJob([p], { title: '题'.repeat(65) }), 'too_large', 'title'],
     ['no title', articleJob([p], { title: ' ' }), 'missing_field', 'title'],
     ['a long author', articleJob([p], { fields: { author: 'a'.repeat(17) } }), 'too_large', 'author'],
     ['a long summary', articleJob([p], { fields: { digest: 'd'.repeat(121) } }), 'too_large', 'digest'],
-    ['many characters', articleJob([p], { characters: 20_000 }), 'too_large', 'text'],
+    ['many characters', articleJob([p], { characters: 50_001 }), 'too_large', 'text'],
     ['much formatting', articleJob([p], { html: `<p>${'<b></b>'.repeat(150_000)}</p>` }), 'too_large', 'text'],
     ['a source that is no address', articleJob([p], { fields: { sourceUrl: 'javascript:alert(1)' } }), 'invalid_request', 'sourceUrl'],
     ['a long source', articleJob([p], { fields: { sourceUrl: `https://example.com/${'a'.repeat(1100)}` } }), 'too_large', 'sourceUrl'],
@@ -141,7 +141,7 @@ test('what WeChat would refuse is said first, with nothing sent', async () => {
     assert.equal(failure.code, code, name);
     assert.equal(failure.data?.field, field, name);
   }
-  wechat.check!(articleJob([p], { title: '题'.repeat(32), characters: 19_999, fields: { author: '😀'.repeat(16) } }));
+  wechat.check!(articleJob([p], { title: '题'.repeat(64), characters: 50_000, fields: { author: '😀'.repeat(16) } }));
   assert.equal(fake.requests.length, 0);
 });
 

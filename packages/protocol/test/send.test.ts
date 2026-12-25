@@ -28,8 +28,8 @@ test('every service says its settings and fields once', () => {
 test('a title and fields are counted in characters and checked before anything is sent', () => {
   const wechat = sendProviderOf('wechat')!;
   assert.equal(sendLength('👍好'), 2);
-  assert.equal(sendFieldsProblem(wechat, '好'.repeat(32), { author: '宝玉', comments: true }), null);
-  assert.deepEqual(sendFieldsProblem(wechat, '好'.repeat(33), {})?.data, { field: 'title', limit: 32, actual: 33 });
+  assert.equal(sendFieldsProblem(wechat, '好'.repeat(64), { author: '宝玉', comments: true }), null);
+  assert.deepEqual(sendFieldsProblem(wechat, '好'.repeat(65), {})?.data, { field: 'title', limit: 64, actual: 65 });
   assert.equal(sendFieldsProblem(wechat, ' ', {})?.code, 'missing_field');
   assert.deepEqual(sendFieldsProblem(wechat, 'x', { digest: '字'.repeat(121) })?.data, { field: 'digest', limit: 120, actual: 121 });
   assert.equal(sendFieldsProblem(wechat, 'x', { comments: 'yes' })?.code, 'invalid_request');

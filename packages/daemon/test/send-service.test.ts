@@ -217,7 +217,7 @@ test('what is wrong with the request is said at once; what is wrong with the con
     const { state, error } = await send(w, { to: 'mp', ...request });
     return [state, error?.code, error?.data?.field];
   };
-  assert.deepEqual(await failed({ title: 'x'.repeat(33) }), ['failed', 'too_large', 'title']);
+  assert.deepEqual(await failed({ title: 'x'.repeat(65) }), ['failed', 'too_large', 'title']);
   assert.deepEqual(await failed({ title: ' ' }), ['failed', 'missing_field', 'title']);
   assert.deepEqual(await failed({ fields: { colour: 'red' } }), ['failed', 'invalid_request', 'colour']);
   assert.deepEqual(await failed({ fields: { cover: `blob/${'b'.repeat(32)}` } }), ['failed', 'invalid_request', 'cover']);

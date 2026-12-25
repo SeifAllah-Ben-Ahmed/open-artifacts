@@ -171,7 +171,7 @@ export const SEND_PROVIDERS: readonly SendProviderInfo[] = Object.freeze([
     format: 'article',
     // `media/uploadimg` takes JPEG and PNG under 1 MB.
     article: { pictures: { types: ['image/png', 'image/jpeg'], maxBytes: 1_000_000, maxWidth: 2160 }, links: 'notes' },
-    titleMax: 32,
+    titleMax: 64,
     settings: [
       { name: 'appId', label: 'AppID', required: true, binds: true, placeholder: 'wx…' },
       { name: 'appSecret', label: 'AppSecret', required: true, secret: true },

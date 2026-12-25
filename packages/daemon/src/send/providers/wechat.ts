@@ -23,9 +23,9 @@ const ACCOUNT_SITE = 'https://mp.weixin.qq.com/';
 
 const AUTHOR_LENGTH = 16;
 const DIGEST_LENGTH = 120;
-/** The text: under 1 MB of HTML, under 20,000 characters. */
+/** The text: under 1 MB of HTML, at most 50,000 characters. */
 const CONTENT_BYTES = 1_000_000;
-const CONTENT_CHARACTERS = 20_000;
+const CONTENT_CHARACTERS = 50_000;
 /** About how much longer the text gets for each picture, when its name becomes WeChat's address. */
 const ADDRESS_BYTES = 160;
 const SOURCE_BYTES = 1024;
@@ -212,8 +212,8 @@ function check(job: SendJob): void {
   const source = text(job.fields.sourceUrl);
   if (source && !isWebAddress(source)) throw new SendFailure('invalid_request', 'The original link is not a web address.', { fix: 'Give it as https://… or leave it out.', data: { field: 'sourceUrl' } });
   if (Buffer.byteLength(source) > SOURCE_BYTES) throw tooLarge('sourceUrl', 'The original link is too long.', SOURCE_BYTES, Buffer.byteLength(source), 'Use a shorter link or leave it out.');
-  if (article.characters >= CONTENT_CHARACTERS) {
-    throw tooLarge('text', `The text is ${article.characters} characters; WeChat takes fewer than ${CONTENT_CHARACTERS}.`, CONTENT_CHARACTERS, article.characters, 'Shorten it, or send it in parts (a tab at a time).');
+  if (article.characters > CONTENT_CHARACTERS) {
+    throw tooLarge('text', `The text is ${article.characters} characters; WeChat takes at most ${CONTENT_CHARACTERS}.`, CONTENT_CHARACTERS, article.characters, 'Shorten it, or send it in parts (a tab at a time).');
   }
   const bytes = Buffer.byteLength(article.html) + article.html.split(ARTICLE_PICTURE_SCHEME).length * ADDRESS_BYTES;
   if (bytes >= CONTENT_BYTES) throw tooLarge('text', `The text is ${bytes} bytes with its formatting; WeChat takes less than ${CONTENT_BYTES}.`, CONTENT_BYTES, bytes, 'Shorten it, or send it in parts (a tab at a time). Tables take the most room.');
