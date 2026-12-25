@@ -6,7 +6,7 @@
 
 import assert from 'node:assert/strict';
 import fs, { existsSync } from 'node:fs';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -397,6 +397,46 @@ describe('automatic sync when a file refuses to be read', () => {
       assert.equal(await readFile(join(project, 'ds', 'acme', 'tokens.json'), 'utf8'), '{"color":"new"}', `look ${nth}`);
       assert.deepEqual(readAutoSync(join(dir, 'canvas')), setting, `look ${nth}`);
     }
+  });
+
+  /** The first `times` renames onto each file of the canvas are refused, as they are while it is open elsewhere. */
+  function refuseRenames(times: number): string[] {
+    const refused: string[] = [];
+    const seen = new Map<string, number>();
+    const real = fs.renameSync;
+    mock.method(fs, 'renameSync', (from: string, to: string) => {
+      const nth = (seen.get(to) ?? 0) + 1;
+      seen.set(to, nth);
+      if (to.startsWith(project) && nth <= times) {
+        refused.push(to);
+        throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+      }
+      real(from, to);
+    });
+    syncBuiltinESMExports();
+    return refused;
+  }
+  const left = async (): Promise<string[]> => (await readdir(project, { recursive: true })).filter((name) => name.endsWith('.tmp'));
+
+  it('copies all the same when a file of the copy cannot be replaced at once', async () => {
+    await installed();
+    const refused = refuseRenames(1);
+    const results = await turnOn();
+    restore();
+    assert.deepEqual(refused, [join(project, 'ds', 'acme', 'tokens.json'), join(project, 'canvas.json')]);
+    assert.deepEqual(results?.map((r) => r.copied), [['tokens.json']]);
+    assert.equal(await readFile(join(project, 'ds', 'acme', 'tokens.json'), 'utf8'), '{"color":"new"}');
+    assert.notEqual(readRecords(project, 'canvas.json')[0]!.copiedAt, '2026-01-01T00:00:00Z');
+    assert.deepEqual(await left(), []);
+  });
+
+  it('leaves the copy, and nothing beside it, when the file goes on refusing', async () => {
+    await installed();
+    refuseRenames(Infinity);
+    await assert.rejects(Promise.resolve(turnOn()), { code: 'EPERM' });
+    restore();
+    assert.equal(await readFile(join(project, 'ds', 'acme', 'tokens.json'), 'utf8'), '{"color":"old"}');
+    assert.deepEqual(await left(), []);
   });
 
   it('says that the files could not be read when they go on refusing, not that the copy differs', async () => {

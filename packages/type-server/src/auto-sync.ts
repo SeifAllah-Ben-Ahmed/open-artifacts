@@ -87,7 +87,8 @@ export async function writeAutoSync(root: string, namespace: string, setting: Au
   const all = await steadily(() => readAutoSync(root, true));
   if (setting) all.set(namespace, setting);
   else if (!all.delete(namespace)) return;
-  await writeAtomic(new WorkspaceDirectory(root).resolve(SETTINGS_FILE, false), `${JSON.stringify({ v: 1, autoSync: Object.fromEntries(all) }, null, 2)}\n`);
+  const file = new WorkspaceDirectory(root).resolve(SETTINGS_FILE, false);
+  await steadily(() => writeAtomic(file, `${JSON.stringify({ v: 1, autoSync: Object.fromEntries(all) }, null, 2)}\n`));
 }
 
 /** The installed systems with automatic sync on: a setting made for another system under the same folder does not count. `strict`: as in {@link readAutoSync}. */

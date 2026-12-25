@@ -218,7 +218,9 @@ describe('automatic sync of design systems on a site', { skip: skip() }, () => {
       await shown.evaluateAll(`${TOGGLE}?.click()`);
       assert.ok(await shown.waitFor(`${ON} && ${says('Up to date')} && !${says('Paused')}`, 15000), `turning it on did not sync:\n${ctx.log.slice(-2000)}`);
       assert.equal(await accentOf('approved'), '#0b7a4b');
-      assert.ok(fs.readFileSync(`${ctx.refuse}.log`, 'utf8').includes(ids.approved), 'no look at the copy was refused');
+      const refused = fs.readFileSync(`${ctx.refuse}.log`, 'utf8').split('\n').filter(line => line.includes(ids.approved));
+      assert.ok(refused.some(line => !line.startsWith('rename ')), 'no look at the copy was refused');
+      assert.ok(refused.some(line => line.startsWith('rename ')), 'no rename over the copy was refused');
     } finally {
       fs.rmSync(ctx.refuse, { force: true });
     }

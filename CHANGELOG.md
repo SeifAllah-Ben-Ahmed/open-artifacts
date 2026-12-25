@@ -40,7 +40,7 @@ Start a template from its card and hand it to an agent, host a site on Azure, an
 - Copilot: a plugin installed from another folder can be updated, repaired and renamed again.
 - OpenCode 2 development builds are offered the plugin.
 - A plugin in Codex no longer looks turned off because of a list that follows it in Codex’s settings.
-- Design systems: on Windows, a file that another program holds for a moment is no longer taken for one that is gone.
+- Design systems: on Windows, a file that another program holds for a moment is no longer taken for one that is gone, nor does it make a sync fail.
 - Whiteboard: changes to the same text made offline are both kept, and finishing a quick resize no longer drops elements of other pages.
 - Slides: a live card without a fill can be clicked, and a deck inside another page takes the keyboard when pressed.
 - Design: a download turned away for a moment can be saved again.

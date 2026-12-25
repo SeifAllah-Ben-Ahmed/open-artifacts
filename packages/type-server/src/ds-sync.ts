@@ -19,7 +19,7 @@
  */
 
 import { createHash, randomUUID } from 'node:crypto';
-import { lstatSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { artifactIdOf, artifactUrl, isRefusal, steadily } from '@openartifactsai/protocol';
 import type { CheckFinding, TypeName } from './types.ts';
@@ -318,6 +318,22 @@ export async function staleCopyFindings(root: string, type: TypeName, resolveSou
 }
 
 /**
+ * Writes `file` whole: to a file beside it, which then takes its place. Windows refuses that while another program has
+ * `file` in hand, so callers run this `steadily`; a refusal leaves `file` as it was and nothing beside it.
+ */
+function put(file: string, content: Uint8Array | string): void {
+  const temp = `${file}.${randomUUID()}.tmp`;
+  try {
+    writeFileSync(temp, content, { flag: 'wx' });
+    renameSync(temp, file);
+  } catch (error) {
+    // Only here: nothing may fail once the file is in place, or a retry would find it written and call it someone else’s.
+    rmSync(temp, { force: true });
+    throw error;
+  }
+}
+
+/**
  * Sets `copiedAt` of the records in `stamped` (and, for those `rename` maps, `artifact` to the system's address),
  * keeping the index's layout and every other key.
  */
@@ -336,9 +352,7 @@ function stamp(project: string, indexFile: string, stamped: Set<string>, rename:
   }
   const indent = /^\{\n/.test(text) ? (/\n( +|\t)"/.exec(text)?.[1] ?? 2) : undefined;
   const out = JSON.stringify(index, null, indent);
-  const temp = `${file}.${randomUUID()}.tmp`;
-  writeFileSync(temp, text.endsWith('\n') ? `${out}\n` : out);
-  renameSync(temp, file);
+  put(file, text.endsWith('\n') ? `${out}\n` : out);
 }
 
 /** `ds-sync`'s options: `from` is the system's folder (over what the record names); `resolve` finds a system by address. */
@@ -373,11 +387,13 @@ export async function syncSystems(root: string, type: TypeName, opts: SyncOption
         const bytes = await steadily(() => found.files.read(rel));
         if (!bytes) continue;
         const target = join(project, 'ds', diff.namespace, ...rel.split('/'));
-        if (opts.onlyOver && (!Object.hasOwn(opts.onlyOver, rel) || (await steadily(() => sha256(readFileSync(target)))) !== opts.onlyOver[rel])) continue;
-        const temp = `${target}.${randomUUID()}.tmp`;
-        writeFileSync(temp, bytes, { flag: 'wx' });
-        renameSync(temp, target);
-        result.copied.push(rel);
+        const wrote = await steadily(() => {
+          // Looked at before each try: what was written over the copy meanwhile is not ours to replace.
+          if (opts.onlyOver && (!Object.hasOwn(opts.onlyOver, rel) || sha256(readFileSync(target)) !== opts.onlyOver[rel])) return false;
+          put(target, bytes);
+          return true;
+        });
+        if (wrote) result.copied.push(rel);
       }
       if (result.copied.length) stamped.add(diff.namespace);
       const record = records.get(diff.namespace);
@@ -386,7 +402,7 @@ export async function syncSystems(root: string, type: TypeName, opts: SyncOption
     results.push(result);
   }
   if (stamped.size || rename.size) {
-    stamp(project, indexFile, stamped, rename, now);
+    await steadily(() => stamp(project, indexFile, stamped, rename, now));
     for (const r of results) if (stamped.has(r.namespace)) r.copiedAt = now;
   }
   return results;
