@@ -428,3 +428,55 @@ test('artifacts.start for an artifact that has an owner: refused unless the pers
   assert.deepEqual(daemon.store.require(artifact.id).owner, { harness: 'fakeapp', session: 'conv-4', workspace: null });
   assert.match(ran().args.at(-1)!, /^Try another take\n\nTake over artifact open-artifacts:\/\/artifact\//);
 });
+
+test('artifacts.start on a hook-driven app marks it working at once, and a session-less shared MCP adopt preserves owner.session', async () => {
+  // Profile like Antigravity: hookDialect + start + sessionInfo.
+  writeFileSync(
+    join(profiles, 'hookapp.json'),
+    JSON.stringify({
+      name: 'hookapp',
+      title: 'Hook App',
+      agentName: 'HookApp',
+      hookDialect: 'antigravity',
+      sessionInfo: 'antigravity',
+      start: fakeStart,
+    }),
+  );
+  const artifact = await made('Podcast Digest');
+  const started = await post<StartSessionResult>('artifacts.start', { id: artifact.id, adapter: 'profile:hookapp', text: 'Make a podcast doc', model: 'deep' });
+  assert.equal(started.status, 200, JSON.stringify(started.body));
+  assert.equal(started.body.session, 'conv-5');
+  assert.equal(started.body.artifact.owner?.live, true);
+  assert.equal(started.body.artifact.owner?.status, 'running');
+  assert.equal(started.body.artifact.owner?.working, true);
+  // Seeded title and picked model show immediately on the empty artifact before the app's log has a step.
+  assert.equal(started.body.artifact.owner?.sessionTitle, 'Podcast Digest');
+  assert.equal(started.body.artifact.owner?.model, 'Deep');
+
+  // Shared MCP call (session: null, e.g. concurrent Antigravity conversations) calling adopt must NOT wipe owner.session.
+  const adoptRes = await daemon.tools.call(
+    'Artifact',
+    { action: 'adopt', url: artifact.url },
+    { harness: 'hookapp', session: null, workspace: null },
+  );
+  assert.equal(adoptRes.error, undefined, JSON.stringify(adoptRes));
+  assert.equal(adoptRes.owner, 'hookapp:conv-5');
+  assert.deepEqual(daemon.store.require(artifact.id).owner, { harness: 'hookapp', session: 'conv-5', workspace: null });
+
+  const afterAdopt = await get<ArtifactView>('artifact', `?id=${artifact.id}`);
+  assert.equal(afterAdopt.owner?.session, 'conv-5');
+  assert.equal(afterAdopt.owner?.working, true);
+  assert.equal(afterAdopt.owner?.live, true);
+  assert.equal(afterAdopt.owner?.status, 'running');
+
+  // PreInvocation (UserPromptSubmit) keeps the artifact touched; Stop with an empty inbox ends the turn cleanly.
+  const auth = { authorization: `Bearer ${state.token}` };
+  await post('hook', { harness: 'hookapp', session: 'conv-5', workspace: '', pids: [], event: 'UserPromptSubmit' }, auth);
+  const midTurn = await get<ArtifactView>('artifact', `?id=${artifact.id}`);
+  assert.equal(midTurn.owner?.working, true);
+
+  await post('hook', { harness: 'hookapp', session: 'conv-5', workspace: '', pids: [], event: 'Stop' }, auth);
+  const afterStop = await get<ArtifactView>('artifact', `?id=${artifact.id}`);
+  assert.equal(afterStop.owner?.working, false);
+  assert.equal(afterStop.owner?.session, 'conv-5');
+});

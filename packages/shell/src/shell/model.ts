@@ -271,6 +271,19 @@ export function canOpenSession(host: HostInfo | null, owner: Owner | null | unde
   return !!(host?.caps.sessions && owner?.session);
 }
 
+/**
+ * How the Shell can open or focus the owner session: through the embedding host (`host`), by deep link directly to the
+ * session (`session`), by bringing its app to the front (`app`), or `null` when unavailable (or on a cloud host).
+ */
+export type OpenOwnerMode = 'host' | 'session' | 'app';
+
+export function openableOwnerMode(host: HostInfo | null, owner: Owner | null | undefined, cloud: boolean): OpenOwnerMode | null {
+  if (cloud || !owner) return null;
+  if (canOpenSession(host, owner)) return 'host';
+  if (owner.openable === 'session' || owner.openable === 'app') return owner.openable;
+  return null;
+}
+
 /** The comments button shows when the page has comments and no button of its own. */
 export function showsComments(report: ChromeReport): boolean {
   return !!(report.comments?.available && !report.comments.pageButton);

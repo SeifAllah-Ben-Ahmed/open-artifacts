@@ -31,6 +31,7 @@ import {
   type HarnessModelList,
   type HarnessModelListOutput,
   type HarnessNudge,
+  type HarnessOpenSession,
   type HarnessStart,
   type HarnessStartModelsFrom,
   type HarnessPolicy,
@@ -96,7 +97,7 @@ const HOOK_EVENTS = new Set(['SessionStart', 'UserPromptSubmit', 'Stop']);
 const HOOK_DIALECTS = new Set(['claude-code', 'cursor', 'copilot', 'antigravity', 'grok', 'kimi']);
 const ACTION_KINDS = new Set<ActionKind>(['read', 'write', 'ui', 'remove', 'person']);
 /** Fields an adapter may never set. */
-const NEVER_FROM_ADAPTER = new Set(['nudge', 'start', 'link', 'generate', 'mcp', 'cli', 'skillsDir', 'sessionWorkspace', 'sessionInfo', 'source', 'name']);
+const NEVER_FROM_ADAPTER = new Set(['nudge', 'start', 'link', 'openSession', 'generate', 'mcp', 'cli', 'skillsDir', 'sessionWorkspace', 'sessionInfo', 'source', 'name']);
 /** At most this many entries in each list an adapter reports. */
 const LIST_MAX = 32;
 /** Longest `cli`, in characters. */
@@ -498,6 +499,54 @@ export function linksOf(name: string, log?: (line: string) => void): HarnessLink
   return (shipped?.link === undefined ? null : validLinks(shipped.link)) ?? [];
 }
 
+/** An app deep link targeting an existing session: custom scheme with `${session}` once and no other placeholder. */
+const SESSION_LINK_URL = /^([a-z][a-z0-9+.-]{0,63}):\/\/[A-Za-z0-9._~\/:?&=%-]*\$\{session\}[A-Za-z0-9._~\/:?&=%-]*$/;
+/** A macOS bundle identifier (`com.google.antigravity`): alphanumeric start, never an option flag or path. */
+const DARWIN_BUNDLE_ID = /^[A-Za-z0-9][A-Za-z0-9.-]{0,127}$/;
+
+/** The scheme of a {@link HarnessOpenSession.url}, or `null` when it is not a custom app link with `${session}` once. */
+export function openSessionScheme(url: string): string | null {
+  const scheme = SESSION_LINK_URL.exec(url)?.[1];
+  if (!scheme || NOT_APP_SCHEMES.has(scheme)) return null;
+  // Reject any additional `${...}` placeholder besides the single `${session}`.
+  if (url.replace('${session}', '').includes('${')) return null;
+  return scheme;
+}
+
+/** A profile's `openSession`, kept when it has a valid `url` and/or `app.darwinBundleId`; else `null`. */
+export function validOpenSession(value: unknown): HarnessOpenSession | null {
+  if (!isObject(value)) return null;
+  let url: string | undefined;
+  if (value.url !== undefined) {
+    if (!shortString(value.url, 500) || !openSessionScheme(value.url)) return null;
+    url = value.url;
+  }
+  let app: HarnessOpenSession['app'];
+  if (value.app !== undefined) {
+    if (!isObject(value.app)) return null;
+    if (value.app.darwinBundleId !== undefined) {
+      if (typeof value.app.darwinBundleId !== 'string' || !DARWIN_BUNDLE_ID.test(value.app.darwinBundleId)) return null;
+      app = { darwinBundleId: value.app.darwinBundleId };
+    }
+    if (!app) return null;
+  }
+  if (!url && !app) return null;
+  return { ...(url ? { url } : {}), ...(app ? { app } : {}) };
+}
+
+/**
+ * How to open an existing owner session of `name` (`openSession`): like {@link linksOf}, only from the person's own
+ * profile file or the shipped one, never from a profile an adapter reported (one found there is ignored and logged).
+ */
+export function openSessionOf(name: string, log?: (line: string) => void): HarnessOpenSession | null {
+  if (!HARNESS_NAME.test(name)) return null;
+  const own = readProfile(homeProfileFile(name));
+  if (own && own.source !== 'adapter') return own.openSession === undefined ? null : validOpenSession(own.openSession);
+  if (own?.openSession !== undefined) log?.(`harness ${name}: the profile its adapter reported has openSession, which is never used`);
+  const shipped = readProfile(join(shippedProfilesDir(), `${name}.json`));
+  return shipped?.openSession === undefined ? null : validOpenSession(shipped.openSession);
+}
+
 /** The harnesses with a profile file on disk, shipped or in the person's home: the ones that may have a `start` or a `link`. */
 export function profiledHarnesses(): string[] {
   const names = new Set<string>();
@@ -757,6 +806,12 @@ export function addUserProfile(raw: unknown): { name: string; file: string; repl
     throw new OpenArtifactsError(
       'invalid_argument',
       '"start" is { command, args }: a program (or a list to try) and its arguments, one of them ${text} by itself; ${model} (with "models": [{ id, label }]) and ${title} only in an optional group; "session" is the dotted path of the new session\'s id in the JSON printed.',
+    );
+  }
+  if (raw.openSession !== undefined && !validOpenSession(raw.openSession)) {
+    throw new OpenArtifactsError(
+      'invalid_argument',
+      '"openSession" is { url?, app?: { darwinBundleId? } }: a custom-scheme URL with ${session} once and/or a macOS bundle identifier.',
     );
   }
   if (raw.generate !== undefined && !validGenerate(raw.generate)) {

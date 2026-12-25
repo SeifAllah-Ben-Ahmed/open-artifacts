@@ -6,18 +6,18 @@
  * the left, and the embedding page's main action on the right.
  */
 
-import { PanelLeft, CloudAlert, CloudOff, History, House, LoaderCircle, Lock, MessageSquare, RotateCw, X } from 'lucide-react';
+import { PanelLeft, CloudAlert, CloudOff, ExternalLink, History, House, LoaderCircle, Lock, MessageSquare, RotateCw, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Button, IconButton, cn } from '@openartifactsai/ui';
 import { StatusDot } from '../../components/OwnerBadge.tsx';
 import { t } from '../../lib/i18n.ts';
 import { inPortal } from '../../lib/portal.ts';
 import { command, runAction } from '../bridge.ts';
-import { closeShell, openSession, showAsk } from '../actions.ts';
+import { closeShell, openOwnerSession, openSession, showAsk } from '../actions.ts';
 import { Account } from '../../components/Account.tsx';
 import { SiteBrand } from '../../components/SiteBrand.tsx';
 import { barSlots } from '../bar.ts';
-import { useAgentName, useCanOpenSession, useCloud, useMayAsk, useOwner, useOwnerState, useTitle, useWorking } from '../hooks.ts';
+import { useAgentName, useCanOpenSession, useCloud, useMayAsk, useOpenOwnerMode, useOwner, useOwnerState, useTitle, useWorking } from '../hooks.ts';
 import { SAVING_SHOWN_AFTER_MS, saveIndicator } from '../model.ts';
 import { useBoot, useShell } from '../store.ts';
 import { Peers } from './Peers.tsx';
@@ -26,25 +26,49 @@ import { CommentsButton } from './CommentsButton.tsx';
 import { TitleMenu } from './TitleMenu.tsx';
 import { TranslateButton } from './TranslateButton.tsx';
 import { AiBadge } from './AiBadge.tsx';
-import { modelText, sessionTip, useOwnerSession } from './OwnerSession.tsx';
+import { modelText, openSessionLabel, sessionTip, useOwnerSession } from './OwnerSession.tsx';
 import { SnapshotBrand, SnapshotMain, SnapshotReadOnly, SnapshotTitleMenu } from './SnapshotBar.tsx';
 import { useSnapshot } from '../snapshot.ts';
 
 /**
  * "<Agent> is working…" while the owner session runs, then the session's title in its app and the model with its
- * effort, as far as the bar has room; the tooltip says them all.
+ * effort, as far as the bar has room; the tooltip says them all. Clickable when the session or its app can be opened.
  */
 function Working() {
   const agent = useAgentName();
   const session = useOwnerSession();
+  const openMode = useOpenOwnerMode();
   if (!useWorking()) return null;
   const model = modelText(session);
-  return (
-    <span role="status" data-testid="shell-working" title={sessionTip(session)} className="inline-flex min-w-0 items-center gap-1.5 whitespace-nowrap text-xs text-fg-muted">
+  const content = (
+    <>
       <LoaderCircle className="size-3.5 shrink-0 animate-spin text-accent motion-reduce:animate-none" />
       <span className="truncate max-sm:hidden">{t('working', { agent })}</span>
       {session?.title ? <span className="max-w-[16rem] truncate text-fg-muted/80 max-lg:hidden">· {session.title}</span> : null}
       {model ? <span className="shrink-0 text-fg-muted/80 max-md:hidden">· {model}</span> : null}
+      {openMode ? <ExternalLink className="size-3 shrink-0 opacity-70 max-sm:hidden" aria-hidden /> : null}
+    </>
+  );
+  if (openMode) {
+    const action = openSessionLabel(openMode, session?.app || agent);
+    const tip = [sessionTip(session), action].filter(Boolean).join('\n');
+    return (
+      <button
+        type="button"
+        role="status"
+        data-testid="shell-working"
+        title={tip}
+        aria-label={action}
+        onClick={() => void openOwnerSession()}
+        className="inline-flex min-w-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-control px-1.5 py-1 text-xs text-fg-muted outline-none hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
+      >
+        {content}
+      </button>
+    );
+  }
+  return (
+    <span role="status" data-testid="shell-working" title={sessionTip(session)} className="inline-flex min-w-0 items-center gap-1.5 whitespace-nowrap text-xs text-fg-muted">
+      {content}
     </span>
   );
 }

@@ -20,6 +20,7 @@ import {
   recentSessions,
   offersAppDefault,
   canOpenSession,
+  openableOwnerMode,
   commentPinsRow,
   commentsButtonOf,
   commentsViewOnly,
@@ -262,6 +263,12 @@ describe('shell model', () => {
     assert.equal(canOpenSession(host, owner({ session: null })), false);
     assert.equal(canOpenSession({ ...host, caps: {} }, owner()), false);
     assert.equal(canOpenSession(null, owner()), false);
+    // openableOwnerMode prefers host open_session, then local daemon openable ('session' | 'app'), and never on cloud.
+    assert.equal(openableOwnerMode(host, owner({ openable: 'app' }), false), 'host');
+    assert.equal(openableOwnerMode(null, owner({ openable: 'session' }), false), 'session');
+    assert.equal(openableOwnerMode(null, owner({ openable: 'app' }), false), 'app');
+    assert.equal(openableOwnerMode(null, owner(), false), null);
+    assert.equal(openableOwnerMode(host, owner({ openable: 'session' }), true), null);
   });
 
   it('turns comment mode on and off, or only shows and hides the list for a viewer and a list-only page', () => {

@@ -852,7 +852,12 @@ export class Tools {
     }
     if (this.o.ownership) result = this.o.ownership.afterTool(name, input, who, result);
     const worked = artifactIdOf(String(result.url ?? input.url ?? ''));
-    if (worked && this.o.touched && this.o.store.get(worked)) this.o.touched(who, worked);
+    const workedRecord = worked ? this.o.store.get(worked) : undefined;
+    if (worked && workedRecord && this.o.touched) {
+      // A shared MCP bridge without a resolved session id still marks the artifact's known owner in the same harness as working.
+      const touchTarget = !who.session && workedRecord.owner?.harness === who.harness && workedRecord.owner.session ? workedRecord.owner : who;
+      this.o.touched(touchTarget, worked);
+    }
     // What waited for this session goes along, except to a wait, which returns it itself.
     if (!(name === 'ArtifactComments' && input.action === 'wait')) {
       const key = sessionKeyOf(who);
@@ -2796,23 +2801,29 @@ export class Tools {
       const record = id ? (this.o.store.get(id) ?? this.notHere(args.url)) : this.o.store.require(args.url);
       const workspace = this.workspaceDirectory(caller);
       if (workspace) workspace.resolve(record.workspaceDirectory ? this.o.store.authorizedRoot(record) : record.root);
+      // A shared MCP bridge (such as Antigravity with concurrent conversations) may have no session id for this call.
+      // Never overwrite an owner session already known for this artifact in the same harness with a session-less ref.
+      const preserved = !caller.session && record.owner?.harness === caller.harness && !!record.owner.session;
+      const nextOwner: SessionRef = preserved
+        ? { ...record.owner!, workspace: record.owner!.workspace ?? caller.workspace }
+        : caller;
       // Taking over another session's artifact removes it from that session; one of nobody's (or already the caller's) is a change.
       const owner = record.owner ? sessionKeyOf(record.owner) : null;
-      if (owner && owner !== sessionKeyOf(caller)) this.allow(caller, 'remove', "Artifact adopt of another session's artifact");
+      if (owner && owner !== sessionKeyOf(nextOwner)) this.allow(caller, 'remove', "Artifact adopt of another session's artifact");
       else this.allow(caller, 'modify', 'Artifact adopt');
       const next = this.o.store.update(record.id, {
-        owner: caller, agentSeenAt: now(),
+        owner: nextOwner, agentSeenAt: now(),
         ...(workspace && !record.workspaceDirectory ? { workspaceDirectory: workspace.identity } : {}),
       });
-      this.o.handOff?.(next.id, caller, 'adopt');
+      this.o.handOff?.(next.id, nextOwner, 'adopt');
       // Taking over one made elsewhere (the home page, another session): the type's instructions come along.
-      const type = this.o.types.get(next.type, caller.workspace ?? undefined);
+      const type = this.o.types.get(next.type, nextOwner.workspace ?? undefined);
       const actions = type ? await this.knownActions(type, false) : null;
-      const status = type ? await this.mediaStatus(type, next.id, 'artifact', caller) : {};
+      const status = type ? await this.mediaStatus(type, next.id, 'artifact', nextOwner) : {};
       return {
         url: artifactUrl(next.id),
         root: next.root,
-        owner: sessionKeyOf(caller),
+        owner: sessionKeyOf(nextOwner),
         view_url: this.o.viewUrl(next.id),
         ...(actions?.length ? { actions } : {}),
         ...(type ? { instructions: this.instructionsFor(type, next, actions, undefined, caller, undefined, status.text), ...this.noticeFields(this.templateHere(next, caller) ?? type) } : {}),

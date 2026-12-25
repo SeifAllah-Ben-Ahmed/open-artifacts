@@ -726,7 +726,7 @@ describe('making an artifact without an agent', { skip: skip() }, () => {
    * The person's own profile for an app `name`: its `start` is a script that records its arguments in `ran` and prints
    * the session id `session`, with the fields of `start` added. `remove()` takes the profile away again.
    */
-  const launcherApp = (name, title, session, start = {}) => {
+  const launcherApp = (name, title, session, start = {}, extra = {}) => {
     const ran = path.join(ctx.home, `${name}-ran.json`);
     const script = path.join(ctx.home, `${name}.mjs`);
     fs.writeFileSync(
@@ -741,6 +741,7 @@ describe('making an artifact without an agent', { skip: skip() }, () => {
         name,
         title,
         source: 'user',
+        ...extra,
         start: {
           command: [[process.execPath, script]],
           args: ['new-conversation', ['--model=${model}'], ['--title=${title}'], '--', '${text}'],
@@ -783,6 +784,58 @@ describe('making an artifact without an agent', { skip: skip() }, () => {
       assert.ok(await page.waitFor("!!document.querySelector('[data-testid=empty-artifact][data-owned]')", 10000), 'the page does not say a session has it');
       assert.deepEqual(page.problems, []);
     } finally {
+      await page.close();
+      app.remove();
+    }
+  });
+
+  it('a hook-driven app started from the page shows working status at once, stays live across a session-less adopt, and jumps to its session', T, async () => {
+    const openedLog = path.join(ctx.home, 'e2e-jump-opened.txt');
+    const opener = path.join(ctx.home, 'e2e-jump-opener.mjs');
+    fs.writeFileSync(opener, `#!/usr/bin/env node\nimport { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(openedLog)}, process.argv[2] ?? '');\n`, { mode: 0o755 });
+    const prevLinks = process.env.OPEN_ARTIFACTS_APP_LINKS;
+    process.env.OPEN_ARTIFACTS_APP_LINKS = opener;
+    const app = launcherApp('e2e-hookjump', 'HookJump', 'hook-1', {}, {
+      agentName: 'HookJump',
+      hookDialect: 'antigravity',
+      sessionInfo: 'antigravity',
+      openSession: { url: 'e2e-jump://c/${session}' },
+    });
+    const id = await emptyOf('design', 'HookJump doc');
+    const SESSION = "document.querySelector('[data-testid=empty-hand-over-session]')";
+    const MODEL = "document.querySelector('[data-testid=empty-hand-over-model]')";
+    const page = await ctx.browser.load(`${ctx.daemon.origin}/a/${id}`, { ready: "!!document.querySelector('[data-testid=empty-hand-over-box]')", ignore: [/favicon\.ico/] });
+    try {
+      await page.evaluate(pickIn(SESSION, 'app:profile:e2e-hookjump'));
+      assert.ok(await page.waitFor(`${MODEL}?.options.length === 3`, 10000), 'models did not load');
+      await page.evaluate(pickIn(MODEL, 'pro'));
+      await clickOn(page, '[data-testid=empty-hand-over-button]');
+      // Immediately shows working state in both the empty stage and the top bar, plus jump buttons.
+      assert.ok(await page.waitFor("!!document.querySelector('[data-testid=empty-artifact][data-owned][data-working]')", 10000), 'stage did not enter working state');
+      assert.ok(await page.waitFor("!!document.querySelector('[data-testid=shell-working]')", 10000), 'top bar did not show working');
+      assert.ok(await page.waitFor("!!document.querySelector('[data-testid=empty-open-session]')", 10000), 'stage jump button missing');
+      assert.match(await page.evaluate("document.querySelector('[data-testid=empty-owner-session]')?.textContent ?? ''"), /HookJump doc/);
+      assert.match(await page.evaluate("document.querySelector('[data-testid=empty-owner-session]')?.textContent ?? ''"), /Pro/);
+      // Clicking the jump button opens the session deep link through the daemon.
+      await clickOn(page, '[data-testid=empty-open-session]');
+      assert.ok(await until(() => fs.existsSync(openedLog), 10000), 'opener script did not run');
+      assert.equal(fs.readFileSync(openedLog, 'utf8'), 'e2e-jump://c/hook-1');
+      // Shared MCP bridge calling adopt without a session id must keep the owner session and working state.
+      await ctx.daemon.tools.call('Artifact', { action: 'adopt', url: `open-artifacts://artifact/${id}` }, { harness: 'e2e-hookjump', session: null, workspace: null });
+      assert.equal(ctx.daemon.store.require(id).owner?.session, 'hook-1');
+      assert.ok(await page.waitFor("!!document.querySelector('[data-testid=empty-artifact][data-owned][data-working]')", 5000), 'stage dropped working after adopt');
+      // Stop hook clears the working state cleanly.
+      const stopRes = await fetch(`${ctx.daemon.origin}/api/open-artifacts.hook`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${ctx.daemon.token}` },
+        body: JSON.stringify({ harness: 'e2e-hookjump', session: 'hook-1', workspace: '', pids: [], event: 'Stop' }),
+      });
+      assert.equal(stopRes.status, 200);
+      assert.ok(await page.waitFor("!!document.querySelector('[data-testid=empty-artifact][data-owned]:not([data-working])')", 10000), 'working state did not clear on Stop');
+      assert.deepEqual(page.problems, []);
+    } finally {
+      if (prevLinks === undefined) delete process.env.OPEN_ARTIFACTS_APP_LINKS;
+      else process.env.OPEN_ARTIFACTS_APP_LINKS = prevLinks;
       await page.close();
       app.remove();
     }

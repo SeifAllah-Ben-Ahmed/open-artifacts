@@ -704,6 +704,7 @@ export class HarnessHub extends EventEmitter<{ changed: []; info: [] }> {
     const status = params.status === 'running' ? 'running' : 'idle';
     const ended = this.endedByAttach(key, status);
     this.sessions.set(key, { ref, conn, status, attachedAt: new Date().toISOString(), ...(may ? { may } : {}), ...(role ? { role } : {}), ...this.touchedKept(key, status) });
+    this.hookTurns.delete(key);
     if (ended) this.options.turnEnded?.(ref);
     if (params.pid) this.registerPid(params.pid, ref);
     this.emit('changed');
@@ -905,6 +906,27 @@ export class HarnessHub extends EventEmitter<{ changed: []; info: [] }> {
     if (!harness) return true;
     for (const conn of this.connections) if (conn.authed && conn.harness === harness && conn.caps.wake) return true;
     return harnessProfile(harness).wakesIdle !== false;
+  }
+
+  /**
+   * Marks an unattached hook-driven session as running a turn on `artifactId` right away (e.g. immediately after
+   * `artifacts.start` launches a new conversation), before its first hook arrives. Only for harnesses whose profile
+   * declares a `hookDialect` (so `Stop` ends the turn) and not already attached through an adapter.
+   */
+  startHookTurn(ref: SessionRef | null | undefined, artifactId: string): void {
+    if (!ref?.session || !harnessProfile(ref.harness).hookDialect) return;
+    const key = sessionKeyOf(ref);
+    if (!key || this.sessions.get(key)?.conn) return;
+    const now = Date.now();
+    const existing = this.hookTurns.get(key);
+    if (existing && now - existing.at <= HOOK_TURN_MAX_MS) {
+      existing.at = now;
+      if (existing.touched.has(artifactId)) return;
+      existing.touched.add(artifactId);
+    } else {
+      this.hookTurns.set(key, { at: now, touched: new Set([artifactId]) });
+    }
+    this.emit('changed');
   }
 
   /**
@@ -1434,6 +1456,7 @@ export class HarnessHub extends EventEmitter<{ changed: []; info: [] }> {
         const status = params.status === 'running' ? 'running' : 'idle';
         const ended = this.endedByAttach(key, status);
         this.sessions.set(key, { ref, conn, status, attachedAt: new Date().toISOString(), ...(may ? { may } : {}), ...(role ? { role } : {}), ...this.touchedKept(key, status) });
+        this.hookTurns.delete(key);
         if (ended) this.options.turnEnded?.(ref);
         conn.sessions.set(key, ref);
         if (params.pid) this.registerPid(params.pid, ref);

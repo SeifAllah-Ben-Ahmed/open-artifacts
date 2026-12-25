@@ -27,6 +27,11 @@
   ],
   "hookDialect": "antigravity",
   "sessionInfo": "antigravity",
+  "openSession": {
+    "app": {
+      "darwinBundleId": "com.google.antigravity"
+    }
+  },
   "nudge": {
     "command": [
       "${env:OPEN_ARTIFACTS_ANTIGRAVITY_AGENTAPI}",

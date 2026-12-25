@@ -59,7 +59,7 @@ const SYSTEM_TIMEOUT_MS = 10_000;
 const OPENER_WAIT_MS = 5_000;
 
 /** The value of `$OPEN_ARTIFACTS_APP_LINKS`: `off`, the program to open links with, or `null` for the system's. */
-function appLinksSetting(env: NodeJS.ProcessEnv): { off: true } | { program: string | null; off?: undefined } {
+export function appLinksSetting(env: NodeJS.ProcessEnv): { off: true } | { program: string | null; off?: undefined } {
   const set = (env.OPEN_ARTIFACTS_APP_LINKS ?? '').trim();
   return /^(off|none|0|false|no)$/i.test(set) ? { off: true } : { program: set || null };
 }

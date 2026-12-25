@@ -159,6 +159,26 @@ harness profile 是 daemon 在适配器开口之前（以及之外）对一个 A
 
 随附的：`claude-code`，就是上面的例子；`codex`（`codex://new?prompt=${text}`）。在 macOS 上手动验证过终端里的 Claude Code 和 Codex；Windows 和 Linux 上没有验证。
 
+### `openSession`
+
+作品已经归某个会话所有时，用户在作品页面（空白等待页、Ask 面板、标题菜单或顶部「正在处理」状态条）点击打开按钮，daemon 如何在这台电脑上跳转到该会话或切回对应应用（`artifacts.open_session`，本地请求才会在 `owner.openable` 中返回 `"session"` 或 `"app"`）。
+
+```json
+{
+  "openSession": {
+    "url": "codex://threads/${session}",
+    "app": { "darwinBundleId": "com.google.antigravity" }
+  }
+}
+```
+
+| 键 | 含义 |
+| --- | --- |
+| `url` | 打开已有会话的深链接模板（最多 500 个字符），使用应用自己登记的自定义 scheme。`${session}` 恰好出现一次，由经过安全校验的会话 id（URL 编码）替换。系统或浏览器自带的 scheme 以及 Open Artifacts 自身的 scheme 都会被拒绝。本机有应用处理该 scheme 时优先使用，返回 `mode: "session"` |
+| `app.darwinBundleId` | 应用暂未提供按会话 id 跳转的深链接时，在 macOS 上用来唤起该应用的 bundle identifier（如 `com.google.antigravity`，经 Launch Services 检查后执行 `open -b`），返回 `mode: "app"` |
+
+和 `link`、`start` 一样，`openSession` 只从随附 profile 或用户自己的文件读取；适配器在 `hello` 里报告的会被丢弃，绝不使用。`OPEN_ARTIFACTS_APP_LINKS=off` 时不开放。随附：`codex`（`codex://threads/${session}`）、`antigravity`（macOS `com.google.antigravity`）。
+
 ### `agentMedia`
 
 应用的 Agent 用应用自带的工具（随应用提供、不按次计费的 API）自己做的种类：会画图的 Agent 写 `["image"]`。它只改变 Agent

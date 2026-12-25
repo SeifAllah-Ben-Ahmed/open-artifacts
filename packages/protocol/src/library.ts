@@ -253,8 +253,9 @@ export interface ArtifactView {
    * session when it is idle (its app's nudge is ready, or its Orca pane is known), so the Shell does not call it offline.
    * `agentName`: what its app calls its agent (`Antigravity`, `Claude`). `sessionTitle`, `model` and `effort`: the
    * session's title in its app, the model it works with and its reasoning effort, as its profile's `sessionInfo` reads
-   * them from the app's own records on this computer (`SessionInfo`); each left out when not known. Left out by
-   * older daemons.
+   * them from the app's own records on this computer (`SessionInfo`); each left out when not known. `openable`: the
+   * daemon can jump to this session (`session`) or bring its app to the front (`app`) on this computer
+   * (`artifacts.open_session`). Left out by older daemons and for remote viewers.
    */
   owner:
     | (SessionRef & {
@@ -268,6 +269,7 @@ export interface ArtifactView {
         effort?: string;
         working?: boolean;
         wakes?: boolean;
+        openable?: 'session' | 'app';
       })
     | null;
   /**
@@ -720,6 +722,20 @@ export interface StartSessionResult {
 }
 
 /**
+ * `POST /api/open-artifacts.artifacts.open_session`: opens the artifact's owner session (or brings its app to the
+ * front) on this computer. The person's call only, on this computer, never from inside an agent's session.
+ */
+export interface OpenSessionRequest {
+  id: string;
+}
+
+/** {@link OpenSessionRequest}'s answer: how it opened (`session`: directly to that conversation; `app`: activated the app). */
+export interface OpenSessionResult {
+  opened: boolean;
+  mode?: 'session' | 'app';
+}
+
+/**
  * How the home page offers the built-in types for "New", and whether an empty artifact of one can be started blank.
  * `blank`: the person starts it by hand (created with `blank: true`, it opens in its editor). `agent`: an agent
  * builds it (made as before: Design, Data and Motion open empty, on the prompt that hands it to one; a Page has no
@@ -937,6 +953,11 @@ export const LIBRARY_ROUTES = {
    * `caps.sessions.start` starts a new session for an artifact no session owns (`session.start`). The person's call only.
    */
   start: 'artifacts.start',
+  /**
+   * `POST { id }` ({@link OpenSessionRequest}): opens the artifact's owner session (or activates its app) on this
+   * computer using its profile's `openSession`. The person's call only, on this computer.
+   */
+  openSession: 'artifacts.open_session',
   /**
    * `GET ?adapter=<id>`: the models a new session of that connected app can run on (`SessionModelsResult`, from the
    * adapter's `session.models`). `{ models: [] }` for an adapter whose caps do not declare `sessions.models`, or that

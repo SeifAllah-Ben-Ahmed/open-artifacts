@@ -4,7 +4,7 @@ import type { ArtifactRole, ArtifactView, CloudAgentView, ShellCloud } from '@op
 import { cloudAgentBadge, mayAsk, roleOf } from '../lib/cloud.ts';
 import { t } from '../lib/i18n.ts';
 import { useDetailsHost } from './details-host.ts';
-import { agentNameOf, canOpenSession, isWorking, ownerState, shownTitle, type OwnerState } from './model.ts';
+import { agentNameOf, canOpenSession, isWorking, openableOwnerMode, ownerState, shownTitle, type OpenOwnerMode, type OwnerState } from './model.ts';
 import { useShell } from './store.ts';
 
 /** What the Shell calls the agent: the owner session's app's name for it, else the host's, else the boot's, else "Agent". */
@@ -57,6 +57,14 @@ export function useCanOpenSession(): boolean {
   const owner = useOwner();
   const cloud = useShell((state) => !!state.boot?.cloud);
   return !cloud && canOpenSession(host, owner);
+}
+
+/** How this page can open the owner session: via its embedding host, by session deep link, or by focusing its app. */
+export function useOpenOwnerMode(): OpenOwnerMode | null {
+  const host = useShell((state) => state.host);
+  const owner = useOwner();
+  const cloud = useShell((state) => !!state.boot?.cloud);
+  return openableOwnerMode(host, owner, cloud);
 }
 
 /** A cloud host's boot data, or `null` for the local daemon and a type server. */

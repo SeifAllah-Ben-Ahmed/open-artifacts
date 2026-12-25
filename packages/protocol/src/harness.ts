@@ -489,6 +489,25 @@ export interface HarnessLink {
 export const HARNESS_LINK_MAX_CHARS = 4_000;
 
 /**
+ * How the daemon opens or focuses an existing owner session of a harness on this computer (a profile's `openSession`).
+ * Only read from a profile file on disk that is shipped or the person's own, never from an adapter.
+ *
+ * - `url`: a deep-link template of the app's own scheme with `${session}` once (e.g. `codex://threads/${session}`),
+ *   opened when this computer has an app for that scheme (`mode: 'session'`).
+ * - `app`: platform app identifiers that bring the app to the front when no per-session deep link is available
+ *   (`mode: 'app'`).
+ */
+export interface HarnessOpenSession {
+  /** Deep-link URL template with `${session}` once (never `http:`, `https:`, or system schemes). */
+  url?: string;
+  /** Platform app targets used to activate the app when `url` is absent or unavailable. */
+  app?: {
+    /** macOS bundle identifier (`open -b <bundleId>`, e.g. `com.google.antigravity`). */
+    darwinBundleId?: string;
+  };
+}
+
+/**
  * What `artifacts.start` takes as `adapter` for an app opened by one of its profile's links
  * (`link:<harness>:<link>`, such as `link:claude-code:desktop`): the app opens with the message filled in, and the
  * person sends it there.
@@ -1117,6 +1136,11 @@ export interface HarnessProfile {
    * from a profile file on disk, never from one an adapter reports.
    */
   link?: HarnessLink[];
+  /**
+   * How to open an existing owner session (or bring the app to the front) on this computer. Only read from a profile
+   * file on disk, never from one an adapter reports.
+   */
+  openSession?: HarnessOpenSession;
   /**
    * The command that writes text for a page's `sample` call with the harness's own command line. Only read from a
    * profile file on disk, never from one an adapter reports.

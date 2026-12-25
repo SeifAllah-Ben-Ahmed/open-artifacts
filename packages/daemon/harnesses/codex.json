@@ -27,6 +27,9 @@
   "hookDialect": "claude-code",
   "sessionWorkspace": "codex-rollout",
   "sessionInfo": "codex",
+  "openSession": {
+    "url": "codex://threads/${session}"
+  },
   "link": [
     {
       "id": "desktop",

@@ -50,12 +50,12 @@ import {
   deleteArtifact,
   duplicate,
   loadLibrary,
-  openSession,
+  openOwnerSession,
   saveDetails,
   togglePin,
 } from '../actions.ts';
 import { mayEdit, ownsOnSite, pageSiteName } from '../../lib/cloud.ts';
-import { useAgentName, useCanOpenSession, useCloud, useOwner, useRole, useTitle } from '../hooks.ts';
+import { useAgentName, useCloud, useOpenOwnerMode, useOwner, useRole, useTitle } from '../hooks.ts';
 import { actionLabel, whyText } from '../labels.ts';
 import { actionOf, hasExportPage, menuActions, offersBrowser, offersSwitch, switchPool } from '../model.ts';
 import { exportAllowed, useBoot, useShell } from '../store.ts';
@@ -65,6 +65,7 @@ import { panelWords } from '../mcp-connectors.ts';
 import { useHasConnectors } from './ConnectorsSection.tsx';
 
 import { DocCopyDialog } from './DocCopyDialog.tsx';
+import { openSessionLabel } from './OwnerSession.tsx';
 import { useDetailsRights } from './ShareDetails.tsx';
 import { useTitleFolder } from './TitleFolder.tsx';
 
@@ -189,7 +190,7 @@ export function TitleMenu() {
   // A host that opens pages in the computer's browser, whose view opens no tabs (`caps.browser`): Open in browser.
   const browser = useShell((state) => offersBrowser(state.host));
   const owner = useOwner();
-  const canOpen = useCanOpenSession();
+  const openMode = useOpenOwnerMode();
   const agent = useAgentName();
   // A site keeps pins per person. Moving to the trash is reserved for the signed-in owner.
   const cloudInfo = useCloud();
@@ -342,9 +343,13 @@ export function TitleMenu() {
             {t('permissions')}
           </MenuItem>
         ) : null}
-        {canOpen && owner ? (
-          <MenuItem icon={<MessageSquare className="size-3.5" />} shortcut={owner.live || owner.wakes ? (owner.harnessTitle ?? owner.harness) : `${owner.harnessTitle ?? owner.harness} · ${t('offline')}`} onSelect={openSession}>
-            {t('openSession')}
+        {openMode && owner ? (
+          <MenuItem
+            icon={openMode === 'host' ? <MessageSquare className="size-3.5" /> : <ExternalLink className="size-3.5" />}
+            shortcut={owner.live || owner.wakes || owner.working ? (owner.harnessTitle ?? owner.harness) : `${owner.harnessTitle ?? owner.harness} · ${t('offline')}`}
+            onSelect={() => void openOwnerSession()}
+          >
+            {openMode === 'host' ? t('openSession') : openSessionLabel(openMode, owner.harnessTitle ?? owner.harness)}
           </MenuItem>
         ) : null}
         {pageActions.length ? <MenuSeparator /> : null}

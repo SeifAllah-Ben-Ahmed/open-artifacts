@@ -224,6 +224,18 @@ async function startModelLabels(harness: string): Promise<Map<string, string>> {
   return new Map(models.map((model) => [model.id, model.label]));
 }
 
+/** Formats a model id picked for a new session as `{ model, effort }`, using the app's picker labels when known. */
+export async function sessionModelInfo(
+  harness: string,
+  modelId: string,
+  context: { modelLabels?: (harness: string) => Promise<Map<string, string>> } = {},
+): Promise<Pick<SessionInfo, 'model' | 'effort'>> {
+  const labels = await (context.modelLabels ?? startModelLabels)(harness);
+  const label = labels.get(modelId);
+  const named: { model?: string; effort?: string } = label ? splitModelLabel(label) : { model: modelId };
+  return infoOf(undefined, named.model, named.effort);
+}
+
 const readAntigravity: SessionInfoReader = async (session, context) => {
   const home = context.home ?? appHome();
   const log = join(home, '.gemini', 'antigravity', 'brain', session, '.system_generated', 'logs', 'transcript.jsonl');
@@ -327,12 +339,32 @@ const sameInfo = (a: SessionInfo, b: SessionInfo): boolean => a.title === b.titl
  * changed; a read that finds something new calls `changed`, so views are sent again.
  */
 export class SessionInfos {
-  private readonly kept = new Map<string, { at: number; info: SessionInfo; stale?: boolean }>();
+  private readonly kept = new Map<string, { at: number; info: SessionInfo; stale?: boolean; seeded?: SessionInfo }>();
   private readonly reading = new Set<string>();
   private readonly options: SessionInfosOptions;
 
   constructor(options: SessionInfosOptions) {
     this.options = options;
+  }
+
+  /**
+   * Seeds initial session details known at start time (such as the artifact's title and picked model) before the app's
+   * own transcript or API has recorded them. Kept stale so the next {@link get} still reads from the app, preserving
+   * seeded fields until the real read supplies them.
+   */
+  seed(ref: SessionRef | null | undefined, raw: SessionInfo): void {
+    const info = infoOf(raw.title, raw.model, raw.effort);
+    const key = ref?.session ? sessionKeyOf(ref) : null;
+    if (!key || (!info.title && !info.model && !info.effort)) return;
+    const before = this.kept.get(key);
+    const merged: SessionInfo = {
+      ...(before?.info.title ?? info.title ? { title: before?.info.title ?? info.title } : {}),
+      ...(before?.info.model ?? info.model ? { model: before?.info.model ?? info.model } : {}),
+      ...(before?.info.effort ?? info.effort ? { effort: before?.info.effort ?? info.effort } : {}),
+    };
+    const seeded: SessionInfo = { ...before?.seeded, ...info };
+    if (this.kept.size > 500 && !before) this.kept.clear();
+    this.kept.set(key, { at: before?.at ?? 0, info: merged, stale: true, seeded });
   }
 
   /** What is known of the session now; starts a read when it is due. */
@@ -362,10 +394,31 @@ export class SessionInfos {
   private async read(key: string, name: SessionInfoName, ref: SessionRef, now: number): Promise<void> {
     this.reading.add(key);
     try {
-      const info = await (this.options.read ?? readSessionInfo)(name, ref);
+      const read = await (this.options.read ?? readSessionInfo)(name, ref);
       const before = this.kept.get(key);
+      const seeded = before?.seeded;
+      // Preserve seeded fields (e.g. model picked at start) until the app writes its own first record.
+      const info: SessionInfo = seeded
+        ? {
+            ...(read.title ?? seeded.title ? { title: read.title ?? seeded.title } : {}),
+            ...(read.model
+              ? { model: read.model, ...(read.effort ? { effort: read.effort } : {}) }
+              : seeded.model
+                ? { model: seeded.model, ...(seeded.effort ? { effort: seeded.effort } : {}) }
+                : read.effort ?? seeded.effort
+                  ? { effort: read.effort ?? seeded.effort }
+                  : {}),
+          }
+        : read;
+      const remainingSeed: SessionInfo | undefined = seeded
+        ? {
+            ...(!read.title && seeded.title ? { title: seeded.title } : {}),
+            ...(!read.model && seeded.model ? { model: seeded.model, ...(seeded.effort ? { effort: seeded.effort } : {}) } : {}),
+          }
+        : undefined;
+      const keepSeed = remainingSeed && (remainingSeed.title || remainingSeed.model || remainingSeed.effort) ? remainingSeed : undefined;
       if (this.kept.size > 500 && !before) this.kept.clear();
-      this.kept.set(key, { at: now, info });
+      this.kept.set(key, { at: now, info, ...(keepSeed ? { seeded: keepSeed } : {}) });
       if (!sameInfo(before?.info ?? {}, info)) this.options.changed();
     } catch {
       /* kept as it was; tried again when due */

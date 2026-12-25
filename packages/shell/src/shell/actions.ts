@@ -20,6 +20,7 @@ import {
   afterFrameDenied,
   appendSent,
   askOpensByItself,
+  canOpenSession,
   deliveryOf,
   destinationRequest,
   devBoot,
@@ -406,6 +407,29 @@ export function openSession(): void {
   const owner = useShell.getState().artifact?.owner;
   if (!owner) return;
   toHost({ openArtifacts: 'open_session', session: owner.session, harness: owner.harness });
+}
+
+/**
+ * Opens the owner session: through the embedding host when it supports `open_session`, else through the local daemon
+ * (`artifacts.open_session`), which jumps to the session or activates its app on this computer.
+ */
+export async function openOwnerSession(): Promise<boolean> {
+  const state = useShell.getState();
+  const owner = state.artifact?.owner;
+  if (!owner || state.boot?.cloud) return false;
+  if (canOpenSession(state.host, owner)) {
+    openSession();
+    return true;
+  }
+  if (!owner.openable) return false;
+  const app = owner.harnessTitle ?? owner.harness;
+  try {
+    await api.openSession(bootOf().id);
+    return true;
+  } catch (error) {
+    errorToast(t('couldNotOpenSession', { app, error: errorText(error) }));
+    return false;
+  }
 }
 
 /** Asks the host to start a session with this prompt. */

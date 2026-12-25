@@ -79,6 +79,8 @@ import {
   type AddArtifactRequest,
   type AssignArtifactRequest,
   type AssignArtifactResult,
+  type OpenSessionRequest,
+  type OpenSessionResult,
   type StartSessionRequest,
   type StartSessionResult,
   type TypeServerRestartRequest,
@@ -190,10 +192,11 @@ import { bridgeSession, callerFromRequest, handleMcp, uiFromRequest, type McpMes
 import { McpEventsHub } from './mcp-events.ts';
 import type { PreviewRequest } from './mcp-preview.ts';
 import { nudgeableSession, nudgeReady, nudgeSession } from './nudge.ts';
-import { antigravitySubagent } from './session-info.ts';
-import { startOf } from './harness-profiles.ts';
+import { antigravitySubagent, sessionModelInfo } from './session-info.ts';
+import { sessionInfoOf, startOf } from './harness-profiles.ts';
 import { profileSessionModels, profileStarterHarness, profileStarters, startProfileSession } from './session-starter.ts';
 import { AppLinks, linkMessage } from './app-links.ts';
+import { SessionOpener } from './session-open.ts';
 import { HostStarters, hostStarterOf } from './host-starters.ts';
 import { openPageInOrca } from './orca-open.ts';
 import { OrcaKindProbe, orcaPaneKey } from './orca-cli.ts';
@@ -722,6 +725,8 @@ export interface DaemonOptions {
   hostStarters?: HostStarters;
   /** The apps the daemon can open with a message filled in (default: the profiles' links, this computer's apps). */
   appLinks?: AppLinks;
+  /** Opens an existing owner session or activates its app on this computer (default: the profiles' `openSession`). */
+  sessionOpener?: SessionOpener;
   /**
    * Waking idle agents in Orca terminals (`orca-wake.ts`), over the real Orca, screen and clock (tests): Orca's command
    * line and how it runs, whether this computer has a screen, timers and timings.
@@ -844,6 +849,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
   /** The agents of Paseo and Orca that can start a session for an artifact (`host:<host>:<agent>`, host-starters.ts). */
   readonly hostStarters: HostStarters;
   readonly appLinks: AppLinks;
+  readonly sessionOpener: SessionOpener;
   /** Wakes idle agents in Orca terminals by typing a line, where no Orca plugin does (`orca-wake.ts`). */
   readonly orcaWaker: OrcaWaker;
   /** Which Orca the sessions' Orca terminals belong to: a server, seen from a paired desktop, or the app here. */
@@ -936,6 +942,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
     });
     this.hostStarters = options.hostStarters ?? new HostStarters({ log });
     this.appLinks = options.appLinks ?? new AppLinks({ log });
+    this.sessionOpener = options.sessionOpener ?? new SessionOpener({ log });
     this.models = new ModelService({
       harnesses: this.harnessSources,
       emit: (event) => this.libraryEvent(event),
@@ -2833,14 +2840,15 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
   }
 
   /** One artifact as lists show it. */
-  artifactView(record: ArtifactRecord, req?: IncomingMessage): ArtifactView {
+  artifactView(record: ArtifactRecord, req?: IncomingMessage, options?: { sessionInfo?: boolean; openable?: 'session' | 'app' | null }): ArtifactView {
     const type = this.typeOf(record);
     const meta = isPageType(type) ? this.pageMeta.of(record.root) : null;
     const live = this.harnesses.statusOf(record.owner);
     const wakes = !live.live && this.wakesSession(record.owner);
     const shares = this.shares.summaries(record);
-    // The owner session as its app shows it: read for an open artifact's views, only what is known for the lists.
-    const info = this.pages.has(record.id) ? this.harnesses.infos.get(record.owner) : this.harnesses.infos.peek(record.owner);
+    // The owner session as its app shows it: read for an open artifact's views (including empty Shells), only what is known for the lists.
+    const info = options?.sessionInfo || this.pages.has(record.id) ? this.harnesses.infos.get(record.owner) : this.harnesses.infos.peek(record.owner);
+    const openable = req && this.opensAppsFor(req) && record.owner ? (options?.openable !== undefined ? options.openable : this.sessionOpener.peek(record.owner)) : null;
     return {
       id: record.id,
       url: artifactUrl(record.id),
@@ -2867,6 +2875,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
             ...(info.effort ? { effort: info.effort } : {}),
             working: this.harnesses.workingOn(record.owner, record.id),
             ...(wakes ? { wakes: true } : {}),
+            ...(openable ? { openable } : {}),
           }
         : null,
       ...(record.handedTo && !record.owner ? { handedTo: record.handedTo } : {}),
@@ -4859,8 +4868,11 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       }
       case R.artifact: {
         const record = this.store.require(url.searchParams.get('id'));
-        await this.shares.refreshSummaries([record]);
-        const detail: ArtifactDetail = { ...this.artifactView(record, req), bytes: this.folderBytes(record.root) };
+        const [, openable] = await Promise.all([
+          this.shares.refreshSummaries([record]),
+          this.opensAppsFor(req) && record.owner ? this.sessionOpener.warm(record.owner) : Promise.resolve(null),
+        ]);
+        const detail: ArtifactDetail = { ...this.artifactView(record, req, { sessionInfo: true, openable }), bytes: this.folderBytes(record.root) };
         return sendJson(res, 200, detail);
       }
       case R.boot: {
@@ -5402,13 +5414,15 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
           const now = this.store.require(record.id);
           if ((sessionKeyOf(now.owner) ?? null) !== (had ?? null)) return sendJson(res, 200, { artifact: this.artifactView(now, req), delivered: [] } satisfies AssignArtifactResult);
           this.harnesses.remember(owner);
+          this.harnesses.startHookTurn(owner, record.id);
           // The turn that was just started takes what waits: no second nudge for it.
           this.wake.nudgedNow(owner);
           // From another session, what still waited there follows the artifact (the store's `owner` event).
           const next = this.store.update(record.id, { owner });
           this.log(`audit: assigned ${record.id} to the session ${key}, woken through ${app}'s command line${from}, asked by ${this.askedBy(req, name)}`);
           const moved = this.wake.handOff(record.id, owner, 'assign');
-          const answer: AssignArtifactResult = { artifact: this.artifactView(next, req), delivered: moved.map(() => ({ via: 'inbox' })) };
+          const openable = this.opensAppsFor(req) ? await this.sessionOpener.warm(owner) : null;
+          const answer: AssignArtifactResult = { artifact: this.artifactView(next, req, { sessionInfo: true, openable }), delivered: moved.map(() => ({ via: 'inbox' })) };
           return sendJson(res, 200, answer);
         }
         const owner: SessionRef = { harness: live.ref.harness, session: live.ref.session, workspace: live.ref.workspace ?? this.harnesses.workspaceOf(live.ref) };
@@ -5535,19 +5549,61 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         if (!result.session || taken) {
           // No id yet: the new session takes the artifact over itself (its first message says to call adopt).
           const mine = !!taken && taken.harness === harness && taken.session === result.session;
+          if (mine && taken) {
+            this.harnesses.startHookTurn(taken, record.id);
+            if (sessionInfoOf(harness)) {
+              const pickedModel = model ? await sessionModelInfo(harness, model).catch(() => ({})) : {};
+              this.harnesses.infos.seed(taken, { title: record.title, ...pickedModel, ...(effort ? { effort } : {}) });
+            }
+          }
+          const openable = this.opensAppsFor(req) && now.owner ? await this.sessionOpener.warm(now.owner) : null;
           this.log(`audit: started a session of ${harness} for ${record.id}${result.session ? ` (${result.session})` : ''}${on}, asked by ${this.askedBy(req, name)}`);
-          const answer: StartSessionResult = { artifact: this.artifactView(now, req), started: true, ...(mine && result.session ? { session: result.session } : {}) };
+          const answer: StartSessionResult = { artifact: this.artifactView(now, req, { sessionInfo: true, openable }), started: true, ...(mine && result.session ? { session: result.session } : {}) };
           return sendJson(res, 200, answer);
         }
         const ref: SessionRef = { harness, session: result.session, workspace: result.workspace ?? null };
         const owner: SessionRef = { ...ref, workspace: ref.workspace ?? this.harnesses.workspaceOf(ref) };
-        // Seen now: until the app attaches it, the session counts as there, not as gone.
+        // Seen now: until the app attaches it, the session counts as there and actively running this turn.
         this.harnesses.remember(owner);
+        this.harnesses.startHookTurn(owner, record.id);
+        if (sessionInfoOf(harness)) {
+          const pickedModel = model ? await sessionModelInfo(harness, model).catch(() => ({})) : {};
+          this.harnesses.infos.seed(owner, { title: record.title, ...pickedModel, ...(effort ? { effort } : {}) });
+        }
         const next = this.store.update(record.id, { owner });
         this.log(`audit: started the session ${sessionKeyOf(owner)} for ${record.id}, now its owner${on}${from}, asked by ${this.askedBy(req, name)}`);
         this.wake.handOff(record.id, owner, 'assign');
         await this.wake.deliverWaiting(record.id, owner);
-        const answer: StartSessionResult = { artifact: this.artifactView(next, req), started: true, session: result.session };
+        const openable = this.opensAppsFor(req) ? await this.sessionOpener.warm(owner) : null;
+        const answer: StartSessionResult = { artifact: this.artifactView(next, req, { sessionInfo: true, openable }), started: true, session: result.session };
+        return sendJson(res, 200, answer);
+      }
+      case R.openSession: {
+        // Opens the artifact's owner session (or activates its app) on this computer: the person's call only.
+        if (get) throw new OpenArtifactsError('invalid_argument', `${R.openSession} is a POST.`);
+        const refusal =
+          this.originRefusal(req, name) ??
+          (req.headers['x-open-artifacts-agent'] ? 'Opening an app is for the person to decide.' : null);
+        if (refusal) {
+          req.resume();
+          return sendJson(res, 403, { code: 'not_granted', message: refusal });
+        }
+        if (!this.opensAppsFor(req)) {
+          req.resume();
+          return sendJson(res, 403, { code: 'not_granted', message: 'Opening a session is only available on this computer.' });
+        }
+        const body = await readJsonBody<OpenSessionRequest & { url?: string }>(req);
+        const record = this.store.require(body.id ?? body.url);
+        if (!record.owner) {
+          throw new OpenArtifactsError('conflict', `${record.id} has no owner session to open.`);
+        }
+        const app = this.harnesses.titleOf(record.owner.harness) ?? record.owner.harness;
+        const out = await this.sessionOpener.open(record.owner);
+        if (!out.opened) {
+          throw new OpenArtifactsError('unavailable', `Could not open ${app}: ${out.reason}.`, { status: 502 });
+        }
+        this.log(`audit: opened ${out.mode} for ${record.id} (${sessionKeyOf(record.owner) ?? record.owner.harness}), asked by ${this.askedBy(req, name)}`);
+        const answer: OpenSessionResult = { opened: true, mode: out.mode };
         return sendJson(res, 200, answer);
       }
       case R.update: {

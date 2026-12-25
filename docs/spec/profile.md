@@ -196,6 +196,30 @@ is dropped and never opened. `OPEN_ARTIFACTS_APP_LINKS=off` on the daemon offers
 Shipped: `claude-code`, the example above, and `codex` (`codex://new?prompt=${text}`). Checked by hand on macOS for
 Claude Code in a terminal and Codex; not on Windows or Linux.
 
+### `openSession`
+
+How the daemon jumps to an existing owner session or brings its app to the front on this computer when the person clicks
+to open it from an artifact's page (the empty-artifact state, Ask pane, title menu, or top-bar working indicator;
+`artifacts.open_session`, advertised to local pages as `owner.openable: "session" | "app"`).
+
+```json
+{
+  "openSession": {
+    "url": "codex://threads/${session}",
+    "app": { "darwinBundleId": "com.google.antigravity" }
+  }
+}
+```
+
+| Key | Means |
+| --- | --- |
+| `url` | a deep-link template (at most 500 characters) of a custom scheme the app registered. `${session}` appears once and is replaced by the URL-encoded session id (when it passes the safe session-id check). Browser/system schemes and Open Artifacts' own schemes are refused. Preferred when this computer has an app for its scheme (`mode: "session"`) |
+| `app.darwinBundleId` | a macOS bundle identifier (`com.google.antigravity`) used to bring the app to the front (`open -b`) when the app has no per-session deep link yet, offered while Launch Services finds the bundle (`mode: "app"`) |
+
+Like `link` and `start`, `openSession` is read only from a shipped profile or the person's own file; one in a profile an
+adapter reports is dropped and never used. `OPEN_ARTIFACTS_APP_LINKS=off` disables it. Shipped: `codex`
+(`codex://threads/${session}`) and `antigravity` (macOS `com.google.antigravity`).
+
 ### `agentMedia`
 
 The kinds the app's agent makes itself, with tools the app has built in (included with the app, not an API billed per

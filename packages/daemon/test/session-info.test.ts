@@ -191,6 +191,33 @@ test('session info: kept a while, read again when due or when a hook says it cha
   assert.deepEqual(reads, ['t1', 't1', 't1']);
 });
 
+test('SessionInfos.seed: returns start-time title and model immediately and preserves them until the app supplies its own', async () => {
+  let now = 10_000;
+  let next: SessionInfo = { title: 'Podcast Digest' };
+  let changes = 0;
+  const infos = new SessionInfos({
+    strategyOf: () => 'antigravity',
+    changed: () => changes++,
+    read: async () => next,
+    now: () => now,
+  });
+  const ref = { harness: 'antigravity', session: 'c-new', workspace: null };
+  infos.seed(ref, { title: 'Untitled podcast doc', model: 'Gemini 4 Neon', effort: 'High' });
+  // Immediate synchronous answer before async read completes, and read starts because seeded entry is stale.
+  assert.deepEqual(infos.get(ref), { title: 'Untitled podcast doc', model: 'Gemini 4 Neon', effort: 'High' });
+  await new Promise((r) => setImmediate(r));
+  // Real read returned a better title but no model yet (no PLANNER_RESPONSE written yet): seeded model/effort stay.
+  assert.deepEqual(infos.get(ref), { title: 'Podcast Digest', model: 'Gemini 4 Neon', effort: 'High' });
+  assert.equal(changes, 1);
+  // Once the real read supplies a model, it replaces the seeded model/effort.
+  now += SESSION_INFO_TTL_MS;
+  next = { title: 'Podcast Digest', model: 'Gemini 4 Carbon', effort: 'Medium' };
+  infos.get(ref);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(infos.get(ref), { title: 'Podcast Digest', model: 'Gemini 4 Carbon', effort: 'Medium' });
+  assert.equal(changes, 2);
+});
+
 test('sessionInfo: shipped for three apps, the person may name it, an adapter never sets it', () => {
   const dir = join(TEST_HOME, 'harnesses');
   try {

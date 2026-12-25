@@ -1483,6 +1483,18 @@ when its controller is released, another replaces it or the page reloads.
   `OPEN_ARTIFACTS_APP_LINKS` is `off` in the tests, or a program run with the link; `DaemonOptions.appLinks` takes a
   stand-in.
 
+- **Opening an existing owner session or activating its app** (`packages/daemon/src/session-open.ts`,
+  `POST /api/open-artifacts.artifacts.open_session`; `HarnessOpenSession` in the protocol;
+  `docs/spec/profile.md#opensession`): when an artifact has an owner session on this computer (`opensAppsFor`), the
+  Shell offers a button in the empty-artifact stage, Ask pane (`OwnerSessionCard`), top-bar working pill, and title
+  menu to jump to the session (`openable: 'session'`, via a custom-scheme `${session}` deep link such as Codex's
+  `codex://threads/${session}`) or activate the desktop app (`openable: 'app'`, via macOS `open -b <darwinBundleId>`
+  such as Antigravity's `com.google.antigravity`). `openSessionOf` reads only from shipped or user profiles (never
+  adapter profiles) and respects `OPEN_ARTIFACTS_APP_LINKS`. Starting a session for a hook-driven app
+  (`artifacts.start` / `artifacts.assign` nudge) also calls `HarnessHub.startHookTurn` and `SessionInfos.seed` so the
+  Shell immediately shows the session working with its title and picked model, and `Artifact {action: "adopt", url}`
+  from a session-less shared MCP bridge preserves `record.owner.session` when already owned by the same harness.
+
 - **Agents' artifacts in Orca** (`packages/daemon/src/orca-open.ts`, for a Remote Orca Server: `orca-ide serve` on a
   machine without a screen, the Orca desktop a paired client): after `HarnessHub.show`'s browser step did not open the
   page (`systemBrowse` is false on Linux without `DISPLAY`/`WAYLAND_DISPLAY`, and for `OPEN_ARTIFACTS_BROWSER=orca`),
@@ -2452,7 +2464,7 @@ Agent apps integrate through the Harness API, JSON-RPC 2.0 over the WebSocket `/
 | `harness-features.ts` | The feature names `hello` lists and the protocol versions (`PROTOCOL_MIN`/`PROTOCOL_MAX`). Within a version, only additions. |
 | `stdio-bridge.ts` | `harness --stdio`: JSON lines on stdin/stdout; starts the daemon, says `hello` with the token, reconnects and attaches sessions again. |
 | `idle-wait.ts` | Idle sessions whose own background hook waits for messages (`session.idle`, `watch --rewake`) |
-| `harness-profiles.ts`, `hook-dialects.ts`, `hook-reply.ts`, `nudge.ts`, `session-starter.ts` | Shipped (`packages/daemon/harnesses/*.json`), adapter-reported and person-added profiles; hook input/output formats and `Stop`-hook reply extraction; waking idle sessions; starting a session of an app by its profile's `start` command. |
+| `harness-profiles.ts`, `hook-dialects.ts`, `hook-reply.ts`, `nudge.ts`, `session-starter.ts`, `session-open.ts` | Shipped (`packages/daemon/harnesses/*.json`), adapter-reported and person-added profiles; hook input/output formats and `Stop`-hook reply extraction; waking idle sessions; starting a session of an app by its profile's `start` command; opening an owner session or activating its app (`openSession`). |
 | `orca-cli.ts`, `orca-open.ts`, `orca-wake.ts` | Orca's command line as the daemon runs it (where it is, its environment, its envelope, pane keys); agents' pages in Orca's browser; waking idle agents in Orca terminals by typing a line. |
 | `harness-skill.ts` | `skill.get` and `commands.list`: the skill and the per-type commands rendered for a harness. |
 | `harness-embed.ts`, `harness-view.ts` | Declared host origins and view tickets for top-level views; `view.open` (this daemon's own artifacts only, `localArtifactIdOf`; no session); `view.context` for the owner session. |

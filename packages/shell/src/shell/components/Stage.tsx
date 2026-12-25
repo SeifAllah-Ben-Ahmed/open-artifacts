@@ -4,22 +4,24 @@
  */
 
 import { SHELL_FRAME_NAME, builtinStartOf } from '@openartifactsai/protocol';
-import { Copy, FilePlus, LoaderCircle, MessageSquare, Play, RotateCw, TriangleAlert } from 'lucide-react';
+import { Copy, ExternalLink, FilePlus, LoaderCircle, MessageSquare, MessagesSquare, Play, RotateCw, TriangleAlert } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button, cn } from '@openartifactsai/ui';
+import { OwnerBadge, StatusDot } from '../../components/OwnerBadge.tsx';
 import { copyText } from '../../lib/format.ts';
 import { t } from '../../lib/i18n.ts';
 import { chosenLanguage, viewerLanguage } from '../../lib/language.ts';
 import { attachEmbedLayer, attachFrame, embedded, frameLoaded } from '../bridge.ts';
-import { ask, checkWritten, frameShown, markPhase, newSession, retryBoot, startBlank } from '../actions.ts';
+import { ask, checkWritten, frameShown, markPhase, newSession, openOwnerSession, retryBoot, startBlank } from '../actions.ts';
 import { placeToastsOver } from '../frame-toasts.ts';
-import { useAgentName, useCloud, useMayAsk, useRole } from '../hooks.ts';
+import { useAgentName, useCloud, useMayAsk, useOpenOwnerMode, useOwnerState, useRole, useWorking } from '../hooks.ts';
 import { COVER_FADE_MS, addressWithoutThread, pageAddress, pageOriginOf, withBrief } from '../model.ts';
 import { alignSpin } from '../preboot.ts';
 import { pageBehindDialog } from '../page-inert.ts';
 import { snapshotOf } from '../snapshot.ts';
 import { useBoot, useShell } from '../store.ts';
 import { HandedToNotice, HandOverPicker, IdleApps, offersHandOver, useHandedTo, useHandOverChoices, useHandOverDraft, useStartedHere } from './HandOver.tsx';
+import { modelText, openSessionLabel, sessionTip, useOwnerSession } from './OwnerSession.tsx';
 import { RestrictedNotice } from './RestrictedNotice.tsx';
 import { StartRequestText, useStartRequest } from './StartRequest.tsx';
 
@@ -168,6 +170,10 @@ export function EmptyArtifact() {
   // The library's record once it is read (it follows a hand-over), the boot's until then.
   const owner = useShell((state) => (state.artifact ? state.artifact.owner : state.boot?.owner) ?? null);
   const ownerLive = useShell((state) => (state.artifact?.owner ? !!(state.artifact.owner.live || state.artifact.owner.wakes || state.artifact.owner.working) : true));
+  const working = useWorking();
+  const ownerStatus = useOwnerState();
+  const ownerSession = useOwnerSession();
+  const openMode = useOpenOwnerMode();
   const harness = useShell((state) => state.artifact?.owner?.harnessTitle) ?? owner?.harness ?? '';
   // Handing over is the owner's, on this computer.
   const choices = useHandOverChoices(!cloud && !owner && role === 'owner');
@@ -216,10 +222,52 @@ export function EmptyArtifact() {
     </p>
   );
   if (owner) {
+    const appLabel = ownerSession?.app || harness || agent;
+    const model = modelText(ownerSession);
+    const cardDetails = [ownerSession?.title ? appLabel : null, model].filter(Boolean).join(' · ');
+    const showSessionCard = !!(working || ownerLive || ownerSession?.title || model || openMode);
     return (
-      <div data-testid="empty-artifact" data-owned="" className="max-w-2xl px-8 py-10">
-        <h2 className="mb-2 mt-0 text-base font-semibold">{t('emptyOwnedTitle', { agent })}</h2>
-        <p className="mb-0 mt-0 text-fg-muted">{t(ownerLive ? 'emptyOwnedBody' : 'emptyOwnedOffline', { agent, harness })}</p>
+      <div data-testid="empty-artifact" data-owned="" data-working={working ? '' : undefined} className="max-w-2xl px-8 py-10">
+        <h2 className="mb-2 mt-0 flex items-center gap-2 text-base font-semibold">
+          {working ? (
+            <LoaderCircle className="size-4 shrink-0 animate-spin text-accent motion-reduce:animate-none" aria-hidden />
+          ) : (
+            <StatusDot state={ownerStatus} />
+          )}
+          <span>{t(working ? 'emptyOwnedWorkingTitle' : 'emptyOwnedTitle', { agent })}</span>
+        </h2>
+        <p className="mb-0 mt-0 text-fg-muted">
+          {t(working ? 'emptyOwnedWorking' : ownerLive ? 'emptyOwnedBody' : 'emptyOwnedOffline', { agent, harness })}
+        </p>
+        {showSessionCard ? (
+          <div
+            data-testid="empty-owner-session"
+            title={sessionTip(ownerSession)}
+            className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface-2 px-4 py-3"
+          >
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+              <MessagesSquare className="size-4 shrink-0 text-fg-muted" aria-hidden />
+              <div className="min-w-0 flex-1">
+                <p className="m-0 truncate text-sm font-medium text-fg">{ownerSession?.title || appLabel}</p>
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-fg-muted">
+                  <OwnerBadge state={ownerStatus} />
+                  {cardDetails ? <span className="truncate">{cardDetails}</span> : null}
+                </div>
+              </div>
+            </div>
+            {openMode ? (
+              <Button
+                size="md"
+                variant="primary"
+                data-testid="empty-open-session"
+                icon={<ExternalLink className="size-3.5" />}
+                onClick={() => void openOwnerSession()}
+              >
+                {openSessionLabel(openMode, appLabel)}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
         <PromptToCopy label={t('emptyOtherSession')} prompt={prompt} onCopied={(copied) => setStatus(t(copied ? 'promptCopied' : 'promptNotCopied'))} />
         {startBlankButton ? <div className="mt-2.5 flex flex-wrap gap-2">{startBlankButton}</div> : null}
         {blank ? <p className="mb-0 mt-2 text-xs text-fg-muted">{t('emptyOrBlank')}</p> : null}
