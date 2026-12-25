@@ -608,8 +608,10 @@ when its controller is released, another replaces it or the page reloads.
     If the extension lists `mimeTypes` it must include `text/html;profile=mcp-app`. In `packages/daemon/src/mcp-app.ts`,
     `clientAppMode` selects a read-only preview for `clientInfo.name` equal to `codex-mcp-client` (Codex Desktop),
     `github/autopilot` (GitHub Copilot desktop app), `claude-ai` (Claude Desktop chat), `local-agent-mode-<server>`
-    (Claude's shared Cowork and Code process) or `opencode`. Other MCP Apps clients get the live view, including
-    VS Code local chat, Grok Build's classic IDE and Antigravity.
+    (servers the Claude desktop app runs itself, for Cowork and Code), `claude-code` (Claude Code, which runs its plugins'
+    servers; it declares the extension in the desktop app's sessions and not in a terminal) or `opencode`. The Claude
+    desktop app takes only `https` origins with a domain name in `frameDomains`, so the live view cannot show there.
+    Other MCP Apps clients get the live view, including VS Code local chat, Grok Build's classic IDE and Antigravity.
     The stdio bridge remembers this choice from `initialize` and sends `X-Open-Artifacts-UI: 1` and
     `X-Open-Artifacts-Preview` (`1` for preview, `0` for live). For Copilot desktop it also sends
     `X-Open-Artifacts-Copilot-App: 1` for older daemons. With an older bridge that sends the UI header
@@ -636,10 +638,21 @@ when its controller is released, another replaces it or the page reloads.
     scenes at their middle, tabs), each with the fragment that opens the editor there; a doc with one tab, a design system
     and a page go by the screen (`SnapshotRequest.screen`, at most `PREVIEW_SCREENS`). `since` is the stamp of an earlier
     answer (`contentStamp` in `daemon.ts`, from the content files alone): unchanged, no Chrome starts. The card checks
-    after 20 s, doubling to 5 minutes, while it is on screen. `CARD_PREVIEW_ERRORS` are the failures a card names. For Data, `preview-data.ts` reads local
+    after 20 s, doubling to 5 minutes, while it is on screen (not in Claude Code, below). `CARD_PREVIEW_ERRORS` are the failures a card names. For Data, `preview-data.ts` reads local
     CSV, TSV or JSON attachments and shared saved rows to supply the card's bar chart. It skips live queries and
     dashboard scripts. The browser link opens the full editor for comments and changes, or the library when `url`
     is absent.
+  - Claude Code decides on a card's call as on the agent's own (`mcp_call` with `check_permissions`): the permission
+    mode, the rules, a question to the person, or auto mode's model; `readOnlyHint` does not skip it. Once a
+    `PostToolUse` hook has seen the result, whatever the hook answers, the card gets its `content` without
+    `structuredContent` (2.1.358). So its mode is `preview-checked` (`X-Open-Artifacts-Calls-Checked: 1`):
+    `toolCallContent` puts the answer in `content` too, the picture as an image block, the card reads either (`toolData`
+    in `mcp-card.ts`), and it calls only when the person does something: no checks for changes, no count before Send
+    comments. Auto mode's model took from 2 to 24 s to allow a call, so the `ShowArtifact` result carries the first page
+    itself, an `ArtifactPreview` answer in `_meta['open-artifacts/preview']` (`FIRST_PREVIEW_META`), which Claude Code
+    gives the card and not the model, hooks or not. When it fails or takes over 8 s the result comes without it and the
+    card asks. The mode goes by the client's name, since Claude Desktop's chat starts the bridge with `--harness
+    claude-code` as well.
   - The cards share one script, `cardKitJs` in `packages/protocol/src/mcp-card.ts` (no imports, so the host can serve it
     too): MCP Apps over `postMessage` or ChatGPT's `window.openai`, language, theme, height (with no scroll bar of the card's own:
     beside one the picture is narrower, and the height it says would keep the bar), Send comments and the message

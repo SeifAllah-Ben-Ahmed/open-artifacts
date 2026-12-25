@@ -39,7 +39,7 @@ icon returns to the library and the title menu offers **Open in browser**. If th
 shows pictures of the artifact's pages in its place when the host lets it call tools, with **Open in browser**; otherwise
 it offers **Open in browser** and the address to copy.
 
-In [Claude Desktop](../plugins/claude-code/README.md#claude-desktop), [Codex Desktop](../plugins/codex/README.md#the-card-in-the-conversation)
+In [Claude Desktop](../plugins/claude-code/README.md#claude-desktop) (chat and Claude Code sessions), [Codex Desktop](../plugins/codex/README.md#the-card-in-the-conversation)
 and the [GitHub Copilot desktop app](../plugins/copilot/README.md#github-copilot-desktop-app), `ShowArtifact {url}`
 shows a read-only preview. In [OpenCode Desktop](../plugins/opencode/README.md#optional-preview-cards-in-opencode-desktop),
 enable `experimental.mcp_apps` and the plugin's `options.preview` to use `open_artifacts_ShowArtifact {url}` alongside
@@ -56,7 +56,9 @@ the native tools. Only the card calls `ArtifactPreview`.
 
 - **Changes** show by themselves: while the card is on screen it asks whether the artifact changed (after 20 seconds,
   then less and less often, down to every 5 minutes) and takes a new picture only when it did. **Refresh** asks for one
-  now.
+  now. In a Claude Code session each of the card's requests goes through Claude Code's permission check, which can take
+  many seconds. So the first page comes with the card, as it was when it was shown, and the card does not ask by itself:
+  press **Refresh** after a change. In a session that asks before tools run, allow `ArtifactPreview`, which only reads.
 - **Send comments** asks you, in the conversation, to read the comments left on the page. With no open comments the
   button says **No comments yet** and sends nothing. Where the app takes no message from a card, the card shows it to copy.
 - **What is on screen** reaches you with the person's next message where the app supports it (`ui/update-model-context`):
@@ -161,7 +163,7 @@ Artifacts folder. Run the command from the folder you work in.
    - Run `Artifact {action: "call", url, name: "check"}` (for types that support `check`) and fix every reported error.
    - Where visual inspection is helpful and supported, call `Artifact {action: "call", url, name: "snapshot"}` (or `stills` for Motion). A free page and every page-kind type take `args: {width, height, scheme, scroll, screens, compare_capture, hovers, clicks, wait_ms, after_ms}` (`scheme`: `light` or `dark`; `scroll`: pixel offset or CSS selector; `screens`: photograph a long page screen by screen up to 12 screens; `compare_capture`: pair each screen with an earlier `capture` manifest; `hovers` / `clicks`: up to 10 selectors total, each with a picture after it; `wait_ms`: settle delay; `after_ms`: take a second picture and report `motion.changed`), and their snapshot only reads; its `problems` also name the page's files that did not load, its console errors, and carry-over defects when `_agent/capture/capture.json` is present. For carrying over an existing web page, `capture` also accepts `html_file` (plus optional `collected_file` and `screens_dir`) when headless Chrome is blocked (HTTP 403) or sign-in is needed. The built-in types that keep a version history (not Docs or Sheets) take `args: {width, height, at}`: with `at` (a version number from `Artifact {action: "history", url}`), the picture is of the page as that version left it, whatever changed since.
 6. **Show the page**
-   - In Claude Desktop, Codex Desktop and the GitHub Copilot desktop app, **call `ShowArtifact {url}` by default** after creating or updating an artifact when the tool is available. In OpenCode Desktop, use `open_artifacts_ShowArtifact {url}` when enabled. Include `view_url` for editing and comments.
+   - In Claude Desktop (chat and Claude Code sessions), Codex Desktop and the GitHub Copilot desktop app, **call `ShowArtifact {url}` by default** after creating or updating an artifact when the tool is available. In OpenCode Desktop, use `open_artifacts_ShowArtifact {url}` when enabled. Include `view_url` for editing and comments.
    - If the create result already set `open: "after_first_write"`, the host opens the page automatically once you write. With a template, the starter it copied in does not count: the page opens once you change the content.
    - Otherwise, once filled (or right after the first playable batch for streaming types like `motion` and `docs`), **open `view_url` in your app's built-in browser by default** whenever one is available. Do this even if a card is visible in chat. The card does not open a browser tab and can scroll out of view during long builds.
    - Without a built-in browser, use `ShowArtifact {url}` if your app displays MCP Apps inline. If no preview appeared, call `Artifact {action: "open", url}` once.

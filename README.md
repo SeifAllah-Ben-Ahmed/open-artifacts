@@ -172,7 +172,7 @@ after you send comments you tell it to check them. How each app gets comments ba
 [plugins/README.md](plugins/README.md).
 
 Only apps that support [MCP Apps](https://modelcontextprotocol.io/docs/extensions/apps) get `ShowArtifact`.
-In [Claude Desktop](plugins/claude-code/README.md#claude-desktop), [Codex Desktop](plugins/codex/README.md#the-card-in-the-conversation)
+In [Claude Desktop](plugins/claude-code/README.md#claude-desktop) (chat and Claude Code sessions), [Codex Desktop](plugins/codex/README.md#the-card-in-the-conversation)
 and the [GitHub Copilot desktop app](plugins/copilot/README.md#github-copilot-desktop-app), you can page through slides,
 artboards, whiteboard pages, tabs and scenes, or explore a bar chart, in a read-only preview. [OpenCode Desktop](plugins/opencode/README.md#optional-preview-cards-in-opencode-desktop)
 offers the same card as an option. Choose **Open in browser** to edit or comment.

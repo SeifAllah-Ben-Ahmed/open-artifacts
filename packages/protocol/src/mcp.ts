@@ -91,15 +91,27 @@ export function mcpError(code: number, message: string, id: string | number | nu
   return { jsonrpc: '2.0', id, error: { code, message, ...(data === undefined ? {} : { data }) } };
 }
 
+/** Whether and how a tool's result goes in `structuredContent` ({@link toolCallContent}). */
+export type StructuredResult = boolean | 'app' | 'app-content';
+
 /**
  * A tool result as `tools/call` answers it: the result as JSON text, then each waiting message as its own text. A
  * result's `_meta` is for the client and its cards alone: it is the answer's `_meta`, not part of the text.
+ * `'app'` is for a tool only cards call: the result is in `structuredContent` alone. `'app-content'` is the same for a
+ * client that may drop `structuredContent`: the result is in `content` too, its picture (`image`, a data URL) as an
+ * image block. The cards read either (`toolData`, mcp-card.ts).
  */
-export function toolCallContent(result: ToolCallResult | null | undefined, structured: boolean | 'app' = false): Record<string, unknown> {
+export function toolCallContent(result: ToolCallResult | null | undefined, structured: StructuredResult = false): Record<string, unknown> {
   const isError = !!result?.error && Object.keys(result).filter((k) => k !== 'messages').length === 1;
   const { messages, _meta, ...rest } = result ?? {};
   // An app-only tool can return a large picture. Keep it out of the text transcript.
   if (structured === 'app' && !isError) return { content: [], isError, structuredContent: rest };
+  if (structured === 'app-content' && !isError) {
+    const { image, ...said } = rest as Record<string, unknown>;
+    const [, mimeType, data] = (typeof image === 'string' && /^data:(image\/[\w.+-]+);base64,(.+)$/.exec(image)) || [];
+    const content = data ? [{ type: 'text', text: JSON.stringify(said) }, { type: 'image', data, mimeType }] : [{ type: 'text', text: JSON.stringify(rest) }];
+    return { content, isError, structuredContent: rest };
+  }
   const content = [{ type: 'text', text: JSON.stringify(rest, null, 2) }];
   for (const text of messages ?? []) content.push({ type: 'text', text });
   return { content, isError, ...(structured && !isError ? { structuredContent: rest } : {}), ...(_meta && typeof _meta === 'object' ? { _meta } : {}) };
@@ -132,7 +144,7 @@ export interface McpEndpoint {
   tools(apps: boolean): Array<ToolDefinition | Record<string, unknown>>;
   call(name: string, args: Record<string, unknown>, meta: McpMeta): Promise<ToolCallResult>;
   /** Tools whose result also goes in `structuredContent` (an MCP App reads it). */
-  structured?(name: string): boolean | 'app';
+  structured?(name: string): StructuredResult;
   /** The server's resources (MCP Apps' views); none when absent. */
   resources?: {
     list(): unknown[];

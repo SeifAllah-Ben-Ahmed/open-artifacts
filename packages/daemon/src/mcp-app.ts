@@ -37,15 +37,27 @@ export function clientShowsApps(capabilities: unknown): boolean {
   return !Array.isArray(ui.mimeTypes) || ui.mimeTypes.includes(MCP_APP_MIME);
 }
 
-export type McpAppMode = false | 'live' | 'preview';
+/**
+ * `preview-checked` is the preview card for a host that decides on each of the card's calls as on the agent's own (it asks
+ * the person, or a model) and may pass a result on without its `structuredContent`.
+ */
+export type McpAppMode = false | 'live' | 'preview' | 'preview-checked';
+
+/**
+ * Clients whose sandbox keeps this computer's pages out of a card. The Claude desktop app frames `https` origins with a
+ * domain name only; its Code sessions connect through Claude Code, under that name.
+ */
+const PREVIEW_CLIENTS: ReadonlySet<unknown> = new Set(['claude-ai', 'github/autopilot', 'codex-mcp-client', 'opencode']);
 
 /** The CLI can have the same name or plugin as its desktop app. Only hosts that negotiate the UI get a card. */
 export function clientAppMode(info: unknown, capabilities: unknown): McpAppMode {
   if (!clientShowsApps(capabilities)) return false;
   const name = (info as { name?: unknown } | null)?.name;
+  // It drops structuredContent once a PostToolUse hook has seen the result, whatever the hook answered (2.1.358).
+  if (name === 'claude-code') return 'preview-checked';
   // Claude uses the connector's display name as the suffix in its shared Cowork and Code process.
-  const claude = name === 'claude-ai' || (typeof name === 'string' && name.startsWith('local-agent-mode-'));
-  return claude || name === 'github/autopilot' || name === 'codex-mcp-client' || name === 'opencode' ? 'preview' : 'live';
+  const cowork = typeof name === 'string' && name.startsWith('local-agent-mode-');
+  return cowork || PREVIEW_CLIENTS.has(name) ? 'preview' : 'live';
 }
 
 /** What the agent is told when its app shows MCP Apps. */
@@ -484,7 +496,7 @@ addEventListener('message', e => {
   fromPage(e.data, e.origin);
 });
 heard['ui/notifications/tool-result'] = params => {
-  if (!params.isError) return open(params.structuredContent);
+  if (!params.isError) return open(toolData(params));
   if (data) return;
   problem = toolError(params).message || tr('The artifact could not be shown.','无法显示这个作品。');
   relabel();

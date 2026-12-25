@@ -141,7 +141,7 @@ export async function serveChatGpt(options: ChatGptOptions): Promise<Server> {
       case 'resources/read': {
         // A conversation from before the rename asks for `ui://open-artifact/card.html`: the same card.
         if (typeof params?.uri !== 'string' || currentMcpUiUri(params.uri) !== CARD_URI) return id === undefined ? null : { jsonrpc: '2.0', id, error: { code: -32002, message: `No resource ${String(params?.uri)}` } };
-        const { mimeType, text, _meta } = previewContents(state.version, 'ChatGPT');
+        const { mimeType, text, _meta } = previewContents(state.version, { agent: 'ChatGPT' });
         return reply({
           contents: [
             {

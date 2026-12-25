@@ -141,7 +141,7 @@ test('server/discover: the modern revision, the Events extension, serverInfo in 
 });
 
 test('Desktop previews negotiate the UI extension per modern request without a bridge', async () => {
-  for (const name of ['github/autopilot', 'codex-mcp-client', 'claude-ai', 'local-agent-mode-Open Artifacts', 'opencode']) {
+  for (const name of ['github/autopilot', 'codex-mcp-client', 'claude-ai', 'claude-code', 'local-agent-mode-Open Artifacts', 'opencode']) {
     const request = modern('tools/list');
     const meta = request.params!._meta! as Record<string, unknown>;
     meta[MCP_META.clientInfo] = { name, version: '1' };

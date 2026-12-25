@@ -45,6 +45,16 @@ export const PREVIEW_TOOL = {
   _meta: { ui: { visibility: ['app'] } },
 };
 
+/**
+ * Where a `ShowArtifact` result carries its first picture, in `_meta`: an {@link PREVIEW_TOOL} answer for page 1. For a
+ * host that decides on each of the card's calls ({@link PreviewCard.callsChecked}): a card in Claude Code waited 24
+ * seconds for its first call to be allowed, with nothing to show. The model does not see a result's `_meta`.
+ */
+export const FIRST_PREVIEW_META = 'open-artifacts/preview';
+
+/** How long a `ShowArtifact` result waits for its first picture. Without it the card asks by itself. */
+export const FIRST_PREVIEW_MS = 8000;
+
 export interface PreviewRequest {
   url: string;
   page: number;
@@ -66,13 +76,24 @@ export function previewRequest(args: Record<string, unknown>): PreviewRequest | 
   return { url, page, ...(since ? { since } : {}), ...(comments ? { comments } : {}), ...(open !== undefined ? { open } : {}) };
 }
 
-/** The card, whose comments go to `agent`. */
-export function previewContents(version: string, agent = 'agent'): Record<string, unknown> {
-  const { uri, mimeType, _meta } = PREVIEW_VIEW;
-  return { uri, mimeType, _meta, text: previewHtml(version, agent) };
+export interface PreviewCard {
+  /** Who its comments go to. */
+  agent?: string;
+  /**
+   * The host decides on each of the card's calls as on the agent's own (it asks the person, or a model): the card calls
+   * only when the person does something, so no checks for changes and no count before Send comments. Its first picture
+   * comes with the result ({@link FIRST_PREVIEW_META}).
+   */
+  callsChecked?: boolean;
 }
 
-const previewHtml = (version: string, agent: string): string => String.raw`<!doctype html>
+/** The card. */
+export function previewContents(version: string, { agent = 'agent', callsChecked = false }: PreviewCard = {}): Record<string, unknown> {
+  const { uri, mimeType, _meta } = PREVIEW_VIEW;
+  return { uri, mimeType, _meta, text: previewHtml(version, agent, callsChecked) };
+}
+
+const previewHtml = (version: string, agent: string, callsChecked: boolean): string => String.raw`<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
@@ -119,6 +140,7 @@ const pane = previewPane({
   shown: () => { $('copy').hidden = true; },
   failed: () => {},
   busy: on => { $('refresh').disabled = on; },
+  watches: ${!callsChecked},
 });
 heard.context = () => {
   $('refresh').title = tr('Refresh','刷新');
@@ -127,7 +149,7 @@ heard.context = () => {
   sendLabel();
   pane.relabel();
 };
-function show(result) {
+function show(result, first) {
   if (!result?.view_url) return pane.unavailable();
   if (data && data.view_url === result.view_url && data.url === result.url) return;
   data = result;
@@ -135,11 +157,11 @@ function show(result) {
   $('open').hidden = !/^https?:\/\//i.test(data.view_url);
   $('refresh').hidden = $('send').hidden = !data.url;
   offerCopy('', null);
-  if (data.url) pane.open(data, keptFor(data.url));
+  if (data.url) pane.open(data, keptFor(data.url), first);
   else pane.close();
 }
 heard['ui/notifications/tool-result'] = params => {
-  if (!params.isError) return show(params.structuredContent);
+  if (!params.isError) return show(toolData(params), params._meta?.['${FIRST_PREVIEW_META}']);
   if (!data) pane.status(toolError(params).message || tr('The artifact could not be shown.','无法显示这个作品。'));
 };
 heard['ui/notifications/tool-cancelled'] = () => {
@@ -147,14 +169,14 @@ heard['ui/notifications/tool-cancelled'] = () => {
 };
 $('refresh').onclick = pane.refresh;
 /* How much there is for the agent to read; undefined when the daemon does not say. */
-const waitingComments = async () => (await ask('tools/call',{name:'ArtifactPreview',arguments:{url:data.url,comments:true}},5000)).structuredContent?.comments;
-$('send').onclick = () => sendComments(data, messageRefused, waitingComments);
+const waitingComments = async () => (await ask('tools/call',{name:'ArtifactPreview',arguments:{url:data.url,comments:true}},5000).then(toolData))?.comments;
+$('send').onclick = () => sendComments(data, messageRefused, ${callsChecked ? 'null' : 'waitingComments'});
 $('address').onclick = () => $('address').select();
 /* ChatGPT opens https addresses only. It drops a page of this computer and says that it opened, so the daemon opens it. */
 const drops = link => link.protocol === 'http:' && (host.ready ? host.info?.name === 'chatgpt' : !!window.openai);
 async function openHere(link) {
-  const reply = await ask('tools/call',{name:'ArtifactPreview',arguments:{url:data.url,open:link.hash}},5000).catch(() => null);
-  if (reply?.structuredContent?.opened) return;
+  const reply = await ask('tools/call',{name:'ArtifactPreview',arguments:{url:data.url,open:link.hash}},5000).then(toolData, () => null);
+  if (reply?.opened) return;
   linkRefused(link.href);
   ask('ui/open-link',{url:link.href},5000).catch(() => {});
 }

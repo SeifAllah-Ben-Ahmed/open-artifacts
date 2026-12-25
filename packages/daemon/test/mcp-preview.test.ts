@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import type { McpMessage } from '@openartifactsai/protocol';
 import { handleMcp, previewBridgeReply, uiFromRequest, uiHeaders } from '../src/mcp.ts';
 import { MCP_APP_EXTENSION, MCP_APP_MIME, VIEW_URI, clientAppMode, type McpAppMode } from '../src/mcp-app.ts';
-import { LEGACY_COPILOT_URI, PREVIEW_VIEW, type PreviewRequest } from '../src/mcp-preview.ts';
+import { FIRST_PREVIEW_META, FIRST_PREVIEW_MS, LEGACY_COPILOT_URI, PREVIEW_VIEW, type PreviewRequest } from '../src/mcp-preview.ts';
 
 const capabilities = { extensions: { [MCP_APP_EXTENSION]: { mimeTypes: [MCP_APP_MIME, 'text/html+skybridge'] } } };
 const desktops = [
@@ -12,12 +12,15 @@ const desktops = [
   { name: 'codex-mcp-client', title: 'Codex', version: '0.178.0-alpha.5' },
   { name: 'claude-ai', version: '0.1.0' },
   { name: 'local-agent-mode-Open Artifacts', version: '1.0.0' },
+  { name: 'claude-code', title: 'Claude Code', version: '2.1.355' },
   { name: 'opencode', version: '2.5.1' },
 ];
+/** Claude Desktop's chat shares Claude Code's `--harness`, not its name: its card still follows the artifact. */
+const modeOf = (info: { name: string }) => (info.name === 'claude-code' ? 'preview-checked' : 'preview');
 const url = 'open-artifacts://artifact/art_example';
 const image = 'data:image/jpeg;base64,AQ==';
 
-function client(ui: McpAppMode) {
+function client(ui: McpAppMode, picture = async (request: PreviewRequest): Promise<Record<string, unknown>> => ({ image, page: request.page })) {
   const calls: string[] = [];
   const previews: PreviewRequest[] = [];
   async function rpc(method: string, params: McpMessage['params'] = {}) {
@@ -33,7 +36,7 @@ function client(ui: McpAppMode) {
       },
       preview: async (request) => {
         previews.push(request);
-        return { image, page: request.page };
+        return picture(request);
       },
     });
     return reply?.result as Record<string, any> | undefined;
@@ -45,9 +48,9 @@ test('Hosts negotiate a card only for the MCP Apps MIME type', () => {
   for (const info of desktops) {
     assert.equal(clientAppMode(info, {}), false);
     assert.equal(clientAppMode(info, { extensions: { [MCP_APP_EXTENSION]: { mimeTypes: ['text/html'] } } }), false);
-    assert.equal(clientAppMode(info, capabilities), 'preview');
+    assert.equal(clientAppMode(info, capabilities), modeOf(info));
   }
-  for (const name of ['Visual Studio Code', 'vscode-agent-host', 'antigravity-client', 'cursor-vscode', 'Cursor', 'claude-code', 'other']) {
+  for (const name of ['Visual Studio Code', 'vscode-agent-host', 'antigravity-client', 'cursor-vscode', 'Cursor', 'other']) {
     assert.equal(clientAppMode({ name }, capabilities), 'live', name);
   }
   assert.equal(clientAppMode(null, capabilities), 'live');
@@ -88,7 +91,9 @@ test('The bridge selects a preview only with UI support and accepts earlier desk
   for (const info of desktops) {
     assert.deepEqual(uiHeaders(info, {}), {});
     const headers = uiHeaders(info, capabilities);
-    assert.equal(mode(headers), 'preview');
+    assert.equal(mode(headers), modeOf(info));
+    // A daemon from before Claude Code's own card shows it the preview.
+    assert.equal(headers['x-open-artifacts-preview'], '1');
     assert.equal(headers['x-open-artifacts-copilot-app'], info.name === 'github/autopilot' ? '1' : undefined);
   }
   assert.equal(mode({ ...codex, ...uiHeaders({ name: 'other' }, capabilities) }), 'live');
@@ -145,6 +150,43 @@ test('The desktop hosts share a frame-free card and one app-only helper', async 
   assert.match(shown!.structuredContent.note, /browser/);
   assert.equal(shown!.content[1].text, 'feedback');
   assert.equal(shown!.structuredContent.image, undefined);
+});
+
+test('Claude Code gets the first picture with the ShowArtifact result, outside what the agent reads', async (t) => {
+  const show = { name: 'ShowArtifact', arguments: { url } };
+  const claude = client('preview-checked');
+  const result = (await claude.rpc('tools/call', show))!;
+  assert.deepEqual(result._meta, { [FIRST_PREVIEW_META]: { image, page: 1 } });
+  assert.deepEqual(claude.previews, [{ url, page: 1 }]);
+  assert.doesNotMatch(JSON.stringify([result.content, result.structuredContent]), /base64/);
+  // The other apps' cards ask for it: their calls are not held up.
+  const other = client('preview');
+  assert.equal((await other.rpc('tools/call', show))!._meta, undefined);
+  assert.deepEqual(other.previews, []);
+  // No picture, or none in time: the result comes without it, and the card asks and says why.
+  const without = async (picture: () => Promise<Record<string, unknown>>) => (await client('preview-checked', picture).rpc('tools/call', show))!;
+  for (const failed of [async () => ({ error: { code: 'no_browser', message: 'No browser.' } }), async () => { throw new Error('gone'); }]) {
+    const plain = await without(failed);
+    assert.deepEqual([plain.isError, plain._meta, plain.structuredContent.url], [false, undefined, url]);
+  }
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const late = without(() => new Promise(() => {}));
+  await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(FIRST_PREVIEW_MS);
+  assert.equal((await late)._meta, undefined);
+});
+
+test('Claude Code gets the picture in content too, and a card that calls only for the person', async () => {
+  const call = { name: 'ArtifactPreview', arguments: { url } };
+  const claude = client('preview-checked');
+  assert.deepEqual(await claude.rpc('tools/call', call), {
+    content: [{ type: 'text', text: '{"page":1}' }, { type: 'image', data: 'AQ==', mimeType: 'image/jpeg' }],
+    isError: false,
+    structuredContent: { image, page: 1 },
+  });
+  const card = async (of: typeof claude) => (await of.rpc('resources/read', { uri: PREVIEW_VIEW.uri }))!.contents[0].text as string;
+  assert.match(await card(claude), /watches: false/);
+  assert.match(await card(client('preview')), /watches: true/);
 });
 
 test('Card calls do not consume feedback, duplicate image data as text or accept browser parameters', async () => {

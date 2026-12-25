@@ -73,6 +73,7 @@ export const CARD_ICON_SVG =
  *   `heard.context`: the host's context came or changed (also before the host answered at all).
  * - `rpc(method, params, ms)`: a request. It fails on an error, on a result with `isError`, and after `ms`.
  * - `ask(…)`: the same, through ChatGPT's `window.openai` while its host has not answered `ui/initialize`.
+ * - `toolData(result)`: what a tool answered, also when the host passed on its `content` alone.
  * - `connect(capabilities)`: `ui/initialize`, then the host's context and `ui/notifications/initialized`.
  * - `sendComments(data, refused, waiting)`: the message that asks the agent to read the comments. It says "Sent" only
  *   when the host took it; `refused` gets the text to copy when the host did not (`null` when it did). The host may ask
@@ -117,6 +118,13 @@ function toolError(result) {
   if (!text) return {message:result?.message || ''};
   try { return JSON.parse(text).error || {message:''}; }
   catch { return {message:String(text).slice(0,300)}; }
+}
+/* What a tool answered: its structuredContent or, when the host dropped that, the same from its content. */
+function toolData(result) {
+  if (result?.structuredContent) return result.structuredContent;
+  const item = type => result?.content?.find?.(item => item.type === type), picture = item('image');
+  try { return {...JSON.parse(item('text').text), ...(picture ? {image:'data:'+picture.mimeType+';base64,'+picture.data} : {})}; }
+  catch { return undefined; }
 }
 
 let zh = false;

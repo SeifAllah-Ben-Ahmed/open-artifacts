@@ -6,7 +6,8 @@
  *
  * The picture follows the artifact: while the card is on screen it asks now and then whether the content changed
  * (`since`: the stamp of what it shows), which costs the daemon no browser; a new picture comes only when it did. An
- * older daemon gives no stamp, and then nothing is asked.
+ * older daemon gives no stamp, and then nothing is asked. Nor is it with `watches: false`, for a host that checks each
+ * call with the person or a model: there a new picture comes with Refresh.
  */
 
 /** Its styles. The colours are the cards' (`CARD_THEME_CSS`). */
@@ -63,19 +64,20 @@ export const PANE_HTML = `<div id="pane">
 </div>`;
 
 /**
- * Its script: `const pane = previewPane({ shown, failed, busy })`, once the page has {@link PANE_HTML}.
+ * Its script: `const pane = previewPane({ shown, failed, busy, watches })`, once the page has {@link PANE_HTML}.
  *
- * - `pane.open(artifact, at)`: shows `artifact` (`{ url, title }`), at a page and chart kept earlier (`at`).
+ * - `pane.open(artifact, at, first)`: shows `artifact` (`{ url, title }`), at a page and chart kept earlier (`at`).
+ *   `first`, when the host already has one, is an `ArtifactPreview` answer whose page is shown without a call.
  * - `pane.close()`: nothing to show any more.
  * - `pane.refresh()`: a new picture of the page shown.
  * - `pane.place()`: the fragment of the page shown (`#slide-~id`), for its address in the browser.
  * - `pane.relabel()`: the words again, after the language changed.
  * - `shown()`: a picture or chart is there (after each load); `failed(code)`: none, and the pane says why;
- *   `busy(on)`: a load began or ended.
+ *   `busy(on)`: a load began or ended; `watches`: `false` to never ask for changes.
  * Moving to another page or chart tells the model what the person looks at, and what the host should keep.
  */
 export const PANE_JS = String.raw`
-function previewPane({shown, failed, busy}) {
+function previewPane({shown, failed, busy, watches}) {
   /* How often a card on screen asks whether the artifact changed: at first, and at most, each quiet answer waiting longer. */
   const WATCH_MS = 20000, WATCH_MAX_MS = 300000;
   let artifact = null, page = 1, count = 1, place = '', title = '', stamp = '', loading = false, current = 0;
@@ -215,7 +217,7 @@ function previewPane({shown, failed, busy}) {
     pages.set(number,result);
     if (pages.size > 5) pages.delete(pages.keys().next().value);
   }
-  const call = args => ask('tools/call',{name:'ArtifactPreview',arguments:{url:artifact.url,...args}},40000).then(reply => reply.structuredContent);
+  const call = args => ask('tools/call',{name:'ArtifactPreview',arguments:{url:artifact.url,...args}},40000).then(toolData);
   async function load(number, moved) {
     const request = ++current;
     loading = true;
@@ -249,7 +251,7 @@ function previewPane({shown, failed, busy}) {
   }
   function watch() {
     clearTimeout(watchTimer);
-    if (!artifact || !stamp || loading || !onScreen || document.hidden || misses > 2) return;
+    if (watches === false || !artifact || !stamp || loading || !onScreen || document.hidden || misses > 2) return;
     watchTimer = setTimeout(check, Math.max(1000, asked + wait - Date.now()));
   }
   async function check() {
@@ -320,10 +322,11 @@ function previewPane({shown, failed, busy}) {
     }
   });
   return {
-    open(next, at) {
+    open(next, at, first) {
       close();
       artifact = next;
       wanted = at || null;
+      if (first?.image || first?.charts?.length) pages.set(first.page || 1,first);
       load(Number.isSafeInteger(at?.page) && at.page > 0 ? at.page : 1);
     },
     close,

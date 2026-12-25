@@ -10,11 +10,17 @@
 // app too, which drops this computer's addresses. The pictures hold the artifact and not the editor's bars, and a doc's
 // chart is drawn in them.
 //
+// Claude Code in the Claude desktop app gets this card too, through its plugin's own bridge (`open-artifacts mcp`): the
+// app keeps this computer's pages out of the conversation. Its card gets a tool's `content` alone here, as it does from
+// Claude Code when the person has a PostToolUse hook.
+//
 // Skipped (with the reason) with E2E_BROWSER=0, without Chrome, or before `npm run build`. OA_E2E_SHOTS=<folder> keeps pictures.
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import readline from 'node:readline';
 import { after, before, describe, it } from 'node:test';
 import { findChrome, launch, screenshots } from './lib/browser.mjs';
 import { freePort } from './lib/cloudflare.mjs';
@@ -22,7 +28,7 @@ import { until } from './lib/http.mjs';
 import { browserOff, removeTmp, repoRoot, tmpDir } from './lib/target.mjs';
 
 const T = { timeout: 120000 };
-const IN_CARD = "location.pathname === '/card.html'";
+const IN_CARD = "location.pathname.endsWith('/card.html')";
 const inScript = value => JSON.stringify(value).replace(/</g, '\\u003c');
 
 /** Per type: the test artifact, how many pages it has, and the title and place of its first two. */
@@ -55,7 +61,7 @@ const BARS = {
  */
 function chatPage(result, viewState, hostInfo) {
   return `<!doctype html><meta charset="utf-8"><title>Chat</title><style>body{margin:0}iframe{display:block;border:0;width:760px;height:640px}</style>
-<iframe id="card" sandbox="allow-scripts allow-same-origin" src="/card.html"></iframe>
+<iframe id="card" sandbox="allow-scripts allow-same-origin" src="card.html"></iframe>
 <script>
 window.asked = [];
 const card = document.getElementById('card');
@@ -68,10 +74,45 @@ addEventListener('message', async (e) => {
     hostCapabilities: { serverTools: {}, openLinks: {}, message: {}, updateModelContext: { text: {} }, viewState: { maxBytes: 65536 } },
     hostContext: { theme: 'light', locale: 'en-US', ...(${inScript(viewState)} ? { viewState: ${inScript(viewState)} } : {}) } } });
   else if (m.method === 'ui/notifications/initialized') post({ method: 'ui/notifications/tool-result', params: ${inScript(result)} });
-  else if (m.method === 'tools/call') post({ id: m.id, result: await (await fetch('/tool', { method: 'POST', body: JSON.stringify(m.params) })).json() });
+  else if (m.method === 'tools/call') post({ id: m.id, result: await (await fetch('tool', { method: 'POST', body: JSON.stringify(m.params) })).json() });
   else if (m.id !== undefined) post({ id: m.id, result: {} });
 });
 </script>`;
+}
+
+/**
+ * The plugin's bridge as Claude Code starts and greets it: first the probe for revision 2026-07-28, then `initialize`
+ * with `capabilities`. In the desktop app those name MCP Apps; in a terminal they do not.
+ */
+async function claudeCode(capabilities) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/SESSION|_THREAD_ID$|CONVERSATION_ID$|^CLAUDE/.test(key)));
+  const child = spawn(process.execPath, [path.join(repoRoot, 'packages', 'daemon', 'src', 'bin', 'open-artifacts.ts'), 'mcp', '--harness', 'claude-code'], { cwd: path.dirname(process.env.OPEN_ARTIFACTS_HOME), env, stdio: ['pipe', 'pipe', 'inherit'] });
+  const waiting = new Map();
+  let last = 0;
+  child.once('exit', code => { for (const { reject } of waiting.values()) reject(new Error(`the bridge ended (${code})`)); });
+  readline.createInterface({ input: child.stdout }).on('line', line => {
+    const reply = JSON.parse(line);
+    waiting.get(reply.id)?.resolve(reply);
+    waiting.delete(reply.id);
+  });
+  const send = message => child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
+  const ask = (method, params = {}) => new Promise((resolve, reject) => {
+    waiting.set(++last, { resolve, reject });
+    send({ id: last, method, params });
+  });
+  const clientInfo = { name: 'claude-code', title: 'Claude Code', version: '2.1.355' };
+  const modern = { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientInfo': clientInfo, 'io.modelcontextprotocol/clientCapabilities': capabilities };
+  assert.equal((await ask('server/discover', { _meta: modern })).error?.code, -32601);
+  await ask('initialize', { protocolVersion: '2025-11-25', capabilities, clientInfo });
+  send({ method: 'notifications/initialized' });
+  return {
+    rpc: async (method, params) => {
+      const { result, error } = await ask(method, params);
+      assert.equal(error, undefined, `${method}: ${error?.message}`);
+      return result;
+    },
+    close: () => { child.removeAllListeners('exit'); child.kill(); },
+  };
 }
 
 describe('the preview card turns through every type', { skip: skip() }, () => {
@@ -107,19 +148,26 @@ describe('the preview card turns through every type', { skip: skip() }, () => {
       assert.equal(body.error, undefined, `${method}: ${body.error?.message}`);
       return body.result;
     };
-    const card = (await ctx.rpc('resources/read', { uri: 'ui://open-artifacts/preview.html' })).contents[0];
+    ctx.card = (await ctx.rpc('resources/read', { uri: 'ui://open-artifacts/preview.html' })).contents[0];
     ctx.shown = await ctx.rpc('tools/call', { name: 'ShowArtifact', arguments: { url: ctx.urls.whiteboard } });
     ctx.server = http.createServer(async (req, res) => {
+      // A conversation of Claude Code's, whose card and tool calls go through its bridge.
+      const claude = req.url.startsWith('/claude/') ? ctx.claude : null;
+      if (claude) req.url = req.url.slice('/claude'.length);
+      const { rpc, card, shown } = claude ?? { rpc: ctx.rpc, card: ctx.card, shown: ctx.shown };
       if (req.url === '/tool') {
         let body = '';
         for await (const chunk of req) body += chunk;
-        return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(await ctx.rpc('tools/call', JSON.parse(body))));
+        const result = await rpc('tools/call', JSON.parse(body));
+        // Claude Code hands a card this much of a result once a PostToolUse hook has seen it (any hook, whatever it says).
+        if (claude) { delete result.structuredContent; delete result._meta; }
+        return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(result));
       }
       if (req.url === '/card.html') {
         return res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:" }).end(card.text);
       }
       if (req.url === '/blank') return res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end('<!doctype html><title>Blank</title>');
-      if (req.url === '/chat') return res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(chatPage(ctx.shown, ctx.viewState, { name: 'chat', version: '1' }));
+      if (req.url === '/chat') return res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(chatPage(shown, claude ? null : ctx.viewState, { name: 'chat', version: '1' }));
       if (req.url === '/chatgpt') return res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(chatPage(ctx.shown, null, { name: 'chatgpt', client_type: 'codex_desktop' }));
       res.writeHead(404).end();
     });
@@ -261,6 +309,45 @@ describe('the preview card turns through every type', { skip: skip() }, () => {
       assert.deepEqual((await asked(page, 'tools/call')).map(call => call.arguments.page), [2], 'it asked for another page first');
     } finally {
       await page.close();
+    }
+  });
+
+  it('Claude Code in the Claude desktop app gets this card, with a doc\'s pages in it, and none in a terminal', T, async () => {
+    ctx.browser ??= await launch({ width: 900, height: 720 });
+    const bridges = [];
+    const bridge = async capabilities => { bridges.push(await claudeCode(capabilities)); return bridges.at(-1).rpc; };
+    const cardTools = ({ tools }) => tools.filter(tool => ['ShowArtifact', 'ArtifactPreview'].includes(tool.name));
+    try {
+      const rpc = await bridge({ roots: { listChanged: true }, extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } } });
+      const uri = cardTools(await rpc('tools/list')).find(tool => tool.name === 'ShowArtifact')?._meta?.ui?.resourceUri;
+      const card = (await rpc('resources/read', { uri })).contents[0];
+      // The app refuses this computer's address, so a card that asked to frame it would stay empty.
+      assert.deepEqual(card._meta.ui.csp.frameDomains, []);
+      ctx.claude = { rpc, card, shown: await rpc('tools/call', { name: 'ShowArtifact', arguments: { url: ctx.urls.docs } }) };
+      const page = await ctx.browser.load(ctx.chat.replace(/chat$/, 'claude/chat'), { ready: `${IN_CARD} && document.getElementById('image')?.naturalWidth > 0`, ignore: [/favicon\.ico/], settle: 200 });
+      const at = position => `${IN_CARD} && document.getElementById('position').textContent.trim() === '${position}' && document.getElementById('image').getClientRects().length > 0 && !document.getElementById('refresh').disabled`;
+      try {
+        assert.ok(await page.waitFor(at('1 / 3'), 5000), 'the doc does not show');
+        const called = async () => (await page.evaluate('window.asked')).filter(m => m.method === 'tools/call').map(m => m.params.arguments.page);
+        // Claude Code may take many seconds to allow a call, so the first picture came with the result.
+        assert.deepEqual(await called(), []);
+        const point = (await page.evaluateAll(`${IN_CARD} ? (() => { const r = document.getElementById('next').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })() : undefined`)).find(v => v !== undefined);
+        await page.click(...point);
+        assert.ok(await page.waitFor(at('2 / 3'), 20000), 'the next page did not come');
+        await shots(page, 'card-claude-code-doc.png');
+        // Claude Code checks each call as the agent's own: the card makes none that the person did not ask for.
+        const send = (await page.evaluateAll(`${IN_CARD} ? (() => { const r = document.getElementById('send').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })() : undefined`)).find(v => v !== undefined);
+        await page.click(...send);
+        assert.ok(await page.waitFor(`${IN_CARD} && document.getElementById('send').textContent === 'Sent'`, 5000));
+        assert.deepEqual(await called(), [2]);
+        assert.deepEqual(page.problems, []);
+      } finally {
+        await page.close();
+      }
+      assert.deepEqual(cardTools(await (await bridge({ roots: { listChanged: true } }))('tools/list')), []);
+    } finally {
+      ctx.claude = null;
+      for (const { close } of bridges) close();
     }
   });
 

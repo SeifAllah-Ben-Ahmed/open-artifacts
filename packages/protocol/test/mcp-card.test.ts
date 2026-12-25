@@ -184,4 +184,19 @@ describe('a tool result', () => {
     assert.doesNotMatch(JSON.stringify(answer.content), /p\.example/);
     assert.equal('_meta' in (toolCallContent({ url: 'x' }) as object), false);
   });
+
+  it('of a tool only cards call has its picture in the structured content, and in an image block for a client that may drop that', () => {
+    const image = 'data:image/jpeg;base64,/9j/4AAQ+w==';
+    assert.deepEqual(toolCallContent({ image, page: 1 }, 'app'), { content: [], isError: false, structuredContent: { image, page: 1 } });
+    assert.deepEqual(toolCallContent({ image, page: 1 }, 'app-content'), {
+      content: [{ type: 'text', text: '{"page":1}' }, { type: 'image', data: '/9j/4AAQ+w==', mimeType: 'image/jpeg' }],
+      isError: false,
+      structuredContent: { image, page: 1 },
+    });
+    // No picture in it: the whole answer is the text.
+    for (const rest of [{ comments: 2 }, { image: 'data:text/html,x', page: 1 }]) {
+      assert.deepEqual(toolCallContent(rest, 'app-content'), { content: [{ type: 'text', text: JSON.stringify(rest) }], isError: false, structuredContent: rest });
+    }
+    assert.deepEqual(toolCallContent({ error: { code: 'no_page', message: 'x' } }, 'app-content'), toolCallContent({ error: { code: 'no_page', message: 'x' } }));
+  });
 });

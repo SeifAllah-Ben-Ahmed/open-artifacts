@@ -20,7 +20,7 @@ import {
   type ToolDefinition,
 } from '@openartifactsai/protocol';
 import { MCP_APP_NOTE, SHOW_TOOL, VIEW_URI, clientAppMode, viewContents, viewListing, type McpAppMode } from './mcp-app.ts';
-import { LEGACY_COPILOT_URI, PREVIEW_NOTE, PREVIEW_SHOW, PREVIEW_VIEW, PREVIEW_TOOL, previewContents, previewRequest, type PreviewRequest } from './mcp-preview.ts';
+import { LEGACY_COPILOT_URI, FIRST_PREVIEW_META, FIRST_PREVIEW_MS, PREVIEW_NOTE, PREVIEW_SHOW, PREVIEW_VIEW, PREVIEW_TOOL, previewContents, previewRequest, type PreviewRequest } from './mcp-preview.ts';
 import type { McpEventsHub } from './mcp-events.ts';
 import { samePath } from './paths.ts';
 
@@ -36,6 +36,8 @@ export const MCP_HEADERS = {
   /** `1`: the client shows MCP Apps (it declared the extension in `initialize`). */
   ui: 'x-open-artifacts-ui',
   preview: 'x-open-artifacts-preview',
+  /** `1`: the client decides on each of a card's calls as on the agent's own (`preview-checked`). */
+  callsChecked: 'x-open-artifacts-calls-checked',
   legacyCopilotApp: 'x-open-artifacts-copilot-app',
 } as const;
 
@@ -135,7 +137,8 @@ export function uiHeaders(info: unknown, capabilities: unknown): Record<string, 
   if (!mode) return {};
   return {
     [MCP_HEADERS.ui]: '1',
-    [MCP_HEADERS.preview]: mode === 'preview' ? '1' : '0',
+    [MCP_HEADERS.preview]: mode === 'live' ? '0' : '1',
+    ...(mode === 'preview-checked' ? { [MCP_HEADERS.callsChecked]: '1' } : {}),
     // An already running daemon may know only the original Copilot card.
     ...((info as { name?: unknown } | null)?.name === 'github/autopilot' ? { [MCP_HEADERS.legacyCopilotApp]: '1' } : {}),
   };
@@ -145,7 +148,7 @@ export function uiHeaders(info: unknown, capabilities: unknown): Record<string, 
 export function uiFromRequest(request: IncomingMessage): McpAppMode {
   if (header(request, MCP_HEADERS.ui) !== '1') return false;
   const preview = header(request, MCP_HEADERS.preview);
-  if (preview !== undefined) return preview === '1' ? 'preview' : 'live';
+  if (preview !== undefined) return preview !== '1' ? 'live' : header(request, MCP_HEADERS.callsChecked) === '1' ? 'preview-checked' : 'preview';
   // Older bridges identify Copilot desktop explicitly and Codex through its plugin's harness header.
   return header(request, MCP_HEADERS.legacyCopilotApp) === '1' || header(request, MCP_HEADERS.harness) === 'codex' ? 'preview' : 'live';
 }
@@ -171,6 +174,20 @@ export async function previewBridgeReply(message: McpMessage, headers: Record<st
   });
 }
 
+/** A preview for a `ShowArtifact` result, or `null` when it fails or takes too long: the card then asks, and says why. */
+async function firstPreview(preview: Promise<ToolCallResult>): Promise<ToolCallResult | null> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), FIRST_PREVIEW_MS); });
+  try {
+    const result = await Promise.race([preview, late]);
+    return result && !result.error ? result : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** One JSON-RPC message → its answer (`null` for a notification). */
 export async function handleMcp(
   message: McpMessage,
@@ -194,7 +211,8 @@ export async function handleMcp(
     ? clientAppMode(message.params?.clientInfo, message.params?.capabilities)
     : events ? clientAppMode(metaOf(message)?.[MCP_META.clientInfo], clientCapabilitiesOf(message)) : context.ui;
   const cards = !!origin && !!mode;
-  const preview = cards && mode === 'preview';
+  const checked = mode === 'preview-checked';
+  const preview = cards && (checked || mode === 'preview');
   return serveMcp(message, {
     version,
     apps: () => cards,
@@ -219,18 +237,20 @@ export async function handleMcp(
       const asEvents = !!events && declaresExtension((meta as Record<string, unknown>)[MCP_META.clientCapabilities], MCP_EVENTS_EXTENSION);
       const result = await (asEvents ? tools.call(name, args, caller, { feedback: false }) : tools.call(name, args, caller));
       if (preview && name === SHOW_TOOL.name && !result.error) {
-        return { ...result, note: 'The card is read-only. Include view_url in your reply for full editing in the browser.' };
+        const shown = { ...result, note: 'The card is read-only. Include view_url in your reply for full editing in the browser.' };
+        const first = checked && typeof result.url === 'string' && context.preview ? await firstPreview(context.preview({ url: result.url, page: 1 }, caller)) : null;
+        return first ? { ...shown, _meta: { ...(result._meta as object | undefined), [FIRST_PREVIEW_META]: first } } : shown;
       }
       return result;
     },
     // The view reads what to show from structuredContent.
-    structured: (name) => cards && name === PREVIEW_TOOL.name ? 'app' : name === SHOW_TOOL.name,
+    structured: (name) => cards && name === PREVIEW_TOOL.name ? (checked ? 'app-content' : 'app') : name === SHOW_TOOL.name,
     resources: {
       list: () => (origin ? [preview ? PREVIEW_VIEW : viewListing(origin)] : []),
       read: (uri) => {
         if (preview) {
           // A desktop may have cached the former tool descriptor when the daemon was upgraded.
-          return uri === PREVIEW_VIEW.uri || uri === LEGACY_COPILOT_URI || uri === VIEW_URI ? previewContents(version) : null;
+          return uri === PREVIEW_VIEW.uri || uri === LEGACY_COPILOT_URI || uri === VIEW_URI ? previewContents(version, { callsChecked: checked }) : null;
         }
         return origin && uri === VIEW_URI ? viewContents(origin, version) : null;
       },

@@ -143,7 +143,7 @@ Orca 第一次装会请你批准插件可以做的事：Desktop 会问你，命�
 hooks。豆包工作的插件只有 skill：它的 agent 用命令行，你发完评论后要告诉它去看。每个应用怎样收到评论、各自测过什么，见 [plugins/README.md](plugins/README.md)。
 
 只有支持 [MCP Apps](https://modelcontextprotocol.io/docs/extensions/apps) 的应用才会提供 `ShowArtifact`。
-在 [Claude Desktop](plugins/claude-code/README.md#claude-desktop)、[Codex Desktop](plugins/codex/README.md#the-card-in-the-conversation) 和 [GitHub Copilot 桌面应用](plugins/copilot/README.md#github-copilot-desktop-app)里，你可以在只读预览卡中翻看幻灯片、画板、白板页面、标签页和场景，或查看交互式柱状图。[OpenCode Desktop](plugins/opencode/README.zh-CN.md#在-opencode-desktop-中启用预览卡片可选) 也可手动启用这张卡片。点 **Open in browser**（在浏览器打开）即可编辑或评论。
+在 [Claude Desktop](plugins/claude-code/README.md#claude-desktop)（聊天和 Claude Code 会话）、[Codex Desktop](plugins/codex/README.md#the-card-in-the-conversation) 和 [GitHub Copilot 桌面应用](plugins/copilot/README.md#github-copilot-desktop-app)里，你可以在只读预览卡中翻看幻灯片、画板、白板页面、标签页和场景，或查看交互式柱状图。[OpenCode Desktop](plugins/opencode/README.zh-CN.md#在-opencode-desktop-中启用预览卡片可选) 也可手动启用这张卡片。点 **Open in browser**（在浏览器打开）即可编辑或评论。
 [VS Code 本地聊天](plugins/copilot/README.md#vs-code-local-chat)、[Grok Build 经典 IDE](plugins/cursor/README.md#grok-build-3354) 和 [Antigravity](plugins/antigravity/README.md) 可嵌入实时编辑器。
 
 ### 2. 作为 skill 给其他 Agent 用

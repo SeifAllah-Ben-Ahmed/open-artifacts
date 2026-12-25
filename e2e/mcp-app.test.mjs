@@ -80,6 +80,11 @@ const DESKTOPS = {
   'claude-code': 'Claude Desktop',
   opencode: 'OpenCode',
 };
+/**
+ * What each desktop's client calls itself in `initialize`; the card follows from it. Claude Desktop's chat starts the
+ * bridge with Claude Code's harness (plugins/claude-code/README.md); Claude Code itself is in mcp-card-pages.test.mjs.
+ */
+const CLIENTS = { codex: 'codex-mcp-client', copilot: 'github/autopilot', 'claude-code': 'claude-ai', opencode: 'opencode' };
 const ROW_LABEL = '<b id="markup">East & West</b>';
 const PREVIEWS = {
   slides: [
@@ -307,7 +312,10 @@ describe('the MCP App view in a host on a public address', { skip: skip() }, () 
     ctx.ids = [id, ctx.daemon.store.create({ root: other, type: 'linked', title: 'Switched to' }).id];
 
     // What an MCP Apps client gets: the view resource and ShowArtifact's result.
-    const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${ctx.daemon.token}`, 'X-Open-Artifacts-UI': '1', 'X-Open-Artifacts-Harness': 'dsh', 'X-Open-Artifacts-Session': 'mcp-app-e2e' };
+    const { uiHeaders } = await import('../packages/daemon/src/mcp.ts');
+    /** What the bridge adds to every request once a client of this name has said that it shows MCP Apps. */
+    const shows = name => uiHeaders({ name, version: '1' }, { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } } });
+    const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${ctx.daemon.token}`, ...shows('e2e-host'), 'X-Open-Artifacts-Harness': 'dsh', 'X-Open-Artifacts-Session': 'mcp-app-e2e' };
     const rpc = async (method, params, requestHeaders = headers) => {
       const body = await (await fetch(`${ctx.daemon.origin}/mcp`, { method: 'POST', headers: requestHeaders, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) })).json();
       assert.equal(body.error, undefined, `${method}: ${body.error?.message}`);
@@ -342,7 +350,7 @@ describe('the MCP App view in a host on a public address', { skip: skip() }, () 
     }
     ctx.desktops = new Map();
     for (const harness of Object.keys(DESKTOPS)) {
-      const desktop = { ...headers, 'X-Open-Artifacts-Harness': harness, 'X-Open-Artifacts-Preview': '1' };
+      const desktop = { ...headers, 'X-Open-Artifacts-Harness': harness, ...shows(CLIENTS[harness]) };
       const { tools } = await rpc('tools/list', {}, desktop);
       const uri = tools.find(tool => tool.name === 'ShowArtifact')?._meta?.ui?.resourceUri;
       assert.equal(uri, 'ui://open-artifacts/preview.html', harness);

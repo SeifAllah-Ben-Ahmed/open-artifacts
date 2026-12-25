@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { bootCard, plain } from '../../protocol/test/card-host.ts';
 import { viewContents } from '../src/mcp-app.ts';
-import { previewContents } from '../src/mcp-preview.ts';
+import { previewContents, type PreviewCard } from '../src/mcp-preview.ts';
 
 const boot = (html: string) => {
   const view = bootCard(html);
@@ -10,7 +10,7 @@ const boot = (html: string) => {
   return { ...view, attrs, classes: { get: (name: string) => view.body.classes.has(name) } };
 };
 const liveView = () => boot(String((viewContents('http://127.0.0.1:7000', '0.0.0-test') as { text: string }).text));
-const previewCard = () => boot(String(previewContents('0.0.0-test').text));
+const previewCard = (options: PreviewCard = {}) => boot(String(previewContents('0.0.0-test', options).text));
 
 /** Presses a button of the view (its `onclick`). */
 function click(view: ReturnType<typeof boot>, id: string): void {
@@ -346,6 +346,43 @@ describe('the preview card and the MCP App view', () => {
     const card = await shownCard({}, { stamp: undefined });
     assert.equal(card.pending(20000), 0);
     assert.equal(card.sent('tools/call').length, 1);
+  });
+
+  it('the card shows a picture that came in content alone, and calls only for the person where each call is checked', async () => {
+    const card = previewCard({ callsChecked: true });
+    await card.connect();
+    // Claude Code passes a result on without structuredContent once a PostToolUse hook has seen it.
+    const answered = (said: unknown, data?: string) => ({ result: { content: [{ type: 'text', text: JSON.stringify(said) }, ...(data ? [{ type: 'image', data, mimeType: 'image/jpeg' }] : [])] } });
+    card.host('ui/notifications/tool-result', answered(ARTIFACT).result);
+    assert.equal(card.get('title').textContent, 'Notes');
+    await card.answer('tools/call', answered({ page: 1, count: 3, title: 'One', stamp: 's1' }, 'Ag=='));
+    assert.deepEqual([card.get('image').src, card.get('caption').textContent, card.get('position').textContent], ['data:image/jpeg;base64,Ag==', 'One', '1 / 3']);
+    for (let ms = 19000; ms <= 20000; ms++) assert.equal(card.pending(ms), 0, 'it waits to ask for changes');
+    card.click('send');
+    assert.equal(card.sent('ui/message').length, 1);
+    assert.equal(card.sent('tools/call').length, 1, 'it called without the person');
+    card.click('next');
+    assert.deepEqual(asked(card).at(-1), { url: ARTIFACT.url, page: 2 });
+  });
+
+  it('the card shows the picture that came with the result without a call, and asks for the other pages', async () => {
+    const shown = (first: unknown) => ({ structuredContent: ARTIFACT, _meta: { 'open-artifacts/preview': first } });
+    const card = previewCard({ callsChecked: true });
+    await card.connect();
+    card.host('ui/notifications/tool-result', shown({ ...PICTURE, page: 1, count: 3, title: 'One' }));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual([card.get('image').src, card.get('caption').textContent, card.get('position').textContent], [PICTURE.image, 'One', '1 / 3']);
+    assert.deepEqual(card.sent('tools/call'), []);
+    card.click('next');
+    assert.deepEqual(asked(card), [{ url: ARTIFACT.url, page: 2 }]);
+    await card.answer('tools/call', { result: { structuredContent: { ...PICTURE, page: 2, count: 3, title: 'Two' } } });
+    card.click('refresh');
+    assert.deepEqual(asked(card).at(-1), { url: ARTIFACT.url, page: 2 });
+    // One without a picture is as none.
+    const bare = previewCard({ callsChecked: true });
+    await bare.connect();
+    bare.host('ui/notifications/tool-result', shown({}));
+    assert.deepEqual(asked(bare), [{ url: ARTIFACT.url, page: 1 }]);
   });
 
   it('the card tells the model and the host which page the person turned to, and comes back to it', async () => {
