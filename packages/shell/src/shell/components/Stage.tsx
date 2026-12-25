@@ -99,7 +99,7 @@ export function PageFrame() {
         title={boot.title}
         // The devices past the browser's own prompt: the page's inner shell passes each to the page only once the
         // person allowed it (`device-shell.ts`).
-        allow={restricted ? 'clipboard-read; clipboard-write; fullscreen; translator; language-detector' : 'clipboard-read; clipboard-write; fullscreen; translator; language-detector; microphone; camera; display-capture; geolocation; accelerometer; gyroscope; magnetometer; midi'}
+        allow={restricted ? 'clipboard-read; clipboard-write; fullscreen; translator; language-detector' : 'clipboard-read; clipboard-write; fullscreen; screen-wake-lock; translator; language-detector; microphone; camera; display-capture; geolocation; accelerometer; gyroscope; magnetometer; midi'}
         // A restricted static type's page (installed, or a project not trusted yet): no popups, no top navigation, and
         // no microphone, camera or screen to record.
         sandbox={restricted ? boot.sandbox : undefined}

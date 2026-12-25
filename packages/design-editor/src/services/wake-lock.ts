@@ -3,10 +3,21 @@
 /** A lock the browser let go of sooner than this is not asked for again until the page shows again. */
 const KEPT_MS = 1_000;
 
+/** Whether this document's Permissions Policy allows requesting a screen wake lock. */
+function wakeLockAllowed(): boolean {
+  if (typeof document === 'undefined') return true;
+  const doc = document as Document & {
+    permissionsPolicy?: { allowsFeature?(feature: string): boolean };
+    featurePolicy?: { allowsFeature?(feature: string): boolean };
+  };
+  const allowed = doc.permissionsPolicy?.allowsFeature?.('screen-wake-lock') ?? doc.featurePolicy?.allowsFeature?.('screen-wake-lock');
+  return allowed !== false;
+}
+
 /** Returns the way to let the display sleep again. */
 export function keepAwake(): () => void {
   const api = typeof navigator === 'undefined' ? undefined : (navigator as { wakeLock?: WakeLock }).wakeLock;
-  if (!api) return () => {};
+  if (!api || !wakeLockAllowed()) return () => {};
   let stopped = false;
   let asking = false;
   let lock: WakeLockSentinel | null = null;

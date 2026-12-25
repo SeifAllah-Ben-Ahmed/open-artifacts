@@ -200,7 +200,7 @@ ${CARD_ICON_SVG}
 <button id="send" class="primary" hidden></button>
 </div>
 </div>
-<div class="stage" id="stage"><p id="note"></p><iframe id="page" title="Artifact page" allow="clipboard-read; clipboard-write; fullscreen"></iframe>
+<div class="stage" id="stage"><p id="note"></p><iframe id="page" title="Artifact page" allow="clipboard-read; clipboard-write; fullscreen; screen-wake-lock"></iframe>
 <div class="notice" id="notice" role="status" hidden>
 <div id="why"></div>
 <div class="row" id="where" hidden><input id="addr" readonly><button id="copy"></button></div>

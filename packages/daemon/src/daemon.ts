@@ -645,7 +645,7 @@ const FALLBACK_SHELL = `<!doctype html>
     const restricted = boot.pageKind === 'static' && Boolean(boot.sandbox);
     // A restricted static type's page (installed, or a project not trusted yet): no popups, no top navigation, and no
     // microphone, camera or screen to record.
-    frame.allow = restricted ? 'clipboard-read; clipboard-write; fullscreen' : 'clipboard-read; clipboard-write; fullscreen; microphone; camera; display-capture';
+    frame.allow = restricted ? 'clipboard-read; clipboard-write; fullscreen' : 'clipboard-read; clipboard-write; fullscreen; screen-wake-lock; microphone; camera; display-capture';
     if (restricted) frame.setAttribute('sandbox', boot.sandbox);
     frame.src = at.href;
     document.body.append(frame);
