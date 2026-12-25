@@ -9,6 +9,7 @@ import type { Mark, Node as PMNode } from 'prosemirror-model';
 import type { Transaction } from 'prosemirror-state';
 import { isSuggestionMark, schema } from '../editor/schema.ts';
 
+/** Han, Hiragana and Katakana only; Hangul is left out so Korean words stay as written. */
 const CJK = '\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\u30fc';
 /** Letters (accented ones too) and digits; not the full-width forms, which already stand apart. */
 const LATIN = 'A-Za-z0-9\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u024f';
@@ -36,8 +37,6 @@ const KEPT = new RegExp(
     `(?<!\\w)(?:~|\\.{1,2})?/[\\w.-]+/[^${STOP}]*`,
     // A relative path to a file: docs/….md.
     `(?<![\\w.-])[\\w.-]+/[^${STOP}]*\\.[a-z][a-z0-9]{0,5}(?![\\w])`,
-    // A Korean word, with what is written into it.
-    '(?<!\\S)\\S*\\p{Script=Hangul}\\S*',
   ].join('|'),
   'giu',
 );

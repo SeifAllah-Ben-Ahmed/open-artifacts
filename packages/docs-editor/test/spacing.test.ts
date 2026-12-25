@@ -63,8 +63,16 @@ describe('spaces around Latin text', () => {
       ['见guide.md#标题', '见 guide.md#标题'],
       ['AI가 大韓A 좋다', 'AI가 大韓 A 좋다'],
       ['2박3일', '2박3일'],
+      ['日本語AIテストと2026年、한국어test（韩文保持不变）', '日本語 AI テストと 2026 年、한국어test（韩文保持不变）'],
+      ['用AI学한국어', '用 AI 学한국어'],
+      ['中文里提到한국어还有AI功能', '中文里提到한국어还有 AI 功能'],
+      ['中文里出现AI가时', '中文里出现 AI가时'],
+      ['请看한국어test说明', '请看한국어test 说明'],
     ];
-    for (const [text, want] of cases) assert.equal(spaced(text), want);
+    for (const [text, want] of cases) {
+      assert.equal(spaced(text), want);
+      assert.equal(spaced(want), want, `again: ${want}`);
+    }
   });
 
   it('reads a long paragraph with no spaces in good time', () => {
