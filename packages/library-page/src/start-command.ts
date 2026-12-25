@@ -8,6 +8,7 @@
  * transcript) goes after the line, on its own, and the line says so. Files cannot go with a line of text: their names
  * are said, and the form tells the person to attach them (`files`).
  */
+import { isAutoOption, isAutoPrompt } from '@openartifactsai/protocol';
 import type { Translate } from './i18n.ts';
 import { PROMPT_LANGUAGES } from './languages.ts';
 import { initialStartForm, selectStartPrompt, startFormLayout, type StartField, type StartFormState, type StartFormView } from './start-form.ts';
@@ -23,6 +24,7 @@ const isText = (field: StartField): boolean => field.type !== 'select' && field.
 
 /** {@link StartCommand} of `view` filled in as `state`. `type`: the template as the skill takes it: its id here, or `<slug>@<marketplace>` while it is not installed. */
 export function startCommand(t: Translate, view: StartFormView, state: StartFormState, type: string): StartCommand {
+  const initial = initialStartForm(view);
   const layout = startFormLayout(view);
   const note = state.note.trim();
   const files: string[] = [];
@@ -47,10 +49,13 @@ export function startCommand(t: Translate, view: StartFormView, state: StartForm
       return;
     }
     const value = textOf(f);
-    const usual = typeof f.default === 'string' ? f.default.trim() : '';
+    const usual = typeof initial.values[f.id] === 'string' ? (initial.values[f.id] as string).trim() : '';
     if (value === usual) return;
+    if (f.type === 'select') {
+      if (isAutoOption(value) && isAutoOption(usual)) return;
+      return put(f.label, value ? (f.optionNames?.[value] ?? value) : t('start.auto'));
+    }
     if (!value) return put(f.label, t('start.none'));
-    if (f.type === 'select') return put(f.label, f.optionNames?.[value] ?? value);
     say(f.label, value);
   };
 
@@ -62,9 +67,9 @@ export function startCommand(t: Translate, view: StartFormView, state: StartForm
   if (given && isLong(given)) say(label, given);
   files.push(...attached.map((file) => file.name));
 
-  const prompt = view.prompts.length > 1 && state.prompt !== view.prompts[0]!.id ? view.prompts.find((p) => p.id === state.prompt) : undefined;
-  if (prompt) put(t('start.prompt'), prompt.name);
-  const usualBase = state.prompt ? selectStartPrompt(view, initialStartForm(view), state.prompt).base : initialStartForm(view).base;
+  const prompt = view.prompts.length > 1 && state.prompt !== initial.prompt ? view.prompts.find((p) => p.id === state.prompt) : undefined;
+  if (prompt && !isAutoPrompt(prompt)) put(t('start.prompt'), prompt.name);
+  const usualBase = state.prompt !== initial.prompt ? selectStartPrompt(view, initial, state.prompt ?? '').base : initial.base;
   if (state.base && state.base !== usualBase) put(t('start.base'), baseName(t, state.base));
   for (const f of layout.main) if (f !== material) field(f);
   if (layout.language) field(layout.language);

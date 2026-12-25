@@ -100,10 +100,10 @@ describe('the start form', () => {
     assert.equal(view.prompts[0]!.name.length, TEMPLATE_LIMITS.templateName);
   });
 
-  it('starts with the defaults, the first start prompt and base, and a required choice picked', () => {
+  it('starts on Auto for multiple start prompts, the sole prompt when there is one, defaults, and required choices', () => {
     const state = initialStartForm(startFormView(tile, 'en'));
     assert.deepEqual(state, {
-      prompt: 'talk',
+      prompt: null,
       base: 'slides',
       values: { material: '', duration: '20', audience: 'experts', link: '', notes: '', demo: true },
       files: {},
@@ -111,7 +111,7 @@ describe('the start form', () => {
       note: '',
     });
     assert.equal(initialStartForm(startFormView({ ...tile, base: ['slides'] }, 'en')).base, null, 'one base: nothing to pick');
-    // Picking a start prompt that names one of the template's bases switches base to match.
+    // Picking a start prompt that names one of the template's bases switches base to match; Auto leaves it to the agent.
     const withBase = startFormView(
       {
         ...tile,
@@ -122,22 +122,41 @@ describe('the start form', () => {
       },
       'en',
     );
-    // One that names none beside it leaves the base to the agent.
     const s0 = initialStartForm(withBase);
+    assert.equal(s0.prompt, null);
     assert.equal(s0.base, null);
+    assert.equal(baseLeftToAgent(withBase, null), true);
     assert.equal(baseLeftToAgent(withBase, 'talk'), true);
     const s1 = selectStartPrompt(withBase, s0, 'doc');
     assert.equal(s1.prompt, 'doc');
     assert.equal(s1.base, 'docs');
     assert.equal(baseLeftToAgent(withBase, 'doc'), false);
     assert.equal(selectStartPrompt(withBase, s1, 'talk').base, null);
+    assert.deepEqual(selectStartPrompt(withBase, s1, ''), { ...s1, prompt: null, base: null });
     assert.equal('base' in startRequestOf(withBase, s0), false, 'nothing is picked for the person');
+    assert.equal('prompt' in startRequestOf(withBase, s0), false, 'Auto sends no prompt id');
+    // All prompts name a base: Auto still leaves the base to the agent.
+    const allNamed = startFormView(
+      {
+        ...tile,
+        templates: [
+          { id: 'deck', name: 'Deck', prompt: 'x', base: 'slides' },
+          { id: 'doc', name: 'Doc', prompt: 'x', base: 'docs' },
+        ],
+      },
+      'en',
+    );
+    assert.equal(initialStartForm(allNamed).prompt, null);
+    assert.equal(initialStartForm(allNamed).base, null);
+    assert.equal(baseLeftToAgent(allNamed, null), true);
     // No start prompt names a base: the form asks for it, and a prompt keeps the one picked.
     const asked = startFormView(tile, 'en');
+    assert.equal(baseLeftToAgent(asked, null), false);
     assert.equal(baseLeftToAgent(asked, 'talk'), false);
     assert.equal(selectStartPrompt(asked, { ...initialStartForm(asked), base: 'docs' }, 'walk').base, 'docs');
-    // When the first prompt names a base, the form opens on it.
+    // When there is a single start prompt naming a base, the form opens on it.
     const opensOnDocs = startFormView({ ...tile, templates: [{ id: 'doc', name: 'Write', prompt: 'x', base: 'docs' }] }, 'en');
+    assert.equal(initialStartForm(opensOnDocs).prompt, 'doc');
     assert.equal(initialStartForm(opensOnDocs).base, 'docs');
   });
 
@@ -222,7 +241,7 @@ describe('the prompt a start form makes', () => {
   const words = (table: Record<Key, string>): Translate => (key, params) => fill(table[key], params);
   const url = 'open-artifacts://type/talk-kit@market';
 
-  it('says everything on the form, in its order, and what is still missing', () => {
+  it('says everything chosen on the form, in its order, omits Auto options, and says what is still missing', () => {
     const view = startFormView(tile, 'en');
     const state = initialStartForm(view);
     assert.equal(
@@ -230,13 +249,53 @@ describe('the prompt a start form makes', () => {
       [
         'Use the Open Artifacts template “Tech talk” (open-artifacts://type/talk-kit@market).',
         '',
-        '- What to make: Make a talk [talk]',
         `- ${en['start.base']}: ${en['type.slides']} (base: slides)`,
         '- Audience: experts',
         `- Language: ${en['start.languageRule']}`,
         '- Time slot: 20',
         '- Live demo: yes',
         '- Not given yet, ask me first: What the talk is about',
+      ].join('\n'),
+    );
+    // Optional selects left on Auto (no default, or default "auto") are omitted until the person picks a value.
+    const autoView = startFormView(
+      {
+        id: 'cards',
+        title: 'Cards',
+        description: '',
+        inputs: [
+          { id: 'topic', label: 'Topic', type: 'text', required: true },
+          { id: 'count', label: 'Cards', type: 'select', options: ['4', '6', '8', '10'] },
+          { id: 'style', label: 'Style', type: 'select', options: ['auto', 'navy', 'swiss'], default: 'auto' },
+        ],
+        templates: [
+          { id: 'book', name: 'Book', prompt: 'Book {{topic}}' },
+          { id: 'notes', name: 'Notes', prompt: 'Notes {{topic}}' },
+        ],
+      },
+      'en',
+    );
+    const s = initialStartForm(autoView);
+    assert.deepEqual(s.values, { topic: '', count: '', style: 'auto' });
+    assert.equal(
+      startPromptText(words(en), autoView, { ...s, values: { ...s.values, topic: 'Fast and Slow' } }, url),
+      [
+        'Use the Open Artifacts template “Cards” (open-artifacts://type/talk-kit@market).',
+        '',
+        '- Topic: Fast and Slow',
+        `- Language: ${en['start.languageRule']}`,
+      ].join('\n'),
+    );
+    assert.equal(
+      startPromptText(words(en), autoView, { ...s, prompt: 'notes', values: { topic: 'Fast and Slow', count: '8', style: 'navy' } }, url),
+      [
+        'Use the Open Artifacts template “Cards” (open-artifacts://type/talk-kit@market).',
+        '',
+        '- What to make: Notes [notes]',
+        '- Topic: Fast and Slow',
+        `- Language: ${en['start.languageRule']}`,
+        '- Cards: 8',
+        '- Style: navy',
       ].join('\n'),
     );
   });
@@ -296,15 +355,15 @@ describe('the prompt a start form makes', () => {
     assert.match(startPromptText(words(en), bare, { ...initialStartForm(bare), note: 'One\nTwo' }, url), /\n- What to make: in <request> below\n[^]*\n\n<request>\nOne\nTwo\n<\/request>$/);
   });
 
-  it('a start prompt that leaves the base to the agent says so, with the ones to choose from; a base the person picks is said', () => {
+  it('a start prompt that leaves the base to the agent says so, with the ones to choose from; an auto prompt is omitted from What to make', () => {
     const open = { ...tile, templates: [{ id: 'auto', name: 'Auto', prompt: 'Whatever fits {{material}}.' }, { id: 'doc', name: 'Write it up', prompt: 'Write up {{material}}.', base: 'docs' }] };
     const line = (table: Record<Key, string>, state: Partial<StartFormState> = {}) => {
       const view = startFormView(open, table === zh ? 'zh-CN' : 'en');
-      return startPromptText(words(table), view, { ...initialStartForm(view), ...state }, url).split('\n').slice(2, 4);
+      return startPromptText(words(table), view, { ...initialStartForm(view), ...state }, url).split('\n')[2];
     };
-    assert.deepEqual(line(en), ['- What to make: Auto [auto]', '- Make it as: you decide, once you have read the template’s instructions and the material: Slides (base: slides) / Docs (base: docs)']);
-    assert.deepEqual(line(zh), ['- 做什么：Auto [auto]', '- 做成：读过模板说明和素材后由你决定：幻灯片 (base: slides) / 文档 (base: docs)']);
-    assert.equal(line(en, { base: 'docs' })[1], '- Make it as: Docs (base: docs)');
+    assert.equal(line(en), '- Make it as: you decide, once you have read the template’s instructions and the material: Slides (base: slides) / Docs (base: docs)');
+    assert.equal(line(zh), '- 做成：读过模板说明和素材后由你决定：幻灯片 (base: slides) / 文档 (base: docs)');
+    assert.equal(line(en, { base: 'docs' }), '- Make it as: Docs (base: docs)');
     // The base a person picked under it is kept when the form is drawn again; one left to the agent stays so.
     const view = startFormView(open, 'en');
     assert.equal(carryStartForm(view, initialStartForm(view), view).base, null);
@@ -327,9 +386,21 @@ describe('the prompt a start form makes', () => {
   });
 
   it('a default the person cleared is said, and braces in what they typed stay as typed', () => {
-    const view = startFormView({ id: 'c', title: 'C {name}', description: '', inputs: [{ id: 'size', label: 'Size {url}', type: 'text', default: 'A4' }] }, 'en');
-    const text = startPromptText(words(en), view, { ...initialStartForm(view), values: { size: '' }, note: '{name}' }, url);
+    const view = startFormView(
+      {
+        id: 'c',
+        title: 'C {name}',
+        description: '',
+        inputs: [
+          { id: 'size', label: 'Size {url}', type: 'text', default: 'A4' },
+          { id: 'count', label: 'Count', type: 'select', options: ['6', '8'], default: '6' },
+        ],
+      },
+      'en',
+    );
+    const text = startPromptText(words(en), view, { ...initialStartForm(view), values: { size: '', count: '' }, note: '{name}' }, url);
     assert.match(text, /^- Size \{url\}: None$/m);
+    assert.match(text, /^- Count: Auto$/m);
     assert.match(text, /^- Also: \{name\}$/m);
   });
 

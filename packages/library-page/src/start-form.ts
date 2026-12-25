@@ -11,6 +11,8 @@
 import {
   i18nFor,
   inputsOf,
+  isAutoOption,
+  isAutoPrompt,
   localizedInputs,
   localizedStartPrompts,
   START_FILE_LIMITS,
@@ -24,7 +26,7 @@ import {
   type StartValues,
 } from '@openartifactsai/protocol';
 import type { TypeTile } from './library/routes.ts';
-import { languageCode, type PromptLanguage } from './languages.ts';
+import { isAutoLanguage, languageCode, type PromptLanguage } from './languages.ts';
 import type { StartRequest } from './store.ts';
 
 /** A type with inputs or start prompts starts from its form; any other is made at once, as before. */
@@ -147,24 +149,31 @@ function baseOfPrompt(view: StartFormView, prompt: ManifestTemplate | null | und
   return startPromptLeavesBase(view.bases, view.prompts, prompt) ? null : otherwise;
 }
 
-/** The form as it opens: the first start prompt and the base it picks (else the first), each input's default (a choice's first when it must have one). */
+/**
+ * The form as it opens: Auto (`null`, or an explicit `auto` prompt) when there are several start prompts (the sole one
+ * when there is one), the base it picks (none while left to the agent, else the first), and each input's default (an
+ * optional choice starts on Auto, a required one on its first option).
+ */
 export function initialStartForm(view: StartFormView): StartFormState {
+  const language = languageFieldOf(view.fields);
   const values: Record<string, string | boolean> = {};
   for (const field of view.fields) {
     if (field.type === 'boolean') values[field.id] = field.default === true;
     else if (field.type === 'select') {
       const options = field.options ?? [];
       const given = typeof field.default === 'string' && options.includes(field.default) ? field.default : '';
-      values[field.id] = given || (field.required ? (options[0] ?? '') : '');
+      const auto = !field.required ? (options.find((option) => isAutoOption(option) || (field === language && isAutoLanguage(option))) ?? '') : '';
+      values[field.id] = given || (field.required ? (options[0] ?? '') : auto);
     } else values[field.id] = typeof field.default === 'string' ? field.default : '';
   }
-  const first = view.prompts[0] ?? null;
+  const first = view.prompts.length === 1 ? view.prompts[0]! : (view.prompts.find(isAutoPrompt) ?? null);
   return { prompt: first?.id ?? null, base: baseOfPrompt(view, first, view.bases[0] ?? null), values, files: {}, language: '', note: '' };
 }
 
-/** Switches to a start prompt, and `base` with it: to the one it names, or to none when it leaves that to the agent. */
+/** Switches to a start prompt (or `''` for Auto), and `base` with it: to the one it names, or to none when it leaves that to the agent. */
 export function selectStartPrompt(view: StartFormView, state: StartFormState, promptId: string): StartFormState {
-  return { ...state, prompt: promptId, base: baseOfPrompt(view, view.prompts.find((p) => p.id === promptId), state.base) };
+  const picked = promptId ? (view.prompts.find((p) => p.id === promptId) ?? null) : null;
+  return { ...state, prompt: picked?.id ?? null, base: baseOfPrompt(view, picked, state.base) };
 }
 
 /** Why a field keeps the form from being sent: a key of the page's words. */
@@ -273,6 +282,7 @@ export function carryStartForm(from: StartFormView, state: StartFormState, to: S
   const wasPrompt = from.prompts.find((p) => p.id === state.prompt);
   const isPrompt = to.prompts.find((p) => p.id === state.prompt);
   if (isPrompt) next = selectStartPrompt(to, next, isPrompt.id);
+  else if (state.prompt === null && to.prompts.length > 1 && !to.prompts.some(isAutoPrompt)) next = selectStartPrompt(to, next, '');
   // The base the prompt picked on `from` (not the person) gives way to the one it picks on `to`.
   const promptPicked = wasPrompt?.base !== undefined && wasPrompt.base === state.base && isPrompt?.base !== undefined && to.bases.includes(isPrompt.base);
   if (state.base !== null && to.bases.length > 1 && to.bases.includes(state.base) && !promptPicked) next.base = state.base;

@@ -325,6 +325,11 @@ describe('the first request', () => {
       await app.close();
     }
 
+    const autoStart = await started({ values: { subject: 'Tidal power' }, request: 'Shown without prompt' });
+    const autoReq = unownedOf(autoStart.id)[0]!.source!.requests[0]!;
+    assert.match(autoReq.note!, /^The artifact is made already, with that template: .*Do not create another one/);
+    assert.doesNotMatch(autoReq.note!, /The template's own words for the start/, 'Auto (no prompt picked on multi-prompt template) does not force prompts[0]');
+
     // The values are checked all the same; an empty one is written from them, as without it.
     const bad = (start: unknown) => post<{ code?: string }>('artifacts.create', { type: 'brief-kit', title: 'No', folder: join(home, 'no-request'), start });
     assert.equal((await bad({ prompt: 'medium', request: shown })).status, 400);

@@ -12,6 +12,7 @@
  * (`[brief]`), whose own words a create answers (`start_prompts`), and the daemon adds for an artifact made already.
  * A choice shown under a translated name has its value beside it, which is what the template's instructions call it.
  */
+import { isAutoOption, isAutoPrompt } from '@openartifactsai/protocol';
 import type { Translate } from './i18n.ts';
 import { isKey } from './i18n.ts';
 import { isAutoLanguage, PROMPT_LANGUAGES } from './languages.ts';
@@ -68,19 +69,23 @@ export function startPromptText(t: Translate, view: StartFormView, state: StartF
     }
     put(label, [said, ...files].filter(Boolean).join(', '));
   };
-  /** What a field says; nothing when it is empty. A default the person took away is said, or the agent would go by it. */
+  /** What a field says; nothing when it is empty or left on Auto. A concrete default the person took away is said, or the agent would go by it. */
   const field = (f: StartField) => {
     const value = state.values[f.id];
     if (f.type === 'boolean') return put(f.label, value === true ? t('start.yes') : f.default === true ? t('start.no') : '');
     const text = typeof value === 'string' ? value.trim() : '';
     const files = paths[f.id] ?? [];
-    if (!text && !files.length) return put(f.label, typeof f.default === 'string' && f.default.trim() ? t('start.none') : '');
-    if (f.type === 'select') return put(f.label, choiceText(f, text));
+    const defaultText = typeof f.default === 'string' ? f.default.trim() : '';
+    if (f.type === 'select') {
+      if (isAutoOption(text)) return put(f.label, defaultText && !isAutoOption(defaultText) ? t('start.auto') : '');
+      return put(f.label, choiceText(f, text));
+    }
+    if (!text && !files.length) return put(f.label, defaultText ? t('start.none') : '');
     say(f.label, f.id, text, files);
   };
 
   const prompt = view.prompts.length > 1 ? view.prompts.find((p) => p.id === state.prompt) : undefined;
-  if (prompt) put(t('start.prompt'), `${prompt.name} [${prompt.id}]`);
+  if (prompt && !isAutoPrompt(prompt)) put(t('start.prompt'), `${prompt.name} [${prompt.id}]`);
   // The agent that makes the artifact gives the base itself, before it reads what the start prompt picks.
   const named = (base: string): string => `${baseName(t, base)} (base: ${base})`;
   if (state.base) put(t('start.base'), named(state.base));
@@ -89,7 +94,7 @@ export function startPromptText(t: Translate, view: StartFormView, state: StartF
   for (const f of layout.main) field(f);
   if (layout.language) {
     const picked = state.values[layout.language.id];
-    if (typeof picked === 'string' && isAutoLanguage(picked)) put(layout.language.label, t('start.languageRule'));
+    if (typeof picked === 'string' && (!picked.trim() || isAutoLanguage(picked))) put(layout.language.label, t('start.languageRule'));
     else field(layout.language);
   } else put(t('start.language'), state.language ? t('start.languageAll', { language: PROMPT_LANGUAGES[state.language] }) : t('start.languageRule'));
   for (const f of layout.more) field(f);

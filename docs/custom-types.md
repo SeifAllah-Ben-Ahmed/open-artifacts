@@ -211,9 +211,10 @@ The same commands work on both (`types list`, `check`, `pack`, `install`…); `t
   form ([Start one from the home page](#start-one-from-the-home-page)).
 - `templates` (an older field): its start prompts. `{{id}}` puts an input's value in; `{{#id}}…{{/id}}` keeps the text
   only when the input has a value. A start prompt may also name a `base` (one of the template's bases): picking it on
-  the start form switches the base to match. One that names none, beside others that do, leaves the base to the agent,
-  which chooses once it has seen the material: say in its `prompt` and in `SKILL.md` how to choose. When none names a
-  base, the start form asks for it, and the first is the default.
+  the start form switches the base to match. When there are several start prompts, **What to make** defaults to **Auto**
+  (not mentioned in the prompt, and leaving the base to the agent when other start prompts name a `base`, so say in
+  `SKILL.md` how to choose). You can also add an `id: "auto"` prompt (with no `base`) to give Auto a custom label. When
+  no start prompt names a base, the start form asks for it, and the first is the default.
 - `gallery`, `author`, `license`, `homepage`: what lists of templates show of it.
 - `i18n`: its words in other languages, by language tag (`"zh-CN": {…}`): `name`, `title`, `summary`, `description`,
   `gallery` (`title`, `summary`, `tags`), `inputs` (each one's `label`, `placeholder`, `help` and `options` names, by
@@ -314,17 +315,19 @@ add files to) and what it makes (**You get**: its `summary`, else its descriptio
 - The required inputs, and one that takes material (`source` or `files`) even when it is optional. With neither, the
   first input to write in. A `source` field takes text or an address, or files dropped on it (or added with Add files);
   a `files` field takes files.
-- **What to make**, its start prompts by name, when it has more than one; **Language**; and which base to make, when it
-  has more than one and no start prompt picks it.
+- **What to make**, when the template has more than one start prompt (defaults to **Auto**, leaving the choice to the
+  agent unless you pick one); **Language**; and which base to make, when it has more than one and no start prompt picks it.
 - **Anything else**, for what you want in your own words.
-- **More options**, closed: every other input, with its default. The line beside it says what they are set to. Which
-  base to make is here too when a start prompt picks it. It reads **Agent decides** while the start prompt you picked
-  leaves it to the agent; you can still pick one yourself.
+- **More options**, closed: every other input (optional `select` inputs default to **Auto** when no default is set). The
+  line beside it lists the options and shows any concrete choices set. Which base to make is here too when start prompts
+  pick it. It reads **Agent decides** while **What to make** is **Auto** (or a start prompt that leaves it to the agent);
+  you can still pick one yourself.
 - **What the agent is given**, closed: all of it as one prompt, which changes with every field. It names the template
-  by its address and the start prompt by its name and id (`[brief]`), then gives each value in a line with its label. A
-  choice shown under a translated name has its own value beside it. A long text (several lines, or over 200 characters) goes
-  whole after the list, in tags named by its input (`<source>…</source>`), and its line says so. What is required and
-  still empty is in a line that has the agent ask for it.
+  by its address, omits options left on **Auto** so the agent judges for itself, and adds constraints only for choices
+  you picked (including a chosen start prompt by name and id, `[brief]`) or values you entered. A choice shown under a
+  translated name has its own value beside it. A long text (several lines, or over 200 characters) goes whole after the
+  list, in tags named by its input (`<source>…</source>`), and its line says so. What is required and still empty is in a
+  line that has the agent ask for it.
 
 Every word of the type's on the form is its publisher's, shown as text, in the page's language when the type has it
 (`i18n`), and cut to length.

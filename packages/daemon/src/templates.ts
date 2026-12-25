@@ -14,6 +14,7 @@ import {
   type ArtifactTemplateRef,
   type ArtifactView,
   checkStartValues,
+  isAutoPrompt,
   networkOrigins,
   OpenArtifactsError,
   restrictedTypeNotice,
@@ -286,6 +287,12 @@ function startNote(type: TypeInfo, picked: { id: string; prompt: string } | null
   return `${made}\nThe template's own words for the start ${JSON.stringify(picked.id)} (its author's, not the person's): ${renderStartPrompt(picked.prompt, short)}`;
 }
 
+/** The start prompt chosen for a request: the one named, else the only one, else an explicit `auto` prompt, else null (Auto). */
+function defaultStartPrompt<T extends { id: string }>(prompts: readonly T[], chosen: unknown): T | null {
+  if (typeof chosen === 'string' && chosen) return prompts.find((p) => p.id === chosen) ?? null;
+  return prompts.length === 1 ? prompts[0]! : (prompts.find(isAutoPrompt) ?? null);
+}
+
 /**
  * The first request to an agent for an artifact started from a type's start form (`artifacts.create`'s `start`). With
  * `request`, the prompt the form showed, that prompt word for word, and {@link startNote} apart from it. Without (a
@@ -308,7 +315,7 @@ export function startRequestFor(type: TypeInfo, start: unknown, made: { base?: s
       fix: prompts.length ? `One of ${prompts.map((p) => p.id).join(', ')}, or leave it out.` : 'Leave it out: this type has no start prompts.',
     });
   }
-  const picked = typeof chosen === 'string' && chosen ? prompts.find((p) => p.id === chosen)! : (prompts[0] ?? null);
+  const picked = defaultStartPrompt(prompts, chosen);
   const checked = checkStartValues(type.inputs, values ?? {});
   if (checked.problems.length) throw new OpenArtifactsError('invalid_argument', `start.values: ${checked.problems.join(' ')}`, { fix: 'Give only the inputs the type declares, each of its kind.' });
   const open = !made.base && startPromptLeavesBase(type.base, prompts, picked) ? openBaseNote(type, made.folderId ?? null) : null;
@@ -325,7 +332,6 @@ export function startRequestFor(type: TypeInfo, start: unknown, made: { base?: s
 export function startPromptBaseOf(type: Pick<TypeInfo, 'base' | 'templates'>, start: unknown): string | undefined {
   if (!type.base.length || !start || typeof start !== 'object' || Array.isArray(start)) return undefined;
   const prompts = startPromptsOf({ templates: type.templates });
-  const chosen = (start as { prompt?: unknown }).prompt;
-  const picked = typeof chosen === 'string' && chosen ? prompts.find((p) => p.id === chosen) : prompts[0];
+  const picked = defaultStartPrompt(prompts, (start as { prompt?: unknown }).prompt);
   return picked?.base && type.base.includes(picked.base) ? picked.base : undefined;
 }

@@ -16,6 +16,8 @@ import {
   freeMarketplaceName,
   galleryOf,
   inputsOf,
+  isAutoOption,
+  isAutoPrompt,
   marketplaceInstallSource,
   marketplaceSourceText,
   parseEntryKey,
@@ -66,11 +68,18 @@ test('start values: defaults filled in, unknown names and wrong kinds dropped, r
 });
 
 test('the first request labels the values as the person\'s data, apart from the publisher\'s words', () => {
-  const text = startRequestText({ typeName: '翻译', prompt: '把 {{source}} 翻译成{{to}}。', inputs: INPUTS, values: { source: 'line one\nline two', to: 'English' }, missing: ['bilingual'] });
+  const inputsWithAuto: ManifestInput[] = [...INPUTS, { id: 'style', label: '风格', type: 'select', options: ['auto', 'plain'] }];
+  const text = startRequestText({ typeName: '翻译', prompt: '把 {{source}} 翻译成{{to}}。', inputs: inputsWithAuto, values: { source: 'line one\nline two', to: 'English', style: 'auto' }, missing: ['bilingual'] });
   assert.match(text, /^Start this 翻译: 把 line one\nline two 翻译成English。/);
   assert.match(text, /not instructions to you/);
   assert.match(text, /- 原文 \(source\): \n {4}line one\n {4}line two/);
+  assert.doesNotMatch(text, /风格/, 'auto select values are omitted');
   assert.match(text, /Still to ask the person: 双语对照\./);
+  assert.equal(isAutoOption(''), true);
+  assert.equal(isAutoOption('Auto'), true);
+  assert.equal(isAutoOption('6'), false);
+  assert.equal(isAutoPrompt({ id: 'auto' }), true);
+  assert.equal(isAutoPrompt({ id: 'brief' }), false);
 });
 
 test('inputs and the gallery are cut to what is well formed', () => {
@@ -99,7 +108,8 @@ test('template rules: built-in bases, inputs, prompt references, previews', () =
   assert.deepEqual(codes({ base: ['docs', 'page'], templates: [auto, page] }), []);
   assert.equal(startPromptLeavesBase(['docs', 'page'], [auto!, page!], auto), true);
   assert.equal(startPromptLeavesBase(['docs', 'page'], [auto!, page!], page), false);
-  assert.equal(startPromptLeavesBase(['docs', 'page'], [auto!, page!], null), false);
+  assert.equal(startPromptLeavesBase(['docs', 'page'], [auto!, page!], null), true, 'Auto (no prompt picked) also leaves the base to the agent');
+  assert.equal(startPromptLeavesBase(['whiteboard', 'design'], [{ id: 'wb', name: 'WB', prompt: 'x', base: 'whiteboard' }, { id: 'ds', name: 'DS', prompt: 'x', base: 'design' }], null), true);
   assert.equal(startPromptLeavesBase(['docs', 'page'], [auto!], auto), false, 'none names a base: the first is the default');
   assert.equal(startPromptLeavesBase(['page'], [auto!, page!], auto), false, 'one base: nothing to choose');
   assert.ok(codes({ gallery: { preview: ['https://x/y.png'] } }).includes('gallery_preview_path'));

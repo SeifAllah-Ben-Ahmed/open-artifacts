@@ -13,9 +13,9 @@
  * address, or drop files on it (or pick them); a `files` input takes files only. The files become part of the artifact.
  */
 import { useId, useRef, useState, type Dispatch, type DragEvent, type ReactNode, type SetStateAction } from 'react';
-import { START_FILE_LIMITS, TEMPLATE_LIMITS } from '@openartifactsai/protocol';
+import { isAutoOption, isAutoPrompt, START_FILE_LIMITS, TEMPLATE_LIMITS } from '@openartifactsai/protocol';
 import { isKey, type Translate } from '../i18n.ts';
-import { PROMPT_LANGUAGES, readPromptLanguage, rememberedLanguageOption, saveLanguageOption, savePromptLanguage, type PromptLanguage } from '../languages.ts';
+import { isAutoLanguage, PROMPT_LANGUAGES, readPromptLanguage, rememberedLanguageOption, saveLanguageOption, savePromptLanguage, type PromptLanguage } from '../languages.ts';
 import { Icon, ICON } from '../look.tsx';
 import { baseLeftToAgent, fileSizeText, initialStartForm, selectStartPrompt, startFilesOf, startFormLayout, startFormProblems, type StartField, type StartFormState, type StartFormView, type StartProblem } from '../start-form.ts';
 import { baseName, startPromptText } from '../start-prompt.ts';
@@ -88,6 +88,10 @@ function moreText(t: Translate, view: StartFormView, state: StartFormState): str
   const said = layout.more.map((field) => {
     const value = state.values[field.id];
     if (field.type === 'boolean') return value === true ? field.label : '';
+    if (field.type === 'select') {
+      const text = typeof value === 'string' ? value.trim() : '';
+      return text && !isAutoOption(text) ? `${field.label}${t('start.colon')}${field.optionNames?.[text] ?? text}` : field.label;
+    }
     if (typeof value === 'string' && value.trim()) return `${field.label}${t('start.colon')}${field.optionNames?.[value] ?? value.trim()}`;
     return state.files[field.id]?.length ? `${field.label}${t('start.colon')}${state.files[field.id]!.map((file) => file.name).join(', ')}` : field.label;
   });
@@ -106,7 +110,7 @@ export function StartFields({ form, t, hint, copy }: { form: StartFormHandle; t:
     if (added.length) setState((s) => ({ ...s, files: { ...s.files, [field]: [...(s.files[field] ?? []), ...added] } }));
   };
   const dropFile = (field: string, index: number) => setState((s) => ({ ...s, files: { ...s.files, [field]: (s.files[field] ?? []).filter((_, i) => i !== index) } }));
-  const show = (field: StartField, onValue = (value: string | boolean) => setValue(field.id, value)) => (
+  const show = (field: StartField, onValue = (value: string | boolean) => setValue(field.id, value), isLanguage = false) => (
     <Field
       key={field.id}
       field={field}
@@ -114,6 +118,7 @@ export function StartFields({ form, t, hint, copy }: { form: StartFormHandle; t:
       value={state.values[field.id]}
       files={state.files[field.id] ?? []}
       problem={tried ? problems[field.id] : undefined}
+      isLanguage={isLanguage}
       onValue={onValue}
       onFiles={(list) => addFiles(field.id, list)}
       onDropFile={(index) => dropFile(field.id, index)}
@@ -163,6 +168,7 @@ export function StartFields({ form, t, hint, copy }: { form: StartFormHandle; t:
               {t('start.prompt')}
             </label>
             <select id={`${id}-prompt`} className="oa-start-select" data-testid="start-prompts" value={state.prompt ?? ''} onChange={(event) => setState((s) => selectStartPrompt(view, s, event.target.value))}>
+              {!view.prompts.some(isAutoPrompt) && <option value="">{t('start.auto')}</option>}
               {view.prompts.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
@@ -174,10 +180,14 @@ export function StartFields({ form, t, hint, copy }: { form: StartFormHandle; t:
         {layout.base === 'main' && base}
         {layout.language ? (
           // Its choice says enough beside the others; the publisher's help is for a field on its own.
-          show({ ...layout.language, help: undefined }, (value) => {
-            setValue(layout.language!.id, value);
-            saveLanguageOption(form.url, String(value));
-          })
+          show(
+            { ...layout.language, help: undefined },
+            (value) => {
+              setValue(layout.language!.id, value);
+              saveLanguageOption(form.url, String(value));
+            },
+            true,
+          )
         ) : (
           <div className="oa-start-field">
             <label className="oa-field-label" htmlFor={`${id}-language`}>
@@ -240,12 +250,13 @@ export function StartFields({ form, t, hint, copy }: { form: StartFormHandle; t:
 }
 
 /** One input: its label (and whether it is required), the control its kind takes, its help, and what keeps it back. */
-function Field({ field, t, value, files, problem, onValue, onFiles, onDropFile }: {
+function Field({ field, t, value, files, problem, isLanguage, onValue, onFiles, onDropFile }: {
   field: StartField;
   t: Translate;
   value: string | boolean | undefined;
   files: readonly File[];
   problem: string | undefined;
+  isLanguage?: boolean;
   onValue(value: string | boolean): void;
   onFiles(list: FileList | readonly File[] | null): void;
   onDropFile(index: number): void;
@@ -278,11 +289,13 @@ function Field({ field, t, value, files, problem, onValue, onFiles, onDropFile }
           <FieldNotes id={id} help={field.help} problem={problem} t={t} />
         </div>
       );
-    case 'select':
+    case 'select': {
+      const options = field.options ?? [];
+      const hasAuto = options.some((option) => isAutoOption(option) || (isLanguage && isAutoLanguage(option)));
       control = (
         <select {...common} className="oa-start-select" value={text} onChange={(event) => onValue(event.target.value)}>
-          {!field.required && <option value="">{t('start.none')}</option>}
-          {(field.options ?? []).map((option) => (
+          {!field.required && !hasAuto && <option value="">{t('start.auto')}</option>}
+          {options.map((option) => (
             <option key={option} value={option}>
               {field.optionNames?.[option] ?? option}
             </option>
@@ -290,6 +303,7 @@ function Field({ field, t, value, files, problem, onValue, onFiles, onDropFile }
         </select>
       );
       break;
+    }
     case 'longtext':
       control = <textarea {...common} className="oa-start-text" rows={3} value={text} placeholder={field.placeholder} maxLength={TEMPLATE_LIMITS.value} onChange={(event) => onValue(event.target.value)} />;
       break;

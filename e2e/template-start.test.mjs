@@ -179,10 +179,10 @@ describe('starting from a template on the home page', { skip: skip() }, () => {
       assert.deepEqual(form.labels, ['What the talk is about (required)', 'What to make', 'Language', 'Anything else', 'Time slot', 'Audience', 'More files']);
       assert.deepEqual(form.under, ['Time slot', 'Audience', 'More files'], 'what has a default, or may stay empty, waits under More options');
       assert.equal(form.more, 'false Time slot: 20 · Audience · More files', 'closed, it says what it is set to');
-      assert.deepEqual(form.options, ['=None', '10=10', '20=20', '45=45'], 'not required: None can be picked');
+      assert.deepEqual(form.options, ['=Auto', '10=10', '20=20', '45=45'], 'not required: Auto can be picked');
       assert.equal(form.length, '20', 'the default');
       assert.ok(form.material >= 58, `the box for the material does not open at two lines: ${form.material}`);
-      assert.deepEqual(form.prompts, ['A brief for the talk', 'Just the outline']);
+      assert.deepEqual(form.prompts, ['Auto', 'A brief for the talk', 'Just the outline']);
       assert.equal(form.html, 0);
       await clickOn(page, '[data-testid=start-submit]');
       assert.ok(await page.waitFor("!!document.querySelector('[data-field=material] .oa-field-error')", 5000), 'the empty required field is not said');
@@ -220,14 +220,13 @@ describe('starting from a template on the home page', { skip: skip() }, () => {
       assert.deepEqual(form.labels.slice(1), ['做什么', '语言', '还有什么要求', '时长', '听众', '更多文件']);
       assert.equal(form.placeholder, '粘贴笔记或网址，或者拖进文件');
       assert.deepEqual(form.options, ['10=10 分钟', '20=20 分钟', '45=45 分钟']);
-      assert.deepEqual(form.prompts, ['写一页分享简报', '只要提纲']);
-      // The prompt is in the person's language too, with the values the template's instructions know beside their names.
+      assert.deepEqual(form.prompts, ['自动', '写一页分享简报', '只要提纲']);
+      // The prompt is in the person's language too, omitting Auto choices, with the values the template's instructions know beside their names.
       assert.equal(
         form.prompt,
         [
           '请用 Open Artifacts 模板「分享简报」（open-artifacts://type/talk-brief）。',
           '',
-          '- 做什么：写一页分享简报 [brief]',
           '- 语言：整份作品和回复都用我平时和你交流的语言，不要按这段提示词或素材的语言来；拿不准就问我',
           '- 时长：20 分钟 (20)',
           '- 还没给，请先问我：分享讲什么',

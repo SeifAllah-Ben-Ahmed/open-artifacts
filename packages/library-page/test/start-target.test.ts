@@ -134,6 +134,10 @@ describe('the line to type in a conversation', () => {
     const over = { prompt: 'one', base: 'slides', values: { source: ' https://youtu.be/x ', language: 'English', length: 'long', shots: false }, note: '给销售看' };
     assert.equal(made(zh, over).text, '/open-artifacts podcast-digest https://youtu.be/x 做什么：只要精华；做成：幻灯片；输出语言：英文；长短：长；视频截图：否；给销售看');
     assert.equal(made(en, { ...over, note: 'for sales' }).text, '/open-artifacts podcast-digest https://youtu.be/x What to make: Digest only; Make it as: Slides; Output language: English; Length: long; Screenshots: no; for sales');
+    // Picking the first concrete start prompt away from Auto is also included.
+    assert.equal(made(en, { prompt: 'both', values: { source: 'https://youtu.be/x' } }).text, '/open-artifacts podcast-digest https://youtu.be/x What to make: Digest and transcript');
+    // Clearing a concrete select default back to Auto says Auto.
+    assert.equal(made(en, { values: { source: 'https://youtu.be/x', length: '' } }).text, '/open-artifacts podcast-digest https://youtu.be/x Length: Auto');
   });
 
   it('puts a long text after the line, and says so; several are told apart', () => {

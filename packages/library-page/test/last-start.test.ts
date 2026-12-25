@@ -39,7 +39,7 @@ const app: StartTarget = { kind: 'app', id: 'profile:codex', label: 'Codex' } as
 describe('what is kept of a start', () => {
   it('keeps the choices and who took it, never what was written, added or noted', () => {
     const file = new File(['secret file'], 'secret-name.md');
-    const last = lastStartFrom(view, filled({ prompt: 'refined', note: 'a private note', files: { text: [file] } }, { text: 'a private text', link: 'https://private.example', into: 'Simplified Chinese', notes: true }), app);
+    const last = lastStartFrom(view, filled({ prompt: 'refined', base: 'docs', note: 'a private note', files: { text: [file] } }, { text: 'a private text', link: 'https://private.example', into: 'Simplified Chinese', notes: true }), app);
     assert.deepEqual(last, { target: 'profile:codex', app: 'Codex', prompt: 'refined', base: 'docs', values: { into: 'Simplified Chinese', tone: 'Plain', notes: true } });
     assert.doesNotMatch(JSON.stringify(last), /private|secret/);
   });

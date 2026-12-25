@@ -233,6 +233,7 @@
   "start.baseAuto": "O agente decide",
   "start.baseLeft": "você decide, depois de ler as instruções do modelo e o material: {bases}",
   "start.requiredMark": "(obrigatório)",
+  "start.auto": "Automático",
   "start.none": "Nenhum",
   "start.sourcePlaceholder": "Cole um texto ou um endereço, ou solte arquivos aqui",
   "start.addFiles": "Adicionar arquivos",

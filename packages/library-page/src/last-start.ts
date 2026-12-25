@@ -6,6 +6,7 @@
  * Pure: no DOM; what is kept goes through the storage it is given. What is read back may be anything, and what the
  * type no longer offers falls away ({@link lastStartForm}).
  */
+import { isAutoOption, isAutoPrompt } from '@openartifactsai/protocol';
 import { isAutoLanguage, PROMPT_LANGUAGES, type PromptLanguage } from './languages.ts';
 import { initialStartForm, languageFieldOf, selectStartPrompt, type StartFormState, type StartFormView } from './start-form.ts';
 import type { StartTarget } from './start-target.ts';
@@ -120,7 +121,10 @@ export function lastStartWords(view: StartFormView, last: LastStart, max = 2): s
   const from = initialStartForm(view);
   const state = lastStartForm(view, last);
   const out: string[] = [];
-  if (state.prompt !== from.prompt) out.push(view.prompts.find((p) => p.id === state.prompt)!.name);
+  if (state.prompt !== from.prompt) {
+    const picked = view.prompts.find((p) => p.id === state.prompt);
+    if (picked && !isAutoPrompt(picked)) out.push(picked.name);
+  }
   const own = languageFieldOf(view.fields);
   const named = (id: string): string => {
     const field = view.fields.find((f) => f.id === id)!;
@@ -130,7 +134,7 @@ export function lastStartWords(view: StartFormView, last: LastStart, max = 2): s
   for (const field of view.fields) {
     const value = state.values[field.id];
     if (field === own || value === from.values[field.id]) continue;
-    if (field.type === 'select' ? !!value : field.type === 'boolean' && value === true) out.push(named(field.id));
+    if (field.type === 'select' ? typeof value === 'string' && !isAutoOption(value) : field.type === 'boolean' && value === true) out.push(named(field.id));
   }
   if (!out.length) {
     const spoken = own ? state.values[own.id] : '';

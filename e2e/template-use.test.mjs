@@ -342,7 +342,7 @@ describe("the daemon's home page: a template's Use", { skip: skip() }, () => {
       // The card itself starts anew, and the form has a link to the details.
       await clickOn(page, `${brief} .oa-gcard-open`);
       assert.ok(await page.waitFor(`!!document.querySelector('${dialog} form.oa-start')`, 10000), 'the card did not start it');
-      assert.deepEqual(await filled(), ['brief', '20', '', '']);
+      assert.deepEqual(await filled(), ['', '20', '', '']);
       await clickOn(page, `${dialog} [data-testid=start-details]`);
       assert.ok(await page.waitFor(`!document.querySelector('${dialog}') && document.querySelector('[data-testid=gallery-detail] [data-gallery-detail]')?.dataset.galleryDetail === 'talk-brief@open-artifacts'`, 10000), 'the details did not open');
       await clickOn(page, '[data-testid=gallery-detail-close]');
@@ -439,7 +439,7 @@ describe("the daemon's home page: a template's Use", { skip: skip() }, () => {
       page.evaluate(pickIn(`document.querySelector('${scope} [data-testid=start-language]')`, language));
     const RULE = 'the one I usually use with you, for the entire artifact and your reply, whatever the language of this prompt or the source; ask me if unsure';
     const brief = (given, language) =>
-      ['Use the Open Artifacts template “Talk brief” (open-artifacts://type/talk-brief@open-artifacts).', '', '- What to make: A brief for the talk [brief]', ...(given ? [`- What the talk is about: ${given}`] : []), `- Language: ${language}`, '- Time slot: 20', ...(given ? [] : ['- Not given yet, ask me first: What the talk is about'])].join('\n');
+      ['Use the Open Artifacts template “Talk brief” (open-artifacts://type/talk-brief@open-artifacts).', '', ...(given ? [`- What the talk is about: ${given}`] : []), `- Language: ${language}`, '- Time slot: 20', ...(given ? [] : ['- Not given yet, ask me first: What the talk is about'])].join('\n');
     const video = 'https://example.org/watch?v=talk';
     const page = await ctx.browser.load(`${ctx.daemon.origin}/#templates`, { ready: `!!document.querySelector('${card('talk-brief@open-artifacts')}')`, ignore: IGNORE, timeout: 40000 });
     try {
