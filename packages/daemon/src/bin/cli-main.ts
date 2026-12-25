@@ -498,8 +498,14 @@ function watchWakes(options: {
     for (;;) {
       try {
         const state = await options.daemon();
-        await resolveMine(state);
-        const response = await fetch(new URL('/api/open-artifacts.events', state.url), { headers: { Authorization: `Bearer ${state.token}` } });
+        const me = await resolveMine(state);
+        // Says whose messages it listens for, so the artifact's page knows that its session is told of them.
+        const events = new URL('/api/open-artifacts.events', state.url);
+        events.search = new URLSearchParams({
+          monitor: options.harness,
+          ...(me?.session ? { session: me.session } : { pids: pids.join(','), ...(workspace ? { workspace } : {}) }),
+        }).toString();
+        const response = await fetch(events, { headers: { Authorization: `Bearer ${state.token}` } });
         if (!response.ok || !response.body) throw new Error(`events: ${response.status}`);
         for await (const message of readSse(response.body)) {
           const data = message.data

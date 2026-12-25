@@ -11,6 +11,8 @@
  *  (c) The next `Stop` starts another: the one before it ends with 0, and only the new one wakes.
  *  (d) The daemon restarts while the hook waits: a request sent after that still wakes the session.
  *  (e) The app is killed: its hook ends too.
+ *  (f) The page hears whether the session is woken: while the hook waits, and in the terminal while the plugin's monitor
+ *      (`monitors/monitors.json`) runs; not before, nor once they are gone.
  */
 
 import assert from 'node:assert/strict';
@@ -101,9 +103,9 @@ describe('a comment wakes an idle session of the Claude desktop app', () => {
   };
 
   /** Runs a hook as Claude Code does: its input on stdin. `ended` resolves with its exit code and output. */
-  const run = (args: string[], session: string, entrypoint = 'claude-desktop') => {
+  const run = (args: string[], session: string, entrypoint = 'claude-desktop', env: NodeJS.ProcessEnv = {}) => {
     const child: ChildProcess = spawn(process.execPath, [CLI, ...args], {
-      env: { ...hookEnv, CLAUDE_CODE_ENTRYPOINT: entrypoint },
+      env: { ...hookEnv, CLAUDE_CODE_ENTRYPOINT: entrypoint, ...env },
       cwd: workspace,
       stdio: ['pipe', 'pipe', 'pipe'],
     });
@@ -114,6 +116,7 @@ describe('a comment wakes an idle session of the Claude desktop app', () => {
     child.stdin!.end(JSON.stringify({ session_id: session, cwd: workspace, hook_event_name: args[1] }));
     return {
       child,
+      stdout: () => out.stdout,
       ended: new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve) =>
         child.once('close', (code) => resolve({ code, ...out })),
       ),
@@ -138,6 +141,12 @@ describe('a comment wakes an idle session of the Claude desktop app', () => {
     assert.equal((await run(stopHook, session).ended).stdout, '');
     assert.ok(await until(() => waits(session) > beforeWaits || background.child.exitCode !== null, 15_000), 'the hook did not start to wait');
     return background;
+  };
+
+  /** Whether the artifact's page is told that its session is woken (`TypeApiPresence.wakesIdle`). */
+  const wakes = async (id: string): Promise<boolean | undefined> => {
+    const res = await fetch(`${state!.url}/api/open-artifacts.type.presence?id=${id}`, { headers: { Authorization: `Bearer ${daemon!.typeToken('note')}` } });
+    return ((await res.json()) as { wakesIdle?: boolean }).wakesIdle;
   };
 
   const ask = (id: string, text: string) => api<{ via: string; nudged: boolean }>(state!, 'artifacts.ask', { id, text });
@@ -242,5 +251,24 @@ describe('a comment wakes an idle session of the Claude desktop app', () => {
     assert.ok(await until(() => waits('desk-e') > beforeWaits, 15_000), 'the hook did not start to wait');
     app.kill('SIGKILL');
     assert.ok(await until(() => !alive(pid), 15_000), 'the hook outlived the app');
+  });
+
+  it('(f) the page is told whether the session is woken', T, async () => {
+    const desk = await publish('desk-f', 'In the app');
+    assert.equal(await wakes(desk), false, 'nothing of the session listens yet');
+    const hook = await endTurn('desk-f');
+    assert.equal(await wakes(desk), true);
+    hook.child.kill('SIGKILL');
+    assert.ok(await until(async () => !(await wakes(desk)), 15_000), 'a hook that is gone still counts');
+
+    const term = await publish('term-f', 'In the terminal');
+    assert.equal(await wakes(term), false);
+    const [monitor] = JSON.parse(fs.readFileSync(path.join(REPO, 'plugins', 'claude-code', 'monitors', 'monitors.json'), 'utf8')) as Array<{ command: string }>;
+    const watch = run(monitor!.command.split('open-artifacts.mjs" ')[1]!.split(' '), 'term-f', 'cli', { CLAUDE_CODE_SESSION_ID: 'term-f' });
+    assert.ok(await until(async () => (await wakes(term)) === true, 15_000), 'the monitor does not count');
+    await ask(term, 'Bigger');
+    assert.ok(await until(() => watch.stdout().includes('In the terminal'), 15_000), 'the monitor said nothing');
+    watch.child.kill('SIGKILL');
+    assert.ok(await until(async () => !(await wakes(term)), 15_000), 'a monitor that is gone still counts');
   });
 });

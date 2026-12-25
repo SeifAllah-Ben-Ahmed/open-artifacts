@@ -329,7 +329,10 @@ const COMMENTS_WAIT_CLI = `- when you wait for them: \`ArtifactComments {action:
 const COMMENTS_WAIT_TOOL = `- when you wait for them: \`ArtifactComments {action: "wait", timeout_ms: 600000}\`. Otherwise tell the person to say
   "check the comments" after sending, and then read them.`;
 
-const COMMENTS_HANDLE = `To handle them: read the threads with \`ArtifactComments {action: "read", url}\`, read the artifact's files again (the
+const COMMENTS_HANDLE = `While nothing can start your turn, the page says so under what the person sent and asks them to send you a message; what
+they sent comes with it.
+
+To handle them: read the threads with \`ArtifactComments {action: "read", url}\`, read the artifact's files again (the
 person may have edited them in the page), make the change, then answer each thread with
 \`ArtifactComments {action: "reply", url, thread_id, text, resolve: true}\` in one or two lines on what you changed, or
 why you did not. For an \`[Artifact edit request sent to agent]\` message the person typed in the Ask pane or on the page (its last lines say so), pass the ID on its \`Request:\` line as \`thread_id\` to send your reply to the Ask pane (or answer in your final response when your app's \`Stop\` hook is enabled). In the conversation, say only that you answered in the threads when you replied to comment threads. Answer only threads or requests sent to you. A Docs follow-up submitted with "Send to {{agent}}" checked comes back in the same thread.

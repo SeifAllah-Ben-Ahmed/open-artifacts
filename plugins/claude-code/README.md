@@ -180,6 +180,10 @@ your next message when the app no longer runs the session, when you interrupted 
 terminal, in `claude -p`, in the IDE extensions and in a session that owns no artifact. In an IDE extension comments
 reach Claude while it works and with your next message.
 
+**The page says which it is.** Under a comment you sent, "Waiting for the agent" means that Claude works or that the
+session's monitor or background hook listens. When nothing of the session listens (the cases above), it says "Claude gets
+this on its next turn: send it a message to start one": write anything in the session, and the comment comes with it.
+
 **`/goal` and apps that wait for a session to finish.** While the monitor runs, Claude Code counts it as background
 work: `/goal` keeps deferring its check, and an app that waits until no background task runs (an Orca automation, for
 one) does not see the session finish. Sessions that never use the skill are not affected. In a session that did, stop

@@ -488,6 +488,14 @@ a `.cmd` or `.bat` is skipped and logged, because Node runs those only through a
 A profile with `"wakesIdle": false` says nothing can start a turn in an idle session: messages wait for the person's next
 turn.
 
+An app that has hooks, no adapter and no `nudge`, and whose profile leaves `wakesIdle` out (Claude Code), starts a turn
+only through something the session runs itself, so the daemon looks at each session (`TypeApiPresence.wakesIdle`). It is
+woken while a turn runs (which takes the messages as it ends), while its background hook waits (`session.idle`), and
+while its `open-artifacts watch`, its `mcp --channel` or its MCP events stream is open. Otherwise the artifact's page
+says that the agent gets the message on its next turn and asks the person to send it one; open pages follow each change.
+A monitor of your own that reads the event stream says whose it is: `GET /api/open-artifacts.events?monitor=<harness>`
+with `&session=<id>`, or, when it does not know the id, `&pids=<pid>,<pid>` (its ancestors) and `&workspace=<folder>`.
+
 With no adapter, the hooks are also how the daemon knows the session is there, and what the artifact's page shows of
 it (`ArtifactView.owner`, `TypeApiPresence.presence`). From `UserPromptSubmit` until `Stop` the session runs (for at
 most 15 minutes when `Stop` never comes), and the artifacts its turn works on show the agent at work. Between turns, a

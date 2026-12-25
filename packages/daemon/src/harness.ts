@@ -899,13 +899,17 @@ export class HarnessHub extends EventEmitter<{ changed: []; info: [] }> {
   }
 
   /**
-   * Whether the daemon can start a turn in an idle session of the harness: a connected adapter that takes wakes can,
-   * else the profile says (`wakesIdle: false` for apps with no way in, such as Cursor).
+   * What starts a turn in an idle session of the harness: `app`, the app does for any session (a connected adapter that
+   * takes wakes, else as the profile says); `session`, only something the session runs itself, a hook or a monitor that
+   * listens for its messages (an app with hooks and neither an adapter nor a nudge, Claude Code), so one session may be
+   * woken and another not; `none`, nothing does (`wakesIdle: false`, such as Cursor).
    */
-  wakesIdle(harness: string | null | undefined): boolean {
-    if (!harness) return true;
-    for (const conn of this.connections) if (conn.authed && conn.harness === harness && conn.caps.wake) return true;
-    return harnessProfile(harness).wakesIdle !== false;
+  idleWake(harness: string | null | undefined): 'app' | 'session' | 'none' {
+    if (!harness) return 'app';
+    for (const conn of this.connections) if (conn.authed && conn.harness === harness && conn.caps.wake) return 'app';
+    const profile = harnessProfile(harness);
+    if (profile.wakesIdle === false) return 'none';
+    return hookPresence(harness) && !profile.wake.includes('live') ? 'session' : 'app';
   }
 
   /**

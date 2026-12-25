@@ -120,6 +120,8 @@ export interface McpEventsHubOptions {
   logLine?(line: string): void;
   heartbeat?: { minMs: number; maxMs: number; defaultMs: number };
   now?(): number;
+  /** The first stream of a session opened, or its last one closed. */
+  changed?(): void;
 }
 
 /** One open `events/stream`. */
@@ -296,6 +298,7 @@ export class McpEventsHub {
       this.unlisten.set(key, this.options.inbox.listen(key, (message) => this.hear(key, message)));
     }
     set.add(stream);
+    if (set.size === 1) this.options.changed?.();
   }
 
   private detach(stream: Stream): void {
@@ -305,6 +308,7 @@ export class McpEventsHub {
       this.streams.delete(stream.key);
       this.unlisten.get(stream.key)?.();
       this.unlisten.delete(stream.key);
+      this.options.changed?.();
     }
   }
 

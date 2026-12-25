@@ -767,6 +767,21 @@ interface TypeEventClient {
   ids: Set<string>;
 }
 
+/** Who reads a Library event stream as a session's monitor: the session it was started with, else what finds it. */
+interface SessionMonitor {
+  harness: string;
+  session: string | null;
+  pids: number[];
+  workspace: string | null;
+}
+
+/** The monitor an event stream's request names (`monitor=<harness>`, see `watchWakes` in the CLI); none for a page's. */
+function monitorOf(query: URLSearchParams): SessionMonitor | null {
+  const harness = query.get('monitor');
+  if (!harness) return null;
+  const pids = (query.get('pids') ?? '').split(',').map(Number).filter((pid) => Number.isInteger(pid) && pid > 1);
+  return { harness, session: query.get('session') || null, pids: pids.slice(0, 16), workspace: query.get('workspace') || null };
+}
 
 /** The inbox keys a session's hooks and calls take from: its own, and its workspace's (messages sent before its id was known). */
 function turnKeysOf(session: SessionRef): Array<string | null> {
@@ -867,6 +882,8 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
   private readonly quiet: boolean;
   private readonly logFile: string;
   private readonly eventClients = new Set<ServerResponse>();
+  /** The Library event streams a session's own monitor or channel bridge reads (`open-artifacts watch`, `mcp --channel`). */
+  private readonly monitors = new Map<ServerResponse, SessionMonitor>();
   /** Artifacts whose Shell page this daemon served or booted since it started (see {@link shellShowing}). */
   private readonly shellsServed = new Set<string>();
   private readonly typeEventClients = new Set<TypeEventClient>();
@@ -1060,7 +1077,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
         this.idleWaits.queued(key);
       },
     });
-    this.idleWaits = new IdleWaits({ waits: (key) => this.inbox.count(key) > 0 });
+    this.idleWaits = new IdleWaits({ waits: (key) => this.inbox.count(key) > 0, changed: () => this.listeningChanged() });
     // What the ledger says waits and no inbox holds went nowhere while the daemon was down.
     this.requests.reconcile(this.inbox.all());
     this.mcpEvents = new McpEventsHub({
@@ -1068,6 +1085,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
       ownerOf: (id) => this.store.get(id)?.owner ?? null,
       logLine: log,
       ...(options.mcpEventsHeartbeat ? { heartbeat: options.mcpEventsHeartbeat } : {}),
+      changed: () => this.listeningChanged(),
     });
     const orcaCli = options.orcaWake ?? {};
     this.orcaKind = new OrcaKindProbe({
@@ -3801,13 +3819,45 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       canSendSession: !!record.owner,
       busy: this.harnesses.workingOn(record.owner, record.id),
       agentName: this.agentNameOf(record),
-      wakesIdle: this.harnesses.wakesIdle(record.owner?.harness),
+      wakesIdle: this.wakesOwner(record.owner),
       waiting: this.requests.waitingCount(record.id),
       requests: this.requests.of(record.id, { summary: true }),
       // Where what the person sends goes, when anything is known of it beyond its app: the type server passes it on to
       // the owner's own pages only.
       ...(record.owner && (info.title || info.model || info.effort) ? { session: { app: live.harnessTitle ?? record.owner.harness, ...info } } : {}),
     };
+  }
+
+  /**
+   * Whether what a person sends now starts a turn in the `owner` session, or reaches the one it runs; when not, the page
+   * says to send it a message there. Where only something the session runs itself can start one
+   * ({@link HarnessHub.idleWake}), it does while its background hook, its monitor or its channel bridge listens.
+   */
+  private wakesOwner(owner: SessionRef | null | undefined): boolean {
+    const by = this.harnesses.idleWake(owner?.harness);
+    if (!owner || by !== 'session') return by !== 'none';
+    const key = sessionKeyOf(owner);
+    // A turn that runs takes the messages as it ends, or with the agent's next call.
+    if (this.harnesses.statusOf(owner).status === 'running' || (key && this.harnesses.attached(key))) return true;
+    return this.idleWaits.listening(key) || this.monitored(owner) || this.mcpEvents.open(key ?? '') > 0 || this.wakesSession(owner);
+  }
+
+  /** Whether a monitor or a channel bridge of this very session reads the events now (`watchWakes` in the CLI). */
+  private monitored(owner: SessionRef): boolean {
+    if (!owner.session) return false;
+    for (const monitor of this.monitors.values()) {
+      if (monitor.harness !== owner.harness) continue;
+      // One that could not name its session: looked up now, as the monitor itself does when a message comes.
+      const session = monitor.session ?? bridgeSession(this.harnesses, monitor.pids, monitor.harness, monitor.workspace)?.session;
+      if (session === owner.session) return true;
+    }
+    return false;
+  }
+
+  /** A session began or stopped to listen for its messages: the open pages of its artifacts say so. */
+  private listeningChanged(): void {
+    // Closing ends the monitors' streams after the type servers' own.
+    if (!this.closed && this.typeEventClients.size) this.typeEvent({ type: 'harness/changed' });
   }
 
   private typeEvent(event: LibraryEvent): void {
@@ -5106,8 +5156,16 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         for (const ask of this.pageMcp.pending()) res.write(`data: ${JSON.stringify(ask)}\n\n`);
         for (const ask of this.mediaConsent.pending()) res.write(`data: ${JSON.stringify(ask)}\n\n`);
         this.eventClients.add(res);
+        const monitor = monitorOf(url.searchParams);
+        if (monitor) {
+          this.monitors.set(res, monitor);
+          this.listeningChanged();
+        }
         // The response's close: the request's fires once its (empty) body is read.
-        res.on('close', () => this.eventClients.delete(res));
+        res.on('close', () => {
+          this.eventClients.delete(res);
+          if (this.monitors.delete(res)) this.listeningChanged();
+        });
         return;
       }
       case R.share: {
@@ -5892,6 +5950,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
           for (const key of keys) this.stopHooks.add(key);
           if (!messages.length) {
             this.requests.turnEnded(keys, typeof body.reply === 'string' ? body.reply : null);
+            for (const key of keys) this.idleWaits.turnEnded(key);
             this.harnesses.hookStopped(keys);
           }
         }

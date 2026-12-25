@@ -73,6 +73,47 @@ test('a session has one wait: a newer one replaces it; a wait ends with its time
   assert.equal(idle.has('a'), false);
 });
 
+test('a session listens from its first wait on, without a gap between two waits or before the turn one starts', async () => {
+  const inbox = new Set<string>();
+  const said: boolean[] = [];
+  const idle: IdleWaits = new IdleWaits({ waits: (key) => inbox.has(key), settleMs: 10, againMs: 150, turnStartMs: 150, changed: (key) => said.push(idle.listening(key)) });
+  idle.turnEnded('a');
+  assert.deepEqual([idle.listening('a'), idle.listening(null), said], [false, false, []], 'no hook of the session has waited here');
+
+  // Its time is up and the hook asks again.
+  assert.equal(await idle.wait('a', 30), 'timeout');
+  assert.deepEqual([idle.has('a'), idle.listening('a')], [false, true]);
+  const woken = idle.wait('a', 5000);
+  inbox.add('a');
+  idle.queued('a');
+  assert.equal(await woken, 'messages');
+  // Claude Code starts the turn; its first hook takes the messages, and the hook of its end waits again.
+  assert.equal(idle.listening('a'), true);
+  inbox.delete('a');
+  idle.turnEnded('a');
+  const next = idle.wait('a', 5000);
+  assert.deepEqual(said, [true], 'the pages were told once');
+
+  // A newer wait takes its place, then the process that waits goes away.
+  const gone = new AbortController();
+  const last = idle.wait('a', 5000, gone.signal);
+  assert.equal(await next, 'replaced');
+  gone.abort();
+  assert.equal(await last, 'timeout');
+  assert.deepEqual([idle.listening('a'), said], [false, [true, false]]);
+  idle.turnEnded('a');
+  assert.equal(idle.listening('a'), false, 'a session whose hook went away is not expected back');
+});
+
+test('a session whose hook does not come back stops listening after a moment, and the pages are told', async () => {
+  const said: string[] = [];
+  const idle: IdleWaits = new IdleWaits({ waits: () => false, againMs: 40, changed: (key) => said.push(`${key} ${idle.listening(key)}`) });
+  assert.equal(await idle.wait('a', 20), 'timeout');
+  assert.equal(idle.listening('a'), true);
+  await sleep(120);
+  assert.deepEqual([idle.listening('a'), said], [false, ['a true', 'a false']]);
+});
+
 // ---- through the daemon ----
 
 let daemon: Daemon;
