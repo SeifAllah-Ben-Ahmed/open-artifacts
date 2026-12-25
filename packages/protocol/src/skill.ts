@@ -425,7 +425,7 @@ const LATER_ITEMS = [
   into an editable film. Keep any \`excerpt\` timing on its video assets. The archive carries only
   shared copies of footage kept on a device. Access to a folder in the editor stays with that browser.`,
   `If publish says no session could be identified, use the returned \`root\` and tell the person where the files are.
-  Comments wait until a session takes over. The person can choose one in the Ask pane.
+  Comments wait until a session takes over. The person can choose one in the Ask pane or in a comment.
   **An artifact no session owns** (including one made on the home page or opened from a folder) belongs to the first
   session that writes it through the tools (files, rows, a type action that writes): that result's \`notes\` say it is
   yours now, and its comments come to you from then on. What was sent from its page meanwhile comes along, starting

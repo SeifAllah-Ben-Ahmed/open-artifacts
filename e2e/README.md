@@ -701,6 +701,16 @@ line has them). `lib/fake-agent-bin.mjs` runs it as a program and appends its ar
 - The caret menu starts with "Mark…"; choosing it reaches the page as `comments_mode` on with `tool: 'pen'`, and the button then says "Done commenting". Pressing the button sends `comments_mode` off with no tool.
 - In a 360 × 700 window (the compact bar) the two-line tip stays inside the window on every side.
 
+**Choosing who gets a comment** (`comment-session.test.mjs`, Chrome only, not on Windows)
+
+- A real daemon, started in the test's own process from source in a temporary home, with a doc, a deck and a page that one app's session made, and two more made-up apps: one with a session of its own, one that starts a session (or fails to). Claude Desktop is opened by a script of the test, which writes down the address.
+- In each of the three types, the agent's name in the comment box opens the Shell's menu. Escape, or choosing the session that has the artifact, changes nothing, and the words have the keyboard back. Another session chosen ticks **Send to** and says what sending does; the artifact moves only when the comment is sent. That session then gets the comment once, and the one before never.
+- A new session that does not start: the reason shows under the box, the words stay, the artifact stays with its owner and nobody is woken. The same app once it can, on another model picked from its menu, gets the comment once.
+- An app opened for the person to send in: the artifact has no owner, the thread says what it waits for, **Open it again** opens the app a second time, and the session that adopts the artifact gets the comment once.
+- The button in an open comment's header, with the keyboard alone: Enter opens the menu, the arrows move, Enter chooses, the reply box has the keyboard, and Enter in it hands the thread on without posting an empty reply.
+- In dark mode and in a 390 px wide window the menu and the note under the box stay inside the window (a doc and a deck).
+- With `OA_E2E_SHOTS=<folder>` it saves a picture of each step there.
+
 **The Shell's bar in a snapshot view** (`shell-snapshot.test.mjs`, Chrome only)
 
 - No daemon: a test page (`fixtures/snapshot-shell/`, built here with Vite into a temporary folder and served on this computer) mounts the real Shell from `packages/shell` with a boot of its own that has `snapshot` (a home link, an updated time 27 minutes ago), sets a main action ("Make a copy", which waits for the test at each press) and the title menu's rows (a separator first, Print, a separator, a link, Copy link, a separator last) with `setSnapshotActions`, and frames a static page as the artifact.

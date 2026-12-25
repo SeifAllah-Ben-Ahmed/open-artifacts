@@ -19,6 +19,7 @@ import { siteMediaOf } from '../lib/site-media.ts';
 import { noteSiteArtifact, setSiteModels, siteModels } from '../lib/models-backend.ts';
 import { siteModelsOf } from '../lib/site-models.ts';
 import { embedded, startBridge } from './bridge.ts';
+import { AgentTargetMenu } from './components/AgentTargetMenu.tsx';
 import { AskPane } from './components/AskPane.tsx';
 import { DevicePermissions } from './components/DevicePermissions.tsx';
 import { GrantDialog } from './components/GrantDialog.tsx';
@@ -135,6 +136,7 @@ function Shell() {
       <ConnectorsDialog />
       <UsagePanel />
       <DevicePermissions />
+      <AgentTargetMenu />
     </div>
   );
 }

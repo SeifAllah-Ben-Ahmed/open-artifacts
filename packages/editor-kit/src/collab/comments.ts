@@ -11,6 +11,7 @@
 
 import { uiText } from './language.ts';
 import { unownedText } from '../agent.ts';
+import { agentTargetOf, applyAgentTarget, dropAgentTarget, type AppliedTarget } from './agent-target.ts';
 import { useCapability, type CommentAuthor, type CommentSendOptions, type CommentsCapability, type CommentThread, type JsonRecord, type Peer } from '@openartifactsai/runtime';
 import { create, type StoreApi, type UseBoundStore } from 'zustand';
 import { AGENT_KEY, foldName, MENTION_PEOPLE_LIMIT, mentionLimitText, peopleNamed, type MentionPerson } from './mentions.ts';
@@ -102,9 +103,10 @@ export interface CommentsAdapter<A> {
   /**
    * Hands a thread to the agent the editor's way (its own request tracking
    * and messages); resolves whether it was sent. Default: the capability's
-   * `sendToAgent` and a "Sent to …" message.
+   * `sendToAgent` and a "Sent to …" message. `to`: whom the artifact was just handed to for it, which the agent's
+   * status may not say yet.
    */
-  sendToAgent?(thread: CommentThread, anchor: A): Promise<boolean>;
+  sendToAgent?(thread: CommentThread, anchor: A, to?: AppliedTarget | null): Promise<boolean>;
   /** Told of threads as the host hands them over: the list, every change and every write. */
   heard?(threads: readonly CommentThread[]): void;
   /** A new thread's card opens once it is saved (default: always); `sent`: it went to the agent too. */
@@ -290,9 +292,9 @@ export interface CommentsController<A> {
   move(id: string, anchor: A, options?: { checked?: boolean; failed?: (error: unknown) => void }): Promise<boolean>;
   /**
    * Hands a thread to the agent; resolves whether it was sent. `parts`: the person's words in the newest message and
-   * what it is on, for an app to show (the host checks them).
+   * what it is on, for an app to show (the host checks them). `to`: whom the artifact was just handed to for it.
    */
-  sendToAgent(id: string, parts?: Pick<CommentSendOptions, 'userText' | 'selectionSnapshot'>): Promise<boolean>;
+  sendToAgent(id: string, parts?: Pick<CommentSendOptions, 'userText' | 'selectionSnapshot'>, to?: AppliedTarget | null): Promise<boolean>;
   sendAllToAgent(): Promise<void>;
   /** Additional delivery information from a host that tracks its own handoff. */
   deliveryNote?(thread: CommentThread): string | undefined;
@@ -332,6 +334,11 @@ export function sentNotice(name: string, wakesIdle: boolean | undefined, labels?
   return wakesIdle === false
     ? { title: uiFormat`Sent to ${name}`, description: uiFormat`${name} gets it on its next turn. If it is idle, send it a message there to start one.` }
     : { title: uiFormat`Sent to ${name}` };
+}
+
+/** The toast after the artifact went to the session or app the person chose for the comment ({@link applyAgentTarget}). */
+function handedNotice(to: AppliedTarget, labels?: MessageLabels): { title: string; description?: string } {
+  return to.waiting ? { title: to.waiting } : sentNotice(to.target.agentName, undefined, labels);
 }
 
 export function openCount(threads: readonly CommentThread[]): number {
@@ -468,6 +475,10 @@ export function createComments<A>(adapter: CommentsAdapter<A>): CommentsControll
     if (next.draft !== prev.draft || next.active !== prev.active || next.draftText !== prev.draftText || next.sendNew !== prev.sendNew) {
       composerRevision++;
     }
+    // Whom a draft goes to is forgotten with it: one dropped, set aside, or a reply box closed with no words in it.
+    if ((next.draft === null && prev.draft !== null) || (next.parked !== null && next.parked !== prev.parked)) dropAgentTarget('new');
+    if (prev.active !== null && next.active !== prev.active && !next.replies[prev.active]?.text.trim()) dropAgentTarget(`reply:${prev.active}`);
+    if (prev.editing && next.editing?.message !== prev.editing.message) dropAgentTarget(`edit:${prev.editing.message}`);
   });
 
   /** Marks a write as on its way to the host until it settles. */
@@ -543,6 +554,32 @@ export function createComments<A>(adapter: CommentsAdapter<A>): CommentsControll
     }
     return to.length ? { to } : {};
   };
+  /**
+   * Hands the artifact to whom the person chose for `draft`, before what they wrote is posted and sent (`busy`: what
+   * {@link CommentsState.writing} says meanwhile). `null`: they chose nobody else; `false`: it did not work, nothing is
+   * posted and the draft stays.
+   */
+  const handOver = (draft: string, busy: string): Promise<AppliedTarget | null | false> => writing(busy, () => applyAgentTarget(draft));
+  /** Whether sending it hands the artifact on first. A post that does not is written at once. */
+  const handsOver = (draft: string, options: MessageOptions | undefined): boolean => options?.send === true && agentTargetOf(draft) !== null;
+  const dropReply = (id: string): void => {
+    dropAgentTarget(`reply:${id}`);
+    store.setState((state) => {
+      const { [id]: _, ...replies } = state.replies;
+      return { replies };
+    });
+  };
+  /** A reply with no words, to a session just chosen: it gets the thread as it is. */
+  const passOn = async (id: string): Promise<boolean> => {
+    if (stored.find((t) => t.id === id)?.status !== 'open') return false;
+    const to = await handOver(`reply:${id}`, `reply:${id}`);
+    if (!to) return false;
+    dropReply(id);
+    // One still waiting to be taken went with the artifact: sending it again would say it twice.
+    if (stored.find((t) => t.id === id)?.agent?.status === 'pending') notify(handedNotice(to, adapter.labels));
+    else await controller.sendToAgent(id, undefined, to);
+    return true;
+  };
   let following = false;
   let unfollowPeople: (() => void) | undefined;
 
@@ -607,6 +644,7 @@ export function createComments<A>(adapter: CommentsAdapter<A>): CommentsControll
     stateNote: (state) => (adapter.stateNote ? adapter.stateNote(state ?? 'ok') : defaultStateNote(state)),
     async create(anchor, text, options) {
       if (!capability) return false;
+      // Its own way of posting hands the artifact on itself.
       if (adapter.create) return adapter.create(anchor, text, options);
       // With marks or a pasted picture the words may be left out.
       const marked = Boolean(options?.annotation?.marks.length || options?.annotation?.picture);
@@ -618,6 +656,8 @@ export function createComments<A>(adapter: CommentsAdapter<A>): CommentsControll
         notify({ title: uiFormat`This ${noun} already has ${maxThreads} comments` });
         return false;
       }
+      const to = handsOver('new', options) ? await handOver('new', 'new') : null;
+      if (to === false) return false;
       const cap = capability;
       try {
         const own = adapter.detail?.(anchor);
@@ -645,7 +685,8 @@ export function createComments<A>(adapter: CommentsAdapter<A>): CommentsControll
           active: adapter.opensCreated?.(sends) === false ? null : thread.id,
         } : sentAside ? { parked: null } : undefined);
         adapter.heard?.([thread]);
-        if (sends) await controller.sendToAgent(thread.id);
+        dropAgentTarget('new');
+        if (sends) await controller.sendToAgent(thread.id, undefined, to);
         return true;
       } catch (error) {
         failed(error);
@@ -655,24 +696,26 @@ export function createComments<A>(adapter: CommentsAdapter<A>): CommentsControll
     async reply(id, text, options) {
       if (!capability) return false;
       const marked = Boolean(options?.annotation?.marks.length || options?.annotation?.picture);
+      const draft = `reply:${id}`;
+      // Nothing to add: the thread goes to the session the person chose as it is.
+      if (!marked && text.trim() === '' && options?.send && agentTargetOf(draft)) return passOn(id);
       const body = marked && text.trim() === '' ? '' : checkText(text);
       if (body === undefined || (!body && !marked)) return false;
       const named = recipients(options, 'post');
       if (!named) return false;
+      const to = handsOver(draft, options) ? await handOver(draft, draft) : null;
+      if (to === false) return false;
       const cap = capability;
       try {
-        const thread = await writing(`reply:${id}`, async () => {
+        const thread = await writing(draft, async () => {
           const replyOptions = { ...named, ...(options?.annotation ? { annotation: options.annotation } : {}) };
           const posted = await (Object.keys(replyOptions).length ? cap.reply(id, body, replyOptions) : cap.reply(id, body));
           // A reply reopens a resolved thread only for someone allowed to change its status.
           return posted.status === 'resolved' && canResolve(posted) ? cap.setResolved(id, false) : posted;
         });
         put(thread);
-        store.setState((state) => {
-          const { [id]: _, ...replies } = state.replies;
-          return { replies };
-        });
-        if (options?.send && canSendToAgent()) await controller.sendToAgent(id);
+        dropReply(id);
+        if (options?.send && canSendToAgent()) await controller.sendToAgent(id, undefined, to);
         return true;
       } catch (error) {
         failed(error);
@@ -686,10 +729,12 @@ export function createComments<A>(adapter: CommentsAdapter<A>): CommentsControll
       if (!body) return false;
       const named = recipients(options, 'save');
       if (!named) return false;
+      const to = handsOver(`edit:${messageId}`, options) ? await handOver(`edit:${messageId}`, `edit:${messageId}`) : null;
+      if (to === false) return false;
       const cap = capability;
       try {
         put(await writing(`edit:${messageId}`, () => cap.edit(id, messageId, body, { to: named.to ?? [] })));
-        if (options?.send && canSendToAgent()) await controller.sendToAgent(id);
+        if (options?.send && canSendToAgent()) await controller.sendToAgent(id, undefined, to);
         return true;
       } catch (error) {
         failed(error);
@@ -768,15 +813,16 @@ export function createComments<A>(adapter: CommentsAdapter<A>): CommentsControll
         return false;
       }
     },
-    async sendToAgent(id, parts) {
+    async sendToAgent(id, parts, to) {
       if (!capability || !canSendToAgent()) return false;
       const thread = adapter.sendToAgent ? store.getState().threads.find((t) => t.id === id) : undefined;
       const send = adapter.sendToAgent;
-      if (send) return thread ? writing('send', () => send(thread, anchorOf(thread))) : false;
+      if (send) return thread ? writing('send', () => send(thread, anchorOf(thread), to)) : false;
       const cap = capability;
       try {
         put(await writing('send', () => (parts?.userText || parts?.selectionSnapshot ? cap.sendToAgent(id, parts) : cap.sendToAgent(id))));
-        notify(sentNotice(adapter.agentName?.() || uiText('the agent'), adapter.agentWakesIdle?.(), adapter.labels, adapter.agentUnowned?.()));
+        // Just handed over: the agent's status may still name the session it left.
+        notify(to ? handedNotice(to, adapter.labels) : sentNotice(adapter.agentName?.() || uiText('the agent'), adapter.agentWakesIdle?.(), adapter.labels, adapter.agentUnowned?.()));
         return true;
       } catch (error) {
         failed(error);
@@ -785,13 +831,19 @@ export function createComments<A>(adapter: CommentsAdapter<A>): CommentsControll
     },
     async sendAllToAgent() {
       if (!capability || !canSendToAgent()) return;
-      const open = store.getState().threads.filter((t) => controller.canSendThread(t));
-      if (!open.length) return;
+      const to = handsOver('all', { send: true }) ? await handOver('all', 'send') : null;
+      if (to === false) return;
+      // To another session: also what the one before was handed, and not yet answered. What waits goes with the artifact.
+      const open = store.getState().threads.filter((t) => controller.canSendThread(t) || (to !== null && t.status === 'open' && t.agent?.status === 'delivered' && t.messages.at(-1)?.author.kind === 'person'));
+      if (!open.length) {
+        if (to) notify(handedNotice(to, adapter.labels));
+        return;
+      }
       // All at once: the host merges what reaches it within a short window into one message, so the agent gets
       // every thread in one turn. One after another, each would wait out the window and arrive (or queue) alone.
       const send = adapter.sendToAgent;
       if (send) {
-        await writing('send', () => Promise.all(open.map((thread) => send(thread, anchorOf(thread)))));
+        await writing('send', () => Promise.all(open.map((thread) => send(thread, anchorOf(thread), to))));
         return;
       }
       const cap = capability;
@@ -803,7 +855,7 @@ export function createComments<A>(adapter: CommentsAdapter<A>): CommentsControll
           sent++;
         }
       }
-      if (sent) notify(sentNotice(adapter.agentName?.() || uiText('the agent'), adapter.agentWakesIdle?.(), adapter.labels, adapter.agentUnowned?.()));
+      if (sent) notify(to ? handedNotice(to, adapter.labels) : sentNotice(adapter.agentName?.() || uiText('the agent'), adapter.agentWakesIdle?.(), adapter.labels, adapter.agentUnowned?.()));
       const failure = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
       if (failure) failed(failure.reason);
     },

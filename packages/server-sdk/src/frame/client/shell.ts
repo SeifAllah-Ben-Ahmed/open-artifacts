@@ -2386,7 +2386,10 @@ type Any = any;
   }
 
   function fromOuter(m: ShellToPage): void {
+    if (m.openArtifacts === 'agent_target_r' || m.openArtifacts === 'agent_target_ev') return views?.fromShell(m);
     if (m.openArtifacts === 'chrome_hello') {
+      outerHello = m;
+      views?.fromShell(m);
       const draws = new Set(Array.isArray(m.draws) ? m.draws.filter((d): d is NonNullable<typeof d> => typeof d === 'string') : []);
       const before = hostDrawsSave();
       chrome.outerDraws = draws;
@@ -2518,6 +2521,8 @@ type Any = any;
 
   /** The comment views (comments.js), mounted once the bundle is there. */
   let views: FrameCommentsUi | null | undefined;
+  /** The last hello of the Shell around this page: its comment views choose with it who gets a comment. */
+  let outerHello: Extract<ShellToPage, { openArtifacts: 'chrome_hello' }> | null = null;
   function ui(): FrameCommentsUi | null {
     if (views !== undefined) return views;
     const bundle = window.__openArtifactsFrameComments;
@@ -2543,6 +2548,8 @@ type Any = any;
         reveal: revealPin,
         move: (id, at) => movePin(id, at),
         toast,
+        shellHello: () => outerHello,
+        toShell: (message) => toOuter(message),
       },
       
       { launcher: !outer },

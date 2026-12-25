@@ -17,6 +17,7 @@ import { isComposingKey, useControlLabels } from '@openartifactsai/ui';
 import type { CommentThread } from '@openartifactsai/runtime';
 import { Button, CheckboxMark, cn, Icon, MENU_ITEM, Menu, MenuPopup, panelClass, panelVars, RobotGlyph, Tooltip, useCdsRoot, type MenuItemSpec } from './cds/cds.tsx';
 import { Actions, Comment, CommentCard, DeleteConfirm, MoreMenu, ResolveAction, useLayerMenu } from './cds/comment-card.tsx';
+import { TargetAction, TargetNote } from './cds/agent-target.tsx';
 import { CommentsLayer } from './cds/layer.tsx';
 import { commentMarkdown } from './cds/markdown.tsx';
 import { sentMentionNames } from './mentions.ts';
@@ -26,6 +27,7 @@ import { CommentComposer, CommentPopover, ThreadCard, type AgentBadge } from './
 import { AnnotationThumb } from '../annotate/AnnotationPicture.tsx';
 import { authorColors, threadNumber } from './pin-face.ts';
 import { useAuthorColor } from './author-colors.tsx';
+import { useAgentTarget } from './use-agent-target.tsx';
 
 /** The panel: 300px, 12px from the right edge and from the bar above it. */
 const PANEL_WIDTH = 300;
@@ -362,32 +364,39 @@ function SendAll<A>({ comments, agent, threads }: { comments: CommentsController
   const { uiFormat } = useControlLabels();
   const [sending, setSending] = useState(false);
   const [justSent, setJustSent] = useState(false);
+  const target = useAgentTarget('all');
   const open = threads.filter((t) => t.status === 'open' && t.messages.some((m) => m.author.kind === 'person'));
   if (!comments.canSendToAgent() || !agent.available || open.length === 0) return null;
-  const nothingNew = !open.some((t) => comments.canSendThread(t));
+  const name = target.target?.agentName ?? agent.name;
+  // Another session has none of them yet.
+  const nothingNew = !target.target && !open.some((t) => comments.canSendThread(t));
   const reason = nothingNew ? (justSent ? uiFormat`These comments were just sent to ${agent.name}.` : uiFormat`${agent.name} has every comment.`) : undefined;
   return (
     <div className="flex shrink-0 flex-col items-end gap-sm" style={{ padding: '0 12px 8px' }}>
-      <Tooltip content={reason} side="bottom">
-        <Button
-          data-comments-send-all=""
-          data-size="sm"
-          variant="secondary"
-          busy={sending}
-          aria-disabled={reason !== undefined || sending || undefined}
-          className="aria-disabled:opacity-disabled"
-          onClick={() => {
-            if (reason !== undefined || sending) return;
-            setSending(true);
-            void comments
-              .sendAllToAgent()
-              .then(() => setJustSent(true))
-              .finally(() => setSending(false));
-          }}
-        >
-          {uiFormat`Send all to ${agent.name}`}
-        </Button>
-      </Tooltip>
+      <div className="flex max-w-full items-center justify-end gap-xs">
+        <TargetAction draft="all" onChoose={(button) => void target.choose(button)} />
+        <Tooltip content={reason} side="bottom">
+          <Button
+            data-comments-send-all=""
+            data-size="sm"
+            variant="secondary"
+            busy={sending}
+            aria-disabled={reason !== undefined || sending || undefined}
+            className="aria-disabled:opacity-disabled"
+            onClick={() => {
+              if (reason !== undefined || sending) return;
+              setSending(true);
+              void comments
+                .sendAllToAgent()
+                .then(() => setJustSent(true))
+                .finally(() => setSending(false));
+            }}
+          >
+            {uiFormat`Send all to ${name}`}
+          </Button>
+        </Tooltip>
+      </div>
+      <TargetNote control={target} onModel={(button) => void target.chooseModel(button)} />
     </div>
   );
 }

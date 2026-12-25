@@ -29,6 +29,9 @@ import { commentTime } from './time.ts';
 import { openMessageCount, queuedNote, WAIT_FOR_STATUS_CHANGE, type CommentsController } from './comments.ts';
 import { ALL_COMMENTS_RIGHT } from './CommentList.tsx';
 import { agentSessionLine, draftedText } from '../agent.ts';
+import { chooseAgentTarget, renameMention } from './agent-target.ts';
+import { useAgentTarget } from './use-agent-target.tsx';
+import { TargetAction, TargetWaiting } from './cds/agent-target.tsx';
 import { AGENT_KEY, leadsWithAgent, mentionName, sentMentionNames } from './mentions.ts';
 import { pinsUnderBars, screenBox, toScreenPoint, toWorldPoint, type AnchorState, type Box, type Camera, type PinPlace, type Point } from './pins.ts';
 import { authorColors, pinBadgeColors, pinBadgeText, pinBadgeWidth, pinBox, pinColors, pinTooltip, pinLayout, commentActivity, type CommentActivity, type PinLayout, PIN_SIZE as PIN, PIN_BADGE_HEIGHT, PIN_BADGE_LEFT, PIN_STACK_GAP, threadNumber, type PinBox } from './pin-face.ts';
@@ -1243,6 +1246,8 @@ function ThreadCardBody<A>({ comments, agent, thread, state, maxHeight, onClose 
   const change = comments.store((s) => s.statusChange);
   const nameId = useId();
   const region = useRef<HTMLDivElement>(null);
+  const replyField = useRef<HTMLTextAreaElement>(null);
+  const target = useAgentTarget(`reply:${thread.id}`);
   const follow = useFollowReplies(region, thread);
   const draft = comments.store((s) => s.replies[thread.id]) ?? { text: '', send: false };
   const sendable = comments.canSendToAgent() && agent.available;
@@ -1257,7 +1262,22 @@ function ThreadCardBody<A>({ comments, agent, thread, state, maxHeight, onClose 
   const sendLabel = uiFormat`Send to ${agent.name}`;
   const deliveryNote = comments.deliveryNote?.(thread);
   const working: WorkingState | undefined = commentActivity(thread);
-  const setDraft = (next: { text: string; send: boolean }): void => comments.store.getState().setReply(thread.id, next);
+  // Onto the draft as it is now: choosing who gets it changes its words and its box one after the other.
+  const setDraft = (change: { text?: string; send?: boolean }): void => {
+    const state = comments.store.getState();
+    state.setReply(thread.id, { ...(state.replies[thread.id] ?? { text: '', send: false }), ...change });
+  };
+  /** Hands the thread on from its header or its status line: the reply box is ready to send, with or without words. */
+  const passOn = (button: Element): void => {
+    const from = target.target?.agentName ?? agent.name;
+    void chooseAgentTarget(`reply:${thread.id}`, button).then((result) => {
+      const text = comments.store.getState().replies[thread.id]?.text ?? '';
+      if (result.is === 'picked') setDraft({ text: renameMention(text, from, result.target.agentName), send: true });
+      else if (result.is === 'stay') setDraft({ text: renameMention(text, from, agent.name) });
+      if (result.is !== 'dismissed') replyField.current?.focus({ preventScroll: true });
+    });
+  };
+  const passes = sendable && commenting && thread.status === 'open' && target.offer !== null;
   const editItem = (message: CommentMessage): MenuItemSpec[] =>
     comments.canEdit(message.author) ? [{ label: uiText('Edit'), icon: 'Edit', onSelect: () => setEditing({ id: message.id, send: false }) }] : [];
   const topItems: MenuItemSpec[] = [
@@ -1272,7 +1292,7 @@ function ThreadCardBody<A>({ comments, agent, thread, state, maxHeight, onClose 
         savedValue={message.text}
         busy={saving}
         mentions={editMentions}
-        sendBox={sendable ? { label: sendLabel, checked: editing.send, onCheckedChange: (send) => setEditing({ id: editing.message, send, changed: editing.changed }) } : undefined}
+        sendBox={sendable ? { label: sendLabel, checked: editing.send, onCheckedChange: (send) => setEditing({ id: editing.message, send, changed: comments.store.getState().editing?.changed }), draft: `edit:${message.id}` } : undefined}
         onChanged={(changed) => {
           const now = comments.store.getState().editing;
           if (now?.message === message.id && now.changed !== changed) comments.store.getState().setEditing({ ...now, changed });
@@ -1306,10 +1326,12 @@ function ThreadCardBody<A>({ comments, agent, thread, state, maxHeight, onClose 
           <ReplyField>
             <CdsComposer
               label={uiText('Reply')}
+              textareaRef={replyField}
+              allowPassOn={passes}
               placeholder={thread.status === 'resolved' ? uiText('Reply to reopen\u2026') : sendable && draft.send ? uiText('What do you want to edit?') : undefined}
               value={draft.text}
-              onChange={(text) => setDraft({ ...draft, text })}
-              sendBox={sendable ? { label: sendLabel, checked: draft.send, onCheckedChange: (send) => setDraft({ ...draft, send }) } : undefined}
+              onChange={(text) => setDraft({ text })}
+              sendBox={sendable ? { label: sendLabel, checked: draft.send, onCheckedChange: (send) => setDraft({ send }), draft: `reply:${thread.id}` } : undefined}
               mentions={mentions}
               busy={replying || replyPicture.state.status === 'busy'}
               allowEmpty={replyPicture.state.status === 'ready'}
@@ -1346,8 +1368,9 @@ function ThreadCardBody<A>({ comments, agent, thread, state, maxHeight, onClose 
           ) : undefined
         }
         actions={
-          canResolve || topItems.length > 0 ? (
+          canResolve || topItems.length > 0 || passes ? (
             <Actions>
+              {passes ? <TargetAction draft={`reply:${thread.id}`} onChoose={passOn} /> : null}
               {canResolve ? (
                 <ResolveAction
                   resolved={thread.status === 'resolved'}
@@ -1390,7 +1413,7 @@ function ThreadCardBody<A>({ comments, agent, thread, state, maxHeight, onClose 
             </Comment>
           ))}
           {working ? (
-            <Comment authorName={agent.name} agent working={working} footnote={working === 'queued' ? queuedNote(agent, { uiText, uiFormat }) : thread.agent?.drafted ? (lang ? uiText('In the conversation, for you to send') : draftedText(agent.name).label) : uiText('Working\u2026')}>
+            <Comment authorName={agent.name} agent working={working} footnote={working === 'queued' ? (passes && target.offer?.waiting ? <TargetWaiting draft={`reply:${thread.id}`} onChoose={passOn} /> : queuedNote(agent, { uiText, uiFormat })) : thread.agent?.drafted ? (lang ? uiText('In the conversation, for you to send') : draftedText(agent.name).label) : uiText('Working\u2026')}>
               <SessionLine session={agent.session} />
             </Comment>
           ) : null}
@@ -1476,7 +1499,7 @@ function ComposerBody<A>({ comments, agent, anchor, onCancel }: CommentComposerP
       {...(whole ? { placeholder: uiText('Add a comment'), label: uiText('Add a comment') } : {})}
       value={text}
       onChange={(next) => comments.store.getState().setDraftText(next)}
-      sendBox={sendable ? { label: uiFormat`Send to ${agent.name}`, checked: send, onCheckedChange: (on) => comments.store.getState().setSendNew(on) } : undefined}
+      sendBox={sendable ? { label: uiFormat`Send to ${agent.name}`, checked: send, onCheckedChange: (on) => comments.store.getState().setSendNew(on), draft: 'new' } : undefined}
       mentions={mentions}
       busy={busy || taking || pasted.state.status === 'busy'}
       allowEmpty={marks > 0 || pasted.state.status === 'ready'}

@@ -498,11 +498,14 @@ const CHECKBOX_GLYPH =
 
 export function Checkbox({
   label,
+  name,
   checked,
   disabled = false,
   onCheckedChange,
 }: {
   label: string;
+  /** What it is called where `label` is only a part of that. */
+  name?: string;
   checked: boolean;
   disabled?: boolean;
   onCheckedChange: (checked: boolean) => void;
@@ -511,13 +514,14 @@ export function Checkbox({
     <BaseCheckbox.Root
       data-cds="Checkbox"
       data-size="sm"
+      aria-label={name}
       checked={checked}
       disabled={disabled}
       onCheckedChange={value => onCheckedChange(value === true)}
       className={CHECKBOX_ROOT}
     >
       <CheckboxMark />
-      <span>{label}</span>
+      {label ? <span>{label}</span> : null}
     </BaseCheckbox.Root>
   );
 }

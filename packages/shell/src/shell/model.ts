@@ -227,6 +227,16 @@ export function agentNameOf(host: HostInfo | null, boot: Pick<ShellBoot, 'agentN
   return owner?.agentName || host?.agentName || boot?.agentName || fallback;
 }
 
+/**
+ * {@link agentNameOf} for the artifact as it is now. One that waits for an app it was handed to has no session: the
+ * boot's name is then of the session it left, so it is not said.
+ */
+export function agentNameIn(state: { host: HostInfo | null; boot: ShellBoot | null; artifact: ArtifactView | null }, fallback: string): string {
+  const { host, boot, artifact } = state;
+  const owner = artifact?.owner ?? null;
+  return agentNameOf(host, artifact && !owner && artifact.handedTo ? null : boot, fallback, owner);
+}
+
 /** What the Shell says of the owner session as its app shows it; each part `null` when it is not known. */
 export interface OwnerSessionView {
   /** The app it runs in (`Antigravity`). */

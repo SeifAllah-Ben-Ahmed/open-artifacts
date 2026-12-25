@@ -4,7 +4,7 @@
  * of the open tab hangs, and who can be @mentioned.
  */
 import type { AgentStatus, CommentThread, JsonRecord } from '@openartifactsai/runtime';
-import { announce, canSendComment, createComments, type CommentsController, type MessageOptions } from '@openartifactsai/editor-kit';
+import { agentTargetOf, announce, canSendComment, createComments, dropAgentTarget, type CommentsController, type MessageOptions } from '@openartifactsai/editor-kit';
 import { toast } from '@openartifactsai/ui';
 import { uiFormat, uiText } from '@openartifactsai/ui/language';
 import { create } from 'zustand';
@@ -146,7 +146,8 @@ export const agentNeedsEditAccess = (): boolean => {
   return !!current?.agent && !current.canAsk && !current.canEdit && (agent?.available ?? false);
 };
 
-export const agentName = (): string => useCommentUi.getState().agent?.name || 'Agent';
+/** What the agent is called; for a draft (`agent-target.ts`), the one the person chose for it. */
+export const agentName = (draft?: string): string => (draft && agentTargetOf(draft)?.agentName) || useCommentUi.getState().agent?.name || 'Agent';
 
 /** Posts a thread the annotation tools hand over (marks.ts sets it): the doc's own way, with its composer and checks. */
 type MarksPoster = (anchor: DocAnchor, text: string, options?: MessageOptions) => Promise<boolean>;
@@ -164,7 +165,7 @@ export const docComments: CommentsController<DocAnchor> = createComments<DocAnch
   canComment,
   canSendToAgent: canAskAgent,
   canRemove: canRemoveAny,
-  agentName,
+  agentName: () => agentName(),
   agentWakesIdle: () => useCommentUi.getState().agent?.wakesIdle,
   agentUnowned: () => useCommentUi.getState().agent?.unowned,
   viewerName: () => myName() ?? 'You',
@@ -195,13 +196,18 @@ export function setComposerAside(quiet = false): void {
   const { composer, asides } = useCommentUi.getState();
   if (!composer?.text.trim()) return;
   asidesMade += 1;
+  // It waits without whom it was for: that is chosen again when it is sent.
+  dropAgentTarget('new');
   setCommentUi({ composer: null, asides: [...asides, { key: `${Date.now().toString(36)}-${asidesMade}`, composer }] });
   if (!quiet) announce(uiText('Unsent comment kept. Reopen it from the comments.'));
 }
 
 /** Opens a thread's card (`place`: which of its places was clicked). A comment being written is set aside. */
 export function setActive(id: string | null, place: string | null = null): void {
-  if (id) setComposerAside();
+  if (id) {
+    setComposerAside();
+    dropAgentTarget('new');
+  }
   docComments.store.getState().setActive(id);
   setCommentUi({ activePlace: id ? place : null, ...(id ? { composer: null } : {}) });
 }

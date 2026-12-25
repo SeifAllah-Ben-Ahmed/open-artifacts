@@ -75,15 +75,18 @@ export interface MenuProps {
    * menu does by default.
    */
   modal?: boolean;
-  /** A point in the viewport (px) to open at, as a menu opened by a right-click does; left out: by the trigger. */
-  at?: { x: number; y: number };
+  /**
+   * A point in the viewport (px) to open at, as a menu opened by a right-click does, or with a size the box to open
+   * beside (a button in a framed page); left out: by the trigger.
+   */
+  at?: { x: number; y: number; width?: number; height?: number };
   /** A wheel turned over the open menu. */
   onPopupWheel?: (event: WheelEvent<HTMLDivElement>) => void;
 }
 
-/** A spot with no size at `at`, for the menu to open from. */
-function pointAnchor(at: { x: number; y: number }): { getBoundingClientRect: () => DOMRect } {
-  return { getBoundingClientRect: () => new DOMRect(at.x, at.y, 0, 0) };
+/** The spot or box at `at`, for the menu to open from. */
+function pointAnchor(at: { x: number; y: number; width: number; height: number }): { getBoundingClientRect: () => DOMRect } {
+  return { getBoundingClientRect: () => new DOMRect(at.x, at.y, at.width, at.height) };
 }
 
 /**
@@ -96,7 +99,9 @@ export function Menu({ trigger, children, side = 'bottom', align = 'start', open
   const { tree, popupProps } = useMenuShortcutPopup();
   const x = at?.x;
   const y = at?.y;
-  const anchor = useMemo(() => (x === undefined || y === undefined ? undefined : pointAnchor({ x, y })), [x, y]);
+  const width = at?.width ?? 0;
+  const height = at?.height ?? 0;
+  const anchor = useMemo(() => (x === undefined || y === undefined ? undefined : pointAnchor({ x, y, width, height })), [x, y, width, height]);
   const [landing] = useState(createMenuLanding);
   return (
     <BaseMenu.Root
@@ -332,6 +337,49 @@ export function MenuRadioItem({ children, value, disabled, disabledReason, wrap 
       </span>
       <span className={wrap ? 'min-w-0 flex-1 break-words' : 'line-clamp-2 min-w-0 flex-1 break-words'}>{children}</span>
     </BaseMenu.RadioItem>
+  );
+}
+
+/**
+ * One pick of a {@link MenuRadioGroup} with a line about it (`note`) under its name: its icon first, the check mark at
+ * the end. Closes the menu when chosen.
+ */
+export function MenuChoiceItem({ children, value, note, icon, data }: {
+  children: ReactNode;
+  value: string;
+  note?: string;
+  icon?: ReactNode;
+  /** `data-*` attributes it carries. */
+  data?: Readonly<Record<`data-${string}`, string>>;
+}) {
+  return (
+    <BaseMenu.RadioItem
+      className="flex min-h-8 cursor-default select-none items-center gap-2 rounded-md px-2 py-1 leading-[18px] outline-none data-[checked]:bg-accent-soft data-[highlighted]:bg-hover"
+      value={value}
+      closeOnClick
+      onClick={(event) => swallowFollowUpClicks(event.nativeEvent)}
+      onKeyDown={preventRepeatedActivation}
+      {...data}
+    >
+      {icon ? <span className="flex size-4 shrink-0 items-center justify-center text-fg-muted">{icon}</span> : null}
+      <span className="min-w-0 flex-1">
+        <span className="block truncate" dir="auto">{children}</span>
+        {note ? <span className="block truncate text-xs leading-4 text-fg-muted" dir="auto">{note}</span> : null}
+      </span>
+      <BaseMenu.RadioItemIndicator>
+        <Check className="size-3.5 shrink-0 text-accent" />
+      </BaseMenu.RadioItemIndicator>
+    </BaseMenu.RadioItem>
+  );
+}
+
+/** Rows under a heading that names them. */
+export function MenuGroup({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <BaseMenu.Group>
+      <BaseMenu.GroupLabel className="px-2 pb-0.5 pt-2 text-xs font-medium text-fg-muted">{label}</BaseMenu.GroupLabel>
+      {children}
+    </BaseMenu.Group>
   );
 }
 

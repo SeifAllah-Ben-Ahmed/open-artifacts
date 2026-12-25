@@ -8,6 +8,7 @@
  */
 
 import { ArtifactError, connectShell, createPageProvider, installRuntime, type CapabilityMap, type CapabilityName, type ShellConnection, type Viewer } from '@openartifactsai/runtime';
+import { followAgentTarget } from './collab/agent-target.ts';
 import { roleAbilities, type RoleAbilities } from './roles.ts';
 
 /** The viewer a host that names no one gets: reads only. */
@@ -49,7 +50,10 @@ export async function connectHost<const N extends Exclude<CapabilityName, 'user'
   const requested = caps as Partial<HostCapabilities<CapabilityName>>;
   if (viewer.kind !== undefined && 'downloads' in requested && !requested.downloads?.browser) requested.downloads = unavailableDownloads;
   const abilities = hostAbilities(viewer.role, requested.downloads);
-  return { caps, viewer, abilities, shell: shell === undefined ? connectShell() : shell };
+  const connection = shell === undefined ? connectShell() : shell;
+  // Who gets a comment is chosen in the comment, where the Shell offers it.
+  followAgentTarget(connection);
+  return { caps, viewer, abilities, shell: connection };
 }
 
 /**

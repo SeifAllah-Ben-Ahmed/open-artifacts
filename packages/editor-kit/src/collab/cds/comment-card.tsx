@@ -39,6 +39,8 @@ import { isComposingKey, useControlLabels } from '@openartifactsai/ui';
 import { COMMENT_TEXT_BYTES } from '../comments.ts';
 import { AGENT_KEY } from '../mentions.ts';
 import { MentionMarks, useMentions, type MentionsSpec } from '../mentions/mention-list.tsx';
+import { aroundName, useSendTarget, type SendTarget } from '../use-agent-target.tsx';
+import { TargetName, TargetNote } from './agent-target.tsx';
 
 const CardContext = createContext({ expanded: false });
 const InRepliesContext = createContext(false);
@@ -52,23 +54,39 @@ export interface SendBoxSpec {
   label: string;
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
+  /** Which draft it is, where the person can choose who gets it (`agent-target.ts`); without it there is no choice. */
+  draft?: string;
 }
 
 /**
  * `lockedBy`: the text mentions the agent by this name, so the comment goes to it whatever the box says. The box shows
  * ticked and cannot be cleared (it says why); what the viewer had ticked comes back when the mention goes.
  */
-export function SendBox({ box, disabled = false, lockedBy }: { box: SendBoxSpec; disabled?: boolean; lockedBy?: string }) {
+export function SendBox({ box, disabled = false, lockedBy, target }: { box: SendBoxSpec; disabled?: boolean; lockedBy?: string; target?: SendTarget }) {
   const { uiFormat } = useControlLabels();
-  if (lockedBy === undefined) return <Checkbox label={box.label} checked={box.checked} disabled={disabled} onCheckedChange={box.onCheckedChange} />;
-  const reason = uiFormat`Your comment mentions @${lockedBy}. Remove the mention to uncheck.`;
+  const choice = target?.control.offer ? target : undefined;
+  // "Send to {name}", the name a button of its own.
+  const around = choice && aroundName(name => uiFormat`Send to ${name}`);
+  const label = choice ? { label: around!.before, name: uiFormat`Send to ${choice.name}` } : { label: box.label };
+  const reason = lockedBy === undefined ? undefined : uiFormat`Your comment mentions @${lockedBy}. Remove the mention to uncheck.`;
+  const checkbox =
+    reason === undefined ? (
+      <Checkbox {...label} checked={box.checked} disabled={disabled} onCheckedChange={box.onCheckedChange} />
+    ) : (
+      <Tooltip content={reason}>
+        <span data-send-locked="" className="inline-flex min-w-0 shrink-0">
+          <Checkbox {...label} checked disabled onCheckedChange={() => {}} />
+          <span className="sr-only">{reason}</span>
+        </span>
+      </Tooltip>
+    );
+  if (!choice) return checkbox;
   return (
-    <Tooltip content={reason}>
-      <span data-send-locked="" className="inline-flex min-w-0">
-        <Checkbox label={box.label} checked disabled onCheckedChange={() => {}} />
-        <span className="sr-only">{reason}</span>
-      </span>
-    </Tooltip>
+    <span className="flex min-w-0 items-center [&>[data-cds=Checkbox]]:shrink-0">
+      {checkbox}
+      <TargetName control={choice.control} name={choice.name} disabled={disabled} onChoose={choice.choose} />
+      {around!.after ? <span className="shrink-0">{around!.after}</span> : null}
+    </span>
   );
 }
 
@@ -537,7 +555,8 @@ export function EditField({
   const part = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
-  const field = useMentions(mentions, value, setValue, editor);
+  const target = useSendTarget(sendBox?.draft, mentions?.agentName ?? '', { value, onChange: setValue, onPick: () => sendBox?.onCheckedChange(true), field: editor });
+  const field = useMentions(mentions && { ...mentions, agentName: target.name }, value, setValue, editor);
   const mentionsAgent = sendBox !== undefined && field.mentionsAgent;
   useFocusPart(part, editor);
   const changed = value.trim() !== savedValue.trim();
@@ -546,7 +565,7 @@ export function EditField({
     if (busy) return;
     const text = value.trim();
     const send = mentionsAgent || Boolean(sendBox?.checked);
-    const unchanged = text === savedValue.trim() && sendBox?.checked === initialChecked;
+    const unchanged = text === savedValue.trim() && sendBox?.checked === initialChecked && !(send && target.control.target);
     if (text === '' || unchanged) return onCancel();
     const named = field.targets(text);
     onSave(text, { send, to: send && !named.includes(AGENT_KEY) ? [AGENT_KEY, ...named] : named });
@@ -583,7 +602,7 @@ export function EditField({
         {field.parts}
       </div>
       <div className="flex flex-wrap items-center gap-sm">
-        {sendBox && <SendBox box={sendBox} disabled={busy} lockedBy={mentionsAgent ? mentions?.agentName : undefined} />}
+        {sendBox && <SendBox box={sendBox} disabled={busy} lockedBy={mentionsAgent ? target.name : undefined} target={target} />}
         <div className="ms-auto flex items-center gap-sm">
           <Button variant="secondary" aria-disabled={busy || undefined} onClick={busy ? undefined : onCancel}>
             {uiText('Cancel')}
@@ -593,6 +612,7 @@ export function EditField({
           </Button>
         </div>
       </div>
+      {mentionsAgent || sendBox?.checked || target.control.failed ? <TargetNote control={target.control} onModel={target.chooseModel} /> : null}
     </div>
   );
 }

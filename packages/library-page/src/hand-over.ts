@@ -14,6 +14,8 @@ export interface AssignableSession {
   /** The two parts of `label`: its app's name, and what tells it from the app's other sessions. */
   app: string;
   name: string;
+  /** What its app calls its agent, when the daemon says. */
+  agentName?: string;
   running: boolean;
   /**
    * When the daemon last heard from it: only for one that is not online and is woken to take the artifact. One that
@@ -35,7 +37,7 @@ export function recentSessions(info: Pick<HarnessesResponse, 'harnesses' | 'rece
       const folder = (s.workspace ?? '').split(/[\\/]/).filter(Boolean).pop();
       const app = s.harnessTitle || titles.get(s.harness) || s.harness;
       const name = s.title || folder || s.session.slice(0, 8);
-      return { key: s.key, label: `${app} · ${name}`, app, name, running: false, ...(s.waiting ? {} : { seenAt: s.seenAt }) };
+      return { key: s.key, label: `${app} · ${name}`, app, name, ...(s.agentName ? { agentName: s.agentName } : {}), running: false, ...(s.waiting ? {} : { seenAt: s.seenAt }) };
     });
 }
 
@@ -46,12 +48,14 @@ export function recentSessions(info: Pick<HarnessesResponse, 'harnesses' | 'rece
 export function assignableSessions(info: Pick<HarnessesResponse, 'harnesses' | 'sessions'> | null | undefined): AssignableSession[] {
   if (!info) return [];
   const titles = new Map(info.harnesses.map((h) => [h.name, h.title || h.name]));
+  const agents = new Map(info.harnesses.map((h) => [h.name, h.agentName]));
   return info.sessions
     .filter((s) => s.live && !!s.session && !!s.key)
     .map((s) => {
       const app = titles.get(s.harness) ?? s.harness;
       const name = s.title || s.session || s.key;
-      return { key: s.key, label: `${app} · ${name}`, app, name, running: s.status === 'running' };
+      const agentName = agents.get(s.harness);
+      return { key: s.key, label: `${app} · ${name}`, app, name, ...(agentName ? { agentName } : {}), running: s.status === 'running' };
     })
     .sort((a, b) => Number(b.running) - Number(a.running) || a.label.localeCompare(b.label));
 }
@@ -67,6 +71,8 @@ export interface StartableApp {
   harness: string;
   /** The app's name. */
   label: string;
+  /** What it calls its agent, when the daemon says. */
+  agentName?: string;
   /** It lists the models a new session can run on (`caps.sessions.models`): the person picks one, and its effort. */
   models: boolean;
 }
@@ -77,6 +83,7 @@ export interface OpenableApp {
   adapter: string;
   harness: string;
   label: string;
+  agentName?: string;
   /** The app was found without Open Artifacts: the person adds it there first. Never picked for them. */
   pluginMissing?: true;
 }
@@ -115,7 +122,8 @@ export function handOverChoices(info: Pick<HarnessesResponse, 'harnesses' | 'ada
     if (!starts && (adapter.caps?.tools === undefined || online.has(adapter.harness))) continue;
     seen.add(adapter.harness);
     const label = titles.get(adapter.harness) ?? adapter.harness;
-    if (starts) apps.push({ adapter: adapter.id, harness: adapter.harness, label, models: adapter.caps?.sessions?.models === true });
+    const agentName = info.harnesses.find((h) => h.name === adapter.harness)?.agentName;
+    if (starts) apps.push({ adapter: adapter.id, harness: adapter.harness, label, ...(agentName ? { agentName } : {}), models: adapter.caps?.sessions?.models === true });
     else idle.push(label);
   }
   // Apps the daemon starts a session of itself (their own command line): offered like the others, once per app, and
@@ -126,8 +134,9 @@ export function handOverChoices(info: Pick<HarnessesResponse, 'harnesses' | 'ada
     const link = starter.mode === 'link';
     if (link ? !opens || links.some((app) => app.adapter === starter.id) : apps.some((app) => app.harness === starter.harness)) continue;
     const label = starter.title || titles.get(starter.harness) || starter.harness;
-    if (link) links.push({ adapter: starter.id, harness: starter.harness, label, ...(starter.pluginMissing ? { pluginMissing: true as const } : {}) });
-    else apps.push({ adapter: starter.id, harness: starter.harness, label, models: starter.models === true });
+    const agent = starter.agentName ? { agentName: starter.agentName } : {};
+    if (link) links.push({ adapter: starter.id, harness: starter.harness, label, ...agent, ...(starter.pluginMissing ? { pluginMissing: true as const } : {}) });
+    else apps.push({ adapter: starter.id, harness: starter.harness, label, ...agent, models: starter.models === true });
     const named = idle.indexOf(titles.get(starter.harness) ?? starter.harness);
     if (named >= 0) idle.splice(named, 1);
   }

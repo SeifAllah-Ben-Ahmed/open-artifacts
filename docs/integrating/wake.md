@@ -413,7 +413,7 @@ artifact:
 | You return | The daemon |
 | --- | --- |
 | `{ session, workspace? }` | makes that session the artifact's owner at once, and hands it what was sent from the artifact meanwhile, as after `artifacts.assign`. Use the id you attach the session with |
-| nothing | leaves the owner empty; the new session becomes the owner when it calls `adopt`, as `text` tells it to |
+| nothing | leaves the owner empty; the new session becomes the owner when it calls `adopt`, as `text` tells it to. A comment the person sent as they picked your app waits until then, and the page says it does |
 | `false`, or a throw | tells the person the app did not start a session; nothing changes |
 
 Attach the new session (`harness.attach`) as you do any other, so its wakes reach it live. The call only ever comes

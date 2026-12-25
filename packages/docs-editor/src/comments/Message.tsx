@@ -6,13 +6,14 @@ import { uiFormat, uiText } from '@openartifactsai/ui/language';
 import { Check, Ellipsis, RotateCcw } from 'lucide-react';
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { assignThread, copyLink, editMessage, remove, removePlace, reply, resolve } from './actions.ts';
+import { TargetAction } from './AgentTarget.tsx';
 import { assignCandidates, assigneeOf } from './assign.ts';
 import { Composer, Initial, useMentionCandidates } from './Composer.tsx';
 import { hasMarkdown, inlineOnly, parseCommentMarkdown } from './markdown.ts';
 import { MarkdownBlocks, MarkdownInline, MentionChip } from './markdown-view.tsx';
 import { splitMentions } from './mentions.ts';
 import { ReactionButton, ReactionPills } from './Reactions.tsx';
-import { canComment, docComments, myName, setCommentUi, useCommentUi } from './store.ts';
+import { canAskAgent, canComment, docComments, myName, setCommentUi, useCommentUi } from './store.ts';
 import { canEditMessage, isReactionThread } from './threads.ts';
 import { commentDate, commentTime } from './time.ts';
 
@@ -146,6 +147,7 @@ export function Message({ thread, message, root, open, removablePlace }: Message
           </Tip>
         </div>
         <div className={cn('flex shrink-0 items-center gap-0.5', !open && 'opacity-0 group-hover/message:opacity-100 focus-within:opacity-100')}>
+          {root && open && commenting && !resolved && !isReactionThread(thread) && canAskAgent() ? <TargetAction thread={thread.id} /> : null}
           {commenting && !editing ? <ReactionButton thread={thread.id} message={message.id} /> : null}
           <ChromeMenu
             align="end"

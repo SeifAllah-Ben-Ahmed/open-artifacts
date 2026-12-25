@@ -47,6 +47,7 @@
  */
 
 import { copyShellLink, frameDenied } from './actions.ts';
+import { closeTargetMenu, onAgentTarget, targetOffer } from './agent-target.ts';
 import {
   BOARD_PAGE_FRAGMENT,
   DESIGN_PLACE_FRAGMENT,
@@ -60,6 +61,7 @@ import {
   pageEmbedOf,
 } from '@openartifactsai/protocol';
 import type {
+  AgentTargetOffer,
   ChromeCommand,
   ChromeExportItem,
   ChromeExportState,
@@ -182,6 +184,8 @@ function beginNavigation(cover = true): void {
   resetTranslation();
   // The embeds were the old document's.
   overlays.dropAll();
+  // And so was the button the menu was opened from.
+  closeTargetMenu();
   hasReport = loaded = shown = leaving = false;
   if (cover) useShell.getState().setFrameLoading();
   else useShell.getState().setReport({});
@@ -194,6 +198,9 @@ function showPage(): void {
   leaving = false;
   useShell.getState().setPageReady(true);
 }
+
+/** The page's frame, for what the Shell draws over it. */
+export const frameElement = (): HTMLIFrameElement | null => frame;
 
 /** The page frame's size on screen, CSS pixels; `null` without a frame. */
 export function frameSize(): { width: number; height: number } | null {
@@ -268,14 +275,19 @@ function sendChromeHello(): void {
   const host = useShell.getState().host;
   const theme = host?.theme ?? embedTheme;
   const sidebar = host?.sidebar ?? null;
+  const agentTarget = agentTargetOffer();
   toPage({
     openArtifacts: 'chrome_hello',
     draws: CHROME_DRAWS.filter(draw => draw !== 'actions' || !standaloneDesign),
     ...(clipboard ? { clipboard: true } : {}),
     ...(theme ? { theme } : {}),
     ...(sidebar !== null ? { sidebar } : {}),
+    ...(agentTarget ? { agentTarget } : {}),
   });
 }
+
+/** What the page's buttons say where the person chooses which session gets their comments; not in an embed. */
+const agentTargetOffer = (): AgentTargetOffer | null => (embedRelay || onBoardCard() ? null : targetOffer(useShell.getState()));
 
 /** Sends a chrome message to the page. */
 export function toPage(message: ShellToPage): void {
@@ -585,6 +597,9 @@ function onPageMessage(message: PageToShell, event: MessageEvent): void {
     case 'clipboard_data':
       clipboard?.data(message.id, message.items, message.error);
       break;
+    case 'agent_target':
+      onAgentTarget(message, toPage, agentTargetOffer() !== null);
+      break;
     case 'files_changed_ok':
       if (filesTimer) clearTimeout(filesTimer);
       filesTimer = null;
@@ -883,7 +898,17 @@ export function startBridge(): () => void {
   const stopActive = useShell.subscribe((state, previous) => {
     if (state.pageReady !== previous.pageReady || pageBehindDialog(state) !== pageBehindDialog(previous)) overlays.relayout();
   });
+  // Who has the artifact, for the page's button that hands it on: said again as it changes.
+  let offered = JSON.stringify(agentTargetOffer());
+  const stopOffer = useShell.subscribe((state, previous) => {
+    if (state.artifact === previous.artifact && state.boot === previous.boot && state.host === previous.host) return;
+    const now = JSON.stringify(agentTargetOffer());
+    if (now === offered) return;
+    offered = now;
+    sendChromeHello();
+  });
   return () => {
+    stopOffer();
     stopSaved();
     stopActive();
     stopProbing();

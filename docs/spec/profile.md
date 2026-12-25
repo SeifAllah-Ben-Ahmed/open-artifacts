@@ -166,7 +166,9 @@ conversation's do. Checked by hand against Antigravity 2.37.0 on macOS; not on W
 How the person hands an artifact to an app that cannot be started from outside: the daemon opens the app's own link,
 which shows a new conversation with the first message typed in, and the person sends it there (`artifacts.start` with
 `adapter: "link:<name>:<id>"`, [Harness API](harness-api.md#other-http-routes-an-adapter-uses)). The link itself sends
-nothing, and the artifact keeps its owner, or none, until the new conversation adopts it.
+nothing, and the artifact keeps its owner, or none, until the new conversation adopts it. Picked for a comment the
+person is sending, the artifact leaves its owner once the app opened, and the comment waits for the new conversation
+(`release`).
 
 ```json
 {

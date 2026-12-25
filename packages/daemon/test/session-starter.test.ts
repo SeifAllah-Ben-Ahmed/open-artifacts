@@ -379,7 +379,7 @@ async function made(title: string): Promise<ArtifactView> {
 
 test('GET harnesses lists the app, harnesses.models its models, and artifacts.start runs its command: the session it names owns the artifact', async () => {
   const info = await get<HarnessesResponse>('harnesses');
-  assert.deepEqual(info.starters, [{ id: 'profile:fakeapp', harness: 'fakeapp', title: 'Fake App', models: true }]);
+  assert.deepEqual(info.starters, [{ id: 'profile:fakeapp', harness: 'fakeapp', title: 'Fake App', models: true, agentName: 'Fake' }]);
   assert.deepEqual(await get<SessionModelsResult>('harnesses.models', '?adapter=profile:fakeapp'), { models: [{ id: 'fast', label: 'Fast' }, { id: 'deep', label: 'Deep' }] });
 
   const artifact = await made('Launch poster');

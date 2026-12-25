@@ -1,6 +1,6 @@
 /** The card of a thread being written: the words it will hang on (what the cells are, on several), and its text box. */
 import { annotateWord } from '@openartifactsai/editor-kit';
-import { ChromeButton } from '@openartifactsai/editor-kit/react';
+import { ChromeButton, useAgentTarget } from '@openartifactsai/editor-kit/react';
 import { ConfirmDialog } from '@openartifactsai/ui';
 import { uiText } from '@openartifactsai/ui/language';
 import { PenLine } from 'lucide-react';
@@ -9,7 +9,7 @@ import { assignableIn, cancelComposer, createThread, mentionsAgent } from './act
 import { shownLabel } from './anchor.ts';
 import { Composer, EDITORS_ONLY_SEND_BOX, type SendBoxSpec, useAssignBox } from './Composer.tsx';
 import { annotate, keepMarking, marksWaiting, postWithMarks } from './marks.ts';
-import { agentNeedsEditAccess, canAskAgent, rememberSend, rememberedSend, setCommentUi, useCommentUi } from './store.ts';
+import { agentName, agentNeedsEditAccess, canAskAgent, rememberSend, rememberedSend, setCommentUi, useCommentUi } from './store.ts';
 
 /** "Add marks" (with marks, "Marks · 3") at the right of the card's header: it hides the composer and takes up the pen. */
 function MarkButton(): ReactNode {
@@ -57,7 +57,10 @@ export function NewThreadCard({ cardRef, flat = false }: { cardRef?: Ref<HTMLDiv
   useCommentUi(state => state.agent);
   const [busy, setBusy] = useState(false);
   const [discard, setDiscard] = useState(false);
-  const assignBox = useAssignBox(!composer || (canAskAgent() && (mentionsAgent(composer.text) || (composer.send ?? rememberedSend()))) ? null : assignableIn(composer.text));
+  // Whom the person chose for it: that agent's name is the one the words can mention.
+  useAgentTarget('new');
+  const name = agentName('new');
+  const assignBox = useAssignBox(!composer || (canAskAgent() && (mentionsAgent(composer.text, name) || (composer.send ?? rememberedSend()))) ? null : assignableIn(composer.text, name));
   const opened = useCommentUi(state => state.composerOpened);
   // The marks waiting change what the composer may send.
   annotate.store(state => state.history);
@@ -68,12 +71,13 @@ export function NewThreadCard({ cardRef, flat = false }: { cardRef?: Ref<HTMLDiv
     const current = useCommentUi.getState().composer;
     if (current) setCommentUi({ composer: { ...current, text } });
   };
-  const locked = mentionsAgent(composer.text);
+  const locked = mentionsAgent(composer.text, name);
   const sendBox: SendBoxSpec | undefined = canAskAgent()
     ? {
         checked: locked || (composer.send ?? rememberedSend()),
         locked,
         tag: true,
+        draft: 'new',
         onChange: send => {
           const current = useCommentUi.getState().composer;
           if (current) setCommentUi({ composer: { ...current, send } });

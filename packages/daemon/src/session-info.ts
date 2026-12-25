@@ -340,7 +340,7 @@ const sameInfo = (a: SessionInfo, b: SessionInfo): boolean => a.title === b.titl
  */
 export class SessionInfos {
   private readonly kept = new Map<string, { at: number; info: SessionInfo; stale?: boolean; seeded?: SessionInfo }>();
-  private readonly reading = new Set<string>();
+  private readonly reading = new Map<string, Promise<void>>();
   private readonly options: SessionInfosOptions;
 
   constructor(options: SessionInfosOptions) {
@@ -374,8 +374,24 @@ export class SessionInfos {
     if (!ref || !name || !key) return {};
     const kept = this.kept.get(key);
     const now = (this.options.now ?? Date.now)();
-    if ((!kept || kept.stale || now - kept.at >= SESSION_INFO_TTL_MS) && !this.reading.has(key)) void this.read(key, name, ref, now);
+    if ((!kept || kept.stale || now - kept.at >= SESSION_INFO_TTL_MS) && !this.reading.has(key)) this.start(key, name, ref, now);
     return kept?.info ?? {};
+  }
+
+  /**
+   * What is known of each session (by key), waiting for the ones being read, `waitMs` at most: for a list the person
+   * picks from, where a session without its title cannot be told from the app's others. One not read by then has
+   * nothing yet, and the next call has it.
+   */
+  async all(refs: readonly SessionRef[], waitMs: number): Promise<Map<string, SessionInfo>> {
+    for (const ref of refs) this.get(ref);
+    const reads = refs.map((ref) => this.reading.get(sessionKeyOf(ref) ?? '')).filter((read): read is Promise<void> => !!read);
+    if (reads.length) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([Promise.all(reads), new Promise<void>((resolve) => (timer = setTimeout(resolve, waitMs)))]);
+      clearTimeout(timer);
+    }
+    return new Map(refs.map((ref) => [sessionKeyOf(ref) ?? '', this.peek(ref)]));
   }
 
   /** What is known of the session now, without reading it. */
@@ -391,8 +407,12 @@ export class SessionInfos {
     if (kept) kept.stale = true;
   }
 
+  private start(key: string, name: SessionInfoName, ref: SessionRef, now: number): void {
+    const read = this.read(key, name, ref, now).finally(() => this.reading.delete(key));
+    this.reading.set(key, read);
+  }
+
   private async read(key: string, name: SessionInfoName, ref: SessionRef, now: number): Promise<void> {
-    this.reading.add(key);
     try {
       const read = await (this.options.read ?? readSessionInfo)(name, ref);
       const before = this.kept.get(key);
@@ -422,8 +442,6 @@ export class SessionInfos {
       if (!sameInfo(before?.info ?? {}, info)) this.options.changed();
     } catch {
       /* kept as it was; tried again when due */
-    } finally {
-      this.reading.delete(key);
     }
   }
 }

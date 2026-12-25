@@ -71,6 +71,7 @@ import {
   taskMessage,
   type ArtifactDetail,
   type ArtifactRecord,
+  type HandedTo,
   type TypeApiArtifactInfo,
   type TypeApiArtifactInfoRequest,
   type TypeApiSystemSource,
@@ -279,6 +280,9 @@ import { acceptWebSocket, type WebSocketConnection } from '@openartifactsai/serv
 import { findChrome, snapshotPage } from '@openartifactsai/server-sdk/snapshot';
 import { areaScript, captureRecipe } from '@openartifactsai/library-page/library';
 import pkg from '../package.json' with { type: 'json' };
+
+/** How long `GET harnesses` waits for the apps' records to name the sessions it lists, ms: later titles show next time. */
+const SESSION_TITLES_WAIT_MS = 400;
 
 /** How long a dashboard's live-data refresh may take on its type server, ms (every live query, one by one). */
 const DATA_REFRESH_MS = 15 * 60_000;
@@ -614,6 +618,13 @@ export function handOverPrompt(record: Pick<ArtifactRecord, 'id' | 'title' | 'ro
   const url = artifactUrl(record.id);
   return `Take over artifact ${url} (${typeTitle} "${record.title}", folder ${record.root}): call Artifact {action: "adopt", url: "${url}"} for the type's instructions and the messages sent from its page, then read it before you change it. ${TAKE_OVER_OTHER_HOME}`;
 }
+
+/**
+ * Said after {@link handOverPrompt} when the person picked the new session in a comment's send box (`artifacts.start`
+ * with `release`): the comment is posted right after, so a session that adopts the artifact and finds nothing yet
+ * looks again rather than end.
+ */
+const COMMENT_FOLLOWS = 'The person is sending you a comment from its page: adopting hands it to you, or it comes to this session right after. Act on it.';
 
 /** The Shell used when the built one is missing: the artifact page, framed full-screen. */
 const FALLBACK_SHELL = `<!doctype html>
@@ -2111,7 +2122,9 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
    * Opens an app with the message that hands it the artifact filled in (`link:<harness>:<link>`), for
    * `artifacts.start`: the person sends it there. So nothing here changes hands yet. The artifact keeps its owner (or
    * none), and a start form's request stays in the inbox until a session adopts the artifact, as its message says. The
-   * record says which app was opened, so the page can wait for it and offer another way meanwhile.
+   * record says which app was opened, so the page can wait for it and offer another way meanwhile. With `release` the
+   * artifact leaves its owner once the app is open ({@link released}), so what the person sends next waits for the new
+   * session.
    */
   private async startByLink(req: IncomingMessage, record: ArtifactRecord, id: string, body: Partial<StartSessionRequest>, none: () => OpenArtifactsError): Promise<StartSessionResult> {
     // Checked again here, not only where the apps are listed: a page elsewhere must not open one on this screen.
@@ -2124,7 +2137,10 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
     const typed = body.text === undefined || body.text === null ? '' : askRequestText(body.text);
     const attachments = askAttachments(record.root, body.attachments);
     const waits = !record.owner && !!waitingStartRequest(this.inbox, record.id);
-    const takeOver = waits ? startedTakeOverPrompt(record, view.typeTitle) : handOverPrompt(record, view.typeTitle, this.bootOf(record).empty);
+    const release = body.release === true;
+    const prompt = waits ? startedTakeOverPrompt(record, view.typeTitle) : handOverPrompt(record, view.typeTitle, this.bootOf(record).empty);
+    const takeOver = release ? `${prompt} ${COMMENT_FOLLOWS}` : prompt;
+    const had = sessionKeyOf(record.owner);
     const text = linkMessage({ type: view.template?.name ?? view.typeTitle, title: record.title }, [
       typed,
       attachments.length ? attachmentLines(attachments).join('\n') : null,
@@ -2141,8 +2157,23 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
     this.log(`audit: opened ${link.title} (${id}) with the prompt for ${record.id} filled in, asked by ${this.askedBy(req, LIBRARY_ROUTES.start)}`);
     // Meanwhile a session may have taken it: then nobody is waited for.
     const now = this.store.require(record.id);
-    const next = now.owner ? now : this.store.update(record.id, { handedTo: { id, title: link.title, at: new Date().toISOString() }, updatedAt: now.updatedAt });
+    const handedTo: HandedTo = { id, title: link.title, at: new Date().toISOString() };
+    const next = release ? this.released(now, had, handedTo) : now.owner ? now : this.store.update(record.id, { handedTo: { ...handedTo, ...(now.handedTo?.from ? { from: now.handedTo.from } : {}) }, updatedAt: now.updatedAt });
     return { artifact: this.artifactView(next, req), started: false, opened: true };
+  }
+
+  /**
+   * The artifact leaves the session `had` for one that has not come yet: no session owns it, what waited for `had`
+   * follows into the unowned inbox (the store's `owner` event), and `had` does not take it back by writing it
+   * (ownership.ts). Unchanged when another session took it meanwhile.
+   */
+  private released(now: ArtifactRecord, had: string | null, handedTo: HandedTo): ArtifactRecord {
+    const owner = sessionKeyOf(now.owner);
+    if (owner && owner !== had) return now;
+    const from = had ?? now.handedTo?.from;
+    const next = this.store.update(now.id, { owner: null, handedTo: { ...handedTo, ...(from ? { from } : {}) }, updatedAt: now.updatedAt });
+    if (owner) this.log(`owner of ${now.id}: ${owner} -> nobody (the person handed it to ${handedTo.title})`);
+    return next;
   }
 
   /**
@@ -5059,8 +5090,26 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         // And the sessions seen lately that it can still wake through their app's own command line (a profile's
         // `nudge`), or whose hook waits for messages, though none is attached: the person can hand an artifact to one
         // of those too.
-        const recent = this.recentSessions();
-        return sendJson(res, 200, { ...info, ...(starters.length ? { starters } : {}), ...(linked.length ? { platform: process.platform } : {}), ...(recent.length ? { recent } : {}) });
+        const listed = this.recentSessions();
+        // Named as their apps name them, from the apps' own records: several of one app are told apart by nothing else.
+        const untitled = [...listed, ...info.sessions.filter((s) => s.live)].filter((s) => !s.title);
+        const known = await this.harnesses.infos.all(untitled.map(({ harness, session, workspace }) => ({ harness, session, workspace })), SESSION_TITLES_WAIT_MS);
+        const titled = <T extends SessionRef & { key: string; title?: string }>(s: T): T => {
+          const title = s.title ?? known.get(s.key)?.title;
+          return title ? { ...s, title } : s;
+        };
+        const named = (harness: string): { agentName?: string } => {
+          const agentName = this.harnesses.agentNameOf(harness);
+          return agentName === 'Agent' ? {} : { agentName };
+        };
+        const recent = listed.map((s) => ({ ...titled(s), ...named(s.harness) }));
+        return sendJson(res, 200, {
+          ...info,
+          sessions: info.sessions.map(titled),
+          ...(starters.length ? { starters: starters.map((s) => ({ ...s, ...named(s.harness) })) } : {}),
+          ...(linked.length ? { platform: process.platform } : {}),
+          ...(recent.length ? { recent } : {}),
+        });
       }
       case R.sessionModels: {
         // The models a new session of a connected app can run on, for the person to pick before "New session": the
@@ -5557,7 +5606,9 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         }
         const on = model ? `, on the model ${JSON.stringify(model)}${effort ? ` with the effort ${JSON.stringify(effort)}` : ''}` : '';
         const view = this.artifactView(record, req);
-        const takeOver = handOverPrompt(record, view.typeTitle, this.bootOf(record).empty);
+        const release = body.release === true;
+        const prompt = handOverPrompt(record, view.typeTitle, this.bootOf(record).empty);
+        const takeOver = release ? `${prompt} ${COMMENT_FOLLOWS}` : prompt;
         // What the person typed, then how to take the artifact over (unless their text names the artifact already,
         // as the prompt of an empty artifact does); nothing typed: the take-over prompt alone.
         const typed = body.text === undefined || body.text === null ? '' : askRequestText(body.text);
@@ -5614,9 +5665,11 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
               this.harnesses.infos.seed(taken, { title: record.title, ...pickedModel, ...(effort ? { effort } : {}) });
             }
           }
-          const openable = this.opensAppsFor(req) && now.owner ? await this.sessionOpener.warm(now.owner) : null;
           this.log(`audit: started a session of ${harness} for ${record.id}${result.session ? ` (${result.session})` : ''}${on}, asked by ${this.askedBy(req, name)}`);
-          const answer: StartSessionResult = { artifact: this.artifactView(now, req, { sessionInfo: true, openable }), started: true, ...(mine && result.session ? { session: result.session } : {}) };
+          // Not said which: what the person sends next waits for it, not for the session it left.
+          const next = release && !taken ? this.released(now, had, { id: adapterId, title: app, at: new Date().toISOString(), started: true }) : now;
+          const openable = this.opensAppsFor(req) && next.owner ? await this.sessionOpener.warm(next.owner) : null;
+          const answer: StartSessionResult = { artifact: this.artifactView(next, req, { sessionInfo: true, openable }), started: true, ...(mine && result.session ? { session: result.session } : {}) };
           return sendJson(res, 200, answer);
         }
         const ref: SessionRef = { harness, session: result.session, workspace: result.workspace ?? null };

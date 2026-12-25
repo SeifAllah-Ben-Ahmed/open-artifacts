@@ -22,9 +22,10 @@ import './styles.css';
 import type { PageAnchorDraft } from '../../page-comments.ts';
 import { StrictMode, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
-import { COMMENT_TEXT_BYTES, COMMENT_TOO_LONG, commentTextBytes, createComments, type CommentsController, type PinPlace } from '@openartifactsai/editor-kit';
+import { applyAgentTarget, COMMENT_TEXT_BYTES, COMMENT_TOO_LONG, commentTextBytes, createComments, followAgentTarget, type CommentsController, type PinPlace } from '@openartifactsai/editor-kit';
 import { AllComments, CommentPins, CommentPopover, CommentsButton, CommentsLayer, ThreadCard, type AgentBadge } from '@openartifactsai/editor-kit/react';
-import type { CommentAnnotation, CommentPlace, CommentsCapability, CommentThread } from '@openartifactsai/runtime';
+import { createAgentTarget, type CommentAnnotation, type CommentPlace, type CommentsCapability, type CommentThread } from '@openartifactsai/runtime';
+import type { PageToShell, ShellToPage } from '@openartifactsai/protocol';
 
 /** A thread as the shell holds it (the page's shape). */
 export interface PageThread {
@@ -66,6 +67,9 @@ export interface FrameCommentsBridge {
   /** A pin was dragged to a viewport point: the page says what is there and the thread moves. */
   move?(id: string, at: { x: number; y: number }): void;
   toast(text: string): void;
+  /** The Shell around this page, for choosing who gets a comment: its last hello, and a message to it. */
+  shellHello(): Extract<ShellToPage, { openArtifacts: 'chrome_hello' }> | null;
+  toShell(message: Extract<PageToShell, { openArtifacts: 'agent_target' }>): void;
 }
 
 /** How the views are mounted. */
@@ -76,6 +80,8 @@ export interface FrameCommentsOptions {
 
 /** What the shell drives. */
 export interface FrameCommentsUi {
+  /** A message of the Shell around this page about who gets a comment (`chrome_hello`, `agent_target_r`, `agent_target_ev`). */
+  fromShell(message: ShellToPage): void;
   setThreads(threads: PageThread[]): void;
   /** Where the page puts each thread's pin, and the composer's (`composer`), in viewport points. */
   setPlaced(map: Record<string, Point>): void;
@@ -239,6 +245,12 @@ export function mount(host: HTMLElement, bridge: FrameCommentsBridge, options: F
     },
   };
 
+  // Who gets a comment is chosen in the Shell around this page, which this page asks for its views.
+  const link = createAgentTarget((message) => bridge.toShell(message as Extract<PageToShell, { openArtifacts: 'agent_target' }>));
+  const hello = bridge.shellHello();
+  if (hello) link.hear(hello);
+  followAgentTarget({ agentTarget: link.target });
+
   /** Mode changes the shell made: not echoed back to it. */
   let quiet = false;
   const base = createComments<FrameAnchor>({
@@ -296,6 +308,9 @@ export function mount(host: HTMLElement, bridge: FrameCommentsBridge, options: F
       }
       base.store.setState({ writing: [...state.writing, 'new'] });
       try {
+        const to = await applyAgentTarget('new');
+        if (to === false) return false;
+        const sent = to?.waiting ?? `Sent to ${to?.target.agentName ?? bridge.agent().name}.`;
         const out = (await bridge.sendToAgent({ operation: pending.operation, anchor: anchor.value, text: body, label: anchor.label, ...(anchor.detail ? { detail: anchor.detail } : {}), ...(anchor.place ? { place: anchor.place } : {}), ...(annotation ? { annotation } : {}) })) as {
           status?: string;
           threadId?: string;
@@ -308,11 +323,11 @@ export function mount(host: HTMLElement, bridge: FrameCommentsBridge, options: F
         await bridge.refresh();
         const note = deliveryNote(out?.status);
         if (note) bridge.toast(note);
-        if (out?.status === 'handled') bridge.toast(out.reply || `Sent to ${bridge.agent().name}.`);
+        if (out?.status === 'handled') bridge.toast(out.reply || sent);
         else if (out?.threadId) {
           cardPoints.set(out.threadId, point);
           if (unchanged && !base.store.getState().draft) base.store.getState().setActive(out.threadId);
-        } else bridge.toast(`Sent to ${bridge.agent().name}.`);
+        } else bridge.toast(sent);
         return true;
       } catch (error) {
         bridge.toast((error as Error)?.message || 'Could not confirm the comment was saved. Try again.');
@@ -453,6 +468,7 @@ export function mount(host: HTMLElement, bridge: FrameCommentsBridge, options: F
   };
 
   return {
+    fromShell: (message) => link.hear(message),
     setThreads(next) {
       details = new Map(next.map((t) => [t.id, t]));
       threads = next.map(toThread);

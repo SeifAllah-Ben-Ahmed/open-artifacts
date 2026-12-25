@@ -99,7 +99,7 @@ export const boardComments = createComments<BoardAnchor>({
   canComment: () => maybeSession()?.canComment ?? false,
   canSendToAgent: () => canSendComment(maybeSession(), useAgent.getState()),
   canRemove: () => maybeSession()?.canRemoveComments ?? false,
-  sendToAgent: (thread) => sendThreadToAgent(thread, threadTarget(thread)),
+  sendToAgent: (thread, _anchor, to) => sendThreadToAgent(thread, threadTarget(thread), to),
   heard: (threads) => {
     for (const thread of threads) noteThreadChanged(thread);
   },

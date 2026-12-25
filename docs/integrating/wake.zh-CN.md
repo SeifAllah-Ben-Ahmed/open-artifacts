@@ -276,7 +276,7 @@ kit 据此声明 `caps.sessions.start`（daemon 的功能名是 `session.start`�
 | 你返回 | daemon |
 | --- | --- |
 | `{ session, workspace? }` | 立刻把这个会话设为作品的所有者，并把作品之前发出、还在等的消息交给它，和 `artifacts.assign` 之后一样。id 要用你挂上这个会话时用的那个 |
-| 什么都不返回 | 作品暂时仍没有所有者；新会话按 `text` 里说的调 `adopt` 后成为所有者 |
+| 什么都不返回 | 作品暂时仍没有所有者；新会话按 `text` 里说的调 `adopt` 后成为所有者。用户选你的应用时一起发出的评论会等到那时，页面上也会这样说 |
 | `false`，或者抛出异常 | 告诉用户这个应用没有开成会话；其他什么都不变 |
 
 新会话和其他会话一样要挂上（`harness.attach`），它的唤醒才能实时送到。这个调用只会因为用户在页面里选了你的应用而发生：它背后的路由（`POST /api/open-artifacts.artifacts.start`）在 Agent 的会话里和从其他源调用都会被拒绝。不用 kit 时，在 `hello` 里声明 `caps: { sessions: { start: true } }`，并回答 `session.start`（[Harness API](../spec/harness-api.zh-CN.md#sessionstart)）。轮询适配器不会被问到。`open-artifacts doctor --harness <名字> --session <id>` 会把这项 caps 列为 `sessions start (starts new sessions)`，daemon 没有这个功能时会给出警告；doctor 自己不会发这个调用。

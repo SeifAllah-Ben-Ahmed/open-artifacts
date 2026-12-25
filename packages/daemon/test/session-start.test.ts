@@ -260,6 +260,25 @@ test('artifacts.start: started with no session id leaves the owner alone; the se
   }
 });
 
+test('artifacts.start with release and no session id: the artifact waits for the new session, not with the one it left', async () => {
+  const view = await made('Released');
+  daemon.store.update(view.id, { owner: { harness: 'old-app', session: 'old', workspace: home } });
+  const app = await adapter('starter-app', STARTS, () => ({ started: true, session: '' }));
+  try {
+    const kept = await post<StartSessionResult>('artifacts.start', { id: view.id, adapter: app.id, move: true });
+    assert.equal(kept.body.artifact.owner?.session, 'old', 'without release it stays until the new one adopts');
+    const out = await post<StartSessionResult>('artifacts.start', { id: view.id, adapter: app.id, move: true, release: true });
+    assert.equal(out.status, 200, JSON.stringify(out.body));
+    assert.equal(out.body.artifact.owner, null);
+    assert.deepEqual([out.body.artifact.handedTo?.from, out.body.artifact.handedTo?.started], ['old-app:old', true]);
+    assert.match(app.starts.at(-1)!.text, /sending you a comment from its page/);
+    await post('artifacts.ask', { id: view.id, text: 'For the new one' });
+    assert.equal(unownedOf(view.id).length, 1);
+  } finally {
+    app.close();
+  }
+});
+
 test('artifacts.start: an app that cannot start sessions, or is not connected, is not found', async () => {
   const artifact = await made('Nobody to start');
   const plain = await adapter('plain-app', { wake: {} });

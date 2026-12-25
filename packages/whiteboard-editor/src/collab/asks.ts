@@ -13,7 +13,7 @@
 
 import { uiText } from '../i18n/locale.ts';
 import { create } from 'zustand';
-import { ASK_TOO_LONG, agentResultMessage, askTooLong } from '@openartifactsai/editor-kit';
+import { ASK_TOO_LONG, agentResultMessage, askTooLong, type AppliedTarget } from '@openartifactsai/editor-kit';
 import { toast } from '@openartifactsai/ui';
 import type { AgentSendResult, CommentThread, JsonRecord, JsonValue } from '@openartifactsai/runtime';
 import { boardPointTarget, createClaimKey, elementsWithinBox, type Box } from '@openartifactsai/whiteboard-core';
@@ -261,7 +261,7 @@ function threadAskStatus(thread: CommentThread): AskStatus | undefined {
  * its answer lands in the thread), tracked like any other request: the
  * thread's claim key is published in the view context before the hand-off.
  */
-export async function sendThreadToAgent(thread: CommentThread, target: AskTarget): Promise<boolean> {
+export async function sendThreadToAgent(thread: CommentThread, target: AskTarget, to?: AppliedTarget | null): Promise<boolean> {
   const comments = maybeSession()?.comments;
   if (!comments) return false;
   const text = thread.messages.map((message) => message.text).join('\n');
@@ -274,7 +274,9 @@ export async function sendThreadToAgent(thread: CommentThread, target: AskTarget
     noteThreadChanged(sent);
     const drafted = sent.agent?.status === 'delivered' && sent.agent.drafted === true;
     if (useAsks.getState().asks.get(key)?.status === 'sending') patchAsk(key, { status: threadAskStatus(sent) ?? 'queued', ...(drafted ? { drafted: true } : {}) });
-    toast.add(agentResultMessage({ status: sent.agent?.status === 'delivered' ? 'delivered' : 'queued', ...(drafted ? { drafted: true as const } : {}) }, uiText('this board'), useAgent.getState()));
+    // Just handed over: the agent's status may still name the session it left.
+    const agent = to ? { name: to.target.agentName } : useAgent.getState();
+    toast.add(to?.waiting ? { title: to.waiting } : agentResultMessage({ status: sent.agent?.status === 'delivered' ? 'delivered' : 'queued', ...(drafted ? { drafted: true as const } : {}) }, uiText('this board'), agent));
     return true;
   } catch (error) {
     patchAsk(key, { status: 'failed', uncertain: sendMayHaveArrived(error) });

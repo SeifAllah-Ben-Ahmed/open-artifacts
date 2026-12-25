@@ -1,12 +1,13 @@
 /** A thread's card: the words it is on, its messages, the agent's progress and the reply box; a reaction shows as a chip. */
 import type { CommentThread } from '@openartifactsai/runtime';
 import { agentSessionLine, draftedText, queuedNote } from '@openartifactsai/editor-kit';
-import { Tip } from '@openartifactsai/editor-kit/react';
+import { Tip, useAgentTarget } from '@openartifactsai/editor-kit/react';
 import { ConfirmDialog, cn } from '@openartifactsai/ui';
 import { uiFormat, uiText } from '@openartifactsai/ui/language';
 import { CircleCheck, CircleDashed, UserRound } from 'lucide-react';
 import { Fragment, type ReactNode, type Ref, type RefCallback, useCallback, useEffect, useState } from 'react';
 import { assignableIn, mentionsAgent, pressReactionThread, reply, replyGoesToAgent } from './actions.ts';
+import { TargetWaiting } from './AgentTarget.tsx';
 import { shownLabel } from './anchor.ts';
 import { type AssignStep, assignNoteText, assignSteps, assignedLabel } from './assign.ts';
 import { Composer, EDITORS_ONLY_SEND_BOX, Initial, type SendBoxSpec, useAssignBox } from './Composer.tsx';
@@ -61,19 +62,22 @@ function Quote({ thread, hold }: { thread: CommentThread; hold: Hold | undefined
 /** Where the agent is with the thread, under its messages, and the session it works in (its title, model and effort). */
 function AgentProgress({ thread }: { thread: CommentThread }): ReactNode {
   const agent = useCommentUi(state => state.agent);
+  // No session has the artifact: what it waits for, where the person can also choose who takes it.
+  const { offer } = useAgentTarget(`reply:${thread.id}`);
   // Sent while the agent was away and taken since: it works on it now, though the thread still says sent.
   const taken = docComments.store(state => !!agent?.busy && workingThreadOf(state.threads, agent.requests) === thread.id);
   const status = thread.status === 'open' ? thread.agent?.status : undefined;
   if (status !== 'pending' && status !== 'delivered') return null;
   const name = agentName();
   const session = agentSessionLine(agent?.session, KIT_WORDS);
+  const waits = status === 'pending' && !taken && !agent?.busy && canAskAgent() && canComment() && !!offer?.waiting;
   return (
     <div className="flex items-start gap-1.5 text-[12px] text-chrome-muted" role="status">
       <Initial name={name} agent size="md" />
       <div className="min-w-0 flex-1">
         {/* Wraps: a note that says what to do is longer than the card is wide. */}
-        <span className="block break-words">{status === 'pending' && !taken ? (agent?.busy ? uiFormat`Queued while ${name} is busy` : queuedNote({ name, ...(agent?.wakesIdle !== undefined ? { wakesIdle: agent.wakesIdle } : {}), ...(agent?.unowned ? { unowned: true } : {}) }, KIT_WORDS)) : thread.agent?.drafted ? draftedText(name).label : uiText('Working…')}</span>
-        {session ? (
+        {waits ? <TargetWaiting thread={thread.id} /> : <span className="block break-words">{status === 'pending' && !taken ? (agent?.busy ? uiFormat`Queued while ${name} is busy` : queuedNote({ name, ...(agent?.wakesIdle !== undefined ? { wakesIdle: agent.wakesIdle } : {}), ...(agent?.unowned ? { unowned: true } : {}) }, KIT_WORDS)) : thread.agent?.drafted ? draftedText(name).label : uiText('Working…')}</span>}
+        {session && !waits ? (
           <span data-agent-session="" title={session.tip} className="block truncate text-[11px] opacity-80">
             {session.text}
           </span>
@@ -90,20 +94,29 @@ function ReplyBox({ thread }: { thread: CommentThread }): ReactNode {
   // The person's own "Send to agent" for this reply; until they set it, the box says where the reply would go.
   const [choice, setChoice] = useState<boolean | null>(null);
   useCommentUi(state => state.agent);
+  const { target } = useAgentTarget(`reply:${thread.id}`);
+  const name = agentName(`reply:${thread.id}`);
+  // Choosing another session is asking to send it there, whatever the box said before.
+  useEffect(() => {
+    if (target) setChoice(null);
+  }, [target?.label]);
   // The draft keeps where it would go, for Resolve's choices on the card.
-  const goesToAgent = (text: string, own: boolean | null) => canAskAgent() && (mentionsAgent(text) || (own ?? replyGoesToAgent(thread, text)));
+  const goesToAgent = (text: string, own: boolean | null) => canAskAgent() && (mentionsAgent(text, name) || (own ?? (target !== null || replyGoesToAgent(thread, text))));
   const setDraft = (text: string) => docComments.store.getState().setReply(thread.id, { text, send: goesToAgent(text, choice) });
   const choose = (send: boolean) => {
     setChoice(send);
-    docComments.store.getState().setReply(thread.id, { text: draft, send: goesToAgent(draft, send) });
+    // The words as they are now: choosing who gets it may just have changed the name in them.
+    const text = docComments.store.getState().replies[thread.id]?.text ?? '';
+    docComments.store.getState().setReply(thread.id, { text, send: goesToAgent(text, send) });
   };
-  const locked = mentionsAgent(draft);
-  const sendBox: SendBoxSpec | undefined = canAskAgent() ? { checked: goesToAgent(draft, choice), locked, onChange: choose } : agentNeedsEditAccess() ? EDITORS_ONLY_SEND_BOX : undefined;
-  const assignBox = useAssignBox(sendBox?.checked ? null : assignableIn(draft));
+  const locked = mentionsAgent(draft, name);
+  const sendBox: SendBoxSpec | undefined = canAskAgent() ? { checked: goesToAgent(draft, choice), locked, onChange: choose, draft: `reply:${thread.id}` } : agentNeedsEditAccess() ? EDITORS_ONLY_SEND_BOX : undefined;
+  const assignBox = useAssignBox(sendBox?.checked ? null : assignableIn(draft, name));
   return (
-    <div className="mt-3" onClick={event => event.stopPropagation()}>
+    <div className="mt-3" data-reply-box="" onClick={event => event.stopPropagation()}>
       <Composer
         compact
+        allowPassOn={thread.status === 'open'}
         label={uiText('Reply')}
         placeholder={thread.status === 'resolved' ? uiText('Reply to reopen…') : uiText('Reply')}
         submitLabel={uiText('Reply')}

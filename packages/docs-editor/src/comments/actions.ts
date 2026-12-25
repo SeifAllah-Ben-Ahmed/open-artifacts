@@ -4,7 +4,7 @@
  * the thread.
  */
 import type { CommentAnnotationInput, CommentReplyOptions, CommentThread, JsonRecord } from '@openartifactsai/runtime';
-import { COMMENT_TEXT_BYTES, COMMENT_TOO_LONG, announce, commentTextBytes } from '@openartifactsai/editor-kit';
+import { type AppliedTarget, COMMENT_TEXT_BYTES, COMMENT_TOO_LONG, agentTargetOf, announce, applyAgentTarget, commentTextBytes, dropAgentTarget } from '@openartifactsai/editor-kit';
 import { toast } from '@openartifactsai/ui';
 import { uiText } from '@openartifactsai/ui/language';
 import { type EditorState, NodeSelection } from 'prosemirror-state';
@@ -70,11 +70,11 @@ function refusedAsTooLong(body: string): boolean {
   return true;
 }
 
-/** Who a message is addressed to, from its @mentions. */
-function addressees(text: string): string[] {
+/** Who a message is addressed to, from its @mentions; `name`: the agent it goes to. */
+function addressees(text: string, name = agentName()): string[] {
   const { threads } = docComments.store.getState();
   const { peers } = useCommentUi.getState();
-  return mentionsIn(text, mentionCandidates(threads, peers, myName(), canAskAgent() ? { name: agentName() } : null));
+  return mentionsIn(text, mentionCandidates(threads, peers, myName(), canAskAgent() ? { name } : null));
 }
 
 type SendParts = ReturnType<typeof sendParts>;
@@ -90,14 +90,14 @@ function newThreadParts(typed: string, composer: Composer): SendParts {
 }
 
 /** The one person the text @mentions, whom sending it can assign the thread to; `null` when it names none or several. */
-export function assignableIn(text: string): string | null {
+export function assignableIn(text: string, name = agentName()): string | null {
   if (!myName()) return null;
-  const people = addressees(text).filter(key => key !== AGENT_KEY);
+  const people = addressees(text, name).filter(key => key !== AGENT_KEY);
   return people.length === 1 ? people[0]! : null;
 }
 
 /** The text @mentions the agent: it goes to the agent whatever "Send to agent" says. */
-export const mentionsAgent = (text: string): boolean => canAskAgent() && addressees(text).includes(AGENT_KEY);
+export const mentionsAgent = (text: string, name = agentName()): boolean => canAskAgent() && addressees(text, name).includes(AGENT_KEY);
 
 /** Whether the reply box's "Send to agent" starts checked: the reply would go on a talk with the agent. */
 export function replyGoesToAgent(thread: CommentThread, text: string): boolean {
@@ -107,7 +107,7 @@ export function replyGoesToAgent(thread: CommentThread, text: string): boolean {
 }
 
 /** The text addressed to the agent: an `@agent` in front unless it already names it. */
-const toAgent = (text: string): string => (mentionsAgent(text) ? text : `@${agentName()} ${text}`);
+const toAgent = (text: string, name = agentName()): string => (mentionsAgent(text, name) ? text : `@${name} ${text}`);
 
 /** The comment an Ask posts for `text` (what the agent chip's thread says), to check its length before the chip goes in. */
 export const askedComment = (text: string): string => toAgent(bodyOf(text));
@@ -220,6 +220,7 @@ function openComposer(composer: Picked): boolean {
   showMargin();
   docComments.store.getState().setActive(null);
   setComposerAside();
+  dropAgentTarget('new');
   setCommentUi(state => ({ composer, composerOpened: state.composerOpened + 1, activePlace: null, editing: null }));
   return true;
 }
@@ -348,14 +349,14 @@ function suggestionReplyPlace(composer: Composer & { suggestion: string }): Sugg
 /**
  * Hands a thread to the agent when its newest message is addressed to it, or (judge.ts) when it is a reply going on
  * a talk with the agent, unasked. `edited`: the message was changed, not written. `quiet`: the person unchecked
- * "Send to agent", so only an @mention hands it over.
+ * "Send to agent", so only an @mention hands it over. `target`: whom the artifact was just handed to for it.
  */
-async function handOver(thread: CommentThread, to: readonly string[], edited = false, quiet = false, parts?: SendParts): Promise<void> {
+async function handOver(thread: CommentThread, to: readonly string[], edited = false, quiet = false, parts?: SendParts, target: AppliedTarget | null = null): Promise<void> {
   if (!canAskAgent()) return;
   const { choice } = judgeComment({ thread, to, edited });
   // "Send to agent" unchecked on a reply: it stays with people, unless it @mentions the agent.
   if (quiet && choice !== 'asked') return;
-  if (choice === 'asked') await docComments.sendToAgent(thread.id, parts);
+  if (choice === 'asked') await docComments.sendToAgent(thread.id, parts, target);
   // A reply going on a talk with the agent reaches it unasked: no "Sent" notice, and a host that refuses it is no error.
   else if (choice === 'wake') await capability()?.sendToAgent(thread.id, { unasked: true }).then(putThread, () => undefined);
 }
@@ -458,7 +459,10 @@ export async function createThread(text: string, composer: Composer | null = use
   // With marks the words may be left out.
   const marked = !!marks?.annotation.marks.length;
   if (!comments || !composer || (!typed && !marked)) return false;
-  const body = send && canAskAgent() ? toAgent(typed).trim() : typed;
+  // Whom the person chose in the composer: only its own comment goes there, not one posted beside it (an Ask).
+  const draft = composer === useCommentUi.getState().composer ? 'new' : undefined;
+  const name = agentName(draft);
+  const body = send && canAskAgent() ? toAgent(typed, name).trim() : typed;
   if (refusedAsTooLong(body)) return false;
   // The words stay in the box: the person can copy them, and comment on other text.
   const gone = await goneOnPosting(composer.anchor);
@@ -466,7 +470,9 @@ export async function createThread(text: string, composer: Composer | null = use
     toast.add({ title: uiText('Couldn’t post comment'), description: gone });
     return false;
   }
-  const to = addressees(body);
+  const target = send && canAskAgent() && draft && agentTargetOf(draft) ? await applyAgentTarget(draft) : null;
+  if (target === false) return false;
+  const to = addressees(body, name);
   const parts = newThreadParts(typed, composer);
   // Started as a reply on a suggestion's card: the thread keeps which one, to say later how it went.
   const anchor = composer.suggestion ? { ...composer.anchor, talk: { suggestion: composer.suggestion } } : composer.anchor;
@@ -487,7 +493,7 @@ export async function createThread(text: string, composer: Composer | null = use
     putThread(thread);
     if (useCommentUi.getState().composer === composer) setCommentUi({ composer: null });
     setActive(thread.id);
-    await handOver(thread, to, false, false, parts);
+    await handOver(thread, to, false, false, parts, target);
     if (assign) announce(assignedLabel(assign, myName()));
     return true;
   } catch (error) {
@@ -538,11 +544,17 @@ export async function reactOnSelection(emoji: string): Promise<boolean> {
 export async function reply(threadId: string, text: string, send?: boolean, assign: string | null = null): Promise<boolean> {
   const comments = capability();
   const typed = bodyOf(text);
+  const draft = `reply:${threadId}`;
+  // Without words the thread goes as it is to the session chosen for it.
+  if (!typed && send && agentTargetOf(draft)) return docComments.reply(threadId, '', { send });
   if (!comments || !typed) return false;
-  const body = send === true && canAskAgent() ? toAgent(typed) : typed;
+  const name = agentName(send === true ? draft : undefined);
+  const body = send === true && canAskAgent() ? toAgent(typed, name) : typed;
   if (refusedAsTooLong(body)) return false;
+  const target = send === true && canAskAgent() && agentTargetOf(draft) ? await applyAgentTarget(draft) : null;
+  if (target === false) return false;
   const quiet = send === false;
-  const to = addressees(body);
+  const to = addressees(body, name);
   const parts = sendParts(typed);
   try {
     let thread = await comments.reply(threadId, body, replyOptions(to, assign));
@@ -552,7 +564,7 @@ export async function reply(threadId: string, text: string, send?: boolean, assi
       const { [threadId]: _sent, ...replies } = state.replies;
       return { replies };
     });
-    await handOver(thread, to, false, quiet, parts);
+    await handOver(thread, to, false, quiet, parts, target);
     if (assign) announce(assignedLabel(assign, myName()));
     return true;
   } catch (error) {
@@ -767,6 +779,7 @@ export async function revealThread(thread: CommentThread): Promise<void> {
 
 /** Drops the composer's thread. */
 export function cancelComposer(): void {
+  dropAgentTarget('new');
   setCommentUi({ composer: null });
   if (docComments.store.getState().active === NEW_THREAD) docComments.store.getState().setActive(null);
 }

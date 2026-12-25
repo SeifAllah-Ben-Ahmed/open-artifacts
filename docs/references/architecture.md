@@ -1480,9 +1480,28 @@ when its controller is released, another replaces it or the page reloads.
   names, so no message begins with `/`. The link is opened without a shell (`systemOpenLink`: `open`, `rundll32
   url.dll,FileProtocolHandler`, `xdg-open`). Nothing changes hands: the record gets `handedTo {id, title, at}` (dropped by the store once there is an
   owner), a waiting start request stays in the `unowned` inbox, and the artifact's page says whom it waits for
-  (`Stage.tsx`, `StartRequest.tsx`, `AskPane.tsx`: open it again, another agent, copy the prompt).
+  (`Stage.tsx`, `StartRequest.tsx`, `AskPane.tsx`: open it again, another agent, copy the prompt). With `release` (a
+  comment the person sends as they pick the app, below) the artifact does leave its owner once the app opened:
+  `released()` in `daemon.ts` clears the owner and moves what waited to `unowned`, and `handedTo.from` keeps that
+  session's key, so that a write it was still at does not take the artifact back (`Ownership.judge`).
   `OPEN_ARTIFACTS_APP_LINKS` is `off` in the tests, or a program run with the link; `DaemonOptions.appLinks` takes a
   stand-in.
+
+- **Choosing who gets a comment** (`agent_target` in `packages/protocol/src/shell.ts`): the page draws a small button where
+  its comment box names the agent, and the Shell draws the menu over the page. `chrome_hello.agentTarget`
+  (`AgentTargetOffer`) offers it and carries the words in the person's language, so no editor has them in its own
+  language files; it is left out on a site, a shared page, a snapshot, an embed and for anyone but the owner, and a page
+  without it sends as before. The page asks `menu`, `models`, `apply` or `again` and gets one `agent_target_r` each;
+  `agent_target_ev` says that a choice reads differently now (its models came). A page never learns a session's key: it
+  gets `AgentTarget.pick`, a name only this Shell can resolve, and can only apply what the person picked.
+  In the Shell: `shell/agent-target.ts`, `AgentTargetMenu.tsx`. In a page: `createAgentTarget` in the runtime
+  (`ShellConnection.agentTarget`), then `collab/agent-target.ts` in editor-kit, which keeps one choice per draft (`new`,
+  `reply:<thread>`, `edit:<message>`, `all`); `connectHost` follows it for every editor, `cds/agent-target.tsx` draws it in the
+  shared comment views, `docs-editor/src/comments/AgentTarget.tsx` in the docs cards, and frame-host's comment views get
+  the Shell's messages through its inner shell. Sending applies first and writes after (`handOver` in
+  `collab/comments.ts`): a failure leaves the draft and the owner. A comment still `pending` moves with the
+  artifact and is never sent a second time; a reply with no words sends the thread as it is.
+  `packages/{runtime,editor-kit,shell}/test/agent-target.test.ts` and `e2e/comment-session.test.mjs` hold it.
 
 - **Opening an existing owner session or activating its app** (`packages/daemon/src/session-open.ts`,
   `POST /api/open-artifacts.artifacts.open_session`; `HarnessOpenSession` in the protocol;

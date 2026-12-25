@@ -216,9 +216,9 @@ export interface LibraryApi {
    * `POST artifacts.start`: the person has a connected app (`adapter`: its connection, `caps.sessions.start`) start a
    * new session for an artifact no session owns; `text` is the session's first message, `on` the model and reasoning
    * effort the person picked from {@link Api.sessionModels}. `on.move` (and `assign`'s `move`): the artifact has an
-   * owner session, which it leaves.
+   * owner session, which it leaves. `on.release`: at once, before the new session has come for it.
    */
-  start(id: string, adapter: string, text?: string, on?: { model?: string; effort?: string; move?: boolean; attachments?: string[] }): Promise<StartSessionResult>;
+  start(id: string, adapter: string, text?: string, on?: { model?: string; effort?: string; move?: boolean; release?: boolean; attachments?: string[] }): Promise<StartSessionResult>;
   /** `POST artifacts.open_session`: opens the artifact's owner session or activates its app on this computer. */
   openSession(id: string): Promise<OpenSessionResult>;
   /**
@@ -515,6 +515,7 @@ export function createLibraryApi(options: LibraryApiOptions = {}): LibraryApi {
           ...(text ? { text } : {}),
           ...(on?.model ? { model: on.model, ...(on.effort ? { effort: on.effort } : {}) } : {}),
           ...(on?.move ? { move: true } : {}),
+          ...(on?.release ? { release: true } : {}),
           ...(on?.attachments?.length ? { attachments: on.attachments } : {}),
         },
       }),

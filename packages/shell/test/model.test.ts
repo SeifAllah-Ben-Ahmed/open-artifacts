@@ -6,6 +6,7 @@ import {
   addressWithout,
   addressWithoutThread,
   ASK_BESIDE_MIN,
+  agentNameIn,
   agentNameOf,
   appendSent,
   askOpensByItself,
@@ -231,6 +232,15 @@ describe('shell model', () => {
     assert.equal(agentNameOf({ origin: 'x', caps: {}, agentName: 'Helper', declared: false, via: 'frame', theme: null, destinations: [], sidebar: null }, { agentName: 'Boot' }, 'Agent'), 'Helper');
     assert.equal(agentNameOf(null, { agentName: 'Boot' }, 'Agent'), 'Boot');
     assert.equal(agentNameOf(null, { agentName: '' }, 'Agent'), 'Agent');
+  });
+
+  it('does not name the session an artifact left for an app that has not come for it', () => {
+    const boot = { agentName: 'Ada' } as never;
+    const named = (artifact: object | null) => agentNameIn({ host: null, boot, artifact: artifact as never }, 'Agent');
+    assert.equal(named(null), 'Ada', 'before the library answered');
+    assert.equal(named({ owner: null }), 'Ada');
+    assert.equal(named({ owner: { agentName: 'Bram' } }), 'Bram');
+    assert.equal(named({ owner: null, handedTo: { id: 'link:x:y', title: 'X', at: '', from: 'ada-app:1' } }), 'Agent');
   });
 
   // A page opened before any session owned it was told "Agent": once one does, its app names it.
@@ -764,9 +774,9 @@ describe('the Ask pane for an artifact no session owns', () => {
       ],
     });
     assert.deepEqual(listed, [
-      { key: 'claude-code:busy', label: 'Claude Code · busy', app: 'Claude Code', name: 'busy', running: true },
-      { key: 'claude-code:a', label: 'Claude Code · Landing page', app: 'Claude Code', name: 'Landing page', running: false },
-      { key: 'myide:b', label: 'myide · b', app: 'myide', name: 'b', running: false },
+      { key: 'claude-code:busy', label: 'Claude Code · busy', app: 'Claude Code', name: 'busy', agentName: 'Claude', running: true },
+      { key: 'claude-code:a', label: 'Claude Code · Landing page', app: 'Claude Code', name: 'Landing page', agentName: 'Claude', running: false },
+      { key: 'myide:b', label: 'myide · b', app: 'myide', name: 'b', agentName: 'Agent', running: false },
     ]);
     assert.deepEqual(assignableSessions(null), []);
     assert.deepEqual(assignableSessions({ harnesses: [], sessions: [] }), []);
@@ -797,8 +807,8 @@ describe('the Ask pane for an artifact no session owns', () => {
       sessions: [{ key: 'copilot:a', harness: 'copilot', session: 'a', workspace: null, live: true, status: 'idle', title: 'Landing page' }],
     });
     assert.deepEqual(choices, {
-      sessions: [{ key: 'copilot:a', label: 'GitHub Copilot · Landing page', app: 'GitHub Copilot', name: 'Landing page', running: false }],
-      apps: [{ adapter: 'c2', harness: 'dsh', label: 'DeepSeek Harness', models: true }],
+      sessions: [{ key: 'copilot:a', label: 'GitHub Copilot · Landing page', app: 'GitHub Copilot', name: 'Landing page', agentName: 'Copilot', running: false }],
+      apps: [{ adapter: 'c2', harness: 'dsh', label: 'DeepSeek Harness', agentName: 'Agent', models: true }],
       links: [],
       recent: [],
       idle: ['Cursor', 'poller'],

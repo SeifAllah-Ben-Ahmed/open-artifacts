@@ -4,22 +4,23 @@
  * box shows an `@agent` tag in front of the text, which Backspace at the start takes off (and unchecks the box). An
  * `assignBox` takes that checkbox's place while it shows.
  */
-import { ChromeButton, Tip } from '@openartifactsai/editor-kit/react';
+import { aroundName, ChromeButton, type SendTarget, Tip, useSendTarget } from '@openartifactsai/editor-kit/react';
 import { authorColors, COMMENT_TEXT_MAX, MOD } from '@openartifactsai/editor-kit';
 import { cn, isComposingKey } from '@openartifactsai/ui';
 import { uiFormat, uiText } from '@openartifactsai/ui/language';
 import { ArrowUp, Bot } from 'lucide-react';
 import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { dateLocale } from '../i18n/dates.ts';
+import { TargetName, TargetNote } from './AgentTarget.tsx';
 import { type MentionCandidate, insertMention, matchCandidates, mentionQuery } from './mentions.ts';
 import { agentName, canAskAgent, mentionCandidates, myName, useCommentUi, useThreads } from './store.ts';
 
-/** Who the viewer can @mention now. */
-export function useMentionCandidates(): MentionCandidate[] {
+/** Who the viewer can @mention now; `name`: the agent, where the comment goes to another than the artifact's. */
+export function useMentionCandidates(name?: string): MentionCandidate[] {
   const threads = useThreads(state => state.threads);
   const peers = useCommentUi(state => state.peers);
   const agent = useCommentUi(state => state.agent);
-  return useMemo(() => mentionCandidates(threads, peers, myName(), canAskAgent() ? { name: agentName() } : null), [threads, peers, agent]);
+  return useMemo(() => mentionCandidates(threads, peers, myName(), canAskAgent() ? { name: name ?? agentName() } : null), [threads, peers, agent, name]);
 }
 
 /** The "Send to agent" checkbox under a composer. */
@@ -32,6 +33,8 @@ export interface SendBoxSpec {
   tag?: boolean;
   /** The viewer cannot send comments to the agent: unchecked and disabled, and says why. */
   editorsOnly?: boolean;
+  /** Which draft it is, where the person can choose who gets it (`agent-target.ts` of the editor kit). */
+  draft?: string;
 }
 
 /** The send box of a viewer who may comment but not send to the agent. */
@@ -62,6 +65,8 @@ export interface ComposerProps {
   assignBox?: AssignBoxSpec;
   /** It may be sent without words (marks go with it). */
   allowEmpty?: boolean;
+  /** Without words it can still hand its thread to a session chosen for it (a reply on an open thread). */
+  allowPassOn?: boolean;
   /** Shown under the field, over the buttons: the marks that go with the comment. */
   extra?: ReactNode;
 }
@@ -70,12 +75,14 @@ const MAX_HEIGHT = 240;
 /** From here on the composer counts what is left. */
 const COUNT_FROM = COMMENT_TEXT_MAX - 500;
 
-export function Composer({ value, onChange, onSubmit, onCancel, label, placeholder, submitLabel, busy = false, autoFocus = false, compact = false, sendBox, assignBox, allowEmpty = false, extra }: ComposerProps): ReactNode {
+export function Composer({ value, onChange, onSubmit, onCancel, label, placeholder, submitLabel, busy = false, autoFocus = false, compact = false, sendBox, assignBox, allowEmpty = false, allowPassOn = false, extra }: ComposerProps): ReactNode {
   const field = useRef<HTMLTextAreaElement>(null);
   const tagRef = useRef<HTMLSpanElement>(null);
   const tagged = !!sendBox?.tag && sendBox.checked && !sendBox.locked && !sendBox.editorsOnly;
   const [tagWidth, setTagWidth] = useState(0);
-  const candidates = useMentionCandidates();
+  const target = useSendTarget(sendBox?.draft, agentName(), { value, onChange, onPick: () => sendBox?.onChange(true), field });
+  const chosen = target.control.target !== null;
+  const candidates = useMentionCandidates(target.name);
   const [caret, setCaret] = useState(value.length);
   const [focused, setFocused] = useState(autoFocus);
   const [picked, setPicked] = useState(0);
@@ -136,7 +143,8 @@ export function Composer({ value, onChange, onSubmit, onCancel, label, placehold
   };
 
   const over = value.length > COMMENT_TEXT_MAX;
-  const empty = !value.trim() && !allowEmpty;
+  // A thread goes to a session just chosen as it is: the reply may have no words.
+  const empty = !value.trim() && !allowEmpty && !(allowPassOn && chosen && sendBox?.checked);
   const submit = () => {
     if (busy || empty || over) return;
     onSubmit(value);
@@ -186,7 +194,8 @@ export function Composer({ value, onChange, onSubmit, onCancel, label, placehold
     }
   };
 
-  const showButtons = !compact || focused || value.length > 0;
+  // The menu of who gets it is over the page and has the focus; a choice made stays in sight.
+  const showButtons = !compact || focused || value.length > 0 || target.control.open || chosen;
   return (
     <div className="relative" data-comment-composer="">
       <textarea
@@ -210,7 +219,7 @@ export function Composer({ value, onChange, onSubmit, onCancel, label, placehold
       />
       {tagged ? (
         <span ref={tagRef} aria-hidden data-send-tag="" className="pointer-events-none absolute top-1.5 left-2.5 rounded-[4px] bg-chrome-accent/12 px-1 text-[13px] leading-5 font-medium text-chrome-accent">
-          @{agentName()}
+          @{target.name}
         </span>
       ) : null}
       {listOpen ? (
@@ -237,7 +246,7 @@ export function Composer({ value, onChange, onSubmit, onCancel, label, placehold
       {extra}
       {showButtons ? (
         <div className="mt-1.5 flex items-center justify-end gap-1">
-          {assignBox ? <AssignBox box={assignBox} disabled={busy} /> : sendBox ? <SendBox box={sendBox} disabled={busy} /> : null}
+          {assignBox ? <AssignBox box={assignBox} disabled={busy} /> : sendBox ? <SendBox box={sendBox} disabled={busy} target={target} /> : null}
           {value.length >= COUNT_FROM ? (
             <span className={cn(!sendBox && !assignBox && 'mr-auto', 'text-[12px] tabular-nums', over ? 'text-red-600 dark:text-red-400' : 'text-chrome-muted')} aria-live="polite" data-testid="comment-count">
               {over
@@ -262,6 +271,7 @@ export function Composer({ value, onChange, onSubmit, onCancel, label, placehold
           </Tip>
         </div>
       ) : null}
+      {sendBox?.checked || target.control.failed ? <TargetNote control={target.control} onModel={target.chooseModel} /> : null}
     </div>
   );
 }
@@ -314,10 +324,13 @@ function AssignBox({ box, disabled }: { box: AssignBoxSpec; disabled: boolean })
 }
 
 /** "Send to agent": while the text @mentions the agent it is checked and locked, and says why. */
-function SendBox({ box, disabled }: { box: SendBoxSpec; disabled: boolean }): ReactNode {
-  const name = agentName();
+function SendBox({ box, disabled, target }: { box: SendBoxSpec; disabled: boolean; target: SendTarget }): ReactNode {
+  const { name } = target;
+  const choice = target.control.offer !== null && !box.editorsOnly;
+  // "Send to {name}", the name a button of its own.
+  const around = choice ? aroundName(who => uiFormat`Send to ${who}`) : null;
   const control = (
-    <label className={cn('mr-auto flex h-6 min-w-0 items-center gap-1.5 text-[12px] text-chrome-muted select-none', box.locked || box.editorsOnly || disabled ? 'cursor-default' : 'cursor-pointer hover:text-chrome-fg')}
+    <label className={cn(choice ? 'shrink-0' : 'mr-auto min-w-0', 'flex h-6 items-center gap-1.5 text-[12px] text-chrome-muted select-none', box.locked || box.editorsOnly || disabled ? 'cursor-default' : 'cursor-pointer hover:text-chrome-fg')}
       // The text box keeps the focus (a reply box hides its buttons without it).
       onMouseDown={event => event.preventDefault()}
       data-send-to-agent=""
@@ -325,18 +338,28 @@ function SendBox({ box, disabled }: { box: SendBoxSpec; disabled: boolean }): Re
       <input
         type="checkbox"
         className="size-3.5 shrink-0 accent-[var(--color-chrome-accent)]"
+        aria-label={around ? uiFormat`Send to ${name}` : undefined}
         checked={box.checked}
         disabled={disabled || box.locked || box.editorsOnly}
         onChange={event => box.onChange(event.target.checked)}
       />
-      <span className="truncate">{uiFormat`Send to ${name}`}</span>
+      {around ? around.before && <span className="shrink-0">{around.before}</span> : <span className="truncate">{uiFormat`Send to ${name}`}</span>}
     </label>
   );
-  return box.editorsOnly || box.locked ? (
+  const checkbox =
+    box.editorsOnly || box.locked ? (
     <Tip label={box.editorsOnly ? uiFormat`Only people with edit access can send a comment to ${name}.` : uiFormat`Your comment mentions @${name}. Remove the mention to uncheck.`} side="bottom">
       {control}
     </Tip>
   ) : (
     control
+  );
+  if (!around) return checkbox;
+  return (
+    <span className="mr-auto flex min-w-0 items-center gap-0.5 text-[12px] text-chrome-muted">
+      {checkbox}
+      <TargetName control={target.control} name={name} disabled={disabled} onChoose={target.choose} />
+      {around.after ? <span className="shrink-0">{around.after}</span> : null}
+    </span>
   );
 }

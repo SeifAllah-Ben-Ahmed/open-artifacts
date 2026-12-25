@@ -25,6 +25,7 @@ export * from './read-retries.ts';
 export * from './keys.ts';
 export * from './roles.ts';
 export * from './session.ts';
+export * from './collab/agent-target.ts';
 export * from './shell.ts';
 export * from './agent.ts';
 export * from './downloads.ts';

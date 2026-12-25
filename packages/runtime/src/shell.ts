@@ -21,6 +21,9 @@ import {
   adoptLegacyEnvelope,
   withLegacyEnvelope,
   pinHostTheme,
+  type AgentTarget,
+  type AgentTargetOffer,
+  type AgentTargetResult,
   type ChromeCommand,
   type ChromeDraw,
   type ChromeExportItem,
@@ -29,7 +32,9 @@ import {
   type ChromeRenameState,
   type ChromeReport,
   type ChromeToastPlace,
+  type EmbedRect,
 } from '@openartifactsai/protocol';
+import { createAgentTarget, type ShellAgentTarget } from './agent-target.ts';
 import { watchUnusedEscape } from './unused-escape.ts';
 
 /** A request the Shell never answered: it went away, or the page lost its line to it. */
@@ -41,7 +46,8 @@ export class ShellNoAnswerError extends Error {
   }
 }
 
-export type { ChromeCommand, ChromeDraw, ChromeExportItem, ChromeExportState, ChromePeer, ChromeRenameState, ChromeReport, ChromeToastPlace };
+export { createAgentTarget, type AgentTargetLink, type ShellAgentTarget } from './agent-target.ts';
+export type { AgentTarget, AgentTargetOffer, AgentTargetResult, ChromeCommand, ChromeDraw, ChromeExportItem, ChromeExportState, ChromePeer, ChromeRenameState, ChromeReport, ChromeToastPlace };
 export { CHROME_PEER_KEY, MAX_CHROME_PEERS, MAX_TOAST_PLACE };
 
 /** A connected Shell. */
@@ -75,6 +81,8 @@ export interface ShellConnection {
    * reason, or when the Shell does not write the clipboard.
    */
   writeClipboard(items: Record<string, Blob | PromiseLike<Blob>>): Promise<void>;
+  /** Choosing which agent session gets the person's comments; absent or without an `offer` where they cannot. */
+  readonly agentTarget?: ShellAgentTarget;
   /** Answers an `export_format` command: `started`, then `done` or `declined` (or at once `busy`/`unsupported`). */
   exportState(request: string, state: ChromeExportState, reason?: string): void;
   /** Answers a `rename` command that carried a `request`: whether the new title was saved. */
@@ -164,6 +172,7 @@ export function connectShell(): ShellConnection | null {
   let clipboardSeq = 0;
   /** `clipboard_write`s waiting for `clipboard_done`, by id. */
   const clipboardWaiting = new Map<string, { resolve: () => void; reject: (error: Error) => void }>();
+  const agentTarget = createAgentTarget((message) => post(message));
   const helloHandlers = new Set<(draws: ReadonlySet<ChromeDraw>) => void>();
   const commandHandlers = new Set<(command: ChromeCommand) => ChromeExportItem[] | void>();
   const filesHandlers = new Set<(paths: string[]) => boolean>();
@@ -190,9 +199,14 @@ export function connectShell(): ShellConnection | null {
         // with the same properties as the Shell (an accent dropped since is taken back).
         if (typeof document !== 'undefined') pinHostTheme(document.documentElement, (data as { theme?: { scheme?: unknown; accent?: unknown } }).theme);
         for (const handler of helloHandlers) handler(draws);
+        agentTarget.hear(data);
         sendReport();
         break;
       }
+      case 'agent_target_r':
+      case 'agent_target_ev':
+        agentTarget.hear(data);
+        break;
       case 'chrome_cmd': {
         const command = data as unknown as ChromeCommand & { openArtifacts: string };
         for (const handler of commandHandlers) {
@@ -267,6 +281,7 @@ export function connectShell(): ShellConnection | null {
       );
       return done;
     },
+    agentTarget: agentTarget.target,
     exportState(request, state, reason) {
       post({ openArtifacts: 'chrome_export', request, state, ...(reason ? { reason } : {}) });
     },
@@ -334,6 +349,7 @@ export function connectShell(): ShellConnection | null {
       window.removeEventListener('message', onMessage);
       for (const waiting of clipboardWaiting.values()) waiting.reject(new Error('The Shell connection closed.'));
       clipboardWaiting.clear();
+      agentTarget.dispose();
       commandHandlers.clear();
       filesHandlers.clear();
       helloHandlers.clear();

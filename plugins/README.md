@@ -61,7 +61,8 @@ conversations of such an app that the daemon heard from in the last day and can 
 is in the box goes with the artifact;
 with neither, it offers a prompt to paste into a session; an empty artifact is handed over the same way on its own
 page too, with what the person says it should be; once a session has it, the same picker beside **Send** starts on
-that session and lets the person move the artifact to another one or to a new session). A comment that names the agent with `@` is sent
+that session and lets the person move the artifact to another one or to a new session; a comment offers the same
+choice where it names the agent it goes to, and moves the artifact when it is sent). A comment that names the agent with `@` is sent
 the same way as **Send to agent**. Docs follow-ups submitted with that box checked reach the same owner session.
 
 For an empty artifact handed to a local session, the Ask history shows the person’s brief. The agent gets the brief

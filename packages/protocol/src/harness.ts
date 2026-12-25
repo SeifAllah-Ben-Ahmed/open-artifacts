@@ -541,6 +541,8 @@ export interface SessionStarterInfo {
   harness: string;
   /** The app's name; for an agent of a host, the host's and the agent's (`Paseo · Claude`). */
   title: string;
+  /** What the app calls its agent (`Claude`), when its profile says. */
+  agentName?: string;
   /** It lists models to pick from (`harnesses.models`). */
   models: boolean;
   /**
@@ -1229,10 +1231,12 @@ export interface RecentSessionInfo {
   harness: string;
   /** The app's display name, when its profile gives one. */
   harnessTitle?: string;
+  /** What the app calls its agent (`Claude`), when its profile says. */
+  agentName?: string;
   session: string;
   /** The folder it works in, when the daemon knows it. */
   workspace: string | null;
-  /** Its title, when the app said one. */
+  /** Its title, when the app said one or its own records have it (the profile's `sessionInfo`). */
   title?: string;
   /** When the daemon last heard from it (a hook, a tool call), ISO. */
   seenAt: string;

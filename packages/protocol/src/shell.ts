@@ -483,6 +483,58 @@ export type CapToShell =
    */
   | { openArtifacts: 'cap'; id: string; cap: string; method: string; args: unknown[]; gen: number };
 
+/**
+ * The person can choose which agent session gets their comments (`chrome_hello.agentTarget`): what the page's own
+ * buttons say, in the person's language. The Shell draws the menu itself, so the page never learns which other sessions
+ * there are.
+ */
+export interface AgentTargetOffer {
+  /** Names the button that opens the menu, for its tooltip and screen readers. */
+  choose: string;
+  /** Which session has the artifact now, in one line; absent when none has. */
+  now?: string;
+  /**
+   * No session has the artifact now, so comments wait: for the app the person handed it to (it was opened with the
+   * message filled in and waits for them to send it, or it is starting a session), or for them to choose one.
+   */
+  waiting?: {
+    /** What the page says beside the comment meanwhile. */
+    text: string;
+    /** Labels for opening the app again (`agent_target` `again`; none where it started by itself) and for choosing another agent. */
+    again?: string;
+    other: string;
+  };
+}
+
+/** Who the person chose for a comment, as the page shows it. The Shell alone knows which session or app that is. */
+export interface AgentTarget {
+  /** Names this choice in the page's `models` and `apply`; good for one `apply` that succeeds. */
+  pick: string;
+  /** A session there is, a new one the app starts by itself, or an app that opens for the person to send in. */
+  kind: 'session' | 'app' | 'link';
+  /** What the app calls its agent: a comment tags it `@<agentName>`. */
+  agentName: string;
+  /** Who gets the comment, short (`Codex · New session`). */
+  label: string;
+  /** What sending does beyond that, in a sentence or two. */
+  note: string;
+  /** The model a new session starts on, where its app offers a choice (`agent_target` `models` changes it). */
+  model?: { text: string; choose: string; loading?: true };
+}
+
+/** What became of an `agent_target`. */
+export type AgentTargetResult =
+  /** The person chose this one. */
+  | { is: 'picked'; target: AgentTarget }
+  /** They chose the session that has the artifact: comments go there, as before. */
+  | { is: 'stay' }
+  /** The menu closed with nothing chosen. */
+  | { is: 'dismissed' }
+  /** `apply`: the artifact is theirs, or waits for them (`opened`: once the person sends the message in the app). */
+  | { is: 'applied'; opened?: true }
+  /** `apply`, `again`: it did not work, in the person's language. The artifact is where it was. */
+  | { is: 'failed'; error: string };
+
 /** Shell → page. */
 export type ShellToPage =
   /**
@@ -491,8 +543,14 @@ export type ShellToPage =
    * `theme`: the embedding host's colour scheme, when it gave one: the page follows it (`data-theme` on its root).
    * `sidebar`: the embedding host has a sidebar beside the artifact, shown (`true`) or hidden (`false`); absent when it
    * has none or did not say. Sent again when that changes; the page may ask with `host_sidebar`.
+   * `agentTarget`: the person can choose here which agent session gets their comments (`agent_target`); absent where
+   * they cannot (a site, a shared page, a snapshot, an embed, an older Shell). Sent again when it changes.
    */
-  | { openArtifacts: 'chrome_hello'; draws?: ChromeDraw[]; clipboard?: boolean; theme?: HostTheme; sidebar?: boolean }
+  | { openArtifacts: 'chrome_hello'; draws?: ChromeDraw[]; clipboard?: boolean; theme?: HostTheme; sidebar?: boolean; agentTarget?: AgentTargetOffer }
+  /** The answer to an `agent_target`. */
+  | { openArtifacts: 'agent_target_r'; id: string; result: AgentTargetResult }
+  /** The choice `target.pick` reads differently now (its app has said which models it offers). */
+  | { openArtifacts: 'agent_target_ev'; target: AgentTarget }
   | ({ openArtifacts: 'chrome_cmd' } & ChromeCommand)
   /** Files of the artifact changed on disk (agent writes). */
   | { openArtifacts: 'files_changed'; paths: string[] }
@@ -660,6 +718,21 @@ export type PageToShell =
   | { openArtifacts: 'clipboard_write'; id: string; types: string[] }
   /** The content of a `clipboard_write`, one Blob per format, or why there is none. */
   | { openArtifacts: 'clipboard_data'; id: string; items?: Record<string, Blob>; error?: string }
+  /**
+   * Which agent session gets the person's comments, for a page whose Shell offered it (`chrome_hello.agentTarget`).
+   * The Shell answers each with an `agent_target_r`.
+   *
+   * - `menu`: opens the Shell's menu of sessions and apps beside `rect` (the page's button, in the page's viewport),
+   *   on the person's press. `pick`: the choice the page has now; left out for the session that has the artifact.
+   * - `models`: opens the menu of models and reasoning efforts of the choice `pick`, a new session.
+   * - `apply`: hands the artifact to the choice `pick`, as the person sends the comment. Nothing changes hands before.
+   *   The page sends its comment once the answer says `applied`, and keeps the draft otherwise.
+   * - `again`: opens the app the artifact waits for ({@link AgentTargetOffer.waiting}) once more.
+   */
+  | { openArtifacts: 'agent_target'; id: string; op: 'menu'; rect: EmbedRect; pick?: string }
+  | { openArtifacts: 'agent_target'; id: string; op: 'models'; rect: EmbedRect; pick: string }
+  | { openArtifacts: 'agent_target'; id: string; op: 'apply'; pick: string }
+  | { openArtifacts: 'agent_target'; id: string; op: 'again' }
   /**
    * The page's `permissions.request("sample")` (`request`: the Shell asks the person, as a call's consent dialog does,
    * without a model call) or `permissions.manage()` (`manage`: the Shell opens its AI models panel). Answered with

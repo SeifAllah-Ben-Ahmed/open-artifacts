@@ -206,6 +206,13 @@ export interface HandedTo {
   title: string;
   /** When it was opened, ISO. */
   at: string;
+  /**
+   * The key of the session the artifact left for it (`artifacts.start` with `release`). That session's next write does
+   * not take the artifact back ({@link ArtifactRecord.owner}); its own `adopt`, or the person picking it, does.
+   */
+  from?: string;
+  /** The app started a session by itself and has not said which: it takes the artifact over without the person. */
+  started?: true;
 }
 
 /** One artifact as lists show it (`GET /api/open-artifacts.artifacts`). */
@@ -705,6 +712,13 @@ export interface StartSessionRequest {
   effort?: string;
   /** `true`: the artifact may have an owner session, which it leaves for the new one. As `artifacts.assign`'s. */
   move?: boolean;
+  /**
+   * With `move`, for a comment the person sends as they pick the new session: the artifact leaves its owner as soon as
+   * the app opened (a `link:` starter) or started a session without saying which. What is sent from the page then waits
+   * for the session that takes the artifact, and no longer wakes the one it left. Without it the artifact stays with
+   * its owner until that session adopts it.
+   */
+  release?: boolean;
   /** Images the first message names, as `artifacts.ask`'s `attachments`. */
   attachments?: string[];
 }

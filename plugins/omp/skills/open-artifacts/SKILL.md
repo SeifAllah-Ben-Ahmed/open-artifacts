@@ -3,7 +3,7 @@ name: open-artifacts
 description: Make an Open Artifacts (a slide deck, a design canvas, a whiteboard, a data dashboard, a doc, a short animated motion piece, …) as a folder of files that opens as a live local page where the person views, edits, comments and exports, with their comments coming back to you. Use when the person types `/open-artifacts <type> <what to make>`, or asks for something they will look at closely, keep, change, comment on or present - a presentation, pitch or talk deck; app screens, a mockup, a landing page, a poster, flyer or graphic, or "a few options" to look at; a brainstorm or retro board, a flowchart or an architecture sketch; a dashboard, KPI tracker or recurring report from their data; a document, report, proposal, plan, spec, memo or notes to keep, share or comment on; a short animated video, an explainer, a promo or a GIF; a widget or mini game - or asks to keep or share a diagram you drew, or to make an Open Artifacts template or type. Not for answers read once, code, or a file in a format they named.
 argument-hint: <type> <what to make>
 generated-by: open-artifacts 0.36.0
-etag: 624a0c5b5972b697
+etag: 0435cd6e508802e3
 ---
 
 # Make an artifact: `/open-artifacts <type> <what to make>`
@@ -178,6 +178,9 @@ first, `[Open Artifacts] …`, that says why you have it and when it was sent. D
 - when you wait for them: `ArtifactComments {action: "wait", timeout_ms: 600000}`. Otherwise tell the person to say
   "check the comments" after sending, and then read them.
 
+While nothing can start your turn, the page says so under what the person sent and asks them to send you a message; what
+they sent comes with it.
+
 To handle them: read the threads with `ArtifactComments {action: "read", url}`, read the artifact's files again (the
 person may have edited them in the page), make the change, then answer each thread with
 `ArtifactComments {action: "reply", url, thread_id, text, resolve: true}` in one or two lines on what you changed, or
@@ -267,7 +270,7 @@ For local sharing or administration, check `open-artifacts config get agentAcces
   into an editable film. Keep any `excerpt` timing on its video assets. The archive carries only
   shared copies of footage kept on a device. Access to a folder in the editor stays with that browser.
 - If publish says no session could be identified, use the returned `root` and tell the person where the files are.
-  Comments wait until a session takes over. The person can choose one in the Ask pane.
+  Comments wait until a session takes over. The person can choose one in the Ask pane or in a comment.
   **An artifact no session owns** (including one made on the home page or opened from a folder) belongs to the first
   session that writes it through the tools (files, rows, a type action that writes): that result's `notes` say it is
   yours now, and its comments come to you from then on. What was sent from its page meanwhile comes along, starting

@@ -191,6 +191,26 @@ test('session info: kept a while, read again when due or when a hook says it cha
   assert.deepEqual(reads, ['t1', 't1', 't1']);
 });
 
+test('SessionInfos.all: waits for the sessions being read, and no longer than it is told', async () => {
+  let slow: (info: { title: string }) => void = () => {};
+  let changes = 0;
+  const infos = new SessionInfos({
+    strategyOf: (harness) => (harness === 'no-records' ? null : 'codex'),
+    changed: () => (changes += 1),
+    read: (_name, ref) => (ref.session === 'slow' ? new Promise((resolve) => (slow = resolve)) : Promise.resolve({ title: `Title of ${ref.session}` })),
+  });
+  const ref = (session: string, harness = 'codex') => ({ harness, session, workspace: null });
+  const known = await infos.all([ref('a'), ref('b'), ref('x', 'no-records')], 5_000);
+  assert.deepEqual([known.get('codex:a')?.title, known.get('codex:b')?.title, known.get('no-records:x')?.title], ['Title of a', 'Title of b', undefined]);
+  const at = performance.now();
+  assert.equal((await infos.all([ref('a'), ref('slow')], 30)).get('codex:slow')?.title, undefined);
+  assert.ok(performance.now() - at < 2_000, 'the list does not wait for it');
+  slow({ title: 'Late' });
+  await new Promise((done) => setTimeout(done, 0));
+  assert.equal((await infos.all([ref('slow')], 30)).get('codex:slow')?.title, 'Late', 'the next list has it');
+  assert.equal(changes, 3);
+});
+
 test('SessionInfos.seed: returns start-time title and model immediately and preserves them until the app supplies its own', async () => {
   let now = 10_000;
   let next: SessionInfo = { title: 'Podcast Digest' };

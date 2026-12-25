@@ -1189,7 +1189,7 @@ export type HandOverTo = { session: string; label: string } | { adapter: string;
 let waitingRequest: string | null = null;
 
 /** The artifact after a hand-over: its owner shows at once, and the rest of its record is read again. */
-function owned(artifact: ArtifactView): void {
+export function owned(artifact: ArtifactView): void {
   useShell.getState().mergeArtifact(artifact);
   void refreshArtifact();
 }

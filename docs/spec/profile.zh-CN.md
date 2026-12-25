@@ -135,7 +135,7 @@ harness profile 是 daemon 在适配器开口之前（以及之外）对一个 A
 
 ### `link`
 
-从外面启动不了的应用，用户怎么把作品交给它：daemon 打开应用自己的链接，应用里出现一个新对话，第一条消息已经填好，由用户在那里发送（`artifacts.start`，`adapter` 为 `"link:<name>:<id>"`，见 [Harness API](harness-api.zh-CN.md#适配器用到的其他-http-路由)）。链接本身什么都不发送；新对话接手之前，作品的所有者不变，没有所有者的仍然没有。
+从外面启动不了的应用，用户怎么把作品交给它：daemon 打开应用自己的链接，应用里出现一个新对话，第一条消息已经填好，由用户在那里发送（`artifacts.start`，`adapter` 为 `"link:<name>:<id>"`，见 [Harness API](harness-api.zh-CN.md#适配器用到的其他-http-路由)）。链接本身什么都不发送；新对话接手之前，作品的所有者不变，没有所有者的仍然没有。如果用户是在发送评论时选的它，应用打开后作品就离开原来的所有者，评论等着新对话接手（`release`）。
 
 ```json
 {

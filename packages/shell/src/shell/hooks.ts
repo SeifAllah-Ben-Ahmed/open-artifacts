@@ -4,15 +4,12 @@ import type { ArtifactRole, ArtifactView, CloudAgentView, ShellCloud } from '@op
 import { cloudAgentBadge, mayAsk, roleOf } from '../lib/cloud.ts';
 import { t } from '../lib/i18n.ts';
 import { useDetailsHost } from './details-host.ts';
-import { agentNameOf, canOpenSession, isWorking, openableOwnerMode, ownerState, shownTitle, type OpenOwnerMode, type OwnerState } from './model.ts';
+import { agentNameIn, canOpenSession, isWorking, openableOwnerMode, ownerState, shownTitle, type OpenOwnerMode, type OwnerState } from './model.ts';
 import { useShell } from './store.ts';
 
 /** What the Shell calls the agent: the owner session's app's name for it, else the host's, else the boot's, else "Agent". */
 export function useAgentName(): string {
-  const host = useShell((state) => state.host);
-  const boot = useShell((state) => state.boot);
-  const owner = useShell((state) => state.artifact?.owner ?? null);
-  return agentNameOf(host, boot, t('agent'), owner);
+  return useShell((state) => agentNameIn(state, t('agent')));
 }
 
 /** The artifact's title: the library's (it follows renames), else the boot's. */

@@ -236,7 +236,7 @@ after(async () => {
 
 test('the app opens with a short message, and the request waits until a session adopts the artifact', async () => {
   opened = [];
-  assert.deepEqual(await starters(), [{ id: 'link:fakeapp:desktop', harness: 'fakeapp', title: 'Fake Desktop', models: false, mode: 'link' }]);
+  assert.deepEqual(await starters(), [{ id: 'link:fakeapp:desktop', harness: 'fakeapp', title: 'Fake Desktop', models: false, mode: 'link', agentName: 'Fake' }]);
   assert.equal((await call('harnesses')).body.platform, process.platform, 'a page in a browser on another system leaves it out');
   const view = await made();
   const res = await call('artifacts.start', { id: view.id, adapter: 'link:fakeapp:desktop' });
@@ -312,6 +312,70 @@ test('an artifact a session has moves only when the person says so, and stays wi
   assert.equal(moved.body.opened, true, JSON.stringify(moved.body));
   assert.equal(moved.body.artifact.owner.session, 'keeper');
   assert.equal(moved.body.artifact.handedTo, undefined);
+});
+
+/** What waits for the artifact, and with whom: the request's words by inbox key. */
+const waiting = (id: string, key: string): string[] => daemon.inbox.peek(key).filter((m: InboxMessage) => m.artifactId === id).map((m: InboxMessage) => m.text);
+const write = (id: string, by: string, words: string) => daemon.tools.call('Artifact', { action: 'publish', url: `open-artifacts://artifact/${id}`, files: { 'index.html': `<p>${words}</p>` } }, session(by));
+
+test('picked in a comment (release): the artifact leaves its session once the app is open, and its next write does not take it back', async () => {
+  const view = await made(false);
+  await adopt(view.id, 'leaver');
+  assert.equal((await call('artifacts.ask', { id: view.id, text: 'Not read yet' })).body.via, 'inbox');
+  assert.equal(waiting(view.id, 'fakeapp:leaver').length, 1);
+  opened = [];
+  const moved = (await call('artifacts.start', { id: view.id, adapter: 'link:fakeapp:desktop', move: true, release: true })).body as StartSessionResult;
+  assert.equal(moved.opened, true, JSON.stringify(moved));
+  assert.equal(moved.artifact.owner, null);
+  assert.deepEqual([moved.artifact.handedTo?.title, moved.artifact.handedTo?.from], ['Fake Desktop', 'fakeapp:leaver']);
+  assert.match(message(), /sending you a comment from its page/);
+  assert.equal(waiting(view.id, 'fakeapp:leaver').length, 0, 'what it had not read goes with the artifact');
+
+  // The comment is sent now, while the session the artifact left is still at work: it writes, and does not get it.
+  assert.equal((await call('artifacts.ask', { id: view.id, text: 'The new comment' })).status, 200);
+  const wrote = await write(view.id, 'leaver', 'still at it');
+  assert.equal(wrote.error, undefined, JSON.stringify(wrote.error));
+  assert.equal(daemon.store.require(view.id).owner, null);
+  assert.match(JSON.stringify(wrote.notes), /handed .* to Fake Desktop/);
+  assert.equal(wrote.messages, undefined);
+  assert.equal((await write(view.id, 'leaver', 'and again')).notes, undefined, 'said once');
+
+  // Opened once more: it still knows whom it left.
+  assert.equal((await call('artifacts.start', { id: view.id, adapter: 'link:fakeapp:desktop' })).body.artifact.handedTo.from, 'fakeapp:leaver');
+
+  // The session the person sent it to adopts: both, once each.
+  const adopted = await adopt(view.id, 'taker');
+  assert.equal(adopted.error, undefined);
+  const all = [...(Array.isArray(adopted.messages) ? (adopted.messages as string[]) : []), ...waiting(view.id, 'fakeapp:taker')];
+  for (const words of ['Not read yet', 'The new comment']) assert.equal(all.filter((text) => text.includes(words)).length, 1, words);
+  assert.equal(daemon.store.require(view.id).owner?.session, 'taker');
+  assert.equal(daemon.store.require(view.id).handedTo, undefined);
+});
+
+test('released: the session it left may still adopt it, and any other session that writes it takes it', async () => {
+  for (const [by, how] of [['back', 'adopt'], ['other', 'write']] as const) {
+    const view = await made(false);
+    await adopt(view.id, 'back');
+    assert.equal((await call('artifacts.start', { id: view.id, adapter: 'link:fakeapp:desktop', move: true, release: true })).body.artifact.owner, null);
+    if (how === 'adopt') await adopt(view.id, by);
+    else await write(view.id, by, 'mine now');
+    assert.equal(daemon.store.require(view.id).owner?.session, by);
+  }
+});
+
+test('released in vain: an app that does not open leaves the artifact, and what waits, with its session', async () => {
+  const view = await made(false);
+  await adopt(view.id, 'stays');
+  await call('artifacts.ask', { id: view.id, text: 'Still yours' });
+  opens = false;
+  try {
+    assert.equal((await call('artifacts.start', { id: view.id, adapter: 'link:fakeapp:desktop', move: true, release: true })).status, 502);
+  } finally {
+    opens = true;
+  }
+  assert.equal(daemon.store.require(view.id).owner?.session, 'stays');
+  assert.equal(daemon.store.require(view.id).handedTo, undefined);
+  assert.equal(waiting(view.id, 'fakeapp:stays').length, 1);
 });
 
 test('only the person, on this computer: not another origin, an agent, or a browser elsewhere', async () => {

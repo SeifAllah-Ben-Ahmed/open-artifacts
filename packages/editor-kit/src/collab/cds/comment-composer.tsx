@@ -15,6 +15,8 @@ import { Badge, Button, cn, mergeRefs, panelClass, panelVars, PlainEditor, useCd
 import { COMMENT_TEXT_BYTES } from '../comments.ts';
 import { AGENT_KEY } from '../mentions.ts';
 import { ReplyFieldContext, SendBox, type SendBoxSpec } from './comment-card.tsx';
+import { useSendTarget } from '../use-agent-target.tsx';
+import { TargetNote } from './agent-target.tsx';
 import { MentionMarks, useMentions, type MentionsSpec } from '../mentions/mention-list.tsx';
 
 /** The footer shown. */
@@ -61,6 +63,8 @@ export interface CommentComposerProps {
   extra?: ReactNode;
   /** Called when the person pastes an image from the clipboard into the composer. */
   onPasteImage?: (file: Blob) => void;
+  /** Without words it can still hand its thread to a session chosen for it (a reply on an open thread). */
+  allowPassOn?: boolean;
 }
 
 export function CommentComposer({
@@ -80,15 +84,17 @@ export function CommentComposer({
   contextAction,
   extra,
   onPasteImage,
+  allowPassOn = false,
 }: CommentComposerProps) {
-  const { uiText } = useControlLabels();
+  const { uiText, uiFormat } = useControlLabels();
   const { dark } = useCdsRoot();
   const inReplyField = useContext(ReplyFieldContext);
   const reply = inReplyField || form === 'reply';
   const standalone = !inReplyField;
   const editor = useRef<HTMLTextAreaElement | null>(null);
-  const field = useMentions(mentions, value, onChange, editor);
-  const agentName = mentions?.agentName ?? 'agent';
+  const target = useSendTarget(sendBox?.draft, mentions?.agentName ?? 'agent', { value, onChange, onPick: () => sendBox?.onCheckedChange(true), field: editor });
+  const agentName = target.name;
+  const field = useMentions(mentions && { ...mentions, agentName }, value, onChange, editor);
   const mentionsAgent = sendBox !== undefined && field.mentionsAgent;
   const sends = mentionsAgent || Boolean(sendBox?.checked);
   const mentionable = !reply && sendBox !== undefined;
@@ -101,9 +107,12 @@ export function CommentComposer({
     submitWith(text, { send: sends, to: sends && !named.includes(AGENT_KEY) ? [AGENT_KEY, ...named] : named });
   };
   /** The send button says where the comment goes. */
-  const sendLabel = sends && sendBox ? sendBox.label : uiText('Send');
-  const empty = value.trim() === '' && !allowEmpty;
-  const idle = inReplyField && !busy && empty;
+  const sendLabel = sends && sendBox ? (target.control.offer ? uiFormat`Send to ${agentName}` : sendBox.label) : uiText('Send');
+  const chosen = target.control.target !== null;
+  // A thread goes to a session just chosen as it is: the reply may have no words.
+  const empty = value.trim() === '' && !allowEmpty && !(allowPassOn && chosen && sends);
+  // The menu is over the page and has the focus; a choice made stays in sight.
+  const idle = inReplyField && !busy && empty && !target.control.open && !chosen;
   const footerIdle = idle && hasSendBox;
 
   const root = useRef<HTMLDivElement>(null);
@@ -296,12 +305,13 @@ export function CommentComposer({
             )}
           >
             <div className="flex min-w-0">
-              <SendBox box={sendBox} disabled={busy} lockedBy={mentionsAgent ? agentName : undefined} />
+              <SendBox box={sendBox} disabled={busy} lockedBy={mentionsAgent ? agentName : undefined} target={target} />
             </div>
             {sendButton}
           </div>
         </div>
       )}
+      {sends || target.control.failed ? <TargetNote control={target.control} onModel={target.chooseModel} /> : null}
     </>
   );
 

@@ -5,6 +5,7 @@
  * `@openartifactsai/editor-kit/styles.css` so Tailwind sees their classes.
  */
 export * from './use-export-allowed.tsx';
+export * from './collab/use-agent-target.tsx';
 export * from './collab/CommentViews.tsx';
 export * from './collab/CommentList.tsx';
 export { AuthorColorContext, useAuthorColor, type AuthorColor } from './collab/author-colors.tsx';
