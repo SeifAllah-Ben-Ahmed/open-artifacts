@@ -5,15 +5,14 @@
  * installs on the entries; the setting, by its routes and by `config`; and the command line. GitHub and the service are
  * stand-ins of this file.
  */
-import { tempDir, TEST_HOME, until } from './helpers.ts';
+import { tempDir, until } from './helpers.ts';
+import { runTestCli } from './cli-helper.ts';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { dirname, join, relative, sep } from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { LIBRARY_ROUTES, type DaemonState, type StatisticsView, type WakeThread } from '@openartifactsai/protocol';
 import { readDaemon } from '../src/client.ts';
 import { startDaemon, type Daemon } from '../src/daemon.ts';
@@ -25,7 +24,6 @@ import { packTypeBytes } from '../src/type-packages.ts';
 import { TypeRegistry } from '../src/types.ts';
 
 const R = LIBRARY_ROUTES;
-const BIN = fileURLToPath(new URL('../src/bin/open-artifacts.ts', import.meta.url));
 const OFFICIAL = 'openartifactsai/open-artifacts-templates';
 const workspace = tempDir('open-artifacts-statistics-ws-');
 const authoring = tempDir('open-artifacts-statistics-author-');
@@ -174,19 +172,7 @@ const written = (): string => {
 };
 
 function cli(args: string[], env: Record<string, string> = {}): Promise<{ code: number | null; stdout: string; stderr: string }> {
-  return new Promise((done, fail) => {
-    const child = spawn(process.execPath, [BIN, ...args], { cwd: workspace, env: { ...process.env, OPEN_ARTIFACTS_HOME: TEST_HOME, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (c: Buffer) => (stdout += c.toString('utf8')));
-    child.stderr.on('data', (c: Buffer) => (stderr += c.toString('utf8')));
-    const timer = setTimeout(() => child.kill(), 60_000);
-    child.on('error', fail);
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      done({ code, stdout, stderr });
-    });
-  });
+  return runTestCli(args, { cwd: workspace, env });
 }
 
 test('before the person was told: nothing is counted or asked for, and the entries have no installs', async () => {

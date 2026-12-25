@@ -16,12 +16,11 @@
  *   a thumbnail is stored here; not when behind, not twice, not after a refusal (an older service).
  */
 
-import { tempDir, TEST_HOME, until } from './helpers.ts';
+import { tempDir, until } from './helpers.ts';
+import { runTestCli } from './cli-helper.ts';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { after, before, test } from 'node:test';
 import {
   FOLDER_ERRORS,
@@ -46,25 +45,12 @@ import { files } from '../src/paths.ts';
 import { WebShareClient } from '../src/web-share-client.ts';
 import { startFoldersShareServer, type FoldersShareServer } from './fake-share-folders.ts';
 
-const BIN = fileURLToPath(new URL('../src/bin/open-artifacts.ts', import.meta.url));
-
 /** Runs the command line against this test's daemon; `agent`: as inside a Claude Code session. */
 function cli(args: string[], agent = false): Promise<{ code: number | null; stdout: string; stderr: string }> {
-  return new Promise((done, reject) => {
-    const env: NodeJS.ProcessEnv = { ...process.env, OPEN_ARTIFACTS_HOME: TEST_HOME, OPEN_ARTIFACTS_BROWSER: 'none' };
-    for (const key of ['CLAUDECODE', 'CLAUDE_CODE_SESSION_ID', 'CODEX_THREAD_ID']) delete env[key];
-    if (agent) Object.assign(env, { CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 'cli-agent' });
-    const child = spawn(process.execPath, [BIN, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] });
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString('utf8')));
-    child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString('utf8')));
-    const timer = setTimeout(() => child.kill(), 60_000);
-    child.on('error', reject);
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      done({ code, stdout, stderr });
-    });
+  return runTestCli(args, {
+    env: agent
+      ? { CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 'cli-agent', CODEX_THREAD_ID: undefined }
+      : { CLAUDECODE: undefined, CLAUDE_CODE_SESSION_ID: undefined, CODEX_THREAD_ID: undefined },
   });
 }
 

@@ -23,6 +23,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { readFrontmatter } from '../packages/daemon/src/doubao-package.ts';
+import { agentVariables } from '../packages/daemon/src/agent-session.ts';
 import { GROK_BOT_LIMITS, GROK_BOT_ZIP_NAME, grokBotZipProblems, writeGrokBotZip } from '../packages/daemon/src/grok-bot-package.ts';
 import { unpackEntrySync, zipEntries } from '../packages/server-sdk/src/zip.ts';
 import { alive, until } from './lib/http.mjs';
@@ -96,6 +97,7 @@ describe('Grok Bot plugin: the ZIP, and its command line through npx', { skip },
     ctx.registry = await startRegistry(packRuntime(tmpDir('grok-bot-npm')));
     const env = { ...process.env };
     for (const name of Object.keys(env)) if (/^(OPEN_ARTIFACTS?_|CURSOR_|CLAUDE|CODEX)/.test(name) || /^npm_/i.test(name) || name.startsWith('NODE_')) delete env[name];
+    for (const variable of agentVariables([path.join(repoRoot, 'packages', 'daemon', 'harnesses')]).keys()) delete env[variable];
     ctx.env = {
       ...env,
       HOME: ctx.userHome,

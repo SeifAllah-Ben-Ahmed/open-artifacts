@@ -8,8 +8,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { inflateSync } from 'node:zlib';
-import { after, afterEach, before, describe, it } from 'node:test';
-import { findChrome, launch, screenshots } from './lib/browser.mjs';
+import { after, afterEach, before, describe, it as baseIt } from 'node:test';
+const it = baseIt;
+const PART = Number(new URL(import.meta.url).searchParams.get('part') ?? 1);
+const describePart = (part, ...args) => (PART === part ? describe(...args) : undefined);
+import { findChrome, launch, screenshots, useBrowserPool } from './lib/browser.mjs';
+useBrowserPool();
 import { cli } from './lib/cli.mjs';
 import { png, until } from './lib/http.mjs';
 import { buttonNamed, checkCanvasPinch, chromeSkip, clickOn, pinchOver, startWait, textIn } from './lib/editor.mjs';
@@ -46,7 +50,7 @@ async function pointInEditor(page, element) {
       const before = point;
       point = await where();
       return !!point && !!before && point[0] === before[0] && point[1] === before[1];
-    }),
+    }, 5000, 100),
     'Missing editor control: ' + element,
   );
   return point;
@@ -63,7 +67,7 @@ function skip() {
   return missing.length ? `${TYPE} is not built (npm run build): no ${missing.join(', ')}` : false;
 }
 
-describe(TYPE, { skip: skip() }, () => {
+describePart(1, TYPE, { skip: skip() }, () => {
   const ctx = {};
   const tabs = async root => (await ctx.cli.json(['read', root])).files;
   const call = (verb, root, body) => ctx.cli.json([verb, root, JSON.stringify(body)]);
@@ -1127,7 +1131,9 @@ describe(TYPE, { skip: skip() }, () => {
   });
 });
 
-describe(`${TYPE} in Chrome: wide tables and folded sections`, { skip: skip() || chromeSkip() }, () => {
+describe(`${TYPE} in Chrome: wide tables and folded sections (part ${PART} of 3)`, { skip: skip() || chromeSkip() }, () => {
+  let wideDealt = 0;
+  const it = (...args) => (wideDealt++ % 3 === PART - 1 ? baseIt(...args) : undefined);
   const ctx = {};
   /** The first non-null answer of `expression` among the page's frames (the editor is in the Shell's frame). */
   const inEditor = async (page, expression) => (await page.evaluateAll(expression)).find(value => value !== null && value !== undefined) ?? null;
@@ -1145,7 +1151,7 @@ describe(`${TYPE} in Chrome: wide tables and folded sections`, { skip: skip() ||
       at = await page.evaluate(middle);
       return at && was && at[0] === was[0] && at[1] === was[1];
     };
-    assert.ok(await until(still, 10000), `nothing to click: ${element}`);
+    assert.ok(await until(still, 10000, 100), `nothing to click: ${element}`);
     await page.click(...at);
   };
 
@@ -3250,6 +3256,7 @@ describe(`${TYPE} in Chrome: wide tables and folded sections`, { skip: skip() ||
       assert.ok(await page.waitFor(`${item('In your selection')}?.textContent.includes('1')`, 5000), 'the selection is not offered');
       await page.press('Escape');
       await page.press('Escape');
+      assert.ok(await page.waitFor(`!${item('Accept suggestions')}`, 5000), 'the menu did not close');
       await clickInEditor(page, `[...document.querySelectorAll('.doc-text p')].find(p => p.textContent.startsWith('We meet'))`);
       await clickInEditor(page, `document.querySelector('[data-doc-page-card="view"] button[aria-label^="Mode, Suggesting"]')`);
       assert.ok(await page.waitFor(item('Accept suggestions'), 5000), 'the menu does not ask whose');
@@ -3261,7 +3268,7 @@ describe(`${TYPE} in Chrome: wide tables and folded sections`, { skip: skip() ||
       // Closed with the choice still under the keyboard, the menu leaves nothing lit.
       await page.press('Escape');
       await page.press('Escape');
-      assert.ok(await page.waitFor(`![...document.querySelectorAll('.doc-text .doc-suggest-focused')].some(node => node.textContent.includes('Firm'))`, 5000), 'closing the menu leaves your suggestion lit');
+      assert.ok(await page.waitFor(`!${item('Accept suggestions')} && ![...document.querySelectorAll('.doc-text .doc-suggest-focused')].some(node => node.textContent.includes('Firm'))`, 5000), 'closing the menu leaves your suggestion lit');
       await clickInEditor(page, `document.querySelector('[data-doc-page-card="view"] button[aria-label^="Mode, Suggesting"]')`);
       assert.ok(await page.waitFor(item('Accept suggestions'), 5000), 'the menu does not ask whose');
       await clickInEditor(page, item('Accept suggestions'));
@@ -4975,7 +4982,7 @@ describe(`${TYPE} in Chrome: wide tables and folded sections`, { skip: skip() ||
   });
 });
 
-describe(`${TYPE}: long links and refused comments`, { skip: skip() }, () => {
+describePart(2, `${TYPE}: long links and refused comments`, { skip: skip() }, () => {
   const ctx = {};
   const LONG = `https://atlas.example.org/trip?legs=${'n12e7-'.repeat(900)}#day-four`;
   const mod = process.platform === 'darwin' ? { meta: true } : { ctrl: true };
@@ -5195,7 +5202,7 @@ describe(`${TYPE}: long links and refused comments`, { skip: skip() }, () => {
   });
 });
 
-describe(`${TYPE} in Chrome: Ask Agent as a comment on an agent chip`, { skip: skip() || chromeSkip() }, () => {
+describePart(2, `${TYPE} in Chrome: Ask Agent as a comment on an agent chip`, { skip: skip() || chromeSkip() }, () => {
   const ctx = {};
   const AGENT_CHIP = `.doc-text [data-mention="agent"]`;
   const PROMPT = `document.querySelector('[data-testid="ask-prompt"] input')`;
@@ -5595,7 +5602,7 @@ describe(`${TYPE} in Chrome: Ask Agent as a comment on an agent chip`, { skip: s
   });
 });
 
-describe(`${TYPE} in Chrome: unread comments, comments involving you, links to a selection`, { skip: skip() || chromeSkip() }, () => {
+describePart(2, `${TYPE} in Chrome: unread comments, comments involving you, links to a selection`, { skip: skip() || chromeSkip() }, () => {
   const ctx = {};
   const card = id => `document.querySelector('[data-comment-card="${id}"]')`;
   const threadOn = async words => (await ctx.cli.json(['comments', ctx.root, '--json'])).threads.find(thread => thread.where?.includes(words));
@@ -5719,7 +5726,7 @@ describe(`${TYPE} in Chrome: unread comments, comments involving you, links to a
   });
 });
 
-describe(`${TYPE} in Chrome: the oldest version, copies of versions, a page reloaded before its edits were saved`, { skip: skip() || chromeSkip() }, () => {
+describePart(2, `${TYPE} in Chrome: the oldest version, copies of versions, a page reloaded before its edits were saved`, { skip: skip() || chromeSkip() }, () => {
   const ctx = {};
   const insert = (tab, markdown) => ({ tab, ops: [{ op: 'insert', target: { kind: 'root' }, source: { markdown } }] });
   const pageSays = words => `document.body?.innerText.includes(${JSON.stringify(words)})`;
@@ -6081,7 +6088,7 @@ const contentsByDots = async (page, nth = 0) => {
   assert.ok(await page.waitFor(`document.activeElement?.classList.contains('ProseMirror')`, 5000), 'the text did not get the keyboard back');
 };
 
-describe(`${TYPE} in Chrome: tables of contents`, { skip: skip() || chromeSkip() }, () => {
+describePart(2, `${TYPE} in Chrome: tables of contents`, { skip: skip() || chromeSkip() }, () => {
   const ctx = {};
   const LINES = `[...document.querySelectorAll('.doc-text .contents-block .contents-row')].map(row => [row.textContent, row.dataset.indent ?? '0', !row.dataset.indent && row.parentElement.hasAttribute('data-grouped')])`;
   const linesOf = async page => (await page.evaluateAll(LINES)).find(list => list?.length) ?? [];
@@ -6333,7 +6340,7 @@ describe(`${TYPE} in Chrome: tables of contents`, { skip: skip() || chromeSkip()
   });
 });
 
-describe(`${TYPE} in Chrome: a table of contents' bar, and what inserting says`, { skip: skip() || chromeSkip() }, () => {
+describePart(3, `${TYPE} in Chrome: a table of contents' bar, and what inserting says`, { skip: skip() || chromeSkip() }, () => {
   const ctx = {};
 
   before(() => {
@@ -6469,7 +6476,7 @@ describe(`${TYPE} in Chrome: a table of contents' bar, and what inserting says`,
   });
 });
 
-describe(`${TYPE} in Chrome: the comments button's news, refused replies on suggestions, assigning a comment`, { skip: skip() || chromeSkip() }, () => {
+describePart(3, `${TYPE} in Chrome: the comments button's news, refused replies on suggestions, assigning a comment`, { skip: skip() || chromeSkip() }, () => {
   const ctx = {};
   const card = id => `document.querySelector('[data-comment-card="${id}"]')`;
   const threadOn = async words => (await ctx.cli.json(['comments', ctx.root, '--json'])).threads.find(thread => thread.where?.includes(words));
@@ -6807,7 +6814,7 @@ describe(`${TYPE} in Chrome: the comments button's news, refused replies on sugg
   });
 });
 
-describe(`${TYPE} in Chrome: word count in the More menu`, { skip: skip() || chromeSkip() }, () => {
+describePart(3, `${TYPE} in Chrome: word count in the More menu`, { skip: skip() || chromeSkip() }, () => {
   const ctx = {};
 
   before(() => {
@@ -6898,7 +6905,7 @@ describe(`${TYPE} in Chrome: word count in the More menu`, { skip: skip() || chr
   });
 });
 
-describe(`${TYPE} in Chrome: the cards over the page and the toolbar at its foot`, { skip: skip() || chromeSkip() }, () => {
+describePart(3, `${TYPE} in Chrome: the cards over the page and the toolbar at its foot`, { skip: skip() || chromeSkip() }, () => {
   const ctx = {};
 
   before(() => {
@@ -7691,7 +7698,7 @@ describe(`${TYPE} in Chrome: the cards over the page and the toolbar at its foot
   });
 });
 
-describe('docs in Chrome: footnotes', { skip: skip() || chromeSkip() }, () => {
+describePart(3, 'docs in Chrome: footnotes', { skip: skip() || chromeSkip() }, () => {
   const ctx = {};
 
   before(() => {
@@ -7750,7 +7757,7 @@ describe('docs in Chrome: footnotes', { skip: skip() || chromeSkip() }, () => {
   });
 });
 
-describe('docs in Chrome: toggles', { skip: skip() || chromeSkip() }, () => {
+describePart(3, 'docs in Chrome: toggles', { skip: skip() || chromeSkip() }, () => {
   const ctx = {};
 
   before(() => {
@@ -7810,7 +7817,7 @@ describe('docs in Chrome: toggles', { skip: skip() || chromeSkip() }, () => {
   });
 });
 
-describe(`${TYPE} in Chrome: comment marks`, { skip: skip() || chromeSkip() }, () => {
+describePart(3, `${TYPE} in Chrome: comment marks`, { skip: skip() || chromeSkip() }, () => {
   const ctx = {};
   const FRAME = `document.querySelector('iframe[name="open-artifacts-shell"]')`;
   const shots = screenshots(process.env.OA_E2E_SHOTS || process.env.E2E_SHOTS || null);

@@ -2,12 +2,11 @@
  * `open-artifacts config`: setting and removing a plain setting in the person's file, a project's file and the person's
  * entry for a project; what is in effect and who set it; the daemon's route (the person's only); the command line.
  */
-import { tempDir, TEST_HOME } from './helpers.ts';
+import { tempDir } from './helpers.ts';
+import { runTestCli } from './cli-helper.ts';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import { PROJECT_SETTINGS_FILE, type ConfigListResponse, type ConfigSetResponse, type DaemonState, type ToolCallResult } from '@openartifactsai/protocol';
 import { api, readDaemon } from '../src/client.ts';
@@ -15,7 +14,6 @@ import { configList, configSet } from '../src/config.ts';
 import { startDaemon, type Daemon } from '../src/daemon.ts';
 import { files } from '../src/paths.ts';
 
-const BIN = fileURLToPath(new URL('../src/bin/open-artifacts.ts', import.meta.url));
 const HOME_WS = process.env.OPEN_ARTIFACTS_HOME_WORKSPACE!;
 
 function repo(): string {
@@ -178,22 +176,7 @@ describe('the daemon and the command line', () => {
     stderr: string;
   }
   function cli(args: string[], env: Record<string, string> = {}): Promise<Run> {
-    return new Promise((resolvePromise, reject) => {
-      const child = spawn(process.execPath, [BIN, ...args], {
-        env: { ...process.env, OPEN_ARTIFACTS_HOME: TEST_HOME, OPEN_ARTIFACTS_BROWSER: 'none', ...env },
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
-      let stdout = '';
-      let stderr = '';
-      child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString('utf8')));
-      child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString('utf8')));
-      const timer = setTimeout(() => child.kill(), 60_000);
-      child.on('error', reject);
-      child.on('close', (code) => {
-        clearTimeout(timer);
-        resolvePromise({ code, stdout, stderr });
-      });
-    });
+    return runTestCli(args, { env });
   }
 
   test('config.set is the person\'s: refused inside an agent\'s session and from another origin, and the daemon uses what was set at once', async () => {

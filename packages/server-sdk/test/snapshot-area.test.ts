@@ -6,7 +6,7 @@ import { once } from 'node:events';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, describe, it } from 'node:test';
-import { findChrome, snapshotPage, snapshotPreview } from '../src/snapshot.ts';
+import { findChrome, snapshotPage, snapshotPreview, startSharedChrome, type SharedChrome } from '../src/snapshot.ts';
 import { readPng } from './png.ts';
 
 const CHROME = findChrome();
@@ -19,8 +19,10 @@ const PAGE = `<!doctype html><body style="margin:0;background:#fff">drawn
 
 describe('snapshot area', { skip: SKIP }, () => {
   let server: Server;
+  let sharedChrome: SharedChrome | null = null;
   let url = '';
   before(async () => {
+    if (CHROME) sharedChrome = await startSharedChrome(CHROME);
     server = createServer((request, response) => {
       response.setHeader('content-type', 'text/html');
       if (request.url === '/thumbnail') {
@@ -44,7 +46,10 @@ describe('snapshot area', { skip: SKIP }, () => {
     await once(server, 'listening');
     url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
   });
-  after(() => server.close());
+  after(async () => {
+    await sharedChrome?.close();
+    server.close();
+  });
 
   const box = (id: string): string => `(() => { const r = document.getElementById('${id}')?.getBoundingClientRect(); return r ? { x: r.x, y: r.y, width: r.width, height: r.height } : null; })()`;
 

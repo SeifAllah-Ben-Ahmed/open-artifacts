@@ -21,7 +21,7 @@ import { captureAction, localPageActions } from '../src/frame/capture-action.ts'
 import { FrameCore, frameActions } from '../src/frame/index.ts';
 import { localFrameActions } from '../src/frame/snapshot-action.ts';
 import type { ArtifactRef } from '../src/serve.ts';
-import { findChrome } from '../src/snapshot.ts';
+import { findChrome, startSharedChrome, type SharedChrome } from '../src/snapshot.ts';
 import { screenOffsetsFor } from '../src/snapshot-look.ts';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
@@ -194,6 +194,7 @@ describe('capture: the action', () => {
 
 describe('capture: a local site in headless Chrome', () => {
   let server: Server;
+  let sharedChrome: SharedChrome | null = null;
   let origin = '';
   const seen: { path: string; browser: boolean; cookie?: string; authorization?: string }[] = [];
   const big = png(80, 80);
@@ -227,9 +228,11 @@ describe('capture: a local site in headless Chrome', () => {
     });
     await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
     origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    if (CHROME) sharedChrome = await startSharedChrome(CHROME);
   });
 
-  after(() => {
+  after(async () => {
+    await sharedChrome?.close();
     server.closeAllConnections();
     server.close();
   });

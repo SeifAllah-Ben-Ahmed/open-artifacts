@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { createTypeServer, LOCAL_DESIGN_MAX_UPLOAD, pending, sha256, uploadLimitOf, type TypeServer } from '../src/index.ts';
-import { findChrome } from '../src/snapshot.ts';
+import { findChrome, startSharedChrome, type SharedChrome } from '../src/snapshot.ts';
 import { History } from '../src/history.ts';
 import { catchUpHistory } from '../src/history-host.ts';
 import { WorkspaceDirectory } from '@openartifactsai/protocol/workspace-files';
@@ -49,14 +49,19 @@ describe('type server', () => {
   let dir: string;
   let root: string;
   let server: TypeServer;
+  let sharedChrome: SharedChrome | null = null;
+  const prevSettle = process.env.OPEN_ARTIFACTS_SNAPSHOT_SETTLE_MS;
   let page: string;
   const secret = 'test-secret';
 
   before(async () => {
+    process.env.OPEN_ARTIFACTS_SNAPSHOT_SETTLE_MS = '150';
+    const chrome = findChrome();
+    if (chrome) sharedChrome = await startSharedChrome(chrome);
     dir = await mkdtemp(join(tmpdir(), 'open-artifacts-type-server-'));
     const assets = join(dir, 'assets');
     await mkdir(join(assets, 'editors', 'design'), { recursive: true });
-    await writeFile(join(assets, 'editors', 'design', 'index.html'), '<!doctype html><title>Design</title>');
+    await writeFile(join(assets, 'editors', 'design', 'index.html'), '<!doctype html><title>Design</title><body>Design</body>');
     await mkdir(join(assets, 'shell'), { recursive: true });
     await writeFile(join(assets, 'shell/index.html'), '<script>window.boot = /*__OPEN_ARTIFACTS_BOOT__*/null;</script>');
     await writeFile(join(assets, 'support.js'), '/* runtime */');
@@ -67,6 +72,9 @@ describe('type server', () => {
   });
 
   after(async () => {
+    await sharedChrome?.close();
+    if (prevSettle === undefined) delete process.env.OPEN_ARTIFACTS_SNAPSHOT_SETTLE_MS;
+    else process.env.OPEN_ARTIFACTS_SNAPSHOT_SETTLE_MS = prevSettle;
     await server.stop();
     await rm(dir, { recursive: true, force: true });
   });
@@ -280,7 +288,12 @@ describe('type server', () => {
       const listed = (await (await fetch(new URL('/__open-artifacts/list', page), { headers: { authorization: `Bearer ${secret}` } })).json()) as { artifacts: { pages: number }[] };
       assert.equal(listed.artifacts[0]!.pages, 1, 'the socket does not count as an open page');
     } finally {
-      socket.close();
+      if (socket.readyState !== WebSocket.CLOSED) {
+        await new Promise<void>((done) => {
+          socket.addEventListener('close', () => done(), { once: true });
+          socket.close();
+        });
+      }
     }
   });
 

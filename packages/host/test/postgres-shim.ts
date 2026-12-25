@@ -10,10 +10,10 @@
 import { randomBytes } from 'node:crypto';
 import { after } from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
+import pg from 'pg';
 import type { SqlDriver, SqlStatement, SqlValue } from '../src/core/types.ts';
 import { parseDatabaseEnv } from '../src/node/database-env.ts';
-import { openPostgres, type PostgresDriver } from '../src/node/postgres.ts';
-import { BOOLEAN_TYPE, fromPostgres, NUMBER_TYPES, postgresSql, toPostgres } from '../src/node/postgres-sql.ts';
+import { BOOLEAN_TYPE, BYTES_TYPE, fromPostgres, NUMBER_TYPES, postgresSql, toPostgres } from '../src/node/postgres-sql.ts';
 
 export interface SqliteDriver extends SqlDriver {
   readonly db: { exec(sql: string): void };
@@ -27,7 +27,6 @@ after(async () => {
 
 /** An empty database on the server at `url`, dropped after the file's tests. */
 export async function realDatabase(url: string): Promise<string> {
-  const { default: pg } = await import('pg');
   const name = `oa_test_${randomBytes(8).toString('hex')}`;
   const admin = async (sql: string): Promise<void> => {
     const client = new pg.Client({ connectionString: url });
@@ -83,53 +82,121 @@ async function inProcess(): Promise<SqlDriver> {
   };
 }
 
-/** A database of its own on the server, and the driver of those who have it open now. */
-interface OnServer {
-  url: Promise<string>;
-  driver: Promise<PostgresDriver> | null;
-  users: number;
+/** Matches `openPostgres` type parsing so every catalog test exercises the same value decoding on real Postgres. */
+const pgTypes: pg.CustomTypesConfig = {
+  getTypeParser: ((type: number) => (type === BYTES_TYPE ? pg.types.getTypeParser(type, 'text') : (text: string) => fromPostgres(type, text))) as pg.CustomTypesConfig['getTypeParser'],
+};
+
+/**
+ * One real Postgres connection per test file process, isolating each logical catalog in its own schema instead of
+ * creating a full database and connection pool per test. Keeps connection count bounded to 1 per worker (preventing
+ * `too many clients already`) and avoids hundreds of slow CREATE/DROP DATABASE round trips.
+ */
+interface SharedServer {
+  client: pg.Client;
+  prefix: string;
+  schemas: string[];
+  activeSchema: string | null;
+  queue: Promise<unknown>;
+}
+let sharedServer: Promise<SharedServer> | null = null;
+let serverSchemas = 0;
+
+function connectSharedServer(url: string): Promise<SharedServer> {
+  if (!sharedServer) {
+    const settings = parseDatabaseEnv({ OA_DATABASE_URL: url })!;
+    sharedServer = (async () => {
+      const client = new pg.Client({
+        host: settings.host,
+        port: settings.port,
+        database: settings.database,
+        user: settings.user,
+        password: settings.password,
+        ssl: settings.tls,
+        application_name: 'open-artifacts-test-shim',
+        types: pgTypes,
+      });
+      await client.connect();
+      const state: SharedServer = {
+        client,
+        prefix: `oa_${randomBytes(6).toString('hex')}`,
+        schemas: [],
+        activeSchema: null,
+        queue: Promise.resolve(),
+      };
+      cleanups.push(async () => {
+        try {
+          if (state.schemas.length > 0) {
+            await state.queue;
+            await client.query(`DROP SCHEMA IF EXISTS ${state.schemas.join(', ')} CASCADE`);
+          }
+        } finally {
+          await client.end().catch(() => undefined);
+        }
+      });
+      return state;
+    })();
+  }
+  return sharedServer;
 }
 
-/** With few connections, which end when the last one closes it: a server takes 100 as it comes, and many files run at once. */
-function onServer(base: OnServer): Promise<PostgresDriver> {
-  base.users++;
-  return (base.driver ??= base.url.then((url) => {
-    const driver = openPostgres(parseDatabaseEnv({ OA_DATABASE_URL: url })!, { readers: 2 });
-    cleanups.unshift(() => driver.close());
-    return driver;
-  }));
+async function onRealServer(url: string): Promise<SqlDriver> {
+  const state = await connectSharedServer(url);
+  const schema = `${state.prefix}_${serverSchemas++}`;
+  const run = <T>(work: (client: pg.Client) => Promise<T>): Promise<T> => {
+    const next = state.queue.then(async () => {
+      if (state.activeSchema !== schema) {
+        await state.client.query(`SET search_path = ${schema}`);
+        state.activeSchema = schema;
+      }
+      return work(state.client);
+    });
+    state.queue = next.catch(() => undefined);
+    return next;
+  };
+  await new Promise<void>((resolve, reject) => {
+    const next = state.queue.then(async () => {
+      await state.client.query(`CREATE SCHEMA ${schema}`);
+      state.schemas.push(schema);
+    });
+    state.queue = next.catch(() => undefined);
+    next.then(resolve, reject);
+  });
+  const query = (sql: string, params?: SqlValue[]) => run((client) => client.query(postgresSql(sql), toPostgres(params)));
+  return {
+    all: async <T>(sql: string, params?: SqlValue[]) => (await query(sql, params)).rows as T[],
+    get: async <T>(sql: string, params?: SqlValue[]) => (await query(sql, params)).rows[0] as T | undefined,
+    run: async (sql, params) => ({ changes: (await query(sql, params)).rowCount ?? 0 }),
+    batch: (statements: SqlStatement[]) =>
+      statements.length === 0
+        ? Promise.resolve()
+        : run(async (client) => {
+            await client.query('BEGIN');
+            try {
+              for (const { sql, params } of statements) await client.query(postgresSql(sql), toPostgres(params));
+              await client.query('COMMIT');
+            } catch (error) {
+              await client.query('ROLLBACK').catch(() => undefined);
+              throw error;
+            }
+          }),
+  };
 }
 
-const servers = new Map<string, OnServer>();
 const opened = new Map<string, Promise<SqlDriver>>();
 
 /** The database of `path`, made on first use (the seam is asynchronous, `openSqlite` is not); `:memory:` is a new one each time. */
 export function openSqlite(path: string): SqliteDriver {
   const server = process.env.OA_TEST_DATABASE_URL;
   const kept = path !== ':memory:';
-  let made: Promise<SqlDriver>;
-  let close = (): void => undefined; // In this process, the file's tests share one Postgres, which ends after them.
-  if (server) {
-    const base = (kept ? servers.get(path) : undefined) ?? { url: realDatabase(server), driver: null, users: 0 };
-    if (kept) servers.set(path, base);
-    const driver = onServer(base);
-    made = driver;
-    close = () => {
-      close = () => undefined;
-      if (--base.users > 0) return;
-      base.driver = null;
-      void driver.then((one) => one.close()).catch(() => undefined);
-    };
-  } else {
-    made = (kept ? opened.get(path) : undefined) ?? inProcess();
-    if (kept) opened.set(path, made);
-  }
+  const made = (kept ? opened.get(path) : undefined) ?? (server ? onRealServer(server) : inProcess());
+  if (kept) opened.set(path, made);
   return {
     db: { exec: () => undefined },
     all: async <T>(sql: string, params?: SqlValue[]) => (await made).all<T>(sql, params),
     get: async <T>(sql: string, params?: SqlValue[]) => (await made).get<T>(sql, params),
     run: async (sql, params) => (await made).run(sql, params),
     batch: async (statements) => (await made).batch(statements),
-    close: () => close(),
+    close: () => undefined, // The file's tests share one connection/PGlite, closed and dropped in after().
   };
 }

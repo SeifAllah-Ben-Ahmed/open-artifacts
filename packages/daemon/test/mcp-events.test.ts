@@ -31,7 +31,7 @@ const task = (): InboxMessage => {
 };
 
 /** A hub over a real inbox, with what the inbox reports and what each stream was sent. */
-function setup(options: { heartbeat?: { minMs: number; maxMs: number; defaultMs: number }; owner?: SessionRef } = {}) {
+function setup(options: { heartbeat?: { minMs: number; maxMs: number; defaultMs: number }; owner?: SessionRef; now?: () => number } = {}) {
   const reports: Array<[string, string, number]> = [];
   const inbox = new Inbox({
     queued: (key, messages) => reports.push(['queued', key, messages.length]),
@@ -40,7 +40,13 @@ function setup(options: { heartbeat?: { minMs: number; maxMs: number; defaultMs:
   });
   const dir = tempDir('open-artifacts-mcp-events-');
   const log = new EventLog({ dir: () => dir });
-  const hub = new McpEventsHub({ inbox, log, ownerOf: () => options.owner ?? null, ...(options.heartbeat ? { heartbeat: options.heartbeat } : {}) });
+  const hub = new McpEventsHub({
+    inbox,
+    log,
+    ownerOf: () => options.owner ?? null,
+    ...(options.heartbeat ? { heartbeat: options.heartbeat } : {}),
+    ...(options.now ? { now: options.now } : {}),
+  });
   return { inbox, hub, reports };
 }
 
@@ -166,14 +172,15 @@ test('the acceptance scenario: away, the feedback waits; back with no cursor it 
 });
 
 test('a stream that opens takes what waited, after what the log holds past its cursor; maxEvents, maxAgeMs and bad cursors', () => {
-  const { inbox, hub } = setup();
+  let clock = Date.now();
+  const { inbox, hub } = setup({ now: () => clock });
   const a = session('a');
   const key = sessionKeyOf(a)!;
   const start = hub.poll(a, request()).cursor;
-  const old = feedback({ request: { id: 'ask_old', text: 'old one' } }, new Date(Date.now() - 3_600_000).toISOString());
-  inbox.append(key, comment('one'));
+  const old = feedback({ request: { id: 'ask_old', text: 'old one' } }, new Date(clock - 3_600_000).toISOString());
+  inbox.append(key, feedback({ thread: { id: `t_${++n}`, where: 'Slide 3 of 5', messages: [{ from: 'user', text: 'one' }] } }, new Date(clock).toISOString()));
   inbox.append(key, old);
-  inbox.append(key, comment('two'));
+  inbox.append(key, feedback({ thread: { id: `t_${++n}`, where: 'Slide 3 of 5', messages: [{ from: 'user', text: 'two' }] } }, new Date(clock).toISOString()));
   // maxAgeMs: the old one stays in the inbox for the session's other ways.
   const s = sink();
   hub.stream({ ref: a }, 5, request(start, { maxAgeMs: 60_000 }), s);
@@ -194,7 +201,8 @@ test('a stream that opens takes what waited, after what the log holds past its c
   const garbage = sink();
   hub.stream({ ref: a }, 6, request('nonsense', young), garbage);
   assert.equal(garbage.frames[0]!.params.truncated, true);
-  // A poll with maxAgeMs that leaves out logged entries says so.
+  // A poll with maxAgeMs that leaves out logged entries says so (advance clock past the entries' timestamp so the same-ms edge cannot pass them).
+  clock += 1_000;
   assert.equal(hub.poll(a, request(start, { maxAgeMs: 0 })).truncated, true);
 });
 

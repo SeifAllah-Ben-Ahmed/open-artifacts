@@ -5,9 +5,9 @@
  * person's part refused inside an agent's session. The place is a program (`fixtures/send-program.mjs`): no network.
  */
 
-import { tempDir, TEST_HOME } from './helpers.ts';
+import { tempDir } from './helpers.ts';
+import { runTestCli } from './cli-helper.ts';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import type { Server } from 'node:http';
 import { join } from 'node:path';
@@ -19,7 +19,6 @@ import { startDaemon, type Daemon } from '../src/daemon.ts';
 import { files } from '../src/paths.ts';
 import { PNG, startLetterType } from './send-letter-type.ts';
 
-const BIN = fileURLToPath(new URL('../src/bin/open-artifacts.ts', import.meta.url));
 const FIXTURE = fileURLToPath(new URL('./fixtures/send-program.mjs', import.meta.url));
 const KEY = 'program-key-0123456789-TAIL';
 
@@ -37,25 +36,10 @@ interface Run {
   stderr: string;
 }
 
-function cli(args: string[], options: { stdin?: string; env?: Record<string, string>; cwd?: string } = {}): Promise<Run> {
-  return new Promise((done, reject) => {
-    const child = spawn(process.execPath, [BIN, ...args], {
-      env: { ...process.env, OPEN_ARTIFACTS_HOME: TEST_HOME, OPEN_ARTIFACTS_BROWSER: 'none', ...options.env },
-      stdio: ['pipe', 'pipe', 'pipe'],
-      ...(options.cwd ? { cwd: options.cwd } : {}),
-    });
-    const run: Run = { code: null, stdout: '', stderr: '' };
-    child.stdout.on('data', (chunk: Buffer) => (run.stdout += chunk.toString('utf8')));
-    child.stderr.on('data', (chunk: Buffer) => (run.stderr += chunk.toString('utf8')));
-    child.stdin.end(options.stdin ?? '');
-    const timer = setTimeout(() => child.kill(), 60_000);
-    child.on('error', reject);
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      outputs.push(run.stdout, run.stderr);
-      done({ ...run, code });
-    });
-  });
+async function cli(args: string[], options: { stdin?: string; env?: Record<string, string>; cwd?: string } = {}): Promise<Run> {
+  const result = await runTestCli(args, options);
+  outputs.push(result.stdout, result.stderr);
+  return result;
 }
 const good = async (args: string[], options?: Parameters<typeof cli>[1]): Promise<Run> => {
   const run = await cli(args, options);

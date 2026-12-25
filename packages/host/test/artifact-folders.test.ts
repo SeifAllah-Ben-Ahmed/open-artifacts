@@ -135,14 +135,14 @@ describe('artifacts kept in an object store', () => {
   });
 
   it('a copy nobody uses goes; one that is open, held or just asked for stays', async () => {
-    const folders = host({ times: { settleMs: 20, lookMs: 30, keepMs: 100 } });
+    const folders = host({ times: { settleMs: 20, lookMs: 40, keepMs: 250 } });
     let open: string[] = [ID];
     folders.watchOpen(async () => open);
     await make(folders, { 'a.txt': 'a' });
     await make(folders, { 'b.txt': 'b' }, OTHER);
     const release = folders.hold(OTHER);
     await writeFile(join(folders.rootOf(OTHER), 'b.txt'), 'B');
-    await sleep(300);
+    await sleep(350);
     assert.ok(existsSync(folders.rootOf(ID)), 'open');
     assert.ok(existsSync(folders.rootOf(OTHER)), 'held');
     release();
@@ -617,7 +617,7 @@ describe('artifacts kept in an object store', () => {
     for (let i = 1; i <= 60; i++) {
       await writeFile(join(root, `f${i % 7}.tmp`), String(i).repeat(1 + (i % 5)));
       await replace(join(root, `f${i % 7}.tmp`), join(root, `f${i % 7}.txt`));
-      if (i % 9 === 0) await rm(join(root, `f${(i + 3) % 7}.txt`), { force: true });
+      if (i % 9 === 0) await rm(join(root, `f${(i + 3) % 7}.txt`), { force: true, maxRetries: 10, retryDelay: 10 });
       folders.changed(ID);
       await sleep(2);
     }

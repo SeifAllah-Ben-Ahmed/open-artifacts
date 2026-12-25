@@ -632,8 +632,10 @@ test only through the test code (`launchApp(…, { binary })`), which always pas
 ## Tests
 
 ```bash
-npm run check    # strict typecheck, then builds and runs development tests
-npm test         # builds, then runs test/*.test.ts one file at a time
+npm run check         # strict typecheck, then builds and runs development tests
+npm test              # builds, runs non-Electron unit tests in parallel, then Electron tests sequentially
+npm run test:unit     # non-Electron unit tests in parallel only
+npm run test:electron # builds, then runs Electron tests sequentially
 ```
 
 - `unit.test.ts`: the profile guards and test-mode flags, the navigation rules, back and forward over tabs (and the

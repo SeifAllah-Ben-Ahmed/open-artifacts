@@ -1514,7 +1514,7 @@ when its controller is released, another replaces it or the page reloads.
   --focus` (15 s; asked again without `--focus` when this Orca does not know it). Orca puts the tab on the paired desktop and carries its loopback
   traffic back to the server. `Artifact open` answers `opened_in: "orca"`; the hub logs `shown in Orca`, the step
   logs what Orca said when it fails. Tested with a fake run (`orca-open.test.ts`), an injected step
-  (`orca-open-daemon.test.ts`) and a stand-in script (`e2e/orca-open.test.mjs`); not run against a real Remote Orca
+  (`orca-open-daemon.test.ts`) and a stand-in script (`packages/daemon/test/orca-open-e2e.test.ts`); not run against a real Remote Orca
   Server here. Finding the command line, the environment without those variables, running it and reading its `--json`
   envelope are `packages/daemon/src/orca-cli.ts` (`orcaProgram`, `orcaEnv`, `orcaRunner`, `envelopeOf`, `saidBy`,
   `unknownFlag`), shared with the waker below.
@@ -1549,7 +1549,7 @@ when its controller is released, another replaces it or the page reloads.
   screen, clock, timings) and `DaemonOptions.nudge` are for tests: `orca-wake.test.ts` (fake run and clock),
   `orca-wake-daemon.test.ts` (the hook route, the CLI's pane, the wiring, the settings), `orca-kind.test.ts`
   (`orcaKindOf`, the probe, `sameOrcaPane`, `rowHarness`), `orca-server-daemon.test.ts` (an Orca server with a screen:
-  pages, `auto`, a pane taken over, another kind of agent) and `e2e/orca-wake.test.mjs` (a stand-in script). The person's "assign artifact to a session" (`artifacts.assign`) still runs the profile's nudge.
+  pages, `auto`, a pane taken over, another kind of agent) and `packages/daemon/test/orca-wake-e2e.test.ts` (a stand-in script). The person's "assign artifact to a session" (`artifacts.assign`) still runs the profile's nudge.
 
 - **Where a new artifact goes** (`Tools.place` in `packages/daemon/src/tools.ts`, `project.ts`, `settings.ts`,
   `config.ts`): a `publish` that names no `folder` is placed by `artifactsLocation`, `home`
@@ -1597,7 +1597,7 @@ when its controller is released, another replaces it or the page reloads.
   folder exists), `dataToFile` writes `out_file` inside it, and `reachable` limits `list` (`scope: "all"` too),
   `similarTo` and `relatedTo` to it. `inFolder` makes an artifact at a workspace's top count as the workspace's (in
   every mode). A refused precondition (`if_match` conflict) carries `executionStatus: "not_executed"`, set by the
-  dispatcher only (an action's own is removed). Tested in `e2e/workspace-confinement.test.mjs`.
+  dispatcher only (an action's own is removed). Tested in `packages/daemon/test/workspace-confinement.test.ts`.
 - **Names from before 0.23** (when Open Artifacts was "Open Artifact"): the new names are the only ones written; the
   old ones are read where installs, older runtimes or a person's files still use them, and are defined only in
   `packages/harness-kit/src/legacy.ts` (exported as `@openartifactsai/harness-kit/legacy` and from `.`),
@@ -1628,7 +1628,7 @@ when its controller is released, another replaces it or the page reloads.
   (`newOrLegacy`), the host's `~/.open-artifact-host` (`dataDirOf`) and the motion type's old TTS cache. Tested in
   `packages/harness-kit/test/legacy.test.ts`, `packages/daemon/test/legacy-names.test.ts`,
   `packages/type-server/test/legacy-env.test.ts`, `packages/host/test/data-dir.test.ts` and
-  `e2e/legacy-home.test.mjs`. User docs: `docs/settings.md#names-from-before-023`.
+  `packages/daemon/test/legacy-home.test.ts`. User docs: `docs/settings.md#names-from-before-023`.
 
 - **Types people make**: `open-artifacts types new | check | from | enable | disable | trust | untrust | list` and the
   Library routes `types.new`, `types.check`, `types.from`, `types.enable`, `types.disable`, `types.trust`

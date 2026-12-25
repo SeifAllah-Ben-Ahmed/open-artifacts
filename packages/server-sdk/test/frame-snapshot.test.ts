@@ -5,7 +5,6 @@
  * scheme, an empty artifact and a page that throws, a page that writes on load, and an open view that sees nothing.
  */
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, request, type IncomingHttpHeaders, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -13,12 +12,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { archiveIncludes, installedTypeCsp, linkSynced, PREVIEW_ACTION } from '@openartifactsai/protocol';
-import { stopChild } from '../src/child.ts';
-import { closeBrowserAt, removeProfile, waitForDevTools } from '../src/chrome.ts';
 import { FrameSite, frameActions, mountFrameSite } from '../src/frame/index.ts';
 import { localFrameActions, SNAPSHOTS_KEPT } from '../src/frame/snapshot-action.ts';
 import { TypeApi, TypeServer } from '../src/index.ts';
-import { findChrome } from '../src/snapshot.ts';
+import { findChrome, startSharedChrome, type SharedChrome } from '../src/snapshot.ts';
 import { zipEntries } from '../src/zip.ts';
 import { readPng } from './png.ts';
 
@@ -202,30 +199,6 @@ const WRITING_PAGE =
   ' document.body.style.background = wrote ? "rgb(220,10,10)" : "rgb(10,200,30)"; })();' +
   '</script></body></html>';
 
-/**
- * Starts Chrome once on an empty page and ends it. The first start on a CI computer can be slow, and a preview has 25 s
- * for everything, the start included (2026-12-17: three Windows runs failed that way). It has a profile of its own and
- * asks nothing of the site the tests look at. The time it took is printed, to tell a slow start from a slow page.
- */
-async function startChromeOnce(chrome: string): Promise<void> {
-  const profile = mkdtempSync(join(tmpdir(), 'open-artifacts-chrome-first-'));
-  const started = Date.now();
-  const seconds = (): string => ((Date.now() - started) / 1000).toFixed(1);
-  const child = spawn(chrome, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', ...(process.platform === 'darwin' ? ['--use-mock-keychain'] : []), 'about:blank'], { stdio: 'ignore' });
-  child.on('error', () => undefined);
-  try {
-    const endpoint = await waitForDevTools({ child, profile, stderr: () => '', timeoutMs: 60_000 });
-    console.log(`Chrome's first start took ${seconds()} s`);
-    await closeBrowserAt(endpoint);
-  } catch (error) {
-    // The tests start their own, and say what is wrong.
-    console.log(`Chrome's first start failed after ${seconds()} s: ${(error as Error).message}`);
-  } finally {
-    await stopChild(child, { graceMs: 0, settleMs: 3000 });
-    removeProfile(profile);
-  }
-}
-
 describe('frame-host snapshot', () => {
   let tmp: string;
   let typeDir: string;
@@ -233,6 +206,8 @@ describe('frame-host snapshot', () => {
   let daemon: Server;
   let server: TypeServer;
   let port: number;
+  let sharedChrome: SharedChrome | null = null;
+  const prevSettle = process.env.OPEN_ARTIFACTS_SNAPSHOT_SETTLE_MS;
   const sites = new Map<string, FrameSite>();
   const pages = new Map<string, string>();
   const calls: { path: string; body: unknown }[] = [];
@@ -240,7 +215,12 @@ describe('frame-host snapshot', () => {
   let closed: string;
 
   before(async () => {
-    if (CHROME) await startChromeOnce(CHROME);
+    process.env.OPEN_ARTIFACTS_SNAPSHOT_SETTLE_MS = '250';
+    if (CHROME) {
+      const started = Date.now();
+      sharedChrome = await startSharedChrome(CHROME);
+      console.log(`Chrome's first start took ${((Date.now() - started) / 1000).toFixed(1)} s`);
+    }
     const gone = createServer();
     await new Promise<void>((r) => gone.listen(0, '127.0.0.1', r));
     closed = `http://127.0.0.1:${(gone.address() as AddressInfo).port}`;
@@ -323,6 +303,9 @@ describe('frame-host snapshot', () => {
   });
 
   after(async () => {
+    await sharedChrome?.close();
+    if (prevSettle === undefined) delete process.env.OPEN_ARTIFACTS_SNAPSHOT_SETTLE_MS;
+    else process.env.OPEN_ARTIFACTS_SNAPSHOT_SETTLE_MS = prevSettle;
     server.close();
     await new Promise((r) => daemon.close(r));
     rmSync(tmp, { recursive: true, force: true });
@@ -618,10 +601,11 @@ describe('frame-host snapshot', () => {
   });
 
   it('the internal preview turns through a long page by the screen, and says when there is no such screen', WITH_CHROME, async () => {
-    // One Chrome at a time.
-    const first = await action(PREVIEW_ACTION, LONG, { page: 1 });
-    const second = await action(PREVIEW_ACTION, LONG, { page: 2 });
-    const past = await action(PREVIEW_ACTION, LONG, { page: 3 });
+    const [first, second, past] = await Promise.all([
+      action(PREVIEW_ACTION, LONG, { page: 1 }),
+      action(PREVIEW_ACTION, LONG, { page: 2 }),
+      action(PREVIEW_ACTION, LONG, { page: 3 }),
+    ]);
     assert.equal(first.status, 200, first.text);
     assert.equal(second.status, 200, second.text);
     // Three bands of 300 px in a window 680 px high.
@@ -651,7 +635,10 @@ describe('frame-host snapshot', () => {
   });
 
   it('answers with an outline of what the page shows and the problems a person would see', WITH_CHROME, async () => {
-    const r = await action('snapshot', CUTS, { width: 400, height: 300 });
+    const [r, clean] = await Promise.all([
+      action('snapshot', CUTS, { width: 400, height: 300 }),
+      action('snapshot', COLOR, { width: 400, height: 300 }),
+    ]);
     assert.equal(r.status, 200, r.text);
     assert.match(r.json.outline, /^Scrolled to 0 of \d+/);
     assert.match(r.json.outline, /"Plans"/);
@@ -659,14 +646,16 @@ describe('frame-host snapshot', () => {
     assert.ok(problems.some((p) => p.startsWith('script error:') && p.includes('late boom')), problems.join('\n'));
     assert.ok(problems.some((p) => p.startsWith('text is cut off in ') && p.includes('p')), problems.join('\n'));
     assert.match(r.json.note, /outline is what the page shows/);
-    const clean = await action('snapshot', COLOR, { width: 400, height: 300 });
     assert.equal(clean.status, 200, clean.text);
     assert.equal(typeof clean.json.outline, 'string');
     assert.deepEqual(clean.json.problems, []);
   });
 
   it('names the files the page asked for that did not load and its console errors, never the runtime\'s own', WITH_CHROME, async () => {
-    const r = await action('snapshot', TABS, { width: 600, height: 400 });
+    const [r, clean] = await Promise.all([
+      action('snapshot', TABS, { width: 600, height: 400 }),
+      action('snapshot', COLOR, { width: 400, height: 300 }),
+    ]);
     assert.equal(r.status, 200, r.text);
     const problems: string[] = r.json.problems;
     const all = problems.join('\n');
@@ -680,7 +669,6 @@ describe('frame-host snapshot', () => {
     assert.ok(!/_runtime|_files\.json/.test(all), all);
     assert.deepEqual(r.json.images, [r.json.image]);
     // A page with nothing wrong has no problems: nothing of the viewer around it, or of the runtime, is the page's.
-    const clean = await action('snapshot', COLOR, { width: 400, height: 300 });
     assert.deepEqual(clean.json.problems, []);
   });
 
@@ -775,15 +763,17 @@ describe('frame-host snapshot', () => {
   });
 
   it('an artifact with no index.html, a page that throws on load, and a restricted page answer before the snapshot deadline', WITH_CHROME, async () => {
-    for (const id of [EMPTY, THROWS, RESTRICTED]) {
-      const started = Date.now();
-      const r = await action('snapshot', id, { width: 400, height: 300 });
-      const took = Date.now() - started;
-      assert.equal(r.status, 200, `${id}: ${r.text}`);
-      // Allow headless Chrome to start on a busy runner while keeping the check below its 45-second deadline.
-      assert.ok(took < 25_000, `${id} took ${took} ms`);
-      assert.ok(existsSync(r.json.image));
-    }
+    await Promise.all(
+      [EMPTY, THROWS, RESTRICTED].map(async (id) => {
+        const started = Date.now();
+        const r = await action('snapshot', id, { width: 400, height: 300 });
+        const took = Date.now() - started;
+        assert.equal(r.status, 200, `${id}: ${r.text}`);
+        // Allow headless Chrome to start on a busy runner while keeping the check below its 45-second deadline.
+        assert.ok(took < 25_000, `${id} took ${took} ms`);
+        assert.ok(existsSync(r.json.image));
+      }),
+    );
   });
 
   it('captures the page after its reveal hold, and the problem card when a page never signals ready', WITH_CHROME, async () => {
@@ -792,13 +782,11 @@ describe('frame-host snapshot', () => {
       const r = await action('snapshot', id, { width: 400, height: 300 });
       const took = Math.round(performance.now() - started);
       assert.equal(r.status, 200, `${id}: ${r.text}`);
-      // The action includes starting and closing a fresh browser, which takes longer on a busy runner.
       assert.ok(took >= waitMs && took < 45_000, `${id} took ${took} ms (the shell waits ${waitMs} ms)`);
       return readPng(readFileSync(r.json.image));
     };
-    const held = await capture(HOLDS, 5_000);
+    const [held, stuck] = await Promise.all([capture(HOLDS, 5_000), capture(STUCK, 8_000)]);
     assert.deepEqual(held.pixel(0, 0), [10, 200, 30], 'the held page is visible');
-    const stuck = await capture(STUCK, 8_000);
     const tint = stuck.pixel(0, 0);
     // The overlay blends the shell and page backgrounds. Allow for rounding in Chrome's compositor.
     assert.ok([221, 243, 219].every((expected, i) => Math.abs(tint[i]! - expected) <= 2), `expected the problem overlay, got rgb(${tint.join(', ')})`);

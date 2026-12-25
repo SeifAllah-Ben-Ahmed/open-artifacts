@@ -392,7 +392,7 @@ export function keptFolders(options: KeptFoldersOptions): KeptFolders {
     await mkdir(recordsDir, { recursive: true, mode: 0o700 });
     const temp = `${recordOf(id)}.${randomBytes(4).toString('hex')}.tmp`;
     await writeFile(temp, JSON.stringify(record), { mode: 0o600 });
-    await rename(temp, recordOf(id));
+    await steadily(() => rename(temp, recordOf(id)));
   };
   const readRecord = async (id: string): Promise<CopyRecord | null> => {
     try {
@@ -673,7 +673,7 @@ export function keptFolders(options: KeptFoldersOptions): KeptFolders {
         copies.set(copy.id, copy);
         throw error;
       }
-      await rm(away, { recursive: true, force: true });
+      await rm(away, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
     });
 
   const sizeOf = (copy: Copy): number => [...copy.kept.files.values()].reduce((sum, file) => sum + file.size, 0);
@@ -788,8 +788,8 @@ export function keptFolders(options: KeptFoldersOptions): KeptFolders {
         if (copy) forget(copy);
         await options.lease?.confirm();
         await store.delete(indexKey(id));
-        await rm(root, { recursive: true, force: true });
-        await rm(recordOf(id), { force: true });
+        await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
+        await rm(recordOf(id), { force: true, maxRetries: 5, retryDelay: 40 });
         await removeKept(id);
       });
     },

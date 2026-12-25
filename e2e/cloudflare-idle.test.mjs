@@ -43,8 +43,8 @@ const OWNER_KEY = `owner-${randomBytes(12).toString('hex')}`;
 const SIGNING_KEY = randomBytes(32).toString('hex');
 /** How long the room waits after its last page before it closes the artifact, ms (the test's setting). */
 const IDLE_CLOSE_MS = 3000;
-/** How long a page stays connected with nothing happening, ms. */
-const QUIET_MS = 60_000;
+/** How long a page stays connected with nothing happening, ms (longer than SSE keep-alive and 3x workerd's ~10 s hibernation). */
+const QUIET_MS = 35_000;
 /** The type server's own keep-alive of an event stream (`server.ts`), ms. */
 const SSE_KEEPALIVE_MS = 25_000;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -156,47 +156,35 @@ describe('cloudflare: an artifact\'s object goes quiet', { skip: skip() }, () =>
     removeTmp();
   });
 
-  it('(a) reads and writes nothing, and runs only keep-alives, while one page sits idle for 60 s', T, async () => {
-    // An event stream (what a page falls back to) and a WebSocket (what pages use): one at a time.
-    for (const kind of ['event stream', 'WebSocket']) {
-      const page = kind === 'event stream' ? await eventStream(s, 'quiet-sse') : await socket(s, 'quiet-ws');
-      try {
-        assert.ok(await until(async () => (await s.stats()).connections === 1, 10000, 200), `${kind}: not connected`);
-        await sleep(3000); // let the first status, peers and scans settle
-        const first = await s.stats();
-        await sleep(QUIET_MS);
-        const last = await s.stats();
-        const sql = delta(first.storage, last.storage);
-        const timers = last.isolate.timers;
-        const slept = last.instance.id !== first.instance.id;
-        console.log(`# cloudflare-idle: ${kind}, ${QUIET_MS / 1000} s idle: ${slept ? `hibernated (a new instance took ${last.instance.resumedSockets} socket(s) over; its own SQL ${JSON.stringify({ statements: last.storage.statements, rowsRead: last.storage.rowsRead, rowsWritten: last.storage.rowsWritten })})` : `same instance, SQL ${JSON.stringify(sql)}`}; live timers:\n${describeTimers(timers).replace(/^/gm, '#   ')}`);
-        const seen = `before: ${JSON.stringify({ instance: first.instance, storage: first.storage, open: first.open, connections: first.connections })}; after: ${JSON.stringify({ instance: last.instance, storage: last.storage, open: last.open, connections: last.connections })}`;
-        if (kind === 'event stream') {
-          assert.equal(slept, false, `an event stream cannot hibernate, yet the object was made again (${seen})`);
-          assert.deepEqual(sql, { statements: 0, rowsRead: 0, rowsWritten: 0 }, `${kind}: the room used SQL while idle (${seen})`);
-        } else {
-          // The feature itself: the object slept with the page connected, and woke with it.
-          assert.ok(slept, `the object did not hibernate in ${QUIET_MS / 1000} s with only a WebSocket open (${seen})`);
-          assert.equal(last.instance.resumedSockets, 1, `the new instance did not take the socket over (${seen})`);
-          assert.equal(last.storage.rowsWritten, 0, `waking wrote rows (${seen})`);
-          assert.equal(last.connections, 1);
-        }
-        // Only the connection's keep-alives: for an event stream, the bridge's heartbeat and the type server's own; for a
-        // WebSocket, none (the platform keeps it alive).
-        const allowed = kind === 'event stream' ? new Set([1000, SSE_KEEPALIVE_MS]) : new Set();
-        const others = timers.filter(t => !(t.kind === 'interval' && allowed.has(t.ms)));
-        assert.deepEqual(others, [], `${kind}: timers that are not keep-alives:\n${describeTimers(others)}`);
-        assert.equal(last.open, 1, `${kind}: the artifact should be open while a page is`);
-      } finally {
-        page.close();
-      }
-      assert.ok(await until(async () => (await s.stats()).connections === 0, 10000, 200), `${kind}: the page that left is still counted`);
+  it('(a) reads and writes nothing, and runs only keep-alives, while an event-stream page sits idle', T, async () => {
+    const page = await eventStream(s, 'quiet-sse');
+    try {
+      assert.ok(await until(async () => (await s.stats()).connections === 1, 10000, 200), 'event stream: not connected');
+      await sleep(3000); // let the first status, peers and scans settle
+      const first = await s.stats();
+      await sleep(QUIET_MS);
+      const last = await s.stats();
+      const sql = delta(first.storage, last.storage);
+      const timers = last.isolate.timers;
+      const slept = last.instance.id !== first.instance.id;
+      console.log(`# cloudflare-idle: event stream, ${QUIET_MS / 1000} s idle: ${slept ? `hibernated (unexpected)` : `same instance, SQL ${JSON.stringify(sql)}`}; live timers:\n${describeTimers(timers).replace(/^/gm, '#   ')}`);
+      const seen = `before: ${JSON.stringify({ instance: first.instance, storage: first.storage, open: first.open, connections: first.connections })}; after: ${JSON.stringify({ instance: last.instance, storage: last.storage, open: last.open, connections: last.connections })}`;
+      assert.equal(slept, false, `an event stream cannot hibernate, yet the object was made again (${seen})`);
+      assert.deepEqual(sql, { statements: 0, rowsRead: 0, rowsWritten: 0 }, `event stream: the room used SQL while idle (${seen})`);
+      // Only the connection's keep-alives: the bridge's heartbeat and the type server's own.
+      const allowed = new Set([1000, SSE_KEEPALIVE_MS]);
+      const others = timers.filter(t => !(t.kind === 'interval' && allowed.has(t.ms)));
+      assert.deepEqual(others, [], `event stream: timers that are not keep-alives:\n${describeTimers(others)}`);
+      assert.equal(last.open, 1, 'event stream: the artifact should be open while a page is');
+    } finally {
+      page.close();
     }
+    assert.ok(await until(async () => (await s.stats()).connections === 0, 10000, 200), 'event stream: the page that left is still counted');
   });
 
   // openartifactsai/open-artifacts#182: a Sheet's object stayed in memory, its clock ticking for the open page.
-  it('(d) lets the object of every type hibernate while its page sits idle', T, async () => {
-    // All at once, so that one wait covers them.
+  it('(d) lets the object of every type hibernate while its WebSocket page sits idle, with no extra timers or writes', T, async () => {
+    // All at once, so that one wait covers every built-in type (including whiteboard's resumed-socket and timer checks).
     const open = [];
     try {
       for (const type of Object.keys(SAMPLES)) {
@@ -212,13 +200,21 @@ describe('cloudflare: an artifact\'s object goes quiet', { skip: skip() }, () =>
       await sleep(QUIET_MS);
       for (const a of open) a.sent = a.socket.messages.slice(a.heard); // before the look below wakes the object
       for (const a of open) a.last = await a.stats();
-      for (const a of open) console.log(`# cloudflare-idle: ${a.type}, ${QUIET_MS / 1000} s idle: ${a.last.instance.id !== a.first.instance.id ? 'hibernated' : 'stayed in memory'}; ${a.sent.length} message(s) sent`);
+      for (const a of open) console.log(`# cloudflare-idle: ${a.type}, ${QUIET_MS / 1000} s idle: ${a.last.instance.id !== a.first.instance.id ? `hibernated (resumed ${a.last.instance.resumedSockets}, rowsWritten ${a.last.storage.rowsWritten})` : 'stayed in memory'}; ${a.sent.length} message(s) sent`);
       const awake = open.filter(a => a.last.instance.id === a.first.instance.id).map(a => a.type);
       assert.deepEqual(awake, [], `objects that stayed in memory with only an idle WebSocket open; live timers:\n${describeTimers(open[0].last.isolate.timers)}`);
-      for (const a of open) assert.deepEqual(a.sent, [], `${a.type}: the object spoke to an idle page`);
+      for (const a of open) {
+        assert.deepEqual(a.sent, [], `${a.type}: the object spoke to an idle page`);
+        assert.equal(a.last.instance.resumedSockets, 1, `${a.type}: the new instance did not take the socket over`);
+        assert.equal(a.last.storage.rowsWritten, 0, `${a.type}: waking wrote rows`);
+        assert.equal(a.last.connections, 1, `${a.type}: connection count after wake`);
+        assert.equal(a.last.open, 1, `${a.type}: artifact should stay open while a page is`);
+      }
+      assert.deepEqual(open[0].last.isolate.timers, [], `WebSocket: timers that are not keep-alives:\n${describeTimers(open[0].last.isolate.timers)}`);
     } finally {
       for (const a of open) a.socket.close();
     }
+    for (const a of open) assert.ok(await until(async () => (await a.stats()).connections === 0, 10000, 200), `${a.type}: the page that left is still counted`);
   });
 
   it('(b) closes the artifact after the last page leaves and stops every timer, (c) opens it again with nothing lost', T, async () => {

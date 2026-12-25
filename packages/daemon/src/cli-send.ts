@@ -54,6 +54,8 @@ export interface SendCommandIo {
   /** Opens an address in the computer's browser; false when it cannot. */
   browse(url: string): boolean;
   fail(message: string): never;
+  /** Working directory for relative picture field paths (default: `process.cwd()`). */
+  cwd?: string;
   /** How often the daemon is asked how far it is, ms (tests). */
   pollMs?: number;
 }
@@ -192,7 +194,7 @@ async function sendOne(artifact: string, io: SendCommandIo): Promise<void> {
         return [name, value === 'true'];
       }
       // A file is named from where the command runs; an upload of the artifact by its id.
-      return [name, type === 'picture' && value && !/^\/?_?blob\/[0-9a-f]{32}$/.test(value) ? resolve(value) : value];
+      return [name, type === 'picture' && value && !/^\/?_?blob\/[0-9a-f]{32}$/.test(value) ? resolve(io.cwd ?? process.cwd(), value) : value];
     }),
   );
   const request: SendRequest = {

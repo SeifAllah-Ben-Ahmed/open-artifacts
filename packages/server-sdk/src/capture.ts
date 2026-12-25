@@ -783,7 +783,13 @@ export async function captureWebPage(chrome: string, request: CaptureRequest): P
     const loaded = page.loaded();
     const navigated = (await page.send('Page.navigate', { url: request.source })) as { errorText?: string };
     if (navigated.errorText) throw new OpenArtifactsError('failed', `${request.source} did not load: ${navigated.errorText}.`, { status: 502 });
-    await Promise.race([loaded, sleep(15_000)]);
+    let loadTimer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      loaded.finally(() => clearTimeout(loadTimer)),
+      new Promise<void>((done) => {
+        loadTimer = setTimeout(done, 15_000);
+      }),
+    ]);
     await network.quiet(5000);
 
     // Down to the end in steps, so lazy pictures and on-scroll parts load, then back to the top.

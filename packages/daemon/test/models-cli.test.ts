@@ -267,12 +267,12 @@ test('runCli: once the command has exited, only its group is signalled, at the e
 test('the time limit ends a silent command (upstream_error) and keeps text written before it (cut short)', async () => {
   const silent = fake({ FAKE_HANG: '1', FAKE_STDIN: 'ignore' });
   await assert.rejects(
-    createCliProvider('fake', silent.generate, { label: 'Fake', timeoutMs: 300, killGraceMs: 200 }).round(request(), () => undefined, new AbortController().signal),
+    createCliProvider('fake', silent.generate, { label: 'Fake', timeoutMs: 1500, killGraceMs: 200 }).round(request(), () => undefined, new AbortController().signal),
     (error: SampleFailure) => error.code === 'upstream_error' && /did not answer in time/.test(error.message),
   );
   assert.ok(await gone(silent.report().pid as number));
   const partial = fake({ FAKE_HANG: '1', FAKE_STDIN: 'ignore', FAKE_LINES: JSON.stringify([delta('so far')]) });
-  const result = await createCliProvider('fake', partial.generate, { label: 'Fake', timeoutMs: 400, killGraceMs: 200 }).round(request(), () => undefined, new AbortController().signal);
+  const result = await createCliProvider('fake', partial.generate, { label: 'Fake', timeoutMs: 1500, killGraceMs: 200 }).round(request(), () => undefined, new AbortController().signal);
   assert.equal(result.text, 'so far');
   assert.equal(result.stop, 'length');
 });

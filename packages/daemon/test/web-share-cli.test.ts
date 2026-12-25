@@ -8,11 +8,10 @@
  */
 
 import { tempDir, TEST_HOME, until } from './helpers.ts';
+import { runTestCli } from './cli-helper.ts';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { after, before, test } from 'node:test';
 import { LIBRARY_ROUTES, TOOL_DESCRIPTIONS, TOOL_SCHEMAS, WEB_SHARE_ROUTES, type DaemonState, type WebShareStatusView } from '@openartifactsai/protocol';
 import { api, readDaemon } from '../src/client.ts';
@@ -20,8 +19,6 @@ import { saveSettings } from '../src/settings.ts';
 import { startDaemon, type Daemon } from '../src/daemon.ts';
 import { factsText, shareStatusText } from '../src/cli-share.ts';
 import { startFakeShareServer, type FakeShareServer } from '../../../e2e/lib/fake-share-server.mjs';
-
-const BIN = fileURLToPath(new URL('../src/bin/open-artifacts.ts', import.meta.url));
 
 let fake: FakeShareServer;
 let daemon: Daemon;
@@ -36,27 +33,10 @@ interface Run {
   stderr: string;
 }
 
-function cli(args: string[], onStderr?: (text: string) => void, env: Record<string, string> = {}): Promise<Run> {
-  return new Promise((resolvePromise, reject) => {
-    const child = spawn(process.execPath, [BIN, ...args], {
-      env: { ...process.env, OPEN_ARTIFACTS_HOME: TEST_HOME, OPEN_ARTIFACTS_BROWSER: 'none', ...env },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString('utf8')));
-    child.stderr.on('data', (chunk: Buffer) => {
-      stderr += chunk.toString('utf8');
-      onStderr?.(stderr);
-    });
-    const timer = setTimeout(() => child.kill(), 60_000);
-    child.on('error', reject);
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      outputs.push(stdout, stderr);
-      resolvePromise({ code, stdout, stderr });
-    });
-  });
+async function cli(args: string[], onStderr?: (text: string) => void, env: Record<string, string> = {}): Promise<Run> {
+  const result = await runTestCli(args, { onStderr, env });
+  outputs.push(result.stdout, result.stderr);
+  return result;
 }
 
 function artifact(title: string): { id: string; root: string } {

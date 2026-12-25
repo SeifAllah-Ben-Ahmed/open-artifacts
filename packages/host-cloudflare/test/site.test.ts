@@ -11,9 +11,10 @@
  *   cookies, the Worker's call headers), the 32 MiB import cap, a configuration error, the debug stats gate.
  */
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { appRouter, connectedAppRoutes, Router, siteTypeApiPath, siteTypeRoutes, type AppCtx, type UserRecord } from '@openartifactsai/host';
 import { LINK_API_PREFIX, LINK_FOLDER_ROUTES, LINK_ROUTES, readSiteDiscovery, SITE_DISCOVERY_PATH, SITE_TYPE_ROUTES, type HomeBoot } from '@openartifactsai/protocol';
@@ -50,20 +51,44 @@ const NODE_ONLY_PLUGIN_TESTS = [
 
 /** The core suites run against the Worker, and how many of their tests pass at least. */
 const CORE_SUITES: Record<string, number> = { 'app-security': 10, 'app-share': 10, 'app-roles': 10, 'plugins-host': 10, 'plugins-recheck': 6, 'admin-audit': 1, 'app-admin-sessions': 3, 'app-access': 1, 'app-folders': 7, 'app-folders-cost': 1, 'app-folders-api': 4, 'app-default-folder': 2, 'app-folders-share': 8, 'app-folder-page': 7, 'app-folder-guests': 7, 'app-site-media': 10 };
+const CORE_CONCURRENCY = Math.min(6, Math.max(2, availableParallelism()));
 
-for (const [suite, least] of Object.entries(CORE_SUITES)) {
-  test(`the core's ${suite} tests pass against the Worker`, () => {
-    const skip = [...FAKE_TOKEN_TESTS, ...NODE_ONLY_PLUGIN_TESTS];
-    const args = ['--import', hooks, '--test', '--test-reporter=tap', ...skip.map((name) => `--test-skip-pattern=^${name}$`), join(repo, `packages/host/test/${suite}.test.ts`)];
-    const { NODE_TEST_CONTEXT: _, ...env } = process.env;
-    const child = spawnSync(process.execPath, args, { cwd: repo, encoding: 'utf8', env, timeout: 120_000 });
-    const output = `${child.stdout}\n${child.stderr}`;
-    const passed = Number(/^# pass (\d+)/m.exec(output)?.[1] ?? 0);
-    const failed = Number(/^# fail (\d+)/m.exec(output)?.[1] ?? -1);
-    assert.equal(failed, 0, output.slice(-4000));
-    assert.ok(passed >= least, `${passed} passed:\n${output.slice(-2000)}`);
+function runCoreSuite(args: string[], env: NodeJS.ProcessEnv): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, args, { cwd: repo, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk) => (stdout += String(chunk)));
+    child.stderr.on('data', (chunk) => (stderr += String(chunk)));
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL');
+      reject(new Error(`timed out after 120s:\n${stdout}\n${stderr}`));
+    }, 120_000);
+    child.once('error', (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.once('close', () => {
+      clearTimeout(timer);
+      resolve(`${stdout}\n${stderr}`);
+    });
   });
 }
+
+describe("the core's app suites pass against the Worker", { concurrency: CORE_CONCURRENCY }, () => {
+  for (const [suite, least] of Object.entries(CORE_SUITES)) {
+    test(`the core's ${suite} tests pass against the Worker`, async () => {
+      const skip = [...FAKE_TOKEN_TESTS, ...NODE_ONLY_PLUGIN_TESTS];
+      const args = ['--import', hooks, '--test', '--test-reporter=tap', ...skip.map((name) => `--test-skip-pattern=^${name}$`), join(repo, `packages/host/test/${suite}.test.ts`)];
+      const { NODE_TEST_CONTEXT: _, ...env } = process.env;
+      const output = await runCoreSuite(args, env);
+      const passed = Number(/^# pass (\d+)/m.exec(output)?.[1] ?? 0);
+      const failed = Number(/^# fail (\d+)/m.exec(output)?.[1] ?? -1);
+      assert.equal(failed, 0, output.slice(-4000));
+      assert.ok(passed >= least, `${passed} passed:\n${output.slice(-2000)}`);
+    });
+  }
+});
 
 test("the Worker's router has the core's routes, the Link and connected-app routes, the import route first (its cap), and the site type routes only with pages", () => {
   const app = appRouter().routes().map((r) => `${r.method} ${r.pattern}`);

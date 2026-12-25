@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -24,7 +25,9 @@ const all = (): string[] => readdirSync(here).filter((name) => name.endsWith('.t
 
 /** Runs test files on Postgres in a process of their own; every one of their tests must have run and passed. */
 async function passes(files: string[], atLeast: number, env: Record<string, string> = {}): Promise<void> {
-  const args = ['--import', testEnv, '--import', hooks, '--test', '--test-concurrency=3', '--test-reporter=tap', ...SQLITE_ONLY.map((name) => `--test-skip-pattern=^${name}$`), ...files.map((name) => join(here, name))];
+  // Each worker process holds at most 1 Postgres connection (schema-isolated in postgres-shim.ts).
+  const concurrency = Math.max(4, Math.min(8, availableParallelism()));
+  const args = ['--import', testEnv, '--import', hooks, '--test', `--test-concurrency=${concurrency}`, '--test-reporter=tap', ...SQLITE_ONLY.map((name) => `--test-skip-pattern=^${name}$`), ...files.map((name) => join(here, name))];
   // Without the runner's marker the child runs its tests, rather than reporting to this run.
   const { NODE_TEST_CONTEXT: _, OA_TEST_DATABASE_URL: __, ...inherited } = process.env;
   const child = spawn(process.execPath, args, { env: { ...inherited, ...env }, stdio: ['ignore', 'pipe', 'pipe'], timeout: 240_000 });

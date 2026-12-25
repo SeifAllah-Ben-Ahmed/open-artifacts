@@ -402,21 +402,44 @@ test('events reach the plugins after the fact; audit entries go through the one 
 });
 
 test('an event handler that throws or hangs never slows or breaks the request', async () => {
+  let release!: () => void;
+  let started = false;
+  let settled = false;
   const app = await makeApp({
     plugins: [
-      { ...plugin('slow', { on: { 'artifact.changed': () => new Promise(() => undefined), 'artifact.trashed': () => { throw new Error('boom'); } } }), timeoutMs: 200 },
+      {
+        ...plugin('slow', {
+          on: {
+            'artifact.changed': () => {
+              started = true;
+              return new Promise<void>((resolve) => {
+                release = () => {
+                  settled = true;
+                  resolve();
+                };
+              });
+            },
+            'artifact.trashed': () => {
+              throw new Error('boom');
+            },
+          },
+        }),
+        timeoutMs: 5_000,
+      },
     ],
   });
   try {
     const ada = await app.person('Ada');
     const board = await app.artifact(ada.user);
-    const started = Date.now();
     assert.equal((await app.fetch('/api/open-artifacts.artifacts.update', { cookie: ada.cookie, body: { id: board.id, title: 'New' } })).status, 200);
     assert.equal((await app.fetch('/api/open-artifacts.artifacts.delete', { cookie: ada.cookie, body: { id: board.id } })).status, 200);
-    assert.ok(Date.now() - started < 150, 'the requests did not wait');
+    assert.equal(started, true, 'the hanging handler started');
+    assert.equal(settled, false, 'the requests did not wait for the hanging handler');
+    release();
     await app.plugins!.idle();
     assert.ok(app.logs.some((line) => line.includes('boom')), app.logs.join('\n'));
   } finally {
+    release?.();
     await app.close();
   }
 });

@@ -118,6 +118,17 @@ const DEFAULT_READY =
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
+/** Resolves with `work` or `fallback` after `ms`, clearing the timer as soon as `work` settles. */
+function withDeadline<T>(work: Promise<T>, ms: number, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    work.finally(() => clearTimeout(timer)),
+    new Promise<T>((done) => {
+      timer = setTimeout(() => done(fallback), ms);
+    }),
+  ]);
+}
+
 /**
  * How long to wait for Chrome to say where it serves DevTools. A cold start on a loaded CI runner can take 20 s or more
  * (the Linux runner also logs a D-Bus warning while it starts), so 20 s failed intermittently. A real failure still
@@ -206,12 +217,22 @@ export interface ChromePageOptions {
   timeoutMessage: string;
 }
 
-/**
- * Starts a fresh headless Chrome (a temporary profile: no cookies, sign-ins or extensions of anyone's), opens one page
- * at `width` × `height` with downloads refused, runs `work` on it, and ends Chrome and removes the profile, whatever
- * happened. `work` is abandoned past `timeoutMs`.
- */
-export async function withChromePage<T>(chrome: string, options: ChromePageOptions, work: (page: ChromePage) => Promise<T>): Promise<T> {
+/** A reusable headless Chrome browser handle ({@link startSharedChrome}); each {@link withChromePage} gets its own isolated BrowserContext. */
+export interface SharedChrome {
+  close(): Promise<void>;
+}
+
+interface CdpBrowser {
+  chrome: string;
+  send(method: string, params?: Record<string, unknown>, sessionId?: string): Promise<Record<string, unknown>>;
+  listeners: Set<(message: CdpMessage) => void>;
+  close(): Promise<void>;
+}
+
+let sharedBrowser: CdpBrowser | null = null;
+
+/** Starts a headless Chrome process with a fresh temporary profile and connects a DevTools WebSocket. */
+async function launchChromeBrowser(chrome: string, opts: { width?: number; height?: number; timeoutMs: number }): Promise<CdpBrowser> {
   const profile = mkdtempSync(join(tmpdir(), 'open-artifacts-snapshot-'));
   const stderr = join(profile, 'chrome-stderr.log');
   const fd = openSync(stderr, 'a');
@@ -223,7 +244,7 @@ export async function withChromePage<T>(chrome: string, options: ChromePageOptio
       `--user-data-dir=${profile}`,
       // Keep this temporary profile independent of the macOS login keychain.
       ...(process.platform === 'darwin' ? ['--use-mock-keychain'] : []),
-      `--window-size=${options.width},${options.height}`,
+      ...(opts.width && opts.height ? [`--window-size=${opts.width},${opts.height}`] : []),
       '--hide-scrollbars',
       '--no-first-run',
       '--no-default-browser-check',
@@ -239,9 +260,15 @@ export async function withChromePage<T>(chrome: string, options: ChromePageOptio
   closeSync(fd);
   let ws: WebSocket | null = null;
   let endpoint: string | null = null;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const cleanup = async (): Promise<void> => {
-    clearTimeout(timer);
+  let closed = false;
+  const pending = new Map<number, { resolve: (value: Record<string, unknown>) => void; reject: (error: Error) => void; method: string }>();
+  const listeners = new Set<(message: CdpMessage) => void>();
+
+  const close = async (): Promise<void> => {
+    if (closed) return;
+    closed = true;
+    for (const waiting of pending.values()) waiting.reject(new Error('Chrome closed'));
+    pending.clear();
     try {
       ws?.close();
     } catch {
@@ -255,7 +282,8 @@ export async function withChromePage<T>(chrome: string, options: ChromePageOptio
     await stopChild(child, { graceMs: 0, settleMs: 3000 });
     removeProfile(profile);
   };
-  const run = async (): Promise<T> => {
+
+  try {
     const readStderr = (): string => {
       try {
         return readFileSync(stderr, 'utf8');
@@ -263,7 +291,7 @@ export async function withChromePage<T>(chrome: string, options: ChromePageOptio
         return ''; // not written yet
       }
     };
-    endpoint = await waitForDevTools({ child, profile, stderr: readStderr, timeoutMs: Math.min(CHROME_START_MS, options.timeoutMs) });
+    endpoint = await waitForDevTools({ child, profile, stderr: readStderr, timeoutMs: Math.min(CHROME_START_MS, opts.timeoutMs) });
     const socket = new WebSocket(endpoint);
     ws = socket;
     await new Promise<void>((opened, failed) => {
@@ -271,8 +299,6 @@ export async function withChromePage<T>(chrome: string, options: ChromePageOptio
       socket.addEventListener('error', () => failed(new Error('could not connect to Chrome')), { once: true });
     });
     let nextId = 1;
-    const pending = new Map<number, { resolve: (value: Record<string, unknown>) => void; reject: (error: Error) => void; method: string }>();
-    const listeners = new Set<(message: CdpMessage) => void>();
     socket.addEventListener('message', (event) => {
       const message = JSON.parse(String(event.data)) as CdpMessage;
       if (message.id !== undefined) {
@@ -287,42 +313,127 @@ export async function withChromePage<T>(chrome: string, options: ChromePageOptio
     });
     const send = (method: string, params: Record<string, unknown> = {}, sessionId?: string): Promise<Record<string, unknown>> =>
       new Promise((resolveSend, reject) => {
+        if (closed || socket.readyState !== WebSocket.OPEN) return reject(new Error(`${method}: Chrome connection is not open`));
         const id = nextId++;
         pending.set(id, { resolve: resolveSend, reject, method });
         socket.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
       });
-
-    const { targetId } = (await send('Target.createTarget', { url: 'about:blank' })) as { targetId: string };
-    const { sessionId } = (await send('Target.attachToTarget', { targetId, flatten: true })) as { sessionId: string };
-    await send('Page.enable', {}, sessionId);
-    await send('Emulation.setDeviceMetricsOverride', { width: options.width, height: options.height, deviceScaleFactor: 1, mobile: false }, sessionId);
     // A page that starts a download while it is open saves nothing on this computer.
     await send('Browser.setDownloadBehavior', { behavior: 'deny' }).catch(() => undefined);
-    const on: ChromePage['on'] = (listener) => {
-      const wrapped = (message: CdpMessage): void => {
-        if (message.sessionId === sessionId && message.method) listener(message.method, message.params ?? {});
-      };
-      listeners.add(wrapped);
-      return () => void listeners.delete(wrapped);
+    return { chrome, send, listeners, close };
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}
+
+/**
+ * Starts one shared headless Chrome for subsequent {@link withChromePage} calls (tests). Each call still gets its own
+ * isolated `BrowserContext` (fresh cookies, storage and cache) and filtered DevTools event stream, and disposes the
+ * context in `finally`. Call `close()` when done to stop Chrome and remove its profile.
+ */
+export async function startSharedChrome(chrome: string, timeoutMs = 60_000): Promise<SharedChrome> {
+  if (sharedBrowser) await sharedBrowser.close();
+  const browser = await launchChromeBrowser(chrome, { timeoutMs });
+  sharedBrowser = browser;
+  return {
+    async close() {
+      if (sharedBrowser === browser) sharedBrowser = null;
+      await browser.close();
+    },
+  };
+}
+
+/**
+ * Starts a fresh headless Chrome (a temporary profile: no cookies, sign-ins or extensions of anyone's), opens one page
+ * at `width` × `height` with downloads refused, runs `work` on it, and ends Chrome and removes the profile, whatever
+ * happened. When {@link startSharedChrome} is active for the same `chrome`, reuses that browser with a fresh isolated
+ * `BrowserContext`. `work` is abandoned past `timeoutMs`.
+ */
+export async function withChromePage<T>(chrome: string, options: ChromePageOptions, work: (page: ChromePage) => Promise<T>): Promise<T> {
+  const reused = sharedBrowser && sharedBrowser.chrome === chrome ? sharedBrowser : null;
+  let ownedBrowser: CdpBrowser | null = null;
+  let browserContextId: string | null = null;
+  let targetId: string | null = null;
+  const pageListeners = new Set<(message: CdpMessage) => void>();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const cleanup = async (): Promise<void> => {
+    clearTimeout(timer);
+    const active = reused ?? ownedBrowser;
+    if (active) {
+      for (const listener of pageListeners) active.listeners.delete(listener);
+      pageListeners.clear();
+    }
+    if (reused) {
+      if (browserContextId) {
+        await reused.send('Target.disposeBrowserContext', { browserContextId }).catch(() => undefined);
+      } else if (targetId) {
+        await reused.send('Target.closeTarget', { targetId }).catch(() => undefined);
+      }
+    } else if (ownedBrowser) {
+      await ownedBrowser.close();
+    }
+  };
+
+  const run = async (): Promise<T> => {
+    const browser = reused ?? (ownedBrowser = await launchChromeBrowser(chrome, { width: options.width, height: options.height, timeoutMs: options.timeoutMs }));
+    if (reused) {
+      const created = (await browser.send('Target.createBrowserContext', { disposeOnDetach: false })) as { browserContextId: string };
+      browserContextId = created.browserContextId;
+    }
+    const createdTarget = (await browser.send('Target.createTarget', {
+      url: 'about:blank',
+      ...(browserContextId ? { browserContextId } : {}),
+    })) as { targetId: string };
+    targetId = createdTarget.targetId;
+    const { sessionId } = (await browser.send('Target.attachToTarget', { targetId, flatten: true })) as { sessionId: string };
+    await browser.send('Page.enable', {}, sessionId);
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: options.width, height: options.height, deviceScaleFactor: 1, mobile: false }, sessionId);
+
+    // Track this page's session tree so concurrent pages on a shared Chrome never see each other's events.
+    const ownedSessions = new Set<string>([sessionId]);
+    const track = (message: CdpMessage): void => {
+      if (message.method === 'Target.attachedToTarget' && message.sessionId && ownedSessions.has(message.sessionId)) {
+        const childSession = message.params?.sessionId;
+        if (typeof childSession === 'string') ownedSessions.add(childSession);
+      }
     };
+    const addListener = (fn: (message: CdpMessage) => void): (() => void) => {
+      pageListeners.add(fn);
+      browser.listeners.add(fn);
+      return () => {
+        pageListeners.delete(fn);
+        browser.listeners.delete(fn);
+      };
+    };
+    addListener(track);
+
+    const on: ChromePage['on'] = (listener) =>
+      addListener((message) => {
+        if (message.sessionId === sessionId && message.method) listener(message.method, message.params ?? {});
+      });
+
     const page: ChromePage = {
-      send: (method, params = {}, browser = false) => send(method, params, browser ? undefined : sessionId),
+      send: (method, params = {}, toBrowser = false) => browser.send(method, params, toBrowser ? undefined : sessionId),
       evaluate: async (expression, awaitPromise = false) => {
-        const out = (await send('Runtime.evaluate', { expression, returnByValue: true, ...(awaitPromise ? { awaitPromise: true } : {}) }, sessionId).catch(() => null)) as {
+        const out = (await browser.send('Runtime.evaluate', { expression, returnByValue: true, ...(awaitPromise ? { awaitPromise: true } : {}) }, sessionId).catch(() => null)) as {
           result?: { value?: unknown };
         } | null;
         return out?.result?.value;
       },
       on,
       devtools: {
-        send,
-        listen: (listener) => {
-          const wrapped = (message: CdpMessage): void => {
-            if (message.method) listener(message.method, message.params ?? {}, message.sessionId);
-          };
-          listeners.add(wrapped);
-          return () => void listeners.delete(wrapped);
-        },
+        send: browser.send,
+        listen: (listener) =>
+          addListener((message) => {
+            if (!message.method) return;
+            if (reused && (!message.sessionId || !ownedSessions.has(message.sessionId))) return;
+            listener(message.method, message.params ?? {}, message.sessionId);
+            if (message.method === 'Target.detachedFromTarget' && typeof message.params?.sessionId === 'string') {
+              ownedSessions.delete(message.params.sessionId);
+            }
+          }),
       },
       sessionId,
       loaded: () =>
@@ -367,19 +478,21 @@ async function capturePage(
     const loaded = page.loaded();
     const navigated = (await page.send('Page.navigate', { url: request.url })) as { errorText?: string };
     if (navigated.errorText) throw new Error(`the page did not load: ${navigated.errorText}`);
-    await Promise.race([loaded, sleep(15_000)]);
+    await withDeadline(loaded, 15_000, undefined);
     const ready = request.ready ?? DEFAULT_READY;
     const until = Date.now() + 10_000;
     while (Date.now() < until) {
       if ((await page.evaluate(`!!(${ready})`)) === true) break;
-      await sleep(150);
+      await sleep(50);
     }
     let clip = request.area ? areaIn(await page.evaluate(request.area), request) : null;
     while (request.area && !clip && Date.now() < until) {
-      await sleep(250);
+      await sleep(100);
       clip = areaIn(await page.evaluate(request.area), request);
     }
-    await sleep(request.settleMs ?? 1500);
+    const envSettle = process.env.OPEN_ARTIFACTS_SNAPSHOT_SETTLE_MS !== undefined ? Number(process.env.OPEN_ARTIFACTS_SNAPSHOT_SETTLE_MS) : Number.NaN;
+    const defaultSettle = Number.isFinite(envSettle) && envSettle >= 0 ? envSettle : 1500;
+    await sleep(request.settleMs ?? defaultSettle);
     let screens: number | undefined;
     if (request.screen) {
       screens = (inner ? await inner.screen(request.screen, PREVIEW_SCREENS) : ((await page.evaluate(screenScript(request.screen, PREVIEW_SCREENS))) as number | undefined)) ?? 1;
@@ -394,7 +507,7 @@ async function capturePage(
       ...(clip ? { clip: { ...clip, scale: 1 } } : {}),
     })) as { data: string }).data;
     const readNow = async (): Promise<unknown> =>
-      request.read ? Promise.race([page.evaluate(request.read, true), sleep(10_000).then(() => undefined)]) : undefined;
+      request.read ? withDeadline(page.evaluate(request.read, true), 10_000, undefined) : undefined;
     const data = await capture();
     const read = await readNow();
     if (request.screen) return { data, read, screens };

@@ -837,6 +837,7 @@ export class SiteHub {
         timer = setInterval(() => {
           if (Date.now() - last >= heartbeatMs / 2) send(ping);
         }, heartbeatMs);
+        (timer as unknown as { unref?: () => void }).unref?.();
         void (async () => {
           try {
             for (;;) {

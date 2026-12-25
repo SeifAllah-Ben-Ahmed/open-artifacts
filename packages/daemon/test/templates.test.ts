@@ -1,6 +1,5 @@
 import { TEST_HOME, tempDir, until } from './helpers.ts';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
@@ -631,22 +630,11 @@ describe('check, pack and install', () => {
 });
 
 describe('the command line', () => {
-  const BIN = fileURLToPath(new URL('../src/bin/open-artifacts.ts', import.meta.url));
-  // Not spawnSync: the daemon answering it runs in this process.
-  const run = (args: string[], env: Record<string, string> = {}): Promise<{ code: number | null; out: string; err: string }> =>
-    new Promise((done, fail) => {
-      const child = spawn(process.execPath, [BIN, ...args], { env: { ...process.env, OPEN_ARTIFACTS_HOME: TEST_HOME, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
-      let out = '';
-      let err = '';
-      child.stdout.setEncoding('utf8').on('data', (c: string) => (out += c));
-      child.stderr.setEncoding('utf8').on('data', (c: string) => (err += c));
-      const timer = setTimeout(() => child.kill(), 60_000);
-      child.on('error', fail);
-      child.on('close', (code) => {
-        clearTimeout(timer);
-        done({ code, out, err });
-      });
-    });
+  const run = async (args: string[], env: Record<string, string> = {}): Promise<{ code: number | null; out: string; err: string }> => {
+    const { runTestCli } = await import('./cli-helper.ts');
+    const result = await runTestCli(args, { env });
+    return { code: result.code, out: result.stdout, err: result.stderr };
+  };
 
   test('types new --base, types from-skill, and the usage of both', async () => {
     const made = await run(['types', 'new', 'cli-kit', '--base', 'slides']);

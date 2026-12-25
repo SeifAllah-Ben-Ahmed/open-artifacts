@@ -5,11 +5,10 @@
  */
 
 import { TEST_HOME, tempDir } from './helpers.ts';
+import { runTestCli } from './cli-helper.ts';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, test } from 'node:test';
 import { readRuntimesFile } from '@openartifactsai/harness-kit';
 import type { RuntimeUpdateEvent } from '@openartifactsai/protocol';
@@ -31,7 +30,6 @@ import {
 } from '../src/runtime.ts';
 import { makeRuntime, runtimeTarball, sri, startRegistry, tarball, type FakeRegistry } from './runtime-fixtures.ts';
 
-const BIN = fileURLToPath(new URL('../src/bin/open-artifacts.ts', import.meta.url));
 const SHARED = join(TEST_HOME, 'runtime');
 const POLICY = process.env.OPEN_ARTIFACTS_MACHINE_POLICY!;
 let registry: FakeRegistry | null = null;
@@ -300,15 +298,10 @@ test('bundled never checks; auto downloads in the background and switches once i
 test('runtime update and pin are the person\'s; status is not', async () => {
   await serve({ version: '99.1.0', tarball: runtimeTarball('99.1.0') });
   // Not spawnSync: the fake registry answers from this process.
-  const run = (args: string[], vars: Record<string, string> = {}): Promise<{ status: number | null; stdout: string; stderr: string }> =>
-    new Promise((done) => {
-      const child = spawn(process.execPath, [BIN, 'runtime', ...args], { env: { ...process.env, ...vars } });
-      let stdout = '';
-      let stderr = '';
-      child.stdout.on('data', (chunk) => (stdout += chunk));
-      child.stderr.on('data', (chunk) => (stderr += chunk));
-      child.on('close', (status) => done({ status, stdout, stderr }));
-    });
+  const run = async (args: string[], vars: Record<string, string> = {}): Promise<{ status: number | null; stdout: string; stderr: string }> => {
+    const result = await runTestCli(['runtime', ...args], { env: vars });
+    return { status: result.code, stdout: result.stdout, stderr: result.stderr };
+  };
   const refused = await run(['update'], { CLAUDECODE: '1' });
   assert.notEqual(refused.status, 0);
   assert.match(refused.stderr, /Updating the Open Artifacts runtime is the person's decision/);
@@ -363,15 +356,10 @@ test('the update event skips bundled adapters; a host may not update under the p
 
 test('runtime policy is the person\'s; their update works under bundled; errors print the fix line', async () => {
   await serve({ version: '99.1.0', tarball: runtimeTarball('99.1.0') });
-  const run = (args: string[], vars: Record<string, string> = {}): Promise<{ status: number | null; stdout: string; stderr: string }> =>
-    new Promise((done) => {
-      const child = spawn(process.execPath, [BIN, 'runtime', ...args], { env: { ...process.env, ...vars } });
-      let stdout = '';
-      let stderr = '';
-      child.stdout.on('data', (chunk) => (stdout += chunk));
-      child.stderr.on('data', (chunk) => (stderr += chunk));
-      child.on('close', (status) => done({ status, stdout, stderr }));
-    });
+  const run = async (args: string[], vars: Record<string, string> = {}): Promise<{ status: number | null; stdout: string; stderr: string }> => {
+    const result = await runTestCli(['runtime', ...args], { env: vars });
+    return { status: result.code, stdout: result.stdout, stderr: result.stderr };
+  };
   const settings = (): Record<string, unknown> | undefined => (existsSync(join(TEST_HOME, 'settings.json')) ? JSON.parse(readFileSync(join(TEST_HOME, 'settings.json'), 'utf8')).runtime : undefined);
   const shown = await run(['policy']);
   assert.equal(shown.status, 0, shown.stderr);

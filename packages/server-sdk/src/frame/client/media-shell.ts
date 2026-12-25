@@ -73,8 +73,18 @@ function create(host: MediaShellHost): MediaShellModule {
   const calls = new Map<string, { key: string; doc: number; end(body: Parameters<Reply>[0] | null): void }>();
   /** The document each answer waited on was asked in. */
   const docs = new Map<string, number>();
+  /** Timeout handles for pending read requests, cleared when answered or dropped. */
+  const timers = new Map<string, ReturnType<typeof setTimeout>>();
   let seq = 0;
   const docNow = (): number => host.doc?.() ?? 0;
+
+  const clearTimer = (key: string): void => {
+    const timer = timers.get(key);
+    if (timer) {
+      clearTimeout(timer);
+      timers.delete(key);
+    }
+  };
 
   const send = (method: 'call' | 'cancel' | 'limits' | 'stored', args: unknown[], onEvent?: (ev: Any) => boolean): string | null => {
     const key = `m${++seq}`;
@@ -209,17 +219,21 @@ function create(host: MediaShellHost): MediaShellModule {
   }
 
   function ask(method: 'limits', reply: Reply): void {
-    let timer: ReturnType<typeof setTimeout> | null = null;
     const key = send(method, [], (ev) => {
-      if (timer) clearTimeout(timer);
+      clearTimer(key!);
       reply(ev?.t === 'error' ? { error: errorOf(ev) } : { result: ev?.value ?? null });
       return true;
     });
     if (!key) return reply({ error: NO_SHELL });
-    timer = setTimeout(() => {
-      answers.delete(key);
-      reply({ error: { code: 'upstream_error', message: 'Open Artifacts did not answer.' } });
-    }, READ_TIMEOUT_MS);
+    timers.set(
+      key,
+      setTimeout(() => {
+        timers.delete(key);
+        answers.delete(key);
+        docs.delete(key);
+        reply({ error: { code: 'upstream_error', message: 'Open Artifacts did not answer.' } });
+      }, READ_TIMEOUT_MS),
+    );
   }
 
   return {
@@ -257,6 +271,7 @@ function create(host: MediaShellHost): MediaShellModule {
         if (call.key) send('cancel', [call.key]);
         call.end(null);
       }
+      for (const key of [...timers.keys()]) clearTimer(key);
       answers.clear();
       docs.clear();
     },
@@ -268,6 +283,7 @@ function create(host: MediaShellHost): MediaShellModule {
       }
       for (const [key, asked] of [...docs]) {
         if (asked >= doc) continue;
+        clearTimer(key);
         answers.delete(key);
         docs.delete(key);
       }

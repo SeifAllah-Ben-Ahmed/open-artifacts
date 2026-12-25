@@ -23,7 +23,7 @@ import { browserOff, removeTmp, repoRoot, tmpDir } from './lib/target.mjs';
 const T = { timeout: 300000 };
 const CLI = path.join(repoRoot, 'packages', 'daemon', 'src', 'bin', 'open-artifacts.ts');
 /** How long everyone stays connected with nothing happening, ms (the platform hibernates an object after about 10 s). */
-const QUIET_MS = 60_000;
+const QUIET_MS = 30_000;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 function skip() {

@@ -43,7 +43,8 @@ import { ScriptedAgent } from '../examples/harness-node/agent.mjs';
 import { callerOf, connectHarness, hostRuntime } from '../examples/harness-node/harness.mjs';
 import { registerTools } from '../examples/harness-node/tools.mjs';
 import { requestBubbles, wakeHandler } from '../examples/harness-node/wakes.mjs';
-import { findChrome, launch } from './lib/browser.mjs';
+import { findChrome, launch, useBrowserPool } from './lib/browser.mjs';
+useBrowserPool();
 import { until } from './lib/http.mjs';
 import { browserOff, removeTmp, repoRoot, tmpDir } from './lib/target.mjs';
 

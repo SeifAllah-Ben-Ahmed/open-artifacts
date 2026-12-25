@@ -112,6 +112,8 @@ export interface InnerShellOptions {
   navigator?: Record<string, unknown>;
   /** Hears what the shell sends the outer Shell as it is sent, and may answer. */
   onOuter?: (message: Any, answer: (data: Record<string, unknown>) => void) => void;
+  /** Optional fake timers for deterministic polling tests. */
+  timers?: { setTimeout: (fn: () => void, ms?: number) => unknown; clearTimeout: (t: unknown) => void };
 }
 
 /** The inner shell in a vm, its page loaded. */
@@ -197,8 +199,8 @@ export async function innerShell(routes: Record<string, Route>, opts: InnerShell
     addEventListener: (type: string, fn: (event: unknown) => void) => void (listeners.get(type) ?? listeners.set(type, []).get(type)!).push(fn),
     removeEventListener: () => undefined,
     // Unref'd: the shell's long timers (its ready deadline, a question's ten minutes) do not hold the test run.
-    setTimeout: (...args: Parameters<typeof setTimeout>) => setTimeout(...args).unref(),
-    clearTimeout: (t: ReturnType<typeof setTimeout>) => clearTimeout(t),
+    setTimeout: opts.timers?.setTimeout ?? ((...args: Parameters<typeof setTimeout>) => setTimeout(...args).unref()),
+    clearTimeout: opts.timers?.clearTimeout ?? ((t: ReturnType<typeof setTimeout>) => clearTimeout(t)),
     setInterval: () => 0,
     clearInterval: () => undefined,
     requestAnimationFrame: () => 0,

@@ -1,11 +1,10 @@
 import { tempDir, TEST_HOME } from './helpers.ts';
+import { runTestCli } from './cli-helper.ts';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, request, type IncomingHttpHeaders, type Server } from 'node:http';
 import { basename, dirname, join, relative, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { after, before, describe, test } from 'node:test';
 import { digestListing, LIBRARY_ROUTES, MARKETPLACE_NOTICE, type DaemonState, type MarketplaceLock, type ToolCallResult } from '@openartifactsai/protocol';
 import { readDaemon } from '../src/client.ts';
@@ -29,7 +28,6 @@ import { TypeRegistry } from '../src/types.ts';
  */
 
 const R = LIBRARY_ROUTES;
-const BIN = fileURLToPath(new URL('../src/bin/open-artifacts.ts', import.meta.url));
 const installedRoot = process.env.OPEN_ARTIFACTS_INSTALLED_TYPES!;
 const workspace = tempDir('open-artifacts-market-ws-');
 const authoring = tempDir('open-artifacts-market-author-');
@@ -215,25 +213,9 @@ async function tool(args: Record<string, unknown>): Promise<ToolCallResult & Rec
   return r.body as ToolCallResult & Record<string, any>;
 }
 
-/** `open-artifacts …` from source as the person (or, with `env`, inside an agent session). */
+/** `open-artifacts …` in-process as the person (or, with `env`, inside an agent session). */
 function cli(args: string[], env: Record<string, string> = {}, cwd = workspace): Promise<{ code: number | null; stdout: string; stderr: string }> {
-  return new Promise((done, fail) => {
-    const child = spawn(process.execPath, [BIN, ...args], {
-      cwd,
-      env: { ...process.env, OPEN_ARTIFACTS_HOME: TEST_HOME, OPEN_ARTIFACTS_BROWSER: 'none', ...env },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (c: Buffer) => (stdout += c.toString('utf8')));
-    child.stderr.on('data', (c: Buffer) => (stderr += c.toString('utf8')));
-    const timer = setTimeout(() => child.kill(), 60_000);
-    child.on('error', fail);
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      done({ code, stdout, stderr });
-    });
-  });
+  return runTestCli(args, { env, cwd });
 }
 
 const savedSettings = (): Record<string, any> => JSON.parse(readFileSync(files.settings(), 'utf8')) as Record<string, any>;

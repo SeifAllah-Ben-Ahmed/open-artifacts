@@ -65,11 +65,13 @@ export function alive(pid) {
   }
 }
 
-export async function until(fn, ms = 5000, step = 100) {
+export async function until(fn, ms = 5000, step) {
   const end = Date.now() + ms;
+  let delay = step ?? 25;
   while (Date.now() < end) {
     if (await fn()) return true;
-    await new Promise(r => setTimeout(r, step));
+    await new Promise(r => setTimeout(r, Math.min(delay, Math.max(1, end - Date.now()))));
+    if (step === undefined) delay = Math.min(100, delay * 2);
   }
   return Boolean(await fn());
 }

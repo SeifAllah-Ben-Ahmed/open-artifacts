@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { findChrome, launch } from './lib/browser.mjs';
+import { findChrome, launch, useBrowserPool } from './lib/browser.mjs';
+useBrowserPool();
 import { cli } from './lib/cli.mjs';
 import { clickInside, clickOn } from './lib/editor.mjs';
 import { until } from './lib/http.mjs';
@@ -646,7 +647,11 @@ describe('whiteboard drawings: a new look over the old one, thumbnails and cropp
     assert.ok(await page.waitFor(layers, 4000));
     await clickOn(page, layers);
     const thumbs = `[...document.querySelectorAll('[role^="menuitem"] img')]`;
-    assert.ok(await page.waitFor(`${thumbs}.length === 2`, 4000), 'one for the sky, one for the hill');
+    // Wait past the menu's opening scale animation before measuring the rendered thumbnail width.
+    assert.ok(
+      await page.waitFor(`${thumbs}.length === 2 && ${thumbs}.every(img => img.parentElement.parentElement.getBoundingClientRect().width === 20)`, 4000),
+      'one for the sky, one for the hill, 20 pixels wide',
+    );
     const painting = await page.evaluate(`${pictures('painted')}[0].src`);
     assert.deepEqual(await page.evaluate(`${thumbs}.map(img => [img.src, img.parentElement.parentElement.getBoundingClientRect().width])`), [[painting, 20], [painting, 20]]);
     await page.press('Escape');

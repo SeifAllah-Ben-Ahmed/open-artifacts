@@ -599,10 +599,17 @@ describe('whiteboard type server', () => {
       await db1.write([{ op: 'delete', path: 'elements/lp' }]);
       assert.equal(await db2.get('elements/lp'), null);
     } finally {
-      for (const socket of sockets) {
-        socket.onclose = null;
-        socket.close();
-      }
+      for (const socket of sockets) socket.onclose = null;
+      await Promise.all(
+        sockets.map((socket) =>
+          socket.readyState === Native.CLOSED
+            ? Promise.resolve()
+            : new Promise<void>((done) => {
+                socket.addEventListener('close', () => done(), { once: true });
+                socket.close();
+              }),
+        ),
+      );
       scope.WebSocket = Native;
       scope.location = location;
     }

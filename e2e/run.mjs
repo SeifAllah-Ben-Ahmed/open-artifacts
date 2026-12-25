@@ -62,7 +62,7 @@ if (unknown.length) fail(`no suite ${unknown.join(', ')} (there are ${suites.joi
 
 // The longest suites start first, so none of them starts last and runs on alone while the others are done. Each took
 // a minute or more on a full run; the rest follow by name.
-const SLOW = ['design', 'design-2', 'design-3', 'host-exports', 'slides', 'cloudflare-idle', 'sheets', 'whiteboard', 'data', 'docs', 'type-packages', 'design-system', 'motion', 'cloudflare-link', 'host-refresh'];
+const SLOW = ['design', 'design-2', 'design-3', 'docs', 'docs-2', 'docs-3', 'motion', 'motion-2', 'host-exports', 'slides', 'cloudflare-idle', 'sheets', 'whiteboard', 'data', 'type-packages', 'design-system', 'cloudflare-link', 'host-refresh'];
 const rank = s => (SLOW.includes(s) ? SLOW.indexOf(s) : SLOW.length);
 // The parts of a suite run in parts (design-2.test.mjs for design) come with it.
 const parts = only?.flatMap(s => suites.filter(p => p.startsWith(`${s}-`) && /^\d+$/.test(p.slice(s.length + 1))));

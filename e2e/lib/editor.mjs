@@ -63,7 +63,7 @@ export async function settledMiddleOf(page, element, what = element) {
     at = await hittableMiddleOf(page, element);
     return at && was && at.x === was.x && at.y === was.y;
   };
-  assert.ok(await until(settled, 10000), `no stable pointer target: ${what}`);
+  assert.ok(await until(settled, 10000, 100), `no stable pointer target: ${what}`);
   return at;
 }
 
@@ -86,7 +86,7 @@ export async function clickInside(page, button, part, what = part) {
     const was = at;
     at = await page.evaluate(ready);
     return at && was && at.x === was.x && at.y === was.y;
-  }, 10000), `no stable pointer target: ${what}`);
+  }, 10000, 100), `no stable pointer target: ${what}`);
   await page.click(at.x, at.y);
 }
 

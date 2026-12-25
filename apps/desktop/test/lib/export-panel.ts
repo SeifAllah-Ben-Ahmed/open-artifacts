@@ -10,7 +10,9 @@ const inPanel = (selector: string) => `document.querySelector('[data-share-pop]:
 /** The panel is a dialog over the whole page and stays open after an export: Escape closes it (see `clickOn`). */
 async function closePanel(view: Page) {
   if (!(await view.evaluate("!!document.querySelector('[data-share-pop]:not([data-closed])')"))) return;
-  await view.evaluate("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true, cancelable: true })), true");
+  await view.evaluate(
+    "(document.querySelector('[data-share-pop]:not([data-closed])') ?? document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true, cancelable: true })), true",
+  );
   await view.waitFor("!document.querySelector('[data-share-pop]:not([data-closed])')");
 }
 

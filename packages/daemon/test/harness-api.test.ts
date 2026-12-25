@@ -1,9 +1,8 @@
-import { TEST_HOME, tempDir } from './helpers.ts';
+import { tempDir } from './helpers.ts';
+import { runTestCli } from './cli-helper.ts';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { after, before, beforeEach, test } from 'node:test';
 import { HARNESS_PATH, HARNESS_SUBPROTOCOL, PROTOCOL_MAX, PROTOCOL_MIN, RPC_ERRORS, rpcErrorCode, type DaemonState, type HelloResult } from '@openartifactsai/protocol';
 import { readDaemon } from '../src/client.ts';
@@ -15,7 +14,6 @@ import { Inbox } from '../src/inbox.ts';
 import { files } from '../src/paths.ts';
 import { sessionKeyOf } from '../src/store.ts';
 
-const BIN = fileURLToPath(new URL('../src/bin/open-artifacts.ts', import.meta.url));
 /** Shipped profiles of these tests' own, so a profile written here never meets a real one. */
 const SHIPPED = tempDir('open-artifacts-shipped-');
 process.env.OPEN_ARTIFACTS_HARNESS_PROFILES = SHIPPED;
@@ -281,18 +279,7 @@ test('profile: listProfiles names each profile’s source', () => {
 // ---- the harness command ----
 
 function cli(args: string[]): Promise<{ code: number | null; stdout: string; stderr: string }> {
-  return new Promise((resolveRun, reject) => {
-    const child = spawn(process.execPath, [BIN, ...args], {
-      env: { ...process.env, OPEN_ARTIFACTS_HOME: TEST_HOME, OPEN_ARTIFACTS_HARNESS_PROFILES: SHIPPED },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString('utf8')));
-    child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString('utf8')));
-    child.on('error', reject);
-    child.on('close', (code) => resolveRun({ code, stdout, stderr }));
-  });
+  return runTestCli(args, { env: { OPEN_ARTIFACTS_HARNESS_PROFILES: SHIPPED } });
 }
 
 test('harness add | list | remove: the person’s profiles in <home>/harnesses', async () => {

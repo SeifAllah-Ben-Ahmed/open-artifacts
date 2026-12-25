@@ -10,7 +10,8 @@ import { createServer } from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { findChrome, launch } from './lib/browser.mjs';
+import { findChrome, launch, useBrowserPool } from './lib/browser.mjs';
+useBrowserPool();
 import { browserOff, removeTmp, repoRoot, tmpDir } from './lib/target.mjs';
 import { readPng } from '../packages/server-sdk/test/png.ts';
 
