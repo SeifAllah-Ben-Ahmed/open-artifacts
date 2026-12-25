@@ -39,7 +39,22 @@ import {
   startsBlank,
 } from '../src/library.ts';
 import { SETTINGS_ROUTES, type SettingsRoute } from '@openartifactsai/library-page/library';
-import { OriginAllowlist, appLinkTarget, decide, decideServer, externalTarget, grokBotLink, serverSubframeAllowed, shellArtifactId, siteSignIn, subframeAllowed } from '../src/navigation.ts';
+import {
+  OriginAllowlist,
+  appLinkTarget,
+  buildDesktopAuthUrl,
+  decide,
+  decideServer,
+  desktopSignInEndpoint,
+  externalTarget,
+  grokBotLink,
+  popupNavigationAllowed,
+  popupSignInDone,
+  serverSubframeAllowed,
+  shellArtifactId,
+  siteSignIn,
+  subframeAllowed,
+} from '../src/navigation.ts';
 import { daemonEnv, daemonOnDefaultPort, resolveProfile } from '../src/profile.ts';
 import { Servers, serverHosts, serverHostsOf } from '../src/servers.ts';
 import { DEFAULTS, Settings, chromiumLang } from '../src/settings.ts';
@@ -348,11 +363,14 @@ describe('navigation: the sites this computer is connected to', () => {
     assert.deepEqual(decideServer('javascript:alert(1)', { allowlist }), { action: 'block' });
   });
 
-  it('the browser gets a fresh site sign-in with just the return path', () => {
+  it('siteSignIn returns origin, returnTo, start, browser and chooser URLs with only the validated return path', () => {
     const origin = 'https://oa.example.com';
     for (const id of ['github', 'oidc:work', 'plugin%3Acorp-sso']) {
       const start = `${origin}/auth/${id}/start`;
       assert.deepEqual(siteSignIn(`${start}?state=old&return_to=%2Fa%2Fart_1&code=secret#key`, allowlist), {
+        origin,
+        returnTo: '/a/art_1',
+        start: `${start}?return_to=%2Fa%2Fart_1`,
         browser: `${origin}/auth/sign-in?return_to=%2Fa%2Fart_1`,
         choose: `${origin}/auth/sign-in?choose=1&return_to=%2Fa%2Fart_1`,
       });
@@ -363,7 +381,10 @@ describe('navigation: the sites this computer is connected to', () => {
     assert.equal(siteSignIn(`${origin}/auth/plugin:demo/callback`, allowlist, pending), null);
     assert.equal(siteSignIn('http://localhost:5100/sso', allowlist, pending), null);
     for (const path of ['https://example.org/', '//example.org', '/a/..//example.org', '/\\example.org']) {
-      assert.equal(siteSignIn(`${origin}/auth/github/start?return_to=${encodeURIComponent(path)}`, allowlist)?.browser, `${origin}/auth/sign-in`);
+      const parsed = siteSignIn(`${origin}/auth/github/start?return_to=${encodeURIComponent(path)}`, allowlist);
+      assert.equal(parsed?.returnTo, '/');
+      assert.equal(parsed?.browser, `${origin}/auth/sign-in`);
+      assert.equal(parsed?.start, `${origin}/auth/github/start`);
     }
     for (const address of [
       'https://other.example.com/auth/github/start',
@@ -374,6 +395,52 @@ describe('navigation: the sites this computer is connected to', () => {
     ]) {
       assert.equal(siteSignIn(address, allowlist), null);
     }
+  });
+
+  it('desktopSignInEndpoint, buildDesktopAuthUrl, popupNavigationAllowed and popupSignInDone enforce site auth boundaries', () => {
+    const origin = 'https://oa.example.com';
+    assert.equal(desktopSignInEndpoint(origin, { desktopSignInUrl: `${origin}/auth/desktop` }), `${origin}/auth/desktop`);
+    for (const bad of [
+      null,
+      {},
+      { desktopSignInUrl: 'https://evil.example/auth/desktop' },
+      { desktopSignInUrl: `${origin}/auth/other` },
+      { desktopSignInUrl: `${origin}/auth/desktop?x=1` },
+      { desktopSignInUrl: `${origin}/auth/desktop#x` },
+    ]) {
+      assert.equal(desktopSignInEndpoint(origin, bad), null, JSON.stringify(bad));
+    }
+
+    const built = new URL(
+      buildDesktopAuthUrl(`${origin}/auth/desktop`, {
+        redirectUri: 'http://127.0.0.1:41234/callback',
+        codeChallenge: 'challenge123',
+        state: 'state456',
+        returnTo: '/a/art_1?v=2',
+      }),
+    );
+    assert.equal(`${built.origin}${built.pathname}`, `${origin}/auth/desktop`);
+    assert.equal(built.searchParams.get('redirect_uri'), 'http://127.0.0.1:41234/callback');
+    assert.equal(built.searchParams.get('code_challenge'), 'challenge123');
+    assert.equal(built.searchParams.get('state'), 'state456');
+    assert.equal(built.searchParams.get('return_to'), '/a/art_1?v=2');
+
+    // Popup navigation for a remote https site allows external IdPs and connected sites, but never daemon or loopback.
+    assert.equal(popupNavigationAllowed('https://accounts.example.net/authorize', origin, allowlist), true);
+    assert.equal(popupNavigationAllowed(`${origin}/auth/github/callback`, origin, allowlist), true);
+    assert.equal(popupNavigationAllowed('http://127.0.0.1:4891/a/art_1', origin, allowlist), false);
+    assert.equal(popupNavigationAllowed('http://127.0.0.1:9999/other', origin, allowlist), false);
+    assert.equal(popupNavigationAllowed('file:///etc/passwd', origin, allowlist), false);
+    assert.equal(popupNavigationAllowed('javascript:alert(1)', origin, allowlist), false);
+    // For a loopback dev/test site, another loopback IdP port is allowed while the daemon itself stays blocked.
+    assert.equal(popupNavigationAllowed('http://127.0.0.1:9999/authorize', 'http://localhost:5100', allowlist), true);
+    assert.equal(popupNavigationAllowed('http://127.0.0.1:4891/a/art_1', 'http://localhost:5100', allowlist), false);
+
+    assert.equal(popupSignInDone(`${origin}/a/art_1?x=1#p`, origin), '/a/art_1?x=1#p');
+    assert.equal(popupSignInDone(`${origin}/`, origin), '/');
+    assert.equal(popupSignInDone(`${origin}/auth/sign-in`, origin), null);
+    assert.equal(popupSignInDone(`${origin}/auth/github/callback`, origin), null);
+    assert.equal(popupSignInDone('https://accounts.example.net/done', origin), null);
   });
 
   it("a site's subframes: its own and the web (its CSP decides), never this computer's pages", () => {

@@ -99,6 +99,7 @@ import {
 } from './artifact-view.ts';
 import type { DeviceGate } from './devices.ts';
 import { artifactIdOf } from './navigation.ts';
+import { SiteAuth } from './site-auth.ts';
 
 export { artifactIdOf, PARTITION, SERVER_PARTITION, unsavedOf };
 
@@ -136,6 +137,7 @@ export class Tabs {
   current: string = HOME_TAB;
   connected: boolean;
   onServerFailed?: (origin: string | null) => void;
+  siteAuth: SiteAuth;
   /**
    * `window`: the BrowserWindow; `harness`: the kit's connection; `allowlist`: an `OriginAllowlist`; `topInset()`: the
    * height of the window's own bar; `leftInset()`: the width of its sidebar (0 when collapsed); `onChange()`: the tabs
@@ -174,6 +176,14 @@ export class Tabs {
     this.showSidebar = showSidebar;
     this.log = log;
     this.testMode = testMode;
+    this.siteAuth = new SiteAuth({
+      window,
+      allowlist,
+      openExternal: (url) => this.external(url),
+      onOriginSignedIn: (origin) => this.reloadSignedOutTabs(origin),
+      log,
+      testMode,
+    });
     this.requestClose = requestClose ?? ((id) => this.close(id));
     /** The window's page draws over the views: the current one is hidden. */
     this.overlay = false;
@@ -489,6 +499,7 @@ export class Tabs {
       },
       onHome: () => this.select(HOME_TAB),
       external: (url: string) => this.external(url),
+      onSignIn: (signIn, opts) => this.siteAuth.start(signIn, opts),
       onLoaded: () => {
         tab.status = 'ready';
         tab.failed = false;
@@ -816,7 +827,25 @@ export class Tabs {
     }
   }
 
+  /** Reloads any other open site tab on `origin` still sitting on `/auth/sign-in` once a session is acquired. */
+  private reloadSignedOutTabs(origin: string) {
+    for (const tab of this.tabs.values()) {
+      if (tab.server !== origin || !tab.view || tab.view.webContents.isDestroyed()) continue;
+      const current = tab.view.webContents.getURL();
+      try {
+        const parsed = new URL(current);
+        if (parsed.origin !== origin || parsed.pathname !== '/auth/sign-in') continue;
+        const raw = parsed.searchParams.get('return_to') ?? '/';
+        const path = raw.startsWith('/') && !raw.startsWith('//') && !/[\\\u0000-\u001f\u007f]/.test(raw) ? raw : '/';
+        void tab.view.webContents.loadURL(new URL(path, origin).href).catch(() => {});
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
   closeAll() {
+    this.siteAuth.close();
     for (const tab of this.tabs.values()) {
       tab.embed?.destroy();
       if (tab.view && !tab.view.webContents.isDestroyed()) tab.view.webContents.close();

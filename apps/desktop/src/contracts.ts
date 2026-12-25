@@ -261,6 +261,8 @@ export interface DesktopBridge {
     views(): Promise<{ children: number; tabViews: number }>;
     /** Opens `origin` as a site tab. Test mode only. */
     probeSite(origin: string): Promise<string>;
+    /** Full URL of the most recent external link handed to the system browser. Test mode only. */
+    lastExternal(): Promise<string | null>;
     appsHold(step: string): Promise<boolean>;
     appsRelease(): Promise<boolean>;
   };
@@ -401,6 +403,7 @@ export interface DesktopIpc {
   'test:fail-next-load': DesktopBridge['test']['failNextLoad'];
   'test:views': DesktopBridge['test']['views'];
   'test:probe-site': DesktopBridge['test']['probeSite'];
+  'test:last-external': DesktopBridge['test']['lastExternal'];
   'test:apps-hold': DesktopBridge['test']['appsHold'];
   'test:apps-release': DesktopBridge['test']['appsRelease'];
 }

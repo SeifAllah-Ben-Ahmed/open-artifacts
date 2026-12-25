@@ -2,7 +2,7 @@ import type { Harness } from '@openartifactsai/harness-kit';
 import type { EmbedArtifactOptions, EmbedSavedState, EmbedTransport, HostTheme } from '@openartifactsai/harness-kit/embed';
 import type { Session, WebContents, WebFrameMain } from 'electron';
 import { NOT_LENT, type DeviceGate } from './devices.ts';
-import type { OriginAllowlist } from './navigation.ts';
+import type { OriginAllowlist, SiteSignIn } from './navigation.ts';
 import type { Log } from './types.ts';
 export interface NavigationOptions {
   allowlist: OriginAllowlist;
@@ -24,6 +24,8 @@ export interface SiteNavigationOptions {
   onLocal: (id: string) => void;
   onHome: () => void;
   external: (url: string) => void;
+  /** External site sign-in redirect: sign `SERVER_PARTITION` in (browser PKCE handoff or fallback popup). */
+  onSignIn?: (signIn: SiteSignIn, options: { manual: boolean; onSignedIn: (returnTo?: string) => void }) => void;
   onLoaded: () => void;
   onFailed: (description: string | number, address: string) => void;
   onGone: (reason: string) => void;
@@ -202,7 +204,7 @@ function framersOf(frame: WebFrameMain | null | undefined) {
  * the way (`will-redirect`), so an allowed address cannot answer 302 with one that is not. `allowed` also hears the
  * addresses of the frames around it, nearest first.
  */
-function guardSubframes(contents: WebContents, allowed: (url: string, framers: string[]) => boolean, log: Log) {
+export function guardSubframes(contents: WebContents, allowed: (url: string, framers: string[]) => boolean, log: Log) {
   const check = (event: Electron.Event & { url?: string; isMainFrame?: boolean; frame?: WebFrameMain | null }, legacyUrl?: string) => {
     if (event.isMainFrame !== false) return;
     const url = event.url ?? legacyUrl ?? '';
@@ -276,11 +278,11 @@ export function guardArtifactNavigation(
  */
 export function guardSiteNavigation(
   contents: WebContents,
-  { allowlist, live, onLocal, onHome, external, onLoaded, onFailed, onGone, log }: SiteNavigationOptions,
+  { allowlist, live, onLocal, onHome, external, onSignIn, onLoaded, onFailed, onGone, log }: SiteNavigationOptions,
 ) {
   // With one sign-in method the site can redirect through /start before the first page commits.
   // Follow only that main-frame redirect chain. A click or a new load starts another chain.
-  let signIn: ReturnType<typeof siteSignIn> = null;
+  let signIn: SiteSignIn | null = null;
   let loadingChoices = false;
   contents.on('did-start-navigation', (event) => {
     if (event.isMainFrame) signIn = siteSignIn(event.url, allowlist);
@@ -298,11 +300,28 @@ export function guardSiteNavigation(
       if (!live()) return;
       if (!redirect || !signIn || !allowlist.serverOf(signIn.browser)) return external(verdict.url);
       if (loadingChoices) return; // A site ignoring choose=1 must not start another round.
-      external(signIn.browser);
-      if (contents.getURL()) return onLoaded();
+      const pending = signIn;
+      const hadPage = !!contents.getURL();
+      if (onSignIn) {
+        onSignIn(pending, {
+          manual: hadPage,
+          onSignedIn: (target) => {
+            if (!live() || contents.isDestroyed()) return;
+            const fallback =
+              target && target.startsWith('/') && !target.startsWith('//') && !/[\\\u0000-\u001f\u007f]/.test(target)
+                ? target
+                : '/';
+            const path = pending.returnTo !== '/' ? pending.returnTo : fallback;
+            void contents.loadURL(new URL(path, pending.origin).href).catch(() => {});
+          },
+        });
+      } else {
+        external(pending.browser);
+      }
+      if (hadPage) return onLoaded();
       // The first navigation was cancelled. Show the site's sign-in choices instead of an empty tab.
       loadingChoices = true;
-      void contents.loadURL(signIn.choose)
+      void contents.loadURL(pending.choose)
         .catch(() => {}) // did-fail-load reports a failed page.
         .finally(() => { loadingChoices = false; });
     } else log(`blocked navigation to ${url}`);

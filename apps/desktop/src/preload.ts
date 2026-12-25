@@ -174,6 +174,7 @@ const desktop: DesktopBridge = {
     failNextLoad: () => invoke('test:fail-next-load')(),
     views: () => invoke('test:views')(),
     probeSite: (origin) => invoke('test:probe-site')(String(origin)),
+    lastExternal: () => invoke('test:last-external')(),
     /** "Install as app": the next call waits at `step` (e.g. `recorded`) until `appsRelease()`. */
     appsHold: (step) => invoke('test:apps-hold')(String(step)),
     appsRelease: () => invoke('test:apps-release')(),

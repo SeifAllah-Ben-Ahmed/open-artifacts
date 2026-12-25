@@ -248,8 +248,13 @@ if (startLang) app.commandLine.appendSwitch('lang', startLang);
 const runtimeDir = app.isPackaged ? join(process.resourcesPath, 'runtime') : join(appRoot, 'resources', 'runtime');
 const development = rendererUrl(process.env.OA_DESKTOP_RENDERER_URL, app.isPackaged);
 
-/** Links out: the one external-link exit. In test mode it is only logged. */
-const openExternal = (url: string) => openExternalLink(url, log, { testMode: profile.testMode });
+/** Links out: the one external-link exit. In test mode it is only logged (and remembered for tests). */
+let lastExternalUrl: string | null = null;
+const openExternal = (url: string) => {
+  const ok = openExternalLink(url, log, { testMode: profile.testMode });
+  if (ok && profile.testMode) lastExternalUrl = url;
+  return ok;
+};
 
 /** What reaches the system (a folder opened, a file shown in the Finder): in test mode only logged. */
 const system = {
@@ -1631,6 +1636,7 @@ async function start() {
       allowlist.setServers([url.origin]);
       return tabs.openSite('probe', url.origin);
     });
+    handle('test:last-external', () => lastExternalUrl);
     // "Install as app": hold the next call at a step (`installing`'s state is then what the dialog shows), then let it go.
     handle('test:apps-hold', (step) => {
       appsHold?.release();

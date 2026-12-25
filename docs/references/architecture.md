@@ -426,8 +426,13 @@ It is a Harness API host like the examples, built on `@openartifactsai/harness-k
   site's live address in a tab, or else its account page (or its address) in the system browser; this network, a
   turned-off site and an unknown id are refused, and the page never passes an address. A published artifact's `/a/<id>`
   (the daemon's redirect to its site) opens in such a tab too. For a sign-in that redirects off site,
-  `guardSiteNavigation` sends the system browser to the site's sign-in page with the return path. The browser
-  handles the entire sign-in, including the callback, in its own session. Other external links go straight to the
+  `guardSiteNavigation` delegates to `SiteAuth` (`apps/desktop/src/site-auth.ts`): it probes
+  `GET /api/open-artifacts.auth.me` for `desktopSignInUrl`; when supported, it starts an ephemeral `127.0.0.1` callback
+  server, opens `/auth/desktop` in the system browser with PKCE, and redeems the single-use code at
+  `POST /auth/desktop/redeem` inside `persist:open-artifacts-servers` so the session cookie lands in Desktop and
+  reloads waiting tabs; on older sites without `desktopSignInUrl`, it falls back to an isolated sandboxed sign-in
+  popup window in `persist:open-artifacts-servers` (blocking daemon and local origins) and closes it once navigation
+  returns to the site outside `/auth/*`. Other external links go straight to the
   browser. A site tab has no saved state or place and closes without asking. When the site cannot be reached, the same tab loads the
   local working copy (editable). An open local tab of an artifact that just got published (nothing unsaved) is loaded
   again so it shows the site's page. The library page's `PageEnv.openSite` (Desktop: `window.desktop.sites.open`) adds

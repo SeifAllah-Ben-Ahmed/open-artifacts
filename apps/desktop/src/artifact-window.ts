@@ -55,6 +55,7 @@ import {
   unsavedOf,
   viewTarget,
 } from './artifact-view.ts';
+import { SiteAuth } from './site-auth.ts';
 
 export class ArtifactWindow {
   window: BrowserWindow;
@@ -73,6 +74,7 @@ export class ArtifactWindow {
   problem: ArtifactProblem | null = null;
   overlay = false;
   connected = false;
+  siteAuth: SiteAuth;
   /**
    * `window`; `harness`; `allowlist`; `artifactId`; `harnessName` (what the Shell is told the host is); `external(url)`;
    * `handOff(what, id)`: `what` is `artifact` (another one) or `library`; `onSavedFile(path)`; `requestClose()`: the
@@ -105,6 +107,13 @@ export class ArtifactWindow {
     this.onChange = onChange;
     this.log = log;
     this.testMode = testMode;
+    this.siteAuth = new SiteAuth({
+      window,
+      allowlist,
+      openExternal: (url) => this.external(url),
+      log,
+      testMode,
+    });
     this.tab = {
       id: artifactId,
       kind: 'local',
@@ -314,6 +323,7 @@ export class ArtifactWindow {
       onLocal: (id) => (id === tab.id ? void this.reload() : this.handOff('artifact', id)),
       onHome: () => this.handOff('library', null),
       external: (address: string) => this.external(address),
+      onSignIn: (signIn, opts) => this.siteAuth.start(signIn, opts),
       onLoaded: () => {
         tab.status = 'ready';
         this.changed();
@@ -415,6 +425,7 @@ export class ArtifactWindow {
   }
 
   close() {
+    this.siteAuth.close();
     this.dropView();
   }
 }

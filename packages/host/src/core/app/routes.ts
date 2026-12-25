@@ -23,6 +23,7 @@
  */
 
 import { LINK_API_PREFIX } from '@openartifactsai/protocol';
+import { DESKTOP_REDEEM_PATH, assertRedeemOrigin } from '../auth/desktop.ts';
 import { authRoutes, signInRefusedAnswer } from '../auth/routes.ts';
 import { signInMethodsProblem } from '../config.ts';
 import { authenticate, hasBearer, sessionCookieSet } from '../auth/session.ts';
@@ -251,8 +252,10 @@ export function createAppHandler(options: { providers?: ProviderDeps; router?: R
     const plugin = await answerPluginRoute(request, ctx);
     if (plugin) return plugin;
     try {
-      if (hasBearer(request) && !takesAgentToken(new URL(request.url).pathname)) return withAppHeaders(await asPageWhenNavigating(request, await agentTokenRefused(request, ctx), pageSite(ctx)), ctx.config);
-      assertSameOrigin(request, ctx.config);
+      const pathname = new URL(request.url).pathname;
+      if (hasBearer(request) && !takesAgentToken(pathname)) return withAppHeaders(await asPageWhenNavigating(request, await agentTokenRefused(request, ctx), pageSite(ctx)), ctx.config);
+      if (pathname === DESKTOP_REDEEM_PATH && request.method.toUpperCase() === 'POST') assertRedeemOrigin(request, ctx.config);
+      else assertSameOrigin(request, ctx.config);
       if (ctx.plugins?.hasAuthenticate) {
         // A plugin named someone the site does not let in: say so (once per request: `authenticate` is remembered).
         const { refused } = await authenticate(request, ctx);

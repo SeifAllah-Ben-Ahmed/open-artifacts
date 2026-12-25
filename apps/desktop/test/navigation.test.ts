@@ -16,6 +16,7 @@ import type { TestProfile } from './lib/env.ts';
  */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
@@ -241,25 +242,58 @@ describe('navigation in a tab', () => {
     );
   });
 
-  it('a site sign-in that leaves the site starts afresh in the browser and leaves a usable tab', T, async () => {
+  it('a site sign-in that supports /auth/desktop completes via browser PKCE handoff and signs the Desktop tab in', T, async () => {
     const provider = 'https://accounts.example.net/authorize';
     const path = '/a/art_1?view=compact';
     const back = encodeURIComponent(path);
+    const issued = new Map<string, { challenge: string; redirectUri: string; returnTo: string }>();
+    let origin = '';
     const server = createServer((req, res) => {
       const url = new URL(req.url ?? '/', 'http://localhost');
-      const redirect = (location: string) => res.writeHead(303, { location }).end();
+      const redirect = (location: string, headers: Record<string, string> = {}) => res.writeHead(303, { location, ...headers }).end();
+      const authed = (req.headers.cookie ?? '').includes('oa_session=desktop-ok');
+      if (url.pathname === '/api/open-artifacts.auth.me') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ principal: { kind: 'anonymous' }, providers: [], signInUrl: `${origin}/auth/sign-in`, signOutUrl: `${origin}/auth/sign-out`, desktopSignInUrl: `${origin}/auth/desktop` }));
+        return;
+      }
+      if (url.pathname === '/auth/desktop/redeem' && req.method === 'POST') {
+        const chunks: Buffer[] = [];
+        req.on('data', (c: Buffer) => chunks.push(c));
+        req.on('end', () => {
+          const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { code?: string; code_verifier?: string; redirect_uri?: string };
+          const entry = body.code ? issued.get(body.code) : undefined;
+          const gotChallenge = body.code_verifier ? createHash('sha256').update(body.code_verifier).digest('base64url') : '';
+          if (!entry || entry.challenge !== gotChallenge || entry.redirectUri !== body.redirect_uri) {
+            res.writeHead(401, { 'content-type': 'application/json' }).end(JSON.stringify({ code: 'unauthorized' }));
+            return;
+          }
+          issued.delete(body.code!);
+          res.writeHead(200, {
+            'content-type': 'application/json',
+            'set-cookie': 'oa_session=desktop-ok; Path=/; HttpOnly; SameSite=Lax',
+          });
+          res.end(JSON.stringify({ ok: true, returnTo: entry.returnTo }));
+        });
+        return;
+      }
+      if (url.pathname === '/news') return redirect('https://example.org/news');
+      if (authed && url.pathname === '/a/art_1') {
+        res.writeHead(200, { 'content-type': 'text/html' });
+        res.end('<!doctype html><main id="signed-in">Artifact 1</main><a id="news" href="/news">News</a>');
+        return;
+      }
       if (url.pathname === '/') return redirect(`/auth/sign-in?return_to=${back}`);
       if (url.pathname === '/auth/sign-in' && !url.searchParams.has('choose')) return redirect(`/auth/oidc%3Awork/start?return_to=${back}`);
       if (url.pathname === '/auth/plugin%3Ademo/start') return redirect('/sso');
       if (url.pathname === '/sso' || url.pathname.endsWith('/start')) return redirect(`${provider}?state=view-only`);
-      if (url.pathname === '/news') return redirect('https://example.org/news');
       res.writeHead(200, { 'content-type': 'text/html' });
       res.end(`<!doctype html><a href="/auth/plugin%3Ademo/start?return_to=${back}">Continue</a>`);
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const address = server.address();
     assert.ok(address && typeof address === 'object');
-    const origin = `http://127.0.0.1:${address.port}`;
+    origin = `http://127.0.0.1:${address.port}`;
     const before = app.lines.length;
     const external = () => app.lines.slice(before).flatMap((line) => {
       const match = /\[desktop\] external (.+)/.exec(line);
@@ -267,22 +301,117 @@ describe('navigation in a tab', () => {
     });
     try {
       await app.chrome.evaluate(`desktop.test.probeSite(${JSON.stringify(origin)})`);
-      assert.ok(await until(() => external().length, 10_000));
-      assert.deepEqual(external(), [`${origin}/auth/sign-in`]);
+      assert.ok(await until(() => external().length >= 1, 10_000));
+      assert.deepEqual(external(), [`${origin}/auth/desktop`]);
+      const browserUrl = await app.chrome.evaluate<string | null>('desktop.test.lastExternal()');
+      assert.ok(browserUrl, 'no browser handoff URL recorded');
+      const authUrl = new URL(browserUrl);
+      const redirectUri = authUrl.searchParams.get('redirect_uri') ?? '';
+      const challenge = authUrl.searchParams.get('code_challenge') ?? '';
+      const state = authUrl.searchParams.get('state') ?? '';
+      assert.match(redirectUri, /^http:\/\/127\.0\.0\.1:\d+\/callback$/);
+      assert.equal(authUrl.searchParams.get('return_to'), path);
+
+      // While waiting for the browser, the Desktop tab shows the chooser page instead of a blank view.
       const target = await app.cdp.waitTarget((info) => info.type === 'page' && info.url.startsWith(origin));
       const site = await app.cdp.attach(target.targetId);
       await site.send('Runtime.enable');
       assert.ok(await site.waitFor("!!document.querySelector('a')"));
       assert.equal(await site.evaluate("new URL(location.href).searchParams.get('return_to')"), path);
-      await site.evaluate("document.querySelector('a').click(), true");
-      assert.ok(await until(() => external().length === 2, 10_000));
-      assert.equal(external()[1], `${origin}/auth/sign-in`);
+
+      // Simulate the user confirming in the system browser: issue a single-use code and hit Desktop's loopback callback.
+      const code = 'desktop_handoff_code_0123456789abcdef';
+      issued.set(code, { challenge, redirectUri, returnTo: path });
+      const cb = await fetch(`${redirectUri}?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}`);
+      assert.equal(cb.status, 200);
+      assert.match(await cb.text(), /Signed in to Open Artifacts Desktop/);
+
+      // Desktop redeems the code in SERVER_PARTITION and loads the artifact page signed in.
+      assert.ok(await site.waitFor("document.querySelector('#signed-in')?.textContent === 'Artifact 1'", 15_000));
+      assert.equal(await site.evaluate('location.pathname + location.search'), path);
+
+      // Non-sign-in external links still go straight to the system browser.
       await site.evaluate("location.href = '/news', true");
-      assert.ok(await until(() => external().length === 3, 10_000));
-      assert.equal(external()[2], 'https://example.org/news');
-      assert.equal(await site.evaluate('location.pathname'), '/auth/sign-in');
+      assert.ok(await until(() => external().includes('https://example.org/news'), 10_000));
+      await app.chrome.evaluate("desktop.close('site:probe')");
     } finally {
       await closeProbe(server);
+    }
+  });
+
+  it('an older site without /auth/desktop falls back to an isolated Desktop sign-in popup and signs the tab in', T, async () => {
+    const path = '/a/art_2';
+    const back = encodeURIComponent(path);
+    let siteOrigin = '';
+    // Mock external identity provider on another loopback port.
+    const idp = createServer((req, res) => {
+      const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+      if (url.pathname === '/authorize') {
+        const callback = url.searchParams.get('callback') ?? '';
+        res.writeHead(200, { 'content-type': 'text/html' });
+        res.end(`<!doctype html><a id="approve" href="${callback}">Approve IdP</a><a id="evil-daemon" href="http://127.0.0.1:${port}/">Daemon</a>`);
+        return;
+      }
+      res.writeHead(404).end();
+    });
+    await new Promise<void>((resolve) => idp.listen(0, '127.0.0.1', resolve));
+    const idpAddr = idp.address();
+    assert.ok(idpAddr && typeof idpAddr === 'object');
+    const idpOrigin = `http://127.0.0.1:${idpAddr.port}`;
+
+    // Older site: /api/open-artifacts.auth.me has no desktopSignInUrl.
+    const site = createServer((req, res) => {
+      const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+      const redirect = (location: string, headers: Record<string, string> = {}) => res.writeHead(303, { location, ...headers }).end();
+      const authed = (req.headers.cookie ?? '').includes('oa_session=popup-ok');
+      if (url.pathname === '/api/open-artifacts.auth.me') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ principal: { kind: 'anonymous' }, providers: [], signInUrl: `${siteOrigin}/auth/sign-in`, signOutUrl: `${siteOrigin}/auth/sign-out` }));
+        return;
+      }
+      if (authed && url.pathname === path) {
+        res.writeHead(200, { 'content-type': 'text/html' });
+        res.end('<!doctype html><main id="popup-authed">Artifact 2</main>');
+        return;
+      }
+      if (url.pathname === '/') return redirect(`/auth/sign-in?return_to=${back}`);
+      if (url.pathname === '/auth/sign-in' && !url.searchParams.has('choose')) return redirect(`/auth/plugin%3Ademo/start?return_to=${back}`);
+      if (url.pathname === '/auth/plugin%3Ademo/start') return redirect('/sso');
+      if (url.pathname === '/sso') return redirect(`${idpOrigin}/authorize?callback=${encodeURIComponent(`${siteOrigin}/auth/plugin%3Ademo/callback?return_to=${back}`)}`);
+      if (url.pathname === '/auth/plugin%3Ademo/callback') {
+        return redirect(path, { 'set-cookie': 'oa_session=popup-ok; Path=/; HttpOnly; SameSite=Lax' });
+      }
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.end(`<!doctype html><a href="/auth/plugin%3Ademo/start?return_to=${back}">Continue</a>`);
+    });
+    await new Promise<void>((resolve) => site.listen(0, '127.0.0.1', resolve));
+    const siteAddr = site.address();
+    assert.ok(siteAddr && typeof siteAddr === 'object');
+    siteOrigin = `http://127.0.0.1:${siteAddr.port}`;
+    try {
+      await app.chrome.evaluate(`desktop.test.probeSite(${JSON.stringify(siteOrigin)})`);
+      // The fallback popup opens at the external IdP in SERVER_PARTITION.
+      const popupTarget = await app.cdp.waitTarget((info) => info.type === 'page' && info.url.startsWith(`${idpOrigin}/authorize`), 15_000);
+      const popup = await app.cdp.attach(popupTarget.targetId);
+      await popup.send('Runtime.enable');
+      assert.ok(await popup.waitFor("!!document.querySelector('#approve')", 10_000));
+      // The popup must block navigation to the local daemon.
+      await popup.evaluate("document.querySelector('#evil-daemon').click(), true");
+      assert.ok(await logged(`[desktop] blocked sign-in popup navigation to http://127.0.0.1:${port}/`));
+      // Approving at the IdP sets the cookie on the site origin, closes the popup, and signs the Desktop tab in.
+      await popup.evaluate("document.querySelector('#approve').click(), true");
+      const tabTarget = await app.cdp.waitTarget((info) => info.type === 'page' && info.url.startsWith(siteOrigin), 15_000);
+      const tabPage = await app.cdp.attach(tabTarget.targetId);
+      await tabPage.send('Runtime.enable');
+      assert.ok(await tabPage.waitFor("document.querySelector('#popup-authed')?.textContent === 'Artifact 2'", 15_000));
+      assert.ok(
+        await until(async () => !(await app.cdp.targets()).some((t) => t.targetId === popupTarget.targetId), 10_000),
+        'sign-in popup did not close after completing sign-in',
+      );
+      await app.chrome.evaluate("desktop.close('site:probe')");
+    } finally {
+      await closeProbe(site);
+      await closeProbe(idp);
     }
   });
 

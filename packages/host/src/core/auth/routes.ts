@@ -47,6 +47,7 @@ import { authenticate, clearSessionCookie, invalidBearer, startSession } from '.
 import { siteUi } from '../plugins/hooks.ts';
 import { pageSite } from '../site-identity.ts';
 import { useOnce } from '../plugins/kv.ts';
+import { DESKTOP_SIGN_IN_PATH, desktopAuthRoutes } from './desktop.ts';
 import type { CloudSiteUi } from '@openartifactsai/protocol';
 
 export const SIGN_IN_PATH = '/auth/sign-in';
@@ -72,6 +73,8 @@ export interface AuthMe {
   providers: AuthProviderView[];
   signInUrl: string;
   signOutUrl: string;
+  /** Where Open Artifacts Desktop opens the system browser to hand a session back via PKCE + loopback. */
+  desktopSignInUrl: string;
   /**
    * Behind Cloudflare Access only: the team's logout address. Signing out of the host leaves the Access session, so a
    * page offers this too (the same address `auth.sign_out` answers there).
@@ -487,6 +490,7 @@ export function authRoutes<C extends BaseCtx>(router: Router<C>, deps: ProviderD
       })),
       signInUrl: `${ctx.config.appOrigin}${SIGN_IN_PATH}`,
       signOutUrl: `${ctx.config.appOrigin}${SIGN_OUT_PATH}`,
+      desktopSignInUrl: `${ctx.config.appOrigin}${DESKTOP_SIGN_IN_PATH}`,
     };
     if (ctx.plugins) {
       for (const button of ctx.plugins.signInButtons()) me.providers.push({ id: button.id, name: button.label, url: `${ctx.config.appOrigin}/auth/${button.id}/start` });
@@ -542,6 +546,8 @@ export function authRoutes<C extends BaseCtx>(router: Router<C>, deps: ProviderD
     if (ended.includes(sessionId)) headers.append('set-cookie', clearSessionCookie(ctx.config));
     return json({ revoked: ended.length }, { headers });
   });
+
+  desktopAuthRoutes(router, SIGN_IN_PATH);
 
   return router;
 }

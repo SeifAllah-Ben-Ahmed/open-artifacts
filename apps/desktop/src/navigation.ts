@@ -176,28 +176,96 @@ export function decideServer(address: string, { allowlist }: { allowlist: Origin
   return { action: 'block' };
 }
 
+/** A connected site sign-in started from `/auth/<provider>/start`: its origin, return path, start, browser and chooser URLs. */
+export interface SiteSignIn {
+  origin: string;
+  returnTo: string;
+  start: string;
+  browser: string;
+  choose: string;
+}
+
 /**
  * A fresh visit to the connected site's sign-in page lets the browser use an existing session or start a
  * flow with its own cookie. Leave the provider's state behind. The site also checks the return path.
  */
-export function siteSignIn(address: string, allowlist: OriginAllowlist, previous?: { browser: string; choose: string } | null) {
+export function siteSignIn(address: string, allowlist: OriginAllowlist, previous?: SiteSignIn | null): SiteSignIn | null {
   const origin = allowlist.serverOf(address);
   if (!origin) return null;
   const url = new URL(address);
   // Plugins can redirect through an intermediate page on the site. A callback or another site ends the chain.
   if (previous && origin === allowlist.serverOf(previous.browser) && !url.pathname.startsWith('/auth/')) return previous;
   if (!/^\/auth\/(?:github|(?:oidc|plugin)(?::|%3[Aa])[a-z0-9][a-z0-9_-]*)\/start$/.test(url.pathname)) return null;
+  const start = new URL(url.pathname, origin);
   const browser = new URL('/auth/sign-in', origin);
   const choose = new URL('/auth/sign-in?choose=1', origin);
   const path = url.searchParams.get('return_to');
+  let returnTo = '/';
   if (
-    path?.startsWith('/') && !path.startsWith('//') && !/[\\\u0000-\u001f\u007f]/.test(path) &&
+    path &&
+    path.length <= 2048 &&
+    path.startsWith('/') &&
+    !path.startsWith('//') &&
+    !/[\\\u0000-\u001f\u007f]/.test(path) &&
     !new URL(path, origin).pathname.startsWith('//')
   ) {
+    returnTo = path;
+    start.searchParams.set('return_to', path);
     browser.searchParams.set('return_to', path);
     choose.searchParams.set('return_to', path);
   }
-  return { browser: browser.href, choose: choose.href };
+  return { origin, returnTo, start: start.href, browser: browser.href, choose: choose.href };
+}
+
+/** The Desktop sign-in handoff address advertised by `GET /api/open-artifacts.auth.me` (same origin, `/auth/desktop` only), or null. */
+export function desktopSignInEndpoint(origin: string, body: unknown): string | null {
+  if (!body || typeof body !== 'object') return null;
+  const raw = (body as { desktopSignInUrl?: unknown }).desktopSignInUrl;
+  if (typeof raw !== 'string' || !raw) return null;
+  const url = parse(raw);
+  const expected = parse(origin);
+  if (!url || !expected) return null;
+  if (url.origin !== expected.origin || url.pathname !== '/auth/desktop' || url.search || url.hash) return null;
+  return url.href;
+}
+
+/** Builds the system-browser URL for the Host's Desktop PKCE sign-in handoff (`/auth/desktop`). */
+export function buildDesktopAuthUrl(
+  endpoint: string,
+  params: { redirectUri: string; codeChallenge: string; state: string; returnTo: string },
+): string {
+  const url = new URL(endpoint);
+  url.searchParams.set('redirect_uri', params.redirectUri);
+  url.searchParams.set('code_challenge', params.codeChallenge);
+  url.searchParams.set('state', params.state);
+  if (params.returnTo && params.returnTo !== '/') url.searchParams.set('return_to', params.returnTo);
+  return url.href;
+}
+
+/**
+ * Whether a fallback sign-in popup window for `siteOrigin` may load `address` at the top level:
+ * http(s) only, never this app's daemon or local frame origins, and never another address on this computer unless
+ * `siteOrigin` itself is on this computer (local development/testing) or `address` is one of the connected sites.
+ */
+export function popupNavigationAllowed(address: string, siteOrigin: string, allowlist: OriginAllowlist): boolean {
+  const url = parse(address);
+  if (!url || (url.protocol !== 'http:' && url.protocol !== 'https:')) return false;
+  if (allowlist.allows(address)) return false;
+  if (allowlist.serverOf(address)) return true;
+  if (onThisComputer(address) && !onThisComputer(siteOrigin)) return false;
+  return true;
+}
+
+/**
+ * When a fallback sign-in popup has landed back on `siteOrigin` outside `/auth/*` (sign-in finished), returns the
+ * same-origin path (`pathname + search + hash`); otherwise null.
+ */
+export function popupSignInDone(address: string, siteOrigin: string): string | null {
+  const url = parse(address);
+  const expected = parse(siteOrigin);
+  if (!url || !expected || url.origin !== expected.origin) return null;
+  if (url.pathname === '/auth' || url.pathname.startsWith('/auth/')) return null;
+  return `${url.pathname}${url.search}${url.hash}`;
 }
 
 /** Whether a subframe of a site's page may load this address: its own frames, or any http(s) address not this computer's pages. */

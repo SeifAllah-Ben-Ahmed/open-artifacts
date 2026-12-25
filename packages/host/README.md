@@ -478,6 +478,15 @@ the 10 minutes are over), so the same cookie and callback sent again, or two sen
 built-in OIDC and GitHub sign-ins record nothing: their provider's authorization code is single use. `start` and
 `finish` get the sign-in page's language (`language`: `en` or `zh-CN`) for a `{reject}` sentence in it.
 
+**Desktop sign-in handoff.** `GET /api/open-artifacts.auth.me` advertises `desktopSignInUrl` (`<appOrigin>/auth/desktop`).
+Open Artifacts Desktop opens that address in the person's system browser with a PKCE S256 `code_challenge`, a random
+`state`, a `http://127.0.0.1:<port>/callback` `redirect_uri` (ports 1024–65535 only), and `return_to`. Someone not yet
+signed in goes through `/auth/sign-in` first; once signed in, the page asks them to confirm **Continue in Desktop**
+(`POST /auth/desktop`, same-origin) and redirects to the loopback callback with a 2-minute, single-use code (stored by
+its SHA-256 in `plugin_kv` under `host:desktop-auth`). Desktop redeems `{ code, code_verifier, redirect_uri }` at
+`POST /auth/desktop/redeem` (which deletes the code atomically on the first attempt and ignores incoming cookies) to
+receive a session cookie in its sites partition.
+
 **Directory removal.** A session from `auth.signIn` can renew without another directory check.
 Only `auth.authenticate` sessions use `auth.recheck`. See [how a plugin can end sessions and revoke tokens](../../docs/plugins.md#when-someone-leaves-your-directory).
 
