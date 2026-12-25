@@ -13,7 +13,8 @@ function* boxes(m: Metadata, start: number, limit: number): Generator<Atom> {
     const body = at + (short === 1 ? 16 : 8);
     const length = short === 1 ? Number(m.view.getBigUint64(at + 8)) : short;
     const end = length === 0 ? limit : at + length;
-    m.check(end >= body && end <= limit);
+    // A long recording comes in hundreds of thousands of fragments.
+    m.expect(end >= body && end <= limit);
     yield { at, body, end, name };
     at = end;
   }

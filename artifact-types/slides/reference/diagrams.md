@@ -31,7 +31,7 @@ two").
    inside one host**, `<div style="position:relative; width:1664px; height:700px">`, with exact
    `left`/`top`/`width`/`height`: boxes first, then connectors, then labels (that order is the paint
    order). For complex diagrams such as brackets, transit maps, or multi-lane charts, pin directly to the section so
-   people can group boxes freely (see More than 24 pinned elements, below). For structured step lists,
+   people can group boxes freely (see Large diagrams, below). For structured step lists,
    cycles, pyramids, trees, hubs, or Venn diagrams editable in Properties, use `<div data-group data-diagram="<kind>">`.
 
 ## Pinned diagrams
@@ -122,7 +122,7 @@ two").
 - With coordinates it takes no `left`, `top`, `width` or `height` (dropped), and holds no content. It is
   a pinned layer of its host.
 - `head="end"` (the default) puts a filled head at `x2,y2`; `head="both"` at both ends; `head="none"` at
-  neither. Control individual ends with `head-start` and `head-end` (accepting `filled`, `open`, `dot`, `diamond`, or `none`). Arrowhead proportions stay fixed around 4× stroke width regardless of segment length or orientation; override width and length in stroke multiples via `head-size="W L"`.
+  neither. Control individual ends with `head-start` and `head-end` (accepting `filled`, `open`, `dot`, `diamond`, or `none`). Arrowhead proportions stay fixed around 4× stroke width regardless of segment length or orientation; `head-size="3 2"` makes it three stroke widths across and two along the line.
 - `route`: `straight` (default), `hv` (across, then down), `vh` (down, then across), `elbow` (three
   segments, bending at the middle of the longer run, or where `turn="h|v N [curved]"` places the bend;
   multi-segment loops accept up to three offsets such as `turn="h -40px 50 40px"`).
@@ -272,14 +272,14 @@ feed one box in the next column.
 - A simpler alternative that reads well: each match as ONE card holding both teams, the column order
   carrying the progression, no connectors at all.
 
-## More than 24 pinned elements
+## Large diagrams
 
-The 24 cap holds for every host, **the section included**, so pinning everything to the section is not
-a way around it. Decide before you write:
+A slide opens with up to 5,000 elements; past about 200 (nested ones count) it is slow to edit and hard to read.
+Decide before you write:
 
-- **Layers.** Split the pinned elements into a few layer `<div>`s, each one region of the diagram (a
+- **Layers.** Split the elements into a few layer `<div>`s, each one region of the diagram (a
   lane, a row band, the left and right halves of a bracket), each pinned in the host (or the section)
-  with `position:absolute` and its own `left`/`top`/`width`/`height`, and each holding up to 24 pinned
+  with `position:absolute` and its own `left`/`top`/`width`/`height`, and each holding its own pinned
   children. Coordinates inside a layer are measured from the layer's top-left: subtract its `left` and
   `top` from the host numbers in the recipes. Keep the layers side by side or stacked, not on top of one
   another. A connector between two regions goes in the layer it starts from, with coordinates past that
@@ -287,14 +287,13 @@ a way around it. Decide before you write:
   their children's.
 - **Or split the slide** (about 12 nodes per slide reads best).
 
-About 200 elements per slide (nested ones count; a 16-team bracket with name and score `<p>`s is about
-150). Keep lanes, boxes, connectors, labels in that order within each layer.
+A 16-team bracket with name and score `<p>`s is about 150 elements. Keep lanes, boxes, connectors, labels in that order within each layer.
 
 ## Idioms
 
 - **Swimlane.** The host is the pool; each lane is a full-width pinned painted `<div>` in it. Lanes are
-  natural layers: pin a lane's boxes inside the lane (their `top` measured from the lane's top), so each
-  lane holds up to 24 and the pool holds only the lanes. Leave a 60px strip under the last lane for
+  natural layers: pin a lane's boxes inside the lane (their `top` measured from the lane's top), so the pool
+  holds only the lanes. Leave a 60px strip under the last lane for
   loop-backs: 3 lanes 200px tall (tops 0 / 215 / 430), 4 lanes 150px (0 / 160 / 320 / 480), 5 lanes
   120px (0 / 128 / 256 / 384 / 512; one line of text per box). The same column `left`s in every lane.
   **A hand-off to another lane stays in the same column**: the next box directly below or above, joined

@@ -2,18 +2,25 @@
  * A selected table's row and column handles: one beside the row and one above
  * the column under the pointer (or being typed in). A click opens the line's
  * menu, a drag moves the line, Shift- or Cmd-click picks several lines, which
- * Delete removes together.
+ * Delete, copy, cut and duplicate take together.
  */
 
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
-import { gatherMoves, hasHeaderRow, indexAfterMove, tableColumns, type NodePath, type TableNode } from '@openartifactsai/slides-core';
+import { hasHeaderRow, indexAfterMove, tableLineCount, type NodePath, type TableNode } from '@openartifactsai/slides-core';
 import { Menu, MenuCheckboxItem, MenuItem, MenuSeparator, Tooltip, cn } from '@openartifactsai/ui';
 import { announce, isApplePlatform } from '@openartifactsai/editor-kit';
 import { useView } from '../../state/view.ts';
-import { deleteTableLines, editTable, moveTableLines, setTableHeader, tableAddRefusal, tableRemoveRefusal } from '../../services/commands.ts';
+import { deleteTableLines, duplicateSelection, editTable, moveTableLines, pasteIntoCells, pickedLines, setTableHeader, tableAddRefusal, tableRemoveRefusal } from '../../services/commands.ts';
+import { copiedCells, setClipboardRegion } from '../../services/clipboard.ts';
+import { thumbsOwnDelete } from '../../services/focus-regions.ts';
 import { tableTarget } from '../../lib/table-target.ts';
 import { cellSelector } from '../../lib/menu-cell.ts';
-import { LINE_COMMANDS, lineAt, lineRuns, lineWords, nearestEdge, pickLine, type LineAxis, type LineCommand, type LinePick } from '../../lib/table-lines.ts';
+import { hasModalDialog, hasOpenOverlay } from '../../lib/open-overlay.ts';
+import { dropRepeats } from '../../lib/held-key.ts';
+import { commandLetter } from '../../lib/shortcut-keys.ts';
+import {
+  LINE_COMMANDS, cellBox, edgeCells, lineAt, lineMoves, lineRuns, lineWords, nearestEdge, pickLine, spreadEdges, tableStamp, type LineAxis, type LineCommand, type LinePick,
+} from '../../lib/table-lines.ts';
 import { elementOf } from './geometry.ts';
 import { usePickedLines } from '../../state/started.ts';
 
@@ -57,36 +64,42 @@ function adds(event: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }):
 
 export function TableLines({ root, path, table, slideId }: { root: HTMLElement; path: NodePath; table: TableNode; slideId: string }): ReactNode {
   const typing = useView((s) => (s.textEdit?.cell && s.textEdit.path.join('.') === path.join('.') ? s.textEdit.cell : null));
+  const typed = typing && cellBox(table, typing);
   const boxRef = useRef<HTMLDivElement | null>(null);
   const [edges, setEdges] = useState<Edges | null>(null);
   const [pointed, setPointed] = useState<Cell | null>(null);
   const [menu, setMenu] = useState<LineMenu | null>(null);
   const [drag, setDrag] = useState<LineDrag | null>(null);
-  const [pick, setPick] = useState<LinePick | null>(null);
-  // The picked lines are part of what the viewer has selected.
-  useEffect(() => {
-    usePickedLines.setState({ picked: pick ? { path: path.join('.'), axis: pick.axis === 'row' ? 'row' : 'col', lines: pick.lines } : null });
-    return () => usePickedLines.setState({ picked: null });
-  }, [pick, path]);
+  const stamp = tableStamp(slideId, path, table);
+  const kept = usePickedLines((s) => (s.picked?.of === stamp ? s.picked : null));
+  const pick: LinePick | null = kept && { axis: kept.axis === 'row' ? 'row' : 'column', lines: kept.lines, anchor: kept.anchor };
+  const setPick = (next: LinePick | null): void => {
+    if (next) setClipboardRegion('stage');
+    usePickedLines.setState({ picked: next && { path: path.join('.'), axis: next.axis === 'row' ? 'row' : 'col', lines: next.lines, anchor: next.anchor, of: stamp } });
+  };
+  useEffect(() => () => usePickedLines.setState({ picked: null }), []);
   const live = useRef({ menu, drag, pick, table, edges });
   live.current = { menu, drag, pick, table, edges };
   const rows = table.rows.length;
-  const columns = tableColumns(table);
+  const columns = tableLineCount(table, 'column');
   const header = hasHeaderRow(table);
-  const stamp = `${slideId}:${path.join('.')}:${rows}x${columns}`;
 
   const measure = (): Edges | null => {
     const box = boxRef.current?.getBoundingClientRect();
     const el = elementOf(root, path);
     if (!box || !el) return null;
-    const rect = (r: number, c: number): DOMRect | undefined => el.querySelector(cellSelector([r, c]))?.getBoundingClientRect();
-    const rowRects = Array.from({ length: rows }, (_, r) => rect(r, 0));
-    const colRects = Array.from({ length: columns }, (_, c) => rect(0, c));
-    if (rowRects.some((r) => !r) || colRects.some((r) => !r)) return null;
-    const next = {
-      row: [...rowRects.map((r) => r!.top - box.top), rowRects[rows - 1]!.bottom - box.top],
-      column: [...colRects.map((r) => r!.left - box.left), colRects[columns - 1]!.right - box.left],
-    };
+    const measured = (axis: LineAxis): number[] | null =>
+      spreadEdges(
+        edgeCells(table, axis).map((edge) => {
+          const rect = edge && el.querySelector(cellSelector(edge.cell))?.getBoundingClientRect();
+          if (!rect) return undefined;
+          if (axis === 'row') return (edge.side === 'start' ? rect.top : rect.bottom) - box.top;
+          return (edge.side === 'start' ? rect.left : rect.right) - box.left;
+        }),
+      );
+    const [row, column] = [measured('row'), measured('column')];
+    if (!row || !column) return null;
+    const next = { row, column };
     setEdges((before) => (same(before, next) ? before : next));
     return next;
   };
@@ -97,7 +110,7 @@ export function TableLines({ root, path, table, slideId }: { root: HTMLElement; 
   useEffect(() => {
     setMenu(null);
     setDrag(null);
-    setPick(null);
+    if (usePickedLines.getState().picked?.of !== stamp) usePickedLines.setState({ picked: null });
   }, [stamp]);
 
   // The pointer picks the cell the handles stand beside.
@@ -119,25 +132,68 @@ export function TableLines({ root, path, table, slideId }: { root: HTMLElement; 
     return () => doc.removeEventListener('pointermove', onPointer, true);
   }, [root]);
 
-  // While lines are picked: Delete removes them, Escape or Tab lets go, a click away too.
+  // Cmd (Ctrl) with a line's menu open begins a shortcut for that line: the menu makes way and the line is picked.
+  const menuOpen = Boolean(menu);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const doc = root.ownerDocument;
+    const onKey = (event: KeyboardEvent): void => {
+      const open = live.current.menu;
+      if (!open || event.key !== (isApplePlatform() ? 'Meta' : 'Control')) return;
+      const line = open.axis === 'row' ? open.at.r : open.at.c;
+      if (useView.getState().textEdit) useView.getState().endTextEdit();
+      setMenu(null);
+      setPick({ axis: open.axis, lines: open.lines ?? [line], anchor: line });
+    };
+    doc.addEventListener('keydown', onKey, true);
+    return () => doc.removeEventListener('keydown', onKey, true);
+  }, [menuOpen, root, stamp]);
+
+  // While lines are picked: Delete removes them (unless F6 went on to the slide thumbnails), Cmd+D repeats them, copied cells go over them, Escape or Tab lets go, a click away too.
   const picked = Boolean(pick);
   useEffect(() => {
     if (!picked) return;
     const doc = root.ownerDocument;
-    const onKey = (event: KeyboardEvent): void => {
-      const current = live.current.pick;
+    const pickFor = (event: Event): LinePick | null => {
       const target = event.target as HTMLElement;
-      if (!current || live.current.menu || live.current.drag || event.defaultPrevented) return;
-      if (target.isContentEditable || target.closest('input, textarea, select, [role="textbox"], [role="menu"]')) return;
+      if (live.current.menu || live.current.drag || event.defaultPrevented) return null;
+      return target.isContentEditable || target.closest('input, textarea, select, [role="textbox"], [role="menu"]') ? null : live.current.pick;
+    };
+    const onPaste = (event: ClipboardEvent): void => {
+      const current = pickFor(event);
+      if (!current?.lines.length || hasModalDialog(doc)) return;
+      const cells = copiedCells(event.clipboardData);
+      if (!cells) return setPick(null);
+      event.preventDefault();
+      event.stopPropagation();
+      const first = Math.min(...current.lines);
+      pasteIntoCells(path, current.axis === 'row' ? { row: first, column: 0 } : { row: 0, column: first }, cells, (_before, after) => {
+        // They stay picked in a table that grew.
+        usePickedLines.setState(({ picked: now }) => ({ picked: now && { ...now, of: tableStamp(slideId, path, after) } }));
+      });
+    };
+    const onKey = (event: KeyboardEvent): void => {
+      const current = pickFor(event);
+      if (!current) return;
       if (event.key === 'Tab') return setPick(null);
+      if (commandLetter(event) === 'd' && !event.shiftKey && pickedLines()) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) duplicateSelection();
+        return;
+      }
+      // F6 went to the slide thumbnails: Delete is for the slide there.
+      if (thumbsOwnDelete(event)) return setPick(null);
       const deletes = event.key === 'Backspace' || event.key === 'Delete';
-      if (!deletes && event.key !== 'Escape') return;
+      // Escape closes an open menu or popup first.
+      if (!deletes && (event.key !== 'Escape' || hasOpenOverlay())) return;
       event.preventDefault();
       event.stopPropagation();
       if (deletes && current.lines.length > 0 && !event.repeat) {
         const row = current.axis === 'row';
         const lines = current.lines;
         deleteTableLines(path, current.axis, lines, () => announce(lineWords.removed(row, lines.length)));
+        dropRepeats(doc);
       }
       setPick(null);
     };
@@ -146,11 +202,12 @@ export function TableLines({ root, path, table, slideId }: { root: HTMLElement; 
     };
     const listening = new AbortController();
     doc.addEventListener('keydown', onKey, { capture: true, signal: listening.signal });
+    doc.addEventListener('paste', onPaste, { capture: true, signal: listening.signal });
     doc.addEventListener('pointerdown', onDown, { capture: true, signal: listening.signal });
     return () => listening.abort();
-  }, [picked, root, path]);
+  }, [picked, root, stamp]);
 
-  const at = pointed ?? (typing ? { r: typing[0], c: typing[1] } : null);
+  const at = pointed ?? (typed ? { r: typed.row, c: typed.col } : null);
   if (!edges) return <div ref={boxRef} className="absolute inset-0" />;
   const span = (axis: LineAxis, line: number): [number, number] => [edges[axis][line] ?? 0, (edges[axis][line + 1] ?? 0) - (edges[axis][line] ?? 0)];
   const width = edges.column[columns] ?? 0;
@@ -197,24 +254,24 @@ export function TableLines({ root, path, table, slideId }: { root: HTMLElement; 
       if (!box || !lineEdges) return;
       const offset = row ? move.clientY - box.top : move.clientX - box.left;
       const edge = Math.max(nearestEdge(lineEdges, offset), row && header ? 1 : 0);
-      dragging = { ...dragging, edge: gatherMoves(dragging.lines, edge).length ? edge : undefined };
+      dragging = { ...dragging, edge: lineMoves(live.current.table, axis, dragging.lines, edge).length ? edge : undefined };
       setDrag(dragging);
     };
-    const onUp = (): void => {
+    const onUp = (up: PointerEvent): void => {
       stop();
       if (!dragging) {
         if (additive) {
-          const next = pickLine(live.current.pick, axis, line, range, typing ? (row ? typing[0] : typing[1]) : undefined);
+          const next = pickLine(live.current.pick, axis, line, range, typed ? (row ? typed.row : typed.col) : undefined);
           if (typing) useView.getState().endTextEdit();
           setPick(next);
           announce(lineWords.chosen(row, next.lines.length));
-        } else openMenu(axis, cell, button);
+        } else if (!up.defaultPrevented) openMenu(axis, cell, button);
         return;
       }
       const { lines, edge } = dragging;
       setDrag(null);
       if (edge === undefined) return;
-      const moves = gatherMoves(lines, edge);
+      const moves = lineMoves(live.current.table, axis, lines, edge);
       const after = (index: number): number => moves.reduce((i, [from, to]) => indexAfterMove(i, { axis, from, to }), index);
       moveTableLines(path, axis, lines, edge, () => announce(lines.length > 1 ? lineWords.movedSeveral(row, lines.length) : lineWords.moved(row)));
       const current = live.current.pick;
@@ -329,10 +386,10 @@ function LineMenuPopup({
 }): ReactNode {
   const row = menu.axis === 'row';
   const rows = table.rows.length;
-  const columns = tableColumns(table);
+  const columns = tableLineCount(table, 'column');
   const lines = menu.lines;
   const line = row ? menu.at.r : menu.at.c;
-  const target = tableTarget(slideId, path, table, [menu.at.r, menu.at.c]);
+  const target = tableTarget(slideId, path, table);
   const refusal = (command: LineCommand): string | null => {
     if (command === 'row-above' || command === 'row-below') return tableAddRefusal(table, 'row');
     if (command === 'column-left' || command === 'column-right') return tableAddRefusal(table, 'column');

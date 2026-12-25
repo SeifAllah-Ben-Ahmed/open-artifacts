@@ -8,6 +8,7 @@ import {
   earlyPressEnds,
   guardComposingKeys,
   guardHeldActivation,
+  guardUntilReleased,
   HELD_KEY_GUARD_MAX_MS,
   HELD_KEY_SETTLE_MS,
   isComposingKey,
@@ -88,6 +89,48 @@ describe('repeat guard', () => {
     handler(keyEvent('Enter'));
     handler(keyEvent('Enter', { repeat: true }));
     assert.deepEqual(seen, [false, true]);
+  });
+});
+
+describe('guardUntilReleased', () => {
+  /** A page that counts the keydowns reaching it past the guard. */
+  function page() {
+    const win = new EventTarget();
+    const send = (type: string, key = '', repeat = false) => {
+      const event = Object.assign(new Event(type, { cancelable: true }), { key, repeat });
+      win.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    return { win, send };
+  }
+
+  it('swallows the repeats for as long as the key is down', () => {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      const { win, send } = page();
+      guardUntilReleased(win, 'Enter');
+      for (let held = 0; held < 3000; held += 100) {
+        mock.timers.tick(100);
+        assert.equal(send('keydown', 'Enter', true), true);
+      }
+      assert.equal(send('keydown', 'ArrowDown', true), false);
+      assert.equal(send('keyup', 'Enter'), false);
+      assert.equal(send('keydown', 'Enter'), false);
+      assert.equal(send('keydown', 'Enter', true), false);
+    } finally {
+      mock.timers.reset();
+    }
+  });
+
+  it('is over with a fresh press whose release went elsewhere, or a press of the pointer', () => {
+    const missed = page();
+    guardUntilReleased(missed.win, 'Enter');
+    assert.equal(missed.send('keydown', 'Enter'), false);
+    assert.equal(missed.send('keydown', 'Enter', true), false);
+    const pointed = page();
+    guardUntilReleased(pointed.win, 'Enter');
+    pointed.send('pointerdown');
+    assert.equal(pointed.send('keydown', 'Enter', true), false);
   });
 });
 

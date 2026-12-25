@@ -7,7 +7,7 @@ import { create } from 'zustand';
 import type { Tool } from './view.ts';
 
 /** The dialogs of the editor. */
-export type DialogId = 'newSlide' | 'videoLink' | 'shortcuts' | 'table' | 'layoutCheck' | 'regenerate';
+export type DialogId = 'newSlide' | 'videoLink' | 'artifact' | 'shortcuts' | 'table' | 'layoutCheck' | 'regenerate';
 
 interface UiState {
   dialog: DialogId | null;

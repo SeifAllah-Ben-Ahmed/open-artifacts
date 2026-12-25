@@ -8,20 +8,28 @@
  *
  * - text, lists and text boxes → text boxes with formatted runs, bullets and links;
  * - box, frame and rectangle backgrounds → shapes (solid or linear-gradient fill, outline, shadow);
- * - polygon shapes and lines → custom shapes; connectors → lines with arrowheads;
+ * - polygon shapes, lines, icons and simple drawings → custom shapes;
+ * - straight and right-angled connectors → connectors attached to the shapes they touch;
  * - tables → native tables; pictures → cropped pictures; speaker notes → notes.
  *
  * What PowerPoint cannot draw natively becomes a picture of just that
- * element: inline SVG, icons, embedded pages, and picture or patterned
- * backgrounds. Anything that cannot carry over is recorded as an export note.
+ * element: free outlines, shading, other drawings, embedded pages, and
+ * picture or patterned backgrounds. Anything that cannot carry over is recorded as an export note.
  */
 
 import { uiText } from '../../i18n/locale.ts';
-import { clipPathPoints, isSafeHref, isSoundFile, nodeAt, parseClipPath, parsePathKey, SLIDE_HEIGHT, SLIDE_WIDTH, type ConnectorNode, type HeadKind, type ImageNode, type ShapeNode, type SlideNode } from '@openartifactsai/slides-core';
+import { clipPathPoints, isSafeHref, isSoundFile, nodeAt, parseClipPath, parsePathKey, parseTextTabs, SLIDE_HEIGHT, SLIDE_WIDTH, tableCellStyles, type ChartLook, type CellPicture, type ChartNode, type ConnectorNode, type EmbedNode, type HeadKind, type ImageNode, type LineLook, type ListNode, type NodePath, type ShapeNode, type SlideNode, type StyleMap, type TableCell as CellNode, type TableNode, type TextBoxNode, type TextNode } from '@openartifactsai/slides-core';
+import { chartTextWidth } from '../../charts/text-width.ts';
+import { chartLookAt } from '../../lib/chart-look.ts';
+import { svgPicture } from '../../lib/svg-files.ts';
 import { localSlide } from '../location.ts';
+import { paintOrder } from '../../lib/paint-order.ts';
 import { drawnConnector } from '../../render/anchors.ts';
+import { TABS_ATTR } from '../../render/tab-stops.ts';
+import { isLetter, isRtlLetter } from '../../lib/letters.ts';
+import { boxBlocks, cellLines, cellListMarker, CELL_MARKER_ROOM, drawnLines } from '../../lib/text-lines.ts';
 import { connectorGeometry, connectorStroke, parseStroke, SHAPE_POLYGONS, type Point } from '../../render/geometry.ts';
-import { mountSlide, slidePicture, type MountedSlide } from '../capture.ts';
+import { mountSlide, refit, slidePicture, type MountedSlide } from '../capture.ts';
 import { shapeAnimations } from './pptx-playback.ts';
 import {
   cornerRadii,
@@ -29,13 +37,11 @@ import {
   intersect,
   objectContentRect,
   officeShadow,
-  parseAngle,
   parseBoxShadow,
   parseColor,
   parseLinearGradient,
   pictureOutline,
   polygonOutline,
-  pptxFont,
   px,
   splitTop,
   withOpacity,
@@ -43,31 +49,66 @@ import {
   type FontChoice,
   type Rect,
 } from './css.ts';
+import { basicFontsFor } from './basic-fonts.ts';
+import { NO_CUTS, readFontCuts, writtenFont, type FontCuts, type WrittenFont } from './font-cuts.ts';
 import { setEastAsianFonts, collectFontUses, embedDeckFonts, fontNoticeText, networkFetchers, noteFontEmbedding, type EmbeddedFont } from './font-embedding.ts';
 import { breathe, noteStill, type ExportJob, type ExportSlide } from './job.ts';
 import { parseAnimations } from '../motion.ts';
 import {
-  centerSingleLine,
   collapseGaps,
   edgeSpaceAsInset,
-  writePptx,
   type Arrowhead,
   type Box,
+  type ConnectorElement,
   type Fill,
   type Geometry,
   type Line,
   type Paragraph,
+  type PictureElement,
   type PptxMedia,
   type PptxSlide,
   type Shadow,
   type ShapeElement,
   type SlideElement,
   type TableCell,
+  type TableElement,
   type TextBody,
   type TextRun,
 } from './ooxml.ts';
-import { listMarker } from './pptx-lists.ts';
+import { LINE_MARKER_ROOM, markerPercent } from './measure-lists.ts';
+import { breaksClosely, holdsNarrower, lineCount, linesOnPage, listHanging, turnAndScale, type HungItem } from './measure-text.ts';
+import { linkOfObject, type LinkTarget } from './object-links.ts';
+import { wholeClip, writeWithClips, type ClipCover } from './pptx-clips.ts';
+import { cellLineIndent, cellMarkers, countPlaces, listMarker, outsideMarker, type Marker } from './pptx-lists.ts';
+import { arrowSize, attachConnectors, connectorFrame, connectorOutset, lineDash, pictureScale, shapeOutset } from './pptx-shapes.ts';
+import { lighterStill } from './still-format.ts';
+import { DRAWINGS_PER_FILE, svgDrawing, traceOutline } from './svg-drawing.ts';
+import { IDENTITY } from './svg-markup.ts';
+import { LetterCase } from './text-case.ts';
 import { proofingLanguage } from './text-language.ts';
+import {
+  addEdges,
+  anchorOf,
+  besidePicture,
+  cellSpacing,
+  commonSide,
+  firstLine,
+  flowOf,
+  holdHanging,
+  keptTabs,
+  moveEdges,
+  NO_EDGES,
+  ownSpacing,
+  scaleEdges,
+  scaleText,
+  seatText,
+  sideRoom,
+  startSide,
+  tablePlace,
+  textColumns,
+  withinEdges,
+  type Edges,
+} from './text-lines.ts';
 
 /**
  * Current fonts include embeddable faces. The older embed request is an alias.
@@ -173,19 +214,6 @@ function alignOf(value: string, rtl = false): Paragraph['align'] {
   return (value === 'end') !== rtl ? 'r' : 'l';
 }
 
-/** Unicode blocks of the right-to-left scripts (Hebrew through Arabic Extended, their presentation forms, and the old scripts). */
-const RTL_BLOCKS: readonly (readonly [number, number])[] = [
-  [0x0590, 0x08ff],
-  [0xfb1d, 0xfdff],
-  [0xfe70, 0xfefc],
-  [0x10800, 0x10fff],
-  [0x1e800, 0x1e95f],
-];
-const isLetter = (char: string): boolean => /\p{L}/u.test(char);
-const isRtlLetter = (char: string): boolean => {
-  const code = char.codePointAt(0)!;
-  return isLetter(char) && RTL_BLOCKS.some(([from, to]) => code >= from && code <= to);
-};
 const DIGITS = '0123456789';
 const isDigit = (char: string | undefined): boolean => char !== undefined && char !== '' && DIGITS.includes(char);
 const only = (text: string, allowed: string): boolean => [...text].every((char) => isDigit(char) || allowed.includes(char));
@@ -245,7 +273,7 @@ function keepLtrLines(runs: TextRun[]): TextRun[] {
 
 /** Collapses white space the way normal CSS text does, across a paragraph's runs. */
 function collapseRuns(runs: TextRun[], preserve: boolean): TextRun[] {
-  if (preserve) return runs.filter((run) => run.lineBreak || run.text || run.math);
+  if (preserve) return dropLastBreak(runs.filter((run) => run.lineBreak || run.text || run.math));
   const out: TextRun[] = [];
   let lineStart = true;
   for (const run of runs) {
@@ -270,38 +298,18 @@ function collapseRuns(runs: TextRun[], preserve: boolean): TextRun[] {
   }
   const last = out[out.length - 1];
   if (last && !last.lineBreak && !last.math) last.text = last.text.replace(/ +$/, '');
-  // A final line break draws no line of its own in HTML.
-  if (out[out.length - 1]?.lineBreak) out.pop();
-  return out.filter((run) => run.lineBreak || run.text || run.math);
+  return dropLastBreak(out).filter((run) => run.lineBreak || run.text || run.math);
 }
 
-function decodePngDataUrl(dataUrl: string): Uint8Array | null {
-  const comma = dataUrl.indexOf(',');
-  if (comma < 0 || !dataUrl.slice(0, comma).includes('base64')) return null;
-  try {
-    const raw = atob(dataUrl.slice(comma + 1));
-    const bytes = new Uint8Array(raw.length);
-    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-    return bytes;
-  } catch {
-    return null;
-  }
-}
+/** A final line break draws no line of its own in HTML. */
+const dropLastBreak = (runs: TextRun[]): TextRun[] => (runs.at(-1)?.lineBreak ? runs.slice(0, -1) : runs);
 
-/** The number of lines an element's text takes. */
-function lineCount(el: Element): number {
-  const range = document.createRange();
-  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-  const tops: number[] = [];
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (!node.nodeValue?.trim()) continue;
-    range.selectNodeContents(node);
-    for (const rect of Array.from(range.getClientRects())) {
-      if (rect.width <= 0 || rect.height <= 0) continue;
-      if (!tops.some((top) => Math.abs(top - rect.top) < rect.height * 0.5)) tops.push(rect.top);
-    }
-  }
-  return tops.length;
+/** The tab stops of a text, measured from the left of its box; a list's are measured from its text. */
+function tabStopsOf(el: HTMLElement): Paragraph['tabs'] {
+  const text = el.closest<HTMLElement>(`[${TABS_ATTR}]`);
+  if (!text) return undefined;
+  const indent = text.matches('ul, ol') ? px(getComputedStyle(text).paddingInlineStart) : 0;
+  return parseTextTabs(text.getAttribute(TABS_ATTR) ?? undefined)?.map(({ at, to }) => ({ at: at + indent, align: to === 'c' ? 'ctr' : to === 'd' ? 'dec' : to ?? 'l' }));
 }
 
 /* -------------------------------------------------------------------------- */
@@ -311,6 +319,10 @@ function lineCount(el: Element): number {
 /** The picture files of the package, shared by every slide. */
 class MediaStore {
   readonly items: PptxMedia[] = [];
+  /** How many drawings of the file are shapes instead of pictures. */
+  drawings = 0;
+  /** The covers of clips the file may carry. */
+  readonly covers: ClipCover[] = [];
   private readonly byUrl = new Map<string, string>();
 
   add(data: Uint8Array, type: PptxMedia['type'], url?: string): string {
@@ -344,10 +356,23 @@ interface Frame {
   toSlide(x: number, y: number): Point;
 }
 
+/** The look of each line of a text, or of each item among all the items of an element. */
+type LineLooks = ReadonlyArray<LineLook | null | undefined>;
+
+/** Paragraphs, each with the element it was read from. */
+interface LaidText {
+  paragraphs: Paragraph[];
+  elements: HTMLElement[];
+}
+
+type Borders = Partial<Record<'l' | 'r' | 't' | 'b', Line>>;
+
 /** Reads one mounted slide into PPTX elements. */
 class SlideReader {
   readonly elements: SlideElement[] = [];
   readonly shapesByChild = new Map<number, number[]>();
+  /** The points each connector runs through, slide px. */
+  private readonly routes = new Map<ConnectorElement, Point[]>();
   private readonly root: HTMLElement;
   private readonly origin: DOMRect;
   private readonly styles = new Map<Element, CSSStyleDeclaration>();
@@ -358,13 +383,15 @@ class SlideReader {
   private readonly entry: ExportSlide;
   private readonly media: MediaStore;
   private readonly fonts: FontChoice;
+  private readonly cuts: FontCuts;
 
-  constructor(mounted: MountedSlide, job: ExportJob, entry: ExportSlide, media: MediaStore, fonts: FontChoice) {
+  constructor(mounted: MountedSlide, job: ExportJob, entry: ExportSlide, media: MediaStore, fonts: FontChoice, cuts: FontCuts = NO_CUTS) {
     this.mounted = mounted;
     this.job = job;
     this.entry = entry;
     this.media = media;
     this.fonts = fonts;
+    this.cuts = cuts;
     this.root = mounted.root;
     this.origin = mounted.root.getBoundingClientRect();
   }
@@ -376,6 +403,10 @@ class SlideReader {
       this.styles.set(el, style);
     }
     return style;
+  }
+
+  private font(style: CSSStyleDeclaration, weight: string | number = style.fontWeight): WrittenFont {
+    return writtenFont(style.fontFamily, weight, this.fonts, this.cuts);
   }
 
   private name(label: string): string {
@@ -397,30 +428,8 @@ class SlideReader {
   /** The element's placed box, from its layout size and the transforms above it. */
   private frame(el: Element): Frame {
     const rect = el.getBoundingClientRect();
-    let rot = 0;
-    let sx = 1;
-    let sy = 1;
-    for (let at: Element | null = el; at && at !== this.root; at = at.parentElement) {
-      const style = this.style(at);
-      if (style.transform && style.transform !== 'none') {
-        try {
-          const m = new DOMMatrixReadOnly(style.transform);
-          rot += (Math.atan2(m.b, m.a) * 180) / Math.PI;
-          sx *= Math.hypot(m.a, m.b);
-          sy *= Math.hypot(m.c, m.d);
-        } catch {
-          // An unreadable transform: treat as none.
-        }
-      }
-      if (style.rotate && style.rotate !== 'none') rot += parseAngle(style.rotate.trim().split(/\s+/).pop() ?? '') ?? 0;
-      if (style.scale && style.scale !== 'none') {
-        const [a = 1, b = a] = style.scale.trim().split(/\s+/).map(Number);
-        if (Number.isFinite(a) && Number.isFinite(b)) {
-          sx *= a;
-          sy *= b;
-        }
-      }
-    }
+    const { sx, sy, ...turned } = turnAndScale(el, this.root, (at) => this.style(at));
+    let rot = turned.degrees;
     rot = ((rot % 360) + 360) % 360;
     if (Math.abs(rot) < 0.01 || Math.abs(rot - 360) < 0.01) rot = 0;
     let w = el instanceof HTMLElement ? el.offsetWidth : (el as SVGSVGElement).clientWidth;
@@ -452,15 +461,19 @@ class SlideReader {
     };
   }
 
-  /** Reads every drawn element, in paint (document) order. */
+  /** Reads every drawn element, in paint order. */
   async read(): Promise<void> {
     const slide = this.entry.slide;
     // The last element drawn with its polygon clip: whatever it holds was drawn with it.
     let clipRoot: Element | undefined;
-    for (const el of Array.from(this.root.querySelectorAll('[data-open-artifacts-kind]'))) {
+    const drawn = Array.from(this.root.querySelectorAll('[data-open-artifacts-kind]'), (el) => ({
+      el,
+      path: parsePathKey(el.getAttribute('data-open-artifacts-path') ?? ''),
+      beneath: Number(this.style(el).zIndex) < 0,
+    }));
+    for (const { el, path } of paintOrder(drawn)) {
       if (clipRoot?.contains(el)) continue;
       const kind = el.getAttribute('data-open-artifacts-kind') as SlideNode['kind'];
-      const path = parsePathKey(el.getAttribute('data-open-artifacts-path') ?? '');
       const node = nodeAt(slide, path);
       if (el.getClientRects().length === 0 || this.style(el).visibility !== 'visible') continue;
       const alpha = this.opacity(el);
@@ -473,83 +486,130 @@ class SlideReader {
         const clip = parseClipPath(clipPath);
         if (clip.ok && clip.value) {
           await this.clippedElement(el, node, frame, alpha, clipPathPoints(clip.value, frame.w, frame.h));
+          this.linkObjects(path, emitStart);
           this.recordShapes(path[0], emitStart);
           clipRoot = el;
           continue;
         }
       }
+      const parent = nodeAt(slide, path.slice(0, -1));
+      // What closes the seams of a table's grid on screen is drawn as a shadow, which is none of the cell's.
+      const shadow = parent?.kind !== 'box' || !parent.wasTable || Boolean(node?.style['box-shadow']);
       switch (kind) {
         case 'text':
         case 'list':
         case 'textbox':
-          await this.panel(el as HTMLElement, frame, alpha, this.name('Shape'));
-          this.text(el as HTMLElement, kind, frame, alpha);
+          await this.panel(el as HTMLElement, frame, alpha, this.name('Shape'), { shadow });
+          if (node?.kind === 'text' || node?.kind === 'list' || node?.kind === 'textbox') await this.text(el as HTMLElement, node, frame, alpha);
           break;
         case 'box':
-          await this.panel(el as HTMLElement, frame, alpha, this.name(node?.kind === 'box' && node.group ? 'Group' : 'Shape'));
+          await this.panel(el as HTMLElement, frame, alpha, this.name(node?.kind === 'box' && node.group ? 'Group' : 'Shape'), { shadow });
           break;
         case 'table':
-          await this.table(el as HTMLElement, frame, alpha);
+          await this.table(el as HTMLElement, frame, alpha, node?.kind === 'table' ? node : undefined);
           break;
         case 'image':
-          await this.image(el as HTMLElement, frame, alpha, node?.kind === 'image' ? node : undefined);
+          if (node?.kind === 'image' && node.outline) await this.outlinedPicture(el as HTMLElement, frame, alpha, node);
+          else await this.image(el as HTMLElement, frame, alpha, node?.kind === 'image' ? node : undefined);
           break;
         case 'shape': {
           const begin = this.elements.length;
           const face = el instanceof SVGSVGElement ? el : el.querySelector<SVGSVGElement>('[data-shape-face]');
           if (face && node?.kind === 'shape') await this.shape(face, frame, alpha, node);
-          else if (el instanceof HTMLElement) await this.panel(el, frame, alpha, this.name('Shape'));
+          else if (el instanceof HTMLElement) await this.plainShape(el, frame, alpha);
           const block = el.querySelector<HTMLElement>('[data-shape-label] > *');
           if (block && node?.kind === 'shape' && node.label) {
             const owner = this.elements[begin];
-            this.text(block, node.label.kind, this.frame(block), this.opacity(block), owner?.type === 'shape' ? owner : undefined);
+            await this.text(block, node.label, this.frame(block), this.opacity(block), owner?.type === 'shape' ? owner : undefined);
           }
+          const drawing = this.elements[begin];
+          if (node?.kind === 'shape' && node.ariaLabel && (drawing?.type === 'shape' || drawing?.type === 'picture')) drawing.description ??= node.ariaLabel;
           break;
         }
         case 'connector':
-          if (node?.kind === 'connector') this.connector(el as SVGSVGElement, frame, alpha, node);
+          if (node?.kind === 'connector') await this.connector(el as SVGSVGElement, frame, alpha, node);
           break;
         case 'rule':
           this.rule(el as HTMLElement, frame, alpha);
           break;
         case 'embed':
-          if (node?.kind === 'embed' && node.scene) {
-            const stillUrl = el.querySelector('img')?.src;
-            const bytes = stillUrl ? decodePngDataUrl(stillUrl) : null;
-            if (bytes) {
-              const key = this.media.add(bytes, 'png');
-              this.elements.push({
-                type: 'picture',
-                name: this.name('Code slide'),
-                box: frame.box,
-                media: key,
-                description: node.ariaLabel || undefined,
-              });
-              break;
-            }
-          }
-          this.job.notes.add('embed', this.entry.number);
-          await this.raster(el, this.name('Embedded page'), { fonts: false });
+          if (node?.kind === 'embed') await this.embed(el, node, frame, alpha);
           break;
-        case 'svg':
-          await this.raster(el, this.name('Graphic'), node?.kind === 'svg' ? { description: node.alt, decorative: node.decorative } : {});
+        case 'svg': {
+          const name = this.name('Graphic');
+          const words = node?.kind === 'svg' ? { description: node.alt, decorative: node.decorative } : {};
+          if (!this.drawing(el, el, frame, alpha, name, words)) await this.raster(el, name, words);
           break;
-        case 'icon':
-          await this.raster(el, this.name('Icon'), { fonts: false });
+        }
+        case 'icon': {
+          const name = this.name('Icon');
+          const glyph = el.querySelector('svg');
+          const description = node?.kind === 'icon' ? node.ariaLabel ?? node.name : undefined;
+          if (!glyph || !this.drawing(el, glyph, frame, alpha, name, { description })) await this.raster(el, name, { fonts: false, description });
           break;
+        }
         case 'chart':
-          if (node?.kind === 'chart') {
-            this.elements.push({
-              type: 'chart',
-              name: node.chart.title || this.name('Chart'),
-              box: frame.box,
-              chart: node.chart,
-            });
-          }
+          if (node?.kind === 'chart') await this.chart(el as HTMLElement, frame, alpha, node, chartLookAt(slide, path), { shadow });
           break;
       }
-      if (node) this.recordShapes(path[0], emitStart);
+      if (node) {
+        this.linkObjects(path, emitStart);
+        // An empty box or shape that links is there to be clicked.
+        if (node.link && emitStart === this.elements.length && (node.kind === 'shape' || (node.kind === 'box' && node.children.length === 0))) this.hotspot(path, frame);
+        this.recordShapes(path[0], emitStart);
+      }
     }
+    attachConnectors(this.elements, this.routes);
+  }
+
+  private linkAt(path: NodePath): LinkTarget | undefined {
+    const ids = this.job.slides.map(({ slide }) => slide.id);
+    return linkOfObject(this.entry.slide, path, { ids, at: ids.indexOf(this.entry.slide.id), linkedSlide: localSlide });
+  }
+
+  /** Gives what an element was drawn as the link a click on it follows. */
+  private linkObjects(path: NodePath, from: number): void {
+    const link = from < this.elements.length ? this.linkAt(path) : undefined;
+    if (!link) return;
+    for (const element of this.elements.slice(from)) {
+      if (element.type === 'shape' || element.type === 'picture' || element.type === 'group') element.link ??= link;
+    }
+  }
+
+  /** Something to click where nothing is drawn. */
+  private hotspot(path: NodePath, { box }: Frame): void {
+    const link = this.linkAt(path);
+    if (link) this.elements.push({ type: 'shape', name: this.name('Link'), box, geometry: { preset: 'rect' }, fill: { type: 'solid', color: { ...WHITE, alpha: 0 } }, link });
+  }
+
+  /** An embedded page as its still. The place of one that has none stays empty; mounting the slide has noted it. */
+  private async embed(el: Element, node: EmbedNode, frame: Frame, alpha: number): Promise<void> {
+    const image = el.querySelector('img');
+    const still = image && (await this.job.capture.assets.blob(image.src));
+    if (!still) return;
+    if (!node.scene) this.job.notes.add('embed', this.entry.number);
+    const picture = node.scene || (alpha === 1 && this.unframed(el)) ? await lighterStill(still) : still;
+    if (!node.scene && picture.type !== 'image/jpeg') {
+      await this.raster(el, this.name('Embedded page'), { fonts: false });
+      return;
+    }
+    this.elements.push({
+      type: 'picture',
+      name: this.name(node.scene ? 'Code slide' : 'Embedded page'),
+      box: frame.box,
+      media: this.media.add(new Uint8Array(await picture.arrayBuffer()), picture.type === 'image/jpeg' ? 'jpeg' : 'png'),
+      description: node.ariaLabel || undefined,
+    });
+  }
+
+  /** Whether nothing of an element's own style changes how a picture that fills it looks. */
+  private unframed(el: Element): boolean {
+    const style = this.style(el);
+    return (
+      !Object.values(this.borders(style, 1)).some(Boolean) &&
+      [style.boxShadow, style.filter, style.backdropFilter].every((value) => !value || value === 'none') &&
+      [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomRightRadius, style.borderBottomLeftRadius, style.paddingLeft, style.paddingRight, style.paddingTop, style.paddingBottom].every((value) => !px(value))
+    );
   }
 
   /** PresentationML reserves shape 1 for the root group. */
@@ -598,12 +658,16 @@ class SlideReader {
     });
   }
 
-  /** A picture of just this element (or of its own background and border, `bare`). */
-  private async raster(el: Element, name: string, options: { bare?: boolean; fonts?: boolean; description?: string; decorative?: boolean; bounds?: Rect }): Promise<void> {
+  /**
+   * A picture of just this element (or of its own background and border,
+   * `bare`). `outset` is the room a drawing needs around its box.
+   */
+  private async raster(el: Element, name: string, options: { bare?: boolean; fonts?: boolean; description?: string; decorative?: boolean; bounds?: Rect; outset?: number }): Promise<void> {
     const rect = el.getBoundingClientRect();
     const bounds = options.bounds ?? { x: rect.left - this.origin.left, y: rect.top - this.origin.top, w: rect.width, h: rect.height };
     const style = this.style(el);
-    const pad = (style.filter && style.filter !== 'none') || (style.boxShadow && style.boxShadow !== 'none') ? EFFECT_PAD : 2;
+    const effects = (style.filter && style.filter !== 'none') || (style.boxShadow && style.boxShadow !== 'none');
+    const pad = (effects ? EFFECT_PAD : 2) + (options.outset ?? 0);
     const left = Math.floor(bounds.x - pad);
     const top = Math.floor(bounds.y - pad);
     const area = intersect(
@@ -612,7 +676,7 @@ class SlideReader {
     );
     if (area.w < 1 || area.h < 1) return;
     const picture = await slidePicture(this.mounted, this.job.capture, {
-      scale: RASTER_SCALE,
+      scale: options.outset === undefined ? RASTER_SCALE : pictureScale(area.w, area.h),
       type: 'image/png',
       only: el,
       bare: options.bare,
@@ -624,7 +688,7 @@ class SlideReader {
   }
 
   /** The four borders of an element. */
-  private borders(style: CSSStyleDeclaration, alpha: number): { l?: Line; r?: Line; t?: Line; b?: Line } {
+  private borders(style: CSSStyleDeclaration, alpha: number): Borders {
     const side = (name: 'Top' | 'Right' | 'Bottom' | 'Left'): Line | undefined => {
       const width = px(style[`border${name}Width`]);
       const lineStyle = style[`border${name}Style`];
@@ -639,7 +703,7 @@ class SlideReader {
    * An element's own painting: background, border and shadow, as one
    * shape. Picture and patterned backgrounds are drawn as a picture.
    */
-  private async panel(el: HTMLElement, frame: Frame, alpha: number, name: string, options: { shadow?: boolean; outline?: Point[] } = {}): Promise<void> {
+  private async panel(el: HTMLElement, frame: Frame, alpha: number, name: string, options: { shadow?: boolean; outline?: Point[]; border?: boolean } = {}): Promise<void> {
     const style = this.style(el);
     const image = style.backgroundImage;
     let fill: Fill = { type: 'none' };
@@ -656,7 +720,7 @@ class SlideReader {
       const color = resolveColor(style.backgroundColor);
       if (color && color.alpha > 0) fill = { type: 'solid', color: withOpacity(color, alpha) };
     }
-    const borders = this.borders(style, alpha);
+    const borders: Borders = options.border === false ? {} : this.borders(style, alpha);
     const sides = [borders.t, borders.r, borders.b, borders.l];
     const uniform = sides.every((line) => line && sides[0] && line.width === sides[0].width && line.color.hex === sides[0].color.hex && line.color.alpha === sides[0].color.alpha && line.dash === sides[0].dash);
     const shadow = options.shadow === false ? undefined : this.shadow(style.boxShadow, frame, alpha);
@@ -689,7 +753,32 @@ class SlideReader {
     }
   }
 
-  /** The first outer `box-shadow` of an element as an office shadow. */
+  /** A chart over the fill and border of its frame, laid out as large as it is drawn. */
+  private async chart(el: HTMLElement, frame: Frame, alpha: number, node: ChartNode, look: ChartLook, options: { shadow: boolean }): Promise<void> {
+    await this.panel(el, frame, alpha, this.name('Shape'), options);
+    const drawing = el.lastElementChild ?? el;
+    const { box, w, h, sx } = this.frame(drawing);
+    if (w < 1 || h < 1) return;
+    const style = this.style(drawing);
+    this.elements.push({
+      type: 'chart',
+      name: node.chart.title || this.name('Chart'),
+      box,
+      chart: node.chart,
+      shown: {
+        width: box.w,
+        height: box.h,
+        look: { ...look, size: look.size * sx },
+        typeface: this.font(style, 400).font,
+        boldFace: this.font(style, 600),
+        opacity: alpha,
+        measure: chartTextWidth(style.fontFamily),
+      },
+      description: node.alt || el.getAttribute('aria-label') || undefined,
+    });
+  }
+
+  /** The outer `box-shadow` of an element that reaches furthest, as an office shadow. */
   private shadow(value: string | undefined, frame: Frame, alpha: number): Shadow | undefined {
     const css = parseBoxShadow(value);
     const own = css ? officeShadow(css, { w: frame.w, h: frame.h }) : null;
@@ -727,9 +816,30 @@ class SlideReader {
     return color ? withOpacity(color, alpha) : undefined;
   }
 
+  /** Where the link around an element leads; undefined outside a link. */
+  private linkAround(el: Element, block: Element): Pick<TextRun, 'href' | 'slide'> | undefined {
+    const link = el.closest('a');
+    const href = link && block.contains(link) ? link.getAttribute('href') : undefined;
+    if (!href) return undefined;
+    const target = localSlide(href);
+    if (!target) return { href: isSafeHref(href) ? href : undefined };
+    return { slide: this.job.slides.findIndex((item) => item.slide.id === target) + 1 || undefined };
+  }
+
+  /** The line around letters without a fill. Around filled ones PowerPoint's covers half its width of them, so theirs is left out. */
+  private textOutline(style: CSSStyleDeclaration, fill: CssColor | undefined, alpha: number): TextRun['outline'] {
+    const width = px(style.getPropertyValue('-webkit-text-stroke-width'));
+    if (!width || !fill || fill.alpha > 0) return undefined;
+    const color = resolveColor(style.getPropertyValue('-webkit-text-stroke-color'));
+    return color?.alpha ? { width, color: withOpacity(color, alpha) } : undefined;
+  }
+
   /** The runs of one paragraph element. */
   private runs(block: Element, alpha: number): TextRun[] {
     const runs: TextRun[] = [];
+    const letters = new LetterCase();
+    // Lines under and through the words come from as far out as the element itself.
+    const outermost = block.closest('[data-open-artifacts-kind]') ?? block;
     const visit = (parent: Node): void => {
       for (const child of Array.from(parent.childNodes)) {
         if (child.nodeType === Node.TEXT_NODE) {
@@ -739,43 +849,55 @@ class SlideReader {
           const style = this.style(el);
           let underline = false;
           let strike = false;
-          for (let at: Element | null = el; at && at !== block.parentElement; at = at.parentElement) {
+          for (let at: Element | null = el; at && at !== outermost.parentElement; at = at.parentElement) {
             const decoration = this.style(at).textDecorationLine;
             underline ||= decoration.includes('underline');
             strike ||= decoration.includes('line-through');
           }
-          const link = el.closest('a');
-          const href = link && block.contains(link) ? link.getAttribute('href') ?? undefined : undefined;
-          const linked = href && localSlide(href);
-          const slide = linked ? this.job.slides.findIndex(item => item.slide.id === linked) + 1 : 0;
+          const link = this.linkAround(el, block);
           const spacing = style.letterSpacing === 'normal' ? 0 : px(style.letterSpacing);
+          const { font, bold } = this.font(style);
+          const color = this.textColor(el, alpha);
+          const script = el.closest('sup, sub');
           runs.push({
-            text,
+            text: letters.apply(text, style.textTransform),
             size: px(style.fontSize, 32),
-            font: pptxFont(style.fontFamily, this.fonts),
-            bold: (parseInt(style.fontWeight, 10) || 400) >= 600 || undefined,
+            font,
+            bold: bold || undefined,
             italic: style.fontStyle === 'italic' || style.fontStyle.startsWith('oblique') || undefined,
-            underline: underline || undefined,
+            underline: underline || (link ? false : undefined),
             strike: strike || undefined,
-            color: this.textColor(el, alpha),
-            slide: slide || undefined,
-            href: href && !linked && isSafeHref(href) ? href : undefined,
+            color,
+            outline: this.textOutline(style, color, alpha),
+            aside: (script !== null && block.contains(script)) || undefined,
+            ...link,
             spacing: spacing || undefined,
-            caps: style.textTransform === 'uppercase' || undefined,
+            caps: style.textTransform === 'uppercase' ? 'all' : style.fontVariantCaps.includes('small-caps') ? 'small' : undefined,
           });
         } else if (child instanceof HTMLBRElement) {
+          letters.breakWord();
           runs.push({ text: '', size: px(this.style(child.parentElement ?? block).fontSize, 32), lineBreak: true });
         } else if (child instanceof HTMLElement && child.dataset.mathSource) {
-          runs.push({
-            text: child.dataset.mathSource,
-            math: child.dataset.mathSource,
-            size: px(this.style(child).fontSize, 32),
+          letters.breakWord();
+          const style = this.style(child);
+          const look = {
+            size: px(style.fontSize, 32),
+            font: this.font(style).font,
+            bold: (parseInt(style.fontWeight, 10) || 400) >= 600 || undefined,
             color: this.textColor(child, alpha),
+            ...this.linkAround(child, block),
+          };
+          child.dataset.mathSource.split('\n').forEach((line, at) => {
+            if (at) runs.push({ text: '', size: look.size, lineBreak: true });
+            if (line.trim()) runs.push({ ...look, text: line, math: line });
           });
         } else if (child instanceof Element) {
           if (this.style(child).display === 'none') continue;
           // A nested list is its own paragraphs (listParagraphs), not part of its item's line.
           if (child instanceof HTMLUListElement || child instanceof HTMLOListElement) continue;
+          if (child.hasAttribute('data-open-artifacts-cell-picture')) continue;
+          // The marker of a line, drawn among its words.
+          if (child.getAttribute('aria-hidden') === 'true' && parent instanceof Element && parent.hasAttribute('data-open-artifacts-line')) continue;
           visit(child);
         }
       }
@@ -799,12 +921,53 @@ class SlideReader {
       align: alignOf(style.textAlign, rtl),
       ...(rtl ? { rtl: true as const } : {}),
       lineHeight,
-      spaceBefore: px(style.marginTop) || undefined,
-      spaceAfter: px(style.marginBottom) || undefined,
+      spaceBefore: px(style.marginBlockStart) || undefined,
+      spaceAfter: px(style.marginBlockEnd) || undefined,
+      tabs: tabStopsOf(el),
       endSize: px(style.fontSize, 32),
-      endFont: pptxFont(style.fontFamily, this.fonts),
+      endFont: this.font(style).font,
       ...extra,
     };
+  }
+
+  /** Draws the marker of a line as its paragraph's bullet, or types it before the words. `drawn` is how the page sets it beside `words`. */
+  private drawMarker(p: Paragraph, marker: Marker, drawn: CSSStyleDeclaration, words: CSSStyleDeclaration, alpha: number): void {
+    const { bullet } = p;
+    const first = p.runs.find((run) => run.text.trim());
+    const ink = resolveColor(drawn.color);
+    const color = ink ? withOpacity(ink, alpha) : undefined;
+    const font = drawn.fontFamily === words.fontFamily ? undefined : this.font(drawn).font;
+    if (bullet) {
+      bullet.sizePct = markerPercent(px(drawn.fontSize), first?.size ?? p.endSize);
+      if (bullet.type === 'picture') return;
+      // The letters of a marker are hollow where the words are; a dot or a square is filled.
+      const lettered = bullet.type === 'number' || bullet.ownFont;
+      const shown = (lettered ? first?.outline?.color : undefined) ?? color;
+      if (shown && (shown.hex !== first?.color?.hex || shown.alpha !== first.color.alpha)) bullet.color = shown;
+      if (lettered || font) bullet.font ??= font ?? p.endFont;
+    } else if (marker.prefix) {
+      this.job.notes.add('markerText', this.entry.number);
+      p.runs.unshift({
+        text: marker.prefix, size: px(drawn.fontSize, p.endSize), font: font ?? p.endFont,
+        color: first?.outline ? first.color : color, outline: first?.outline, aside: true,
+        bold: this.font(drawn).bold || undefined, italic: drawn.fontStyle === 'italic' || undefined,
+      });
+    }
+  }
+
+  /** The files of the pictures that mark lines, by their address. */
+  private async markerPictures(looks: LineLooks): Promise<ReadonlyMap<string, string>> {
+    const { assets } = this.job.capture;
+    const files = new Map<string, string>();
+    for (const look of looks) {
+      if (!look?.image || look.inside || files.has(look.image) || svgPicture(look.image)) continue;
+      const url = assets.url(look.image);
+      const known = this.media.known(url);
+      const picture = known ? null : await assets.picture(look.image);
+      const file = known ?? (picture && this.media.add(picture.data, picture.type, url));
+      if (file) files.set(look.image, file);
+    }
+    return files;
   }
 
   /**
@@ -813,138 +976,218 @@ class SlideReader {
    * `ownMargins` adds the list's own margins around them, for a list among
    * other blocks.
    */
-  private listParagraphs(list: HTMLElement, alpha: number, level = 0, outer = 0, ownMargins = true): { paragraphs: Paragraph[]; elements: HTMLElement[] } {
+  private listParagraphs(list: HTMLElement, alpha: number, lines: LineLooks, pictures: ReadonlyMap<string, string>, ownMargins = true, level = 0, outer = 0): LaidText {
     const style = this.style(list);
     const items = Array.from(list.children).filter((child): child is HTMLLIElement => child instanceof HTMLLIElement);
-    const padding = px(style.direction === 'rtl' ? style.paddingRight : style.paddingLeft);
+    const gutter = px(style.paddingInlineStart);
     const ordered = list instanceof HTMLOListElement ? list : undefined;
     const reversed = ordered?.reversed ?? false;
     const start = ordered?.hasAttribute('start') ? ordered.start : reversed ? items.length : 1;
-    const marginLeft = outer + padding || undefined;
+    const places = countPlaces(items.map((item) => ({ type: item.style.listStyleType, value: item.hasAttribute('value') ? item.value : undefined })), start, reversed);
     const paragraphs: Paragraph[] = [];
     const elements: HTMLElement[] = [];
+    const hung: Array<HungItem & { p: Paragraph }> = [];
+    const between = style.display === 'flex' && style.flexDirection === 'column' ? px(style.rowGap) : 0;
     // An item's margins sit around all it holds, nested lists included; touching margins collapse to the larger one.
     const widen = (p: Paragraph | undefined, side: 'spaceBefore' | 'spaceAfter', margin: number): void => {
       if (p && margin > (p[side] ?? 0)) p[side] = margin;
     };
     items.forEach((item, index) => {
+      const css = this.style(item);
       const nested = Array.from(item.children).filter((c): c is HTMLElement => c instanceof HTMLUListElement || c instanceof HTMLOListElement);
       const own = this.runs(item, alpha).some((run) => run.text.trim() || run.lineBreak);
       const first = paragraphs.length;
       if (own || nested.length === 0) {
-        const css = this.style(item);
-        const marker = listMarker(css.listStyleType, css.listStylePosition === 'inside', start, reversed, index);
-        const p = this.paragraph(item, alpha, {
-          bullet: marker.bullet, marginLeft, level, hanging: marker.bullet || marker.hanging ? padding : undefined,
+        const { start: from, index: count, again } = places[index]!;
+        const inside = css.listStylePosition === 'inside';
+        const image = inside ? undefined : lines[Number(item.dataset.openArtifactsItem)]?.image;
+        const media = image && pictures.get(image);
+        const marker: Marker = media ? { bullet: { type: 'picture', media } } : listMarker(css.listStyleType, inside, from, reversed, count, again);
+        const hangs = Boolean(marker.bullet || marker.hanging);
+        const indent: Pick<Paragraph, 'marginLeft' | 'hanging'> = hangs ? { hanging: gutter } : firstLine(css.textIndent, item.offsetWidth);
+        const p = ownSpacing(this.paragraph(item, alpha, {
+          bullet: marker.bullet, level, hanging: indent.hanging,
+          marginLeft: outer + gutter + px(css.marginInlineStart) + (indent.marginLeft ?? 0) || undefined,
+          marginRight: px(css.marginInlineEnd) || undefined,
           spaceBefore: undefined, spaceAfter: undefined,
-        });
-        const ink = resolveColor(getComputedStyle(item, '::marker').color);
-        const color = ink ? withOpacity(ink, alpha) : undefined;
-        if (p.bullet) {
-          const text = p.runs.find(run => run.text.trim())?.color;
-          if (color && (color.hex !== text?.hex || color.alpha !== text.alpha)) p.bullet.color = color;
-          if (p.bullet.type === 'number' || p.bullet.ownFont) p.bullet.font = p.endFont;
-        } else if (marker.prefix) {
-          this.job.notes.add('markerText', this.entry.number);
-          p.runs.unshift({
-            text: marker.prefix, size: p.endSize, font: p.endFont, color,
-            bold: Number(css.fontWeight) >= 600 || undefined, italic: css.fontStyle === 'italic' || undefined,
-          });
-        }
+        }));
+        // PowerPoint shows no marker beside a line without words.
+        if (!p.runs.length && (marker.bullet || marker.prefix)) p.runs.push({ text: '\u00a0', size: p.endSize, font: p.endFont });
+        if (hangs && !media) hung.push({ p, item, size: p.endSize, font: p.endFont, marker: outsideMarker(css.listStyleType, from + (reversed ? -count : count)) });
+        this.drawMarker(p, marker, getComputedStyle(item, '::marker'), css, alpha);
         paragraphs.push(p);
         elements.push(item);
       }
       for (const sub of nested) {
-        const inner = this.listParagraphs(sub, alpha, level + 1, marginLeft ?? 0);
+        const inner = this.listParagraphs(sub, alpha, lines, pictures, true, level + 1, outer + gutter);
         paragraphs.push(...inner.paragraphs);
         elements.push(...inner.elements);
       }
-      const itemStyle = this.style(item);
-      widen(paragraphs[first], 'spaceBefore', px(itemStyle.marginTop));
-      widen(paragraphs[paragraphs.length - 1], 'spaceAfter', px(itemStyle.marginBottom));
+      widen(paragraphs[first], 'spaceBefore', px(css.marginBlockStart) + (index ? between : 0));
+      widen(paragraphs[paragraphs.length - 1], 'spaceAfter', px(css.marginBlockEnd));
     });
+    if (hung.length) {
+      const hanging = listHanging(gutter, hung, lines.some(Boolean));
+      for (const { p } of hung) p.hanging = hanging;
+    }
     if (level === 0) {
       // The list itself is a flex item, so its own margins stay apart from its items'.
       collapseGaps(paragraphs);
+      // The room an item keeps above its words is part of the item, and stays whole.
+      paragraphs.forEach((p, i) => (p.spaceBefore = (p.spaceBefore ?? 0) + px(this.style(elements[i]!).paddingBlockStart) || undefined));
       const head = paragraphs[0];
       const tail = paragraphs[paragraphs.length - 1];
-      if (head && ownMargins) head.spaceBefore = (head.spaceBefore ?? 0) + px(style.marginTop) || undefined;
-      if (tail && ownMargins) tail.spaceAfter = (tail.spaceAfter ?? 0) + px(style.marginBottom) || undefined;
+      if (head && ownMargins) head.spaceBefore = (head.spaceBefore ?? 0) + px(style.marginBlockStart) || undefined;
+      if (tail && ownMargins) tail.spaceAfter = (tail.spaceAfter ?? 0) + px(style.marginBlockEnd) || undefined;
     } else {
-      widen(paragraphs[0], 'spaceBefore', px(style.marginTop));
-      widen(paragraphs[paragraphs.length - 1], 'spaceAfter', px(style.marginBottom));
+      widen(paragraphs[0], 'spaceBefore', px(style.marginBlockStart));
+      widen(paragraphs[paragraphs.length - 1], 'spaceAfter', px(style.marginBlockEnd));
     }
     return { paragraphs, elements };
   }
 
-  /** Text, lists and text boxes as a text box over their panel. */
-  private text(el: HTMLElement, kind: 'text' | 'list' | 'textbox', frame: Frame, alpha: number, owner?: ShapeElement): void {
+  /** The paragraphs of a block of text: one for each line where lines are drawn one by one. */
+  private blockParagraphs(el: HTMLElement, alpha: number, block: TextNode, pictures: ReadonlyMap<string, string>): LaidText {
     const style = this.style(el);
-    const paragraphs: Paragraph[] = [];
-    const elements: HTMLElement[] = [];
-    let listPadding = 0;
-    if (kind === 'text') {
-      paragraphs.push({ ...this.paragraph(el, alpha), spaceBefore: undefined, spaceAfter: undefined });
-      elements.push(el);
-    } else if (kind === 'list') {
-      const list = this.listParagraphs(el, alpha, 0, 0, false);
-      paragraphs.push(...list.paragraphs);
-      elements.push(...list.elements);
-      listPadding = px(style.direction === 'rtl' ? style.paddingRight : style.paddingLeft);
-    } else {
-      const gap = px(style.rowGap);
-      const blocks = Array.from(el.children).filter((child): child is HTMLElement => child instanceof HTMLElement && child.hasAttribute('data-open-artifacts-block'));
-      blocks.forEach((block, i) => {
-        const added = block instanceof HTMLUListElement || block instanceof HTMLOListElement ? this.listParagraphs(block, alpha) : { paragraphs: [this.paragraph(block, alpha)], elements: [block] };
-        const last = added.paragraphs[added.paragraphs.length - 1];
-        if (last && gap && i < blocks.length - 1) last.spaceAfter = (last.spaceAfter ?? 0) + gap;
-        paragraphs.push(...added.paragraphs);
-        elements.push(...added.elements);
-      });
+    const lines = Array.from(el.querySelectorAll<HTMLElement>('[data-open-artifacts-line]'));
+    if (!lines.length) return { paragraphs: [ownSpacing(this.paragraph(el, alpha, firstLine(style.textIndent, el.offsetWidth)))], elements: [el] };
+    const markers = cellMarkers(drawnLines(block.runs, block), (image) => pictures.get(image));
+    const paragraphs = lines.map((line, i) => {
+      const css = this.style(line);
+      const marker: Marker = markers[i] ?? {};
+      const shift = px(css.marginInlineStart);
+      const hangs = Boolean(marker.bullet || marker.hanging);
+      const indent: Pick<Paragraph, 'marginLeft' | 'hanging'> = hangs ? { marginLeft: LINE_MARKER_ROOM, hanging: LINE_MARKER_ROOM } : firstLine(css.textIndent, line.offsetWidth);
+      const p = ownSpacing(this.paragraph(line, alpha, {
+        bullet: marker.bullet, hanging: indent.hanging,
+        marginLeft: Math.max(hangs ? LINE_MARKER_ROOM : 0, (indent.marginLeft ?? 0) + shift) || undefined,
+        marginRight: px(css.marginInlineEnd) || undefined,
+      }));
+      const drawn = line.firstElementChild?.getAttribute('aria-hidden') === 'true' ? line.firstElementChild : line;
+      this.drawMarker(p, marker, this.style(drawn), css, alpha);
+      return p;
+    });
+    const head = paragraphs[0]!;
+    const tail = paragraphs[paragraphs.length - 1]!;
+    head.spaceBefore = (head.spaceBefore ?? 0) + px(style.marginBlockStart) || undefined;
+    tail.spaceAfter = (tail.spaceAfter ?? 0) + px(style.marginBlockEnd) || undefined;
+    return { paragraphs, elements: lines };
+  }
+
+  /** The paragraphs of a text, a list or a text box, each with the element it was read from. */
+  private async wordsOf(el: HTMLElement, node: TextNode | ListNode | TextBoxNode, alpha: number): Promise<LaidText> {
+    const blocks = node.kind === 'textbox' ? boxBlocks(node).map(({ block }) => block) : [node];
+    const pictures = await this.markerPictures(blocks.flatMap(({ lineLooks = [] }) => lineLooks));
+    // Items carry their place among all the items of the element.
+    const looks = blocks.flatMap((block) => (block.kind === 'list' ? block.items.map((_, i) => block.lineLooks?.[i]) : []));
+    if (node.kind === 'list') return this.listParagraphs(el, alpha, looks, pictures, false);
+    if (node.kind === 'text') {
+      const words = this.blockParagraphs(el, alpha, node, pictures);
+      words.paragraphs[0]!.spaceBefore = undefined;
+      words.paragraphs[words.paragraphs.length - 1]!.spaceAfter = undefined;
+      return words;
     }
+    const gap = px(this.style(el).rowGap);
+    const words: LaidText = { paragraphs: [], elements: [] };
+    for (const child of Array.from(el.querySelectorAll<HTMLElement>(':scope > [data-open-artifacts-block]'))) {
+      const block = blocks[Number(child.dataset.openArtifactsBlock)];
+      if (!block) continue;
+      const added = block.kind === 'list' ? this.listParagraphs(child, alpha, looks, pictures) : this.blockParagraphs(child, alpha, block, pictures);
+      const last = words.paragraphs[words.paragraphs.length - 1];
+      if (last && gap) last.spaceAfter = (last.spaceAfter ?? 0) + gap;
+      words.paragraphs.push(...added.paragraphs);
+      words.elements.push(...added.elements);
+    }
+    return words;
+  }
+
+  /** Text, lists and text boxes as a text box over their panel. */
+  private async text(el: HTMLElement, node: TextNode | ListNode | TextBoxNode, frame: Frame, alpha: number, owner?: ShapeElement): Promise<void> {
+    const style = this.style(el);
+    const { paragraphs, elements } = await this.wordsOf(el, node, alpha);
     if (!paragraphs.some((p) => p.runs.some((run) => run.text.trim()))) return;
-    const inset = {
-      l: px(style.paddingLeft) - (style.direction === 'rtl' ? 0 : listPadding) + px(style.borderLeftWidth),
+    const flow = flowOf(style.writingMode);
+    const start = startSide(flow, style.direction === 'rtl');
+    const inset: Edges = {
+      l: px(style.paddingLeft) + px(style.borderLeftWidth),
       t: px(style.paddingTop) + px(style.borderTopWidth),
-      r: px(style.paddingRight) - (style.direction === 'rtl' ? listPadding : 0) + px(style.borderRightWidth),
+      r: px(style.paddingRight) + px(style.borderRightWidth),
       b: px(style.paddingBottom) + px(style.borderBottomWidth),
     };
-    const single = elements.every((block) => lineCount(block) <= 1);
-    const box: Box = { ...frame.box };
-    const extra = Math.max(4, box.w * TEXT_SLACK);
-    const align = paragraphs[0]?.align ?? 'l';
-    if (align === 'ctr') box.x -= extra / 2;
-    else if (align === 'r') box.x -= extra;
-    box.w += extra;
-    let body: TextBody = { paragraphs, inset, anchor: anchorOf(style), wrap: !single };
-    if (kind === 'list') body = edgeSpaceAsInset(body);
-    if (single) body = centerSingleLine(body, frame.h);
-    if (owner && el.parentElement) {
-      // A shape and its label should move together in the destination app.
-      // The label wrapper uses local insets, even on a rotated shape. Office
-      // already reserves a text rectangle inside ellipses and round corners.
-      const label = this.style(el.parentElement);
-      const preset = 'preset' in owner.geometry ? owner.geometry.preset : undefined;
-      const corner = 'radius' in owner.geometry ? owner.geometry.radius * (1 - Math.SQRT1_2) : 0;
-      const nativeX = preset === 'ellipse' ? owner.box.w * (1 - Math.SQRT1_2) / 2 : corner;
-      const nativeY = preset === 'ellipse' ? owner.box.h * (1 - Math.SQRT1_2) / 2 : corner;
-      const { l, r, t, b } = body.inset;
-      owner.text = {
-        ...body, anchor: 'ctr',
-        inset: {
-          l: l + Math.max(0, px(label.left) * frame.sx - nativeX),
-          r: r + Math.max(0, px(label.right) * frame.sx - nativeX),
-          t: t + Math.max(0, px(label.top) * frame.sy - nativeY),
-          b: b + Math.max(0, px(label.bottom) * frame.sy - nativeY),
-        },
-      };
+    // The paragraphs of a list hold the room for its markers themselves.
+    if (node.kind === 'list') inset[start] -= px(style.paddingInlineStart);
+    const held = holdHanging(paragraphs);
+    const columns = textColumns(style, held.out + Math.max(0, ...paragraphs.map(({ hanging = 0 }) => hanging)));
+    const across = el.offsetWidth - inset.l - inset.r + held.out;
+    const column = columns ? (across - px(style.columnGap, px(style.fontSize)) * (columns.count - 1)) / columns.count : across;
+    const lines = (): number[] => elements.map((block) => lineCount(block, frame.box.rot ?? 0, frame.sy));
+    const single = lines().every((count) => count <= 1);
+    const side = commonSide(paragraphs);
+    let body: TextBody = {
+      paragraphs: held.paragraphs.map((p) => ({ ...p, tabs: keptTabs(p, column, flow !== undefined) })),
+      inset, anchor: anchorOf(style), wrap: !single || !side || columns !== undefined, vert: flow, columns,
+    };
+    if (node.kind === 'list' && !flow) body = edgeSpaceAsInset(body);
+    body = scaleText(body, frame.sx, frame.sy);
+    const outward = scaleEdges({ ...NO_EDGES, [start]: -held.out }, frame.sx, frame.sy);
+    const first = body.paragraphs[0]!;
+    const oneLine = single && body.paragraphs.length === 1 && (first.lineHeight ?? 0) <= (flow ? frame.box.w : frame.box.h) + 1;
+    const total = (): number => lines().reduce((sum, count) => sum + count, 0);
+    // A shape and its label should move together in the destination app.
+    // The label wrapper uses local insets, even on a rotated shape. Office
+    // already reserves a text rectangle inside ellipses, diamonds and round corners.
+    const label = owner && el.parentElement ? this.style(el.parentElement) : null;
+    const preset = owner && 'preset' in owner.geometry ? owner.geometry.preset : undefined;
+    const corner = owner && 'radius' in owner.geometry ? owner.geometry.radius * (1 - Math.SQRT1_2) : 0;
+    const share = preset === 'ellipse' ? (1 - Math.SQRT1_2) / 2 : preset === 'diamond' ? 0.25 : 0;
+    const nativeX = owner && share ? owner.box.w * share : corner;
+    const nativeY = owner && share ? owner.box.h * share : corner;
+    const lost = label ? Math.max(0, nativeX - px(label.left) * frame.sx) + Math.max(0, nativeX - px(label.right) * frame.sx) : 0;
+    // Words that would break elsewhere in the smaller rectangle keep a box of their own.
+    if (owner && label && (single || flow || holdsNarrower(el, lost / frame.sx, total))) {
+      const room = addEdges(addEdges(body.inset, outward), {
+        l: Math.max(0, px(label.left) * frame.sx - nativeX),
+        r: Math.max(0, px(label.right) * frame.sx - nativeX),
+        t: Math.max(0, px(label.top) * frame.sy - nativeY),
+        b: Math.max(0, px(label.bottom) * frame.sy - nativeY),
+      });
+      const seated = seatText(body, oneLine, room);
+      owner.text = { ...seated.body, anchor: 'ctr', inset: withinEdges(addEdges(room, seated.edges)) };
       return;
     }
-    this.elements.push({ type: 'shape', name: this.name('Text'), box, geometry: { preset: 'rect' }, fill: { type: 'none' }, text: body, textBox: true });
+    const seated = seatText(body, oneLine);
+    const slack = Math.max(4, frame.box.w * TEXT_SLACK);
+    const spare: Partial<Edges> = side && !flow && !columns && (single || !breaksClosely(el, slack / frame.sx, total)) ? sideRoom(side, slack) : {};
+    const box = moveEdges(frame.box, addEdges(addEdges(outward, seated.edges), spare));
+    this.elements.push({ type: 'shape', name: this.name('Text'), box, geometry: { preset: 'rect' }, fill: { type: 'none' }, text: seated.body, textBox: true });
+  }
+
+  /** The words of a table cell: a paragraph for each line where lines are drawn one by one. `room` is what its padding holds for markers. */
+  private async cellText(cell: HTMLElement, alpha: number, node: CellNode | undefined, look: StyleMap): Promise<{ paragraphs: Paragraph[]; room: number }> {
+    const list = cellListMarker(look) !== undefined;
+    const em = px(this.style(cell).fontSize, 32);
+    const hang = /\bhanging\b/.test(look['text-indent'] ?? '') ? px(look['text-indent']) : 0;
+    const room = hang || (list ? em * CELL_MARKER_ROOM : 0);
+    const items = cell.querySelectorAll('li');
+    const lines = node && cellLines(node, look);
+    if (!lines || lines.length !== items.length) {
+      return { paragraphs: cellSpacing([{ ...this.paragraph(cell, alpha), spaceBefore: undefined, spaceAfter: undefined }], em), room: 0 };
+    }
+    const pictures = await this.markerPictures(lines.map(({ look }) => look));
+    const markers = cellMarkers(lines, (image) => pictures.get(image));
+    const paragraphs = lines.map((line, i) => {
+      const item = items[i]!;
+      const { bullet } = markers[i]!;
+      const p = this.paragraph(item, alpha, { bullet, ...cellLineIndent(line, { room, em, list }), spaceAfter: undefined });
+      if (i === 0) p.spaceBefore = undefined;
+      this.drawMarker(p, markers[i]!, getComputedStyle(item, '::marker'), this.style(item), alpha);
+      return p;
+    });
+    return { paragraphs: cellSpacing(paragraphs, em), room: list ? room : 0 };
   }
 
   /** A table: its wrapper's panel, then the table as a native table. */
-  private async table(wrapper: HTMLElement, frame: Frame, alpha: number): Promise<void> {
+  private async table(wrapper: HTMLElement, frame: Frame, alpha: number, node?: TableNode): Promise<void> {
     await this.panel(wrapper, frame, alpha, this.name('Shape'));
     const table = wrapper.querySelector('table');
     if (!table || table.rows.length === 0) return;
@@ -953,39 +1196,123 @@ class SlideReader {
     const rows = Array.from(table.rows);
     const header = Array.from(rows[0]!.cells).every(cell => cell.tagName === 'TH');
     const rtl = this.style(table).direction === 'rtl';
+    const looks = node && tableCellStyles(node);
     const columns = Array.from(rows[0]!.cells).map((cell) => cell.offsetWidth * own.sx);
     // Store the physical grid from left to right. Readers that ignore table
     // direction then agree with the browser, including unequal column widths.
     if (rtl) columns.reverse();
-    const out = rows.map((row) => {
+    const out: TableElement['rows'] = [];
+    for (const row of rows) {
       const rowStyle = this.style(row);
       const rowColor = resolveColor(rowStyle.backgroundColor);
-      const cells: TableCell[] = Array.from(row.cells).map((cell) => {
+      const cells: TableCell[] = [];
+      for (const cell of Array.from(row.cells)) {
         const style = this.style(cell);
         const color = resolveColor(style.backgroundColor);
         const background = color && rowColor ? overlay(color, rowColor) : color ?? rowColor;
         const vertical = style.verticalAlign;
         const colspan = cell.colSpan > 1 ? cell.colSpan : undefined;
         const rowspan = cell.rowSpan > 1 ? cell.rowSpan : undefined;
-        return {
-          text: {
-            paragraphs: [{ ...this.paragraph(cell, alpha), spaceBefore: undefined, spaceAfter: undefined }],
-            inset: { l: px(style.paddingLeft), t: px(style.paddingTop), r: px(style.paddingRight), b: px(style.paddingBottom) },
+        const [r = 0, c = 0] = (cell.dataset.openArtifactsCell ?? '').split(':').map(Number);
+        const { paragraphs, room } = await this.cellText(cell, alpha, node?.rows[r]?.cells[c], looks?.(r, c) ?? {});
+        const inset = addEdges(this.roomBeside(cell, own, commonSide(paragraphs)), style.direction === 'rtl' ? { r: -room } : { l: -room });
+        cells.push({
+          text: scaleText({
+            paragraphs,
+            inset,
             anchor: vertical === 'middle' ? 'ctr' : vertical === 'bottom' ? 'b' : 't',
-            wrap: style.whiteSpace !== 'nowrap',
-          },
+            wrap: style.whiteSpace !== 'pre',
+          }, own.sx, own.sy),
           fill: background?.alpha ? { type: 'solid', color: withOpacity(background, alpha) } : { type: 'none' },
           borders: this.borders(style, alpha),
           ...(colspan ? { colspan } : {}),
           ...(rowspan ? { rowspan } : {}),
-        };
-      });
-      return { height: row.offsetHeight * own.sy, cells: rtl ? cells.reverse() : cells };
-    });
+        });
+      }
+      out.push({ height: row.offsetHeight * own.sy, cells: rtl ? cells.reverse() : cells });
+    }
     const width = columns.reduce((sum, w) => sum + w, 0);
     const height = out.reduce((sum, row) => sum + row.height, 0);
     const [cx, cy] = own.toSlide(own.w / 2, own.h / 2);
-    this.elements.push({ type: 'table', header, name: this.name('Table'), box: { x: cx - width / 2, y: cy - height / 2, w: width, h: height }, columns, rows: out });
+    const box = { x: cx - width / 2, y: cy - height / 2, w: width, h: height };
+    const { x, y, moved } = tablePlace(box, { w: SLIDE_WIDTH, h: SLIDE_HEIGHT });
+    if (moved) this.job.notes.add('tableOffSlide', this.entry.number);
+    this.elements.push({ type: 'table', header, name: this.name('Table'), box: { ...box, x, y }, columns, rows: out });
+    if (node) await this.cellPictures(table, node, own, [x - box.x, y - box.y]);
+  }
+
+  /** The padding of a cell, in its own px, with room for the pictures drawn beside its words. */
+  private roomBeside(cell: HTMLElement, table: Frame, side: 'l' | 'ctr' | 'r' | undefined): Edges {
+    const style = this.style(cell);
+    const padding = { l: px(style.paddingLeft), t: px(style.paddingTop), r: px(style.paddingRight), b: px(style.paddingBottom) };
+    const words = cell.querySelector<HTMLElement>('[data-open-artifacts-cell-words]');
+    if (!words?.parentElement || table.box.rot) return padding;
+    const outer = cell.getBoundingClientRect();
+    const inner = words.getBoundingClientRect();
+    const place = { x: (inner.x - outer.x) / table.sx, y: (inner.y - outer.y) / table.sy, w: inner.width / table.sx, h: inner.height / table.sy };
+    return besidePicture({ w: cell.offsetWidth, h: cell.offsetHeight }, place, padding, side, this.style(words.parentElement).flexDirection === 'column');
+  }
+
+  /** The pictures and icons in the cells of a table, laid over it by as much as it moved: the cells of a file hold words alone. */
+  private async cellPictures(table: HTMLTableElement, node: TableNode, own: Frame, [right, down]: Point): Promise<void> {
+    for (const cell of Array.from(table.querySelectorAll<HTMLElement>('[data-open-artifacts-cell]'))) {
+      const [r = 0, c = 0] = (cell.dataset.openArtifactsCell ?? '').split(':').map(Number);
+      const { before = [], after = [] } = node.rows[r]?.cells[c] ?? {};
+      const pictures = [...before, ...after];
+      for (const [i, holder] of Array.from(cell.querySelectorAll<HTMLElement>('[data-open-artifacts-cell-picture]')).entries()) {
+        const picture = pictures[i];
+        const el = holder.firstElementChild;
+        if (!picture || !(el instanceof HTMLElement)) continue;
+        const from = this.elements.length;
+        await this.cellPicture(holder, el, picture, own);
+        if (!right && !down) continue;
+        const move = (box: Box): Box => ({ ...box, x: box.x + right, y: box.y + down });
+        for (const element of this.elements.slice(from)) {
+          if ('box' in element) element.box = move(element.box);
+          if (element.type === 'group') element.shapes = element.shapes.map((shape) => ({ ...shape, box: move(shape.box) }));
+        }
+      }
+    }
+  }
+
+  /** One of those pictures. `el` draws it, on its own or in a frame that crops it, and `holder` is around that. */
+  private async cellPicture(holder: HTMLElement, el: HTMLElement, picture: CellPicture, table: Frame): Promise<void> {
+    const alpha = this.opacity(el);
+    const frame = this.uprightFrame(el, table);
+    const { box } = frame;
+    if (alpha <= 0.001 || box.w < 0.5 || box.h < 0.5) return;
+    if (picture.kind === 'image') {
+      const { filter, borderTopLeftRadius, borderTopWidth, paddingTop } = this.style(el);
+      const framed = !(el instanceof HTMLImageElement);
+      const dressed = filter !== 'none' || [borderTopLeftRadius, borderTopWidth, paddingTop].some((size) => px(size) > 0);
+      if (framed) await this.image(el, frame, alpha, picture);
+      else if (!dressed) await this.image(holder, this.uprightFrame(holder, table), alpha, picture);
+      else await this.raster(el, this.name('Picture'), { fonts: false, description: picture.alt, decorative: picture.decorative });
+      return;
+    }
+    const icon = picture.kind === 'icon';
+    const name = this.name(icon ? 'Icon' : 'Graphic');
+    const words = icon ? { description: picture.ariaLabel ?? picture.name } : { description: picture.alt, decorative: picture.decorative };
+    const svg = el.querySelector('svg');
+    const flat: Frame = { ...frame, w: box.w, h: box.h, sx: 1, sy: 1 };
+    if (!svg || !this.drawing(icon ? el : svg, svg, flat, alpha, name, words)) await this.raster(el, name, { fonts: false, ...words });
+  }
+
+  /** Where something in a table stands once the table is placed upright. */
+  private uprightFrame(el: HTMLElement, table: Frame): Frame {
+    const drawn = el.getBoundingClientRect();
+    const turned = table.box.rot ?? 0;
+    const w = turned ? el.offsetWidth * table.sx : drawn.width;
+    const h = turned ? el.offsetHeight * table.sy : drawn.height;
+    const back = (-turned * Math.PI) / 180;
+    const [mx, my] = table.toSlide(table.w / 2, table.h / 2);
+    const dx = drawn.x + drawn.width / 2 - this.origin.left - mx;
+    const dy = drawn.y + drawn.height / 2 - this.origin.top - my;
+    const x = mx + dx * Math.cos(back) - dy * Math.sin(back) - w / 2;
+    const y = my + dx * Math.sin(back) + dy * Math.cos(back) - h / 2;
+    const sx = w / (el.offsetWidth || w || 1);
+    const sy = h / (el.offsetHeight || h || 1);
+    return { box: { x, y, w, h }, w: el.offsetWidth, h: el.offsetHeight, sx, sy, toSlide: (left, top) => [x + left * sx, y + top * sy] };
   }
 
   /** A picture frame: its panel, then the picture, cropped to what shows. */
@@ -996,11 +1323,18 @@ class SlideReader {
     const known = src ? this.media.known(this.job.capture.assets.url(src)) : undefined;
     const picture = src && !known ? await this.job.capture.assets.picture(src) : null;
     const clip: Rect = { x: el.clientLeft, y: el.clientTop, w: el.clientWidth, h: el.clientHeight };
-    const borders = this.borders(style, alpha);
-    const plain = !borders.t && !borders.r && !borders.b && !borders.l;
+    // An outline of the picture's own cuts off its frame's border and shadow with the rest.
+    const outlined = Boolean(node?.outline);
+    const borders: Borders = outlined ? {} : this.borders(style, alpha);
+    const plain = !outlined && !borders.t && !borders.r && !borders.b && !borders.l;
     let placed = false;
     if (img && (picture || known)) {
-      const imgBox: Rect = { x: el.clientLeft + img.offsetLeft, y: el.clientTop + img.offsetTop, w: img.offsetWidth, h: img.offsetHeight };
+      const inside = img.offsetParent === el;
+      const imgBox: Rect = {
+        x: inside ? el.clientLeft + img.offsetLeft : img.offsetLeft - el.offsetLeft,
+        y: inside ? el.clientTop + img.offsetTop : img.offsetTop - el.offsetTop,
+        w: img.offsetWidth, h: img.offsetHeight,
+      };
       const own = this.style(img);
       const natural = { w: img.naturalWidth || picture?.width || imgBox.w, h: img.naturalHeight || picture?.height || imgBox.h };
       const content = objectContentRect(own.objectFit, own.objectPosition, imgBox, natural);
@@ -1012,7 +1346,7 @@ class SlideReader {
       }
       const whole = Math.abs(visible.x - clip.x) < 1 && Math.abs(visible.y - clip.y) < 1 && Math.abs(visible.w - clip.w) < 1 && Math.abs(visible.h - clip.h) < 1;
       // The frame's shadow goes on the picture when the picture fills it.
-      await this.panel(el, frame, alpha, this.name('Shape'), { shadow: !(whole && plain), outline: mask });
+      await this.panel(el, frame, alpha, this.name('Shape'), { shadow: !outlined && !(whole && plain), outline: mask, border: !outlined });
       if (visible.w >= 0.5 && visible.h >= 0.5 && content.w > 0 && content.h > 0 && (!cut || cut.length > 0)) {
         const key = known ?? this.media.add(picture!.data, picture!.type, this.job.capture.assets.url(src));
         const crop = {
@@ -1029,11 +1363,12 @@ class SlideReader {
         const radius = whole ? cornerRadius(radiusValue, frame.w, frame.h) * frame.sx : 0;
         const oval = whole && /%$/.test(radiusValue.trim()) && parseFloat(radiusValue) >= 50;
         const outline = cut ?? (whole ? undefined : this.roundedCut(el, style, visible, clip));
-        this.elements.push({
+        const element: PictureElement = {
           type: 'picture',
           name: this.name(node?.video ? 'Video' : 'Picture'),
           box: { x: cx - w / 2, y: cy - h / 2, w, h, rot: frame.box.rot },
           media: key,
+          vector: outline ? undefined : await this.vectorOf(src),
           crop: cropped ? crop : undefined,
           radius: !oval && radius > 0.5 ? radius : undefined,
           oval: oval || undefined,
@@ -1043,10 +1378,17 @@ class SlideReader {
           flipH: node?.flip === 'x' || node?.flip === 'xy' ? true : undefined,
           flipV: node?.flip === 'y' || node?.flip === 'xy' ? true : undefined,
           reflection: node?.reflection,
-          contactShadow: node?.contactShadow,
+          contactShadow: outlined ? undefined : node?.contactShadow,
           description: node?.alt || undefined,
           decorative: node?.decorative,
-        });
+        };
+        this.elements.push(element);
+        const clipSrc = node && wholeClip(node);
+        const asShown = alpha > 0.999 && !svgPicture(src) && [style, own].every(({ filter }) => !filter || filter === 'none');
+        if (node && clipSrc && asShown) {
+          this.media.covers.push({ picture: element, node, src: clipSrc, size: natural, slide: this.entry.number });
+          return;
+        }
       }
       placed = true;
       if (node?.video) noteStill(this.job.notes, this.entry.number, node, true);
@@ -1054,7 +1396,7 @@ class SlideReader {
       await this.clippedPicture(el, node, frame, mask);
       return;
     } else {
-      await this.panel(el, frame, alpha, this.name('Shape'), { outline: mask });
+      await this.panel(el, frame, alpha, this.name('Shape'), { shadow: !outlined, outline: mask, border: !outlined });
     }
     if (placed) return;
     if (node?.video) {
@@ -1063,6 +1405,23 @@ class SlideReader {
     } else if (src) {
       this.job.notes.add('picture', this.entry.number);
     }
+  }
+
+  /** A picture cut to its own outline, along points on it. */
+  private async outlinedPicture(el: HTMLElement, frame: Frame, alpha: number, node: ImageNode): Promise<void> {
+    const parts = traceOutline(this.style(el).clipPath.split('"')[1] ?? '', IDENTITY)?.parts ?? [];
+    const points = parts.flat();
+    const cut = parts.length === 1 ? polygonOutline(points, { x: 0, y: 0, w: frame.w, h: frame.h }) : null;
+    if (!points.length) await this.image(el, frame, alpha, node);
+    else if (!cut) await this.clippedPicture(el, node, frame, points);
+    else if (cut.length) await this.image(el, frame, alpha, node, cut);
+  }
+
+  /** The drawing behind a picture, when the file at `src` is an SVG that PowerPoint can draw. */
+  private async vectorOf(src: string): Promise<string | undefined> {
+    const { assets } = this.job.capture;
+    const vector = (await assets.picture(src))?.vector;
+    return vector && this.media.add(vector, 'svg', `${assets.url(src)} drawing`);
   }
 
   /**
@@ -1094,15 +1453,105 @@ class SlideReader {
     });
   }
 
-  /** Polygon and line shapes as custom shapes. */
-  private async shape(svg: SVGSVGElement, frame: Frame, alpha: number, node: ShapeNode): Promise<void> {
-    if (node.style.filter) {
-      // Filters other than shadows have no office equivalent.
-      await this.raster(svg, this.name('Shape'), { fonts: false });
-      return;
+  /** Whether an element around this one cuts part of `box` (slide px) off. */
+  private cutOff(el: Element, box: Rect): boolean {
+    for (let at = el.parentElement; at && at !== this.root; at = at.parentElement) {
+      const { overflowX, overflowY, clipPath } = this.style(at);
+      const clips = (clipPath && clipPath !== 'none') || overflowX !== 'visible' || overflowY !== 'visible';
+      if (!clips || !at.getClientRects().length) continue;
+      const edge = at.getBoundingClientRect();
+      const x = edge.left - this.origin.left;
+      const y = edge.top - this.origin.top;
+      if (box.x < x - 0.5 || box.y < y - 0.5 || box.x + box.w > x + edge.width + 0.5 || box.y + box.h > y + edge.height + 0.5) return true;
     }
+    return false;
+  }
+
+  /** A rectangle or ellipse. Where fill and outline overlap, office shapes show both through a shared opacity. */
+  private async plainShape(el: HTMLElement, frame: Frame, alpha: number): Promise<void> {
+    const name = this.name('Shape');
+    const style = this.style(el);
+    const filled = style.backgroundImage !== 'none' || (resolveColor(style.backgroundColor)?.alpha ?? 0) > 0;
+    const seeThrough = alpha < 0.999 && filled && Object.values(this.borders(style, alpha)).some(Boolean);
+    if (seeThrough || this.cutOff(el, frame.box)) await this.raster(el, name, { bare: true, fonts: false, outset: 0 });
+    else await this.panel(el, frame, alpha, name);
+  }
+
+  /** The color a drawing's own `fill` or `stroke` names, variables of the page included. */
+  private drawnColor(svg: Element, value: string): CssColor | null {
+    const variable = /^var\((--[\w-]+)\)$/.exec(value)?.[1];
+    const color = variable ? this.style(svg).getPropertyValue(variable).trim() : value;
+    if (color.toLowerCase() === 'currentcolor') return resolveColor(this.style(svg).color);
+    return color && !color.includes('var(') && CSS.supports('color', color) ? resolveColor(color) : null;
+  }
+
+  /**
+   * A simple drawing as shapes: one, or a group of them. False when the
+   * drawing, or what is done to it on the slide, needs a picture.
+   */
+  private drawing(el: Element, svg: Element, frame: Frame, alpha: number, name: string, words: { description?: string; decorative?: boolean }): boolean {
+    if (this.media.drawings >= DRAWINGS_PER_FILE || frame.box.rot || Math.abs(frame.sx - 1) > 0.001 || Math.abs(frame.sy - 1) > 0.001) return false;
+    const style = this.style(el);
+    const effects = [style.filter, style.boxShadow, style.backgroundImage, style.clipPath, style.maskImage].some((value) => value && value !== 'none');
+    const edges = [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft, style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth];
+    const dressed = effects || edges.some((edge) => px(edge) > 0) || (el === svg && px(style.borderTopLeftRadius) > 0) || (resolveColor(style.backgroundColor)?.alpha ?? 0) > 0 || (style.mixBlendMode && style.mixBlendMode !== 'normal');
+    if (dressed || this.cutOff(el, frame.box)) return false;
+    const copy = svg.cloneNode(true) as Element;
+    // The frame's own style is measured above; only the drawing's is left to read.
+    copy.removeAttribute('style');
+    const shapes = svgDrawing(new XMLSerializer().serializeToString(copy), frame, {
+      current: resolveColor(this.style(svg).color) ?? BLACK,
+      resolve: (value) => this.drawnColor(svg, value),
+    });
+    if (!shapes || (alpha < 0.999 && (shapes.length > 1 || (shapes[0]!.fill && shapes[0]!.line)))) return false;
+    const drawn = shapes.map(({ box, steps, filled, fill, line }): ShapeElement => ({
+      type: 'shape',
+      name,
+      box: { ...box, x: frame.box.x + box.x, y: frame.box.y + box.y },
+      geometry: { steps, filled },
+      fill: fill ? { type: 'solid', color: withOpacity(fill, alpha) } : { type: 'none' },
+      line: line && { ...line, color: withOpacity(line.color, alpha) },
+    }));
+    if (drawn.length === 1) {
+      this.elements.push({ ...drawn[0]!, ...words });
+    } else {
+      const x = Math.min(...drawn.map(({ box }) => box.x));
+      const y = Math.min(...drawn.map(({ box }) => box.y));
+      const w = Math.max(...drawn.map(({ box }) => box.x + box.w)) - x;
+      const h = Math.max(...drawn.map(({ box }) => box.y + box.h)) - y;
+      this.elements.push({ type: 'group', name, box: { x, y, w, h }, shapes: drawn.map((shape) => ({ ...shape, decorative: true })), ...words });
+    }
+    this.media.drawings += 1;
+    return true;
+  }
+
+  /** Polygon and line shapes as custom shapes; free outlines, shading and other than straight gradients as a picture. */
+  private async shape(svg: SVGSVGElement, frame: Frame, alpha: number, node: ShapeNode): Promise<void> {
     const { w, h } = frame.box;
     const stroke = parseStroke(node.style.border);
+    const face = svg.querySelector('polygon');
+    const free = node.outline || node.lines?.length || node.shades?.length;
+    const paint = svg.parentElement?.querySelector<HTMLElement>(':scope > [data-shape-paint]');
+    const gradient = paint ? parseLinearGradient(this.style(paint).backgroundImage) : null;
+    const patterned = Boolean(paint) && !gradient;
+    const seeThrough = alpha < 0.999 && node.shape !== 'line' && stroke && node.style.background;
+    // Filters other than shadows have no office equivalent.
+    if (node.style.filter || free || patterned || seeThrough || this.cutOff(svg, frame.box)) {
+      const width = stroke?.width ?? (node.lines?.length ? 1 : 0);
+      if (patterned) this.job.notes.add('backgroundPicture', this.entry.number);
+      // A gradient is painted beside the outline, and the words on both stay text.
+      const drawn = paint ? svg.parentElement! : svg;
+      const words = drawn.querySelector<HTMLElement>(':scope > [data-shape-label]');
+      // The effects of a shape with a label are on the element around both.
+      const around = (node.style.filter || node.style['box-shadow']) && this.style(drawn).filter === 'none' ? EFFECT_PAD : 0;
+      if (words) words.style.visibility = 'hidden';
+      try {
+        await this.raster(drawn, this.name('Shape'), { fonts: false, description: node.ariaLabel || undefined, outset: shapeOutset(node, width, w, h) + around });
+      } finally {
+        if (words) words.style.visibility = '';
+      }
+      return;
+    }
     if (node.shape === 'line') {
       const line = svg.querySelector('line');
       const style = line ? this.style(line) : null;
@@ -1113,12 +1562,11 @@ class SlideReader {
         box: frame.box,
         geometry: { path: [[0, h / 2], [w, h / 2]], closed: false },
         fill: { type: 'none' },
-        line: { width: stroke?.width ?? 2, color: withOpacity(color, alpha), dash: dashOf(stroke?.line), round: true },
+        line: { width: stroke?.width ?? 2, color: withOpacity(color, alpha), ...lineDash(stroke?.line, node.dash) },
       });
       return;
     }
-    const polygon = svg.querySelector('polygon');
-    const style = polygon ? this.style(polygon) : null;
+    const style = face ? this.style(face) : null;
     const fillColor = resolveColor(style?.fill);
     const strokeColor = resolveColor(style?.stroke);
     const points = (SHAPE_POLYGONS[node.shape] ?? '')
@@ -1132,15 +1580,17 @@ class SlideReader {
       type: 'shape',
       name: this.name('Shape'),
       box: frame.box,
-      geometry: { path: points, closed: true },
-      fill: fillColor && fillColor.alpha > 0 ? { type: 'solid', color: withOpacity(fillColor, alpha) } : { type: 'none' },
-      line: stroke && strokeColor ? { width: stroke.width, color: withOpacity(strokeColor, alpha), dash: dashOf(stroke.line) } : undefined,
+      geometry: node.shape === 'diamond' ? { preset: 'diamond' } : { path: points, closed: true },
+      fill: gradient
+        ? { type: 'gradient', angle: gradient.angle, stops: gradient.stops.map((stop) => ({ pos: stop.pos, color: withOpacity(stop.color, alpha) })) }
+        : fillColor && fillColor.alpha > 0 ? { type: 'solid', color: withOpacity(fillColor, alpha) } : { type: 'none' },
+      line: stroke && strokeColor ? { width: stroke.width, color: withOpacity(strokeColor, alpha), ...(node.dash?.length ? lineDash(undefined, node.dash) : { dash: dashOf(stroke.line) }) } : undefined,
       shadow: this.shadow(node.style['box-shadow'], frame, alpha),
     });
   }
 
-  /** A connector as an open path with arrowheads. */
-  private connector(svg: SVGSVGElement, frame: Frame, alpha: number, node: ConnectorNode): void {
+  /** A connector: attached to the shapes it touches when PowerPoint can route it, else an open path with arrowheads. */
+  private async connector(svg: SVGSVGElement, frame: Frame, alpha: number, node: ConnectorNode): Promise<void> {
     const geometry = connectorGeometry(drawnConnector(svg, node), frame.w, frame.h);
     const points = geometry.points.map(([x, y]) => frame.toSlide(x, y));
     if (points.length < 2) return;
@@ -1148,23 +1598,41 @@ class SlideReader {
     const ys = points.map((p) => p[1]);
     const x = Math.min(...xs);
     const y = Math.min(...ys);
+    const box: Box = { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+    const name = this.name('Connector');
+    const description = 'connector';
+    if (this.cutOff(svg, box)) {
+      const outset = connectorOutset(geometry.points, geometry.heads, node.headSize, connectorStroke(node), frame.w, frame.h);
+      await this.raster(svg, name, { fonts: false, description, outset });
+      return;
+    }
     const paths = svg.querySelectorAll('path');
     const shaft = paths[1] ?? paths[0];
     const color = resolveColor(shaft ? this.style(shaft).stroke : null) ?? resolveColor(this.style(svg).color) ?? BLACK;
+    const width = connectorStroke(node) * frame.sx;
+    const line: Line = {
+      width,
+      color: withOpacity(color, alpha),
+      ...lineDash(node.style['border-style'], node.dash),
+      head: headOf(node.headStart),
+      tail: headOf(node.headEnd),
+      headSize: arrowSize(node.headSize, width),
+    };
+    const routed = width > 0 && !node.turn && !geometry.quadratic && !frame.box.rot ? connectorFrame(points) : null;
+    if (routed) {
+      const connector: ConnectorElement = { type: 'connector', name, ...routed, line, description };
+      this.routes.set(connector, points);
+      this.elements.push(connector);
+      return;
+    }
     this.elements.push({
       type: 'shape',
-      name: this.name('Connector'),
-      box: { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y },
+      name,
+      box,
       geometry: { path: points.map(([px, py]): Point => [px - x, py - y]), closed: false, ...(geometry.quadratic ? { quadratic: true } : {}) },
       fill: { type: 'none' },
-      line: {
-        width: connectorStroke(node) * frame.sx,
-        color: withOpacity(color, alpha),
-        dash: dashOf(node.style['border-style']),
-        head: headOf(node.headStart),
-        tail: headOf(node.headEnd),
-        round: true,
-      },
+      line,
+      description,
     });
   }
 
@@ -1212,15 +1680,6 @@ class SlideReader {
   }
 }
 
-/** Vertical placement of text from the element's flex alignment. */
-function anchorOf(style: CSSStyleDeclaration): TextBody['anchor'] {
-  if (!style.display.includes('flex')) return 't';
-  const value = style.flexDirection.startsWith('row') ? style.alignItems : style.justifyContent;
-  if (value === 'center') return 'ctr';
-  if (/end$/.test(value)) return 'b';
-  return 't';
-}
-
 /* -------------------------------------------------------------------------- */
 /* Export                                                                      */
 /* -------------------------------------------------------------------------- */
@@ -1232,6 +1691,12 @@ export async function exportPptx(job: ExportJob, options: PptxOptions): Promise<
   let transition: PptxSlide['transition'];
   let transitionStyle: PptxSlide['transitionStyle'];
   const choice: FontChoice = options.fonts === 'basic' ? 'basic' : 'current';
+  const readFile = async (src: string): Promise<Uint8Array | null> => {
+    const blob = await job.capture.assets.blob(src);
+    return blob ? new Uint8Array(await blob.arrayBuffer()) : null;
+  };
+  const cuts = choice === 'basic' ? NO_CUTS : await readFontCuts(Object.values(job.capture.faces), { readFile });
+  const toBasicFonts = choice === 'basic' ? basicFontsFor({ refit, lines: linesOnPage }) : undefined;
   for (const [index, entry] of job.slides.entries()) {
     job.begin(entry.number);
     const { motion, children } = entry.slide;
@@ -1242,7 +1707,8 @@ export async function exportPptx(job: ExportJob, options: PptxOptions): Promise<
     if (cssMotion || simplified) job.notes.add('animation', entry.number);
     const mounted = await mountSlide(entry.slide, job.capture);
     try {
-      const reader = new SlideReader(mounted, job, entry, media, choice);
+      await toBasicFonts?.(mounted);
+      const reader = new SlideReader(mounted, job, entry, media, choice, cuts);
       const background = await reader.background();
       await reader.read();
       slides.push({
@@ -1272,16 +1738,14 @@ export async function exportPptx(job: ExportJob, options: PptxOptions): Promise<
   if (options.fonts !== 'basic') {
     const embedding = await embedDeckFonts(collectFontUses(slides), Object.values(job.capture.faces), {
       ...networkFetchers,
-      readFile: async (src) => {
-        const blob = await job.capture.assets.blob(src);
-        return blob ? new Uint8Array(await blob.arrayBuffer()) : null;
-      },
+      readFile,
+      cuts,
     });
     noteFontEmbedding(job.notes, embedding);
     fonts = embedding.fonts;
     description = fontNoticeText(embedding);
   }
   setEastAsianFonts(slides, fonts ?? []);
-  const bytes = await writePptx({ title: job.title, slides, media: media.items, created: new Date(), width: SLIDE_WIDTH, height: SLIDE_HEIGHT, fonts, description });
+  const bytes = await writeWithClips({ title: job.title, slides, media: media.items, created: new Date(), width: SLIDE_WIDTH, height: SLIDE_HEIGHT, fonts, description }, media.covers, job);
   return new Blob([bytes as BlobPart], { type: PPTX_TYPE });
 }

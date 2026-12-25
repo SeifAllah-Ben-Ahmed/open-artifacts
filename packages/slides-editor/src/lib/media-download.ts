@@ -5,6 +5,7 @@
 
 import { uiText } from '../i18n/locale.ts';
 import { altIsFileName, type ImageNode } from '@openartifactsai/slides-core';
+import { isVideoMedia } from './media-words.ts';
 
 /** A picture or clip that can be saved. */
 export interface MediaDownload {
@@ -26,11 +27,10 @@ function isAvif(src: string): boolean {
   return lower.endsWith('.avif') || (lower.startsWith(prefix) && !/\w/.test(lower.charAt(prefix.length)));
 }
 
-/** What saving `node` would save; undefined for a hosted clip, an empty frame or an AVIF picture. */
+/** What saving `node` would save, a sound's picture for a sound; undefined for a hosted clip, an empty frame or an AVIF picture. */
 export function mediaDownload(node: ImageNode): MediaDownload | undefined {
-  if (node.video?.link) return undefined;
-  if (node.video?.src) return { kind: 'video', src: node.video.src, alt: node.alt ?? '' };
-  if (node.video || !node.src || isAvif(node.src)) return undefined;
+  if (isVideoMedia(node)) return node.video?.src && !node.video.link ? { kind: 'video', src: node.video.src, alt: node.alt ?? '' } : undefined;
+  if (!node.src || isAvif(node.src)) return undefined;
   return { kind: 'image', src: node.src, alt: node.alt ?? '' };
 }
 

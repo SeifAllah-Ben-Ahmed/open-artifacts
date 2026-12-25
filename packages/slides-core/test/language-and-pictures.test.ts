@@ -14,6 +14,8 @@ import {
   serializeSlide,
   setImageSource,
   setVideo,
+  slideTooLarge,
+  tidyAlt,
   withDecorative,
   withMark,
   withTypedAlt,
@@ -189,6 +191,52 @@ describe('describing pictures', () => {
     assert.equal(forNewPicture({ kind: 'image', style: {}, src: BLOB, alt: 'IMG_1.png' }).alt, undefined);
     assert.equal(forNewPicture({ kind: 'image', style: {}, src: BLOB, alt: 'The harbour' }).alt, 'The harbour');
   });
+
+  it('forgets what kept the old picture from showing when the picture changes', () => {
+    const missing = { kind: 'image' as const, style: {}, alt: 'The harbour', unloaded: 'https://example.com/a.png', notShown: 'onerror="x"' };
+    assert.equal(forNewPicture(missing).notShown, undefined);
+    assert.deepEqual(setImageSource(missing, BLOB), { kind: 'image', style: {}, alt: 'The harbour', src: BLOB });
+    const poster = setImageSource({ ...missing, video: { src: BLOB } }, BLOB);
+    assert.equal(poster.unloaded, undefined);
+    assert.equal(poster.notShown, undefined);
+  });
+
+  it('keeps a long description whole, up to 5000 characters', () => {
+    const page = (body: string) => compileSlide(`<section id="s1">${body}</section>`, { id: 's1' });
+    const drawings = (text: string) => [
+      `<img src="${BLOB}" alt="${text}">`,
+      `<svg aria-label="${text}" viewBox="0 0 8 8"><circle r="3"/></svg>`,
+      `<x-icon name="Star" aria-label="${text}"></x-icon>`,
+      `<x-shape kind="rect" aria-label="${text}"></x-shape>`,
+    ];
+    const long = 'word '.repeat(600).trim();
+    for (const body of drawings(long)) {
+      const { slide, diagnostics } = page(body);
+      assert.deepEqual(diagnostics.filter((d) => /over 5000/.test(d.message)), []);
+      assert.ok(serializeSlide(slide).includes(`"${long}"`), body.slice(0, 20));
+    }
+    for (const body of drawings('a'.repeat(5001))) {
+      const { slide, diagnostics } = page(body);
+      assert.equal(diagnostics.filter((d) => d.level === 'warning' && /over 5000 characters; cut/.test(d.message)).length, 1);
+      assert.ok(serializeSlide(slide).includes(`"${'a'.repeat(5000)}"`), body.slice(0, 20));
+    }
+    assert.equal(tidyAlt('a'.repeat(4999) + '\u{1F600}').length, 4999);
+    assert.ok(tidyAlt('a'.repeat(4999) + ' b') === 'a'.repeat(4999));
+  });
+
+  it('keeps the whole address of a picture that did not load', () => {
+    const address = `data:image/png;base64,${'A'.repeat(300_000)}`;
+    const html = (length: string) => `<section id="s1"><p>One</p><img data-unloaded="${length}" alt="A chart"></section>`;
+    const { slide } = compileSlide(html(address), { id: 's1' });
+    const image = slide.children[1] as ImageNode;
+    assert.equal(image.unloaded, address);
+    const edited = serializeSlide({ ...slide, children: [{ ...slide.children[0]!, runs: [{ text: 'Two' }] } as TextNode, image] });
+    assert.ok(edited.includes(`data-unloaded="${address}"`));
+    assert.equal(slideTooLarge(edited), undefined);
+    const over = compileSlide(html('A'.repeat(LIMITS.inlinePictureBytes + 1)), { id: 's1' });
+    assert.equal((over.slide.children[1] as ImageNode).unloaded, undefined);
+    assert.ok(over.diagnostics.some((d) => /data-unloaded is over 8192 KB; dropped/.test(d.message)));
+  });
 });
 
 describe('tables', () => {
@@ -198,5 +246,51 @@ describe('tables', () => {
     assert.deepEqual(diagnostics.filter((d) => d.level === 'error'), []);
     assert.equal(LIMITS.tableColumns, 64);
     assert.match(serializeSlide(slide), /<td style="white-space:nowrap">a b c<\/td>/);
+  });
+});
+
+describe('when a video plays', () => {
+  const timed = (attributes: string) => {
+    const read = (html: string) => compileSlide(html, { id: 's1', lints: false });
+    const { slide, diagnostics, held } = read(`<section id="s1"><img src="${BLOB}" alt="A clip" ${attributes}></section>`);
+    assert.equal(held, false);
+    const written = serializeSlide(slide);
+    assert.equal(serializeSlide(read(written).slide), written);
+    return {
+      kept: [...written.matchAll(/ (data-video-(?:hidden|after|trim|start)(?:="[^"]*")?)/g)].map((m) => m[1]),
+      said: diagnostics.filter((d) => d.level === 'warning').map((d) => d.message.replace('slide "s1": ', '')),
+    };
+  };
+  const clip = `data-video="${BLOB}"`;
+  const noStep = (value: string) => `data-video-after="${value}" \u2014 a build step or none, on a video that waits for a click \u2014 dropped`;
+  const noTrim = (value: string) => `data-video-trim="${value}" \u2014 seconds from and to, such as "5 20", on an uploaded clip \u2014 dropped`;
+
+  it('is kept on the videos it applies to', () => {
+    assert.deepEqual(timed('data-video-youtube="dQw4w9WgXcQ" data-video-after="2"'), { kept: ['data-video-after="2"'], said: [] });
+    assert.deepEqual(timed('data-video-youtube="dQw4w9WgXcQ" data-video-after="none"'), { kept: ['data-video-after="none"'], said: [] });
+    assert.deepEqual(timed(`${clip} data-video-start="click" data-video-after="50" data-video-trim="5 20"`), {
+      kept: ['data-video-start="click"', 'data-video-after="50"', 'data-video-trim="5 20"'], said: [],
+    });
+    assert.deepEqual(timed('data-video="project/sound/intro.mp3" data-video-hidden'), { kept: ['data-video-hidden'], said: [] });
+  });
+
+  it('is dropped with the reason anywhere else', () => {
+    assert.deepEqual(timed('data-video-trim="5 20" data-video-after="2"'), { kept: [], said: [noStep('2'), noTrim('5 20')] });
+    assert.deepEqual(timed('data-video-youtube="dQw4w9WgXcQ" data-video-trim="5 20"'), { kept: [], said: [noTrim('5 20')] });
+    assert.deepEqual(timed(`${clip} data-video-after="2"`), { kept: [], said: [noStep('2')] });
+    for (const step of ['0', '51', 'two', '']) {
+      assert.deepEqual(timed(`${clip} data-video-start="click" data-video-after="${step}"`), { kept: ['data-video-start="click"'], said: [noStep(step)] });
+    }
+    for (const seconds of ['20 5', 'x', '']) assert.deepEqual(timed(`${clip} data-video-trim="${seconds}"`), { kept: [], said: [noTrim(seconds)] });
+    assert.deepEqual(timed(`${clip} data-video-hidden`), { kept: [], said: [] });
+    const playback = 'data-video-start / data-video-delay / data-video-sound / data-video-loop apply only with a clip (data-video, or <video src>) \u2014 dropped';
+    assert.deepEqual(timed('data-video-loop="off" data-video-sound="on"').said, [playback]);
+    assert.deepEqual(timed('data-video-youtube="dQw4w9WgXcQ" data-video-start="click"').said, [playback]);
+  });
+
+  it('forgets the build step when a clip starts by itself again', () => {
+    const waits: ImageNode = { kind: 'image', style: {}, src: BLOB, video: { src: BLOB, startOnClick: true, after: 2 } };
+    assert.deepEqual(setVideo(waits, { startOnClick: undefined }).video, { src: BLOB });
+    assert.equal(setVideo(waits, { loop: false }).video?.after, 2);
   });
 });

@@ -137,8 +137,9 @@ function registry(win: Window | null | undefined): { highlights: HighlightRegist
  */
 const HIGHLIGHT_CSS = [
   `::highlight(${FIND_HIGHLIGHT}){background-color:rgb(250 204 21 / .45);color:inherit;-webkit-text-fill-color:currentcolor}`,
-  // The current match is darker and underlined; SVG text draws no underline, so there it stays lighter.
-  `::highlight(${FIND_HIGHLIGHT_CURRENT}){background-color:rgb(234 88 12 / .9);color:inherit;-webkit-text-fill-color:currentcolor;text-decoration:underline;text-decoration-thickness:max(2px,.08em)}`,
+  // The current match is darker and underlined, its words in a color of their own so transparent and gradient text shows;
+  // SVG text draws no underline, so there it stays lighter.
+  `::highlight(${FIND_HIGHLIGHT_CURRENT}){background-color:rgb(196 86 0);color:#000;-webkit-text-fill-color:currentcolor;text-decoration:underline;text-decoration-thickness:max(2px,.08em)}`,
   `svg text::highlight(${FIND_HIGHLIGHT_CURRENT}),svg text *::highlight(${FIND_HIGHLIGHT_CURRENT}){background-color:rgb(249 115 22 / .75)}`,
 ].join('');
 

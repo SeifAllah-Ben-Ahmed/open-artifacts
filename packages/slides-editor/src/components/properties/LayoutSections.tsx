@@ -12,7 +12,8 @@
  */
 
 import { uiFormat, uiText } from '../../i18n/locale.ts';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { flushSync } from 'react-dom';
 import {
   AlignCenterHorizontal,
   AlignCenterVertical,
@@ -36,47 +37,110 @@ import {
 } from 'lucide-react';
 import {
   formatTracks,
+  isPictureGroup,
   isPinned,
   nodeAt,
   paddingSides,
   parentAt,
   parseTracks,
-  pinnedRectOf,
+  patchStyle,
+  pathKey,
+  placedRect,
   rotationOf,
   setNodeRect,
   setRotation,
+  settleMoved,
   updateNodeAt,
   type NodePath,
+  type Rect,
   type Slide,
   type SlideNode,
   type StyleMap,
-  type StylePatch,
   type Track,
 } from '@openartifactsai/slides-core';
 import { cn } from '@openartifactsai/ui';
 import { ALT, ChromeMenu, ChromeMenuItem } from '@openartifactsai/editor-kit/react';
 import { IconButton, Note, NumberInput, QuadRow, Row, Section, Segmented, SelectInput, SwitchInput, type Quad } from './kit.tsx';
-import { ALIGN_KEYS, alignSelection, changeCurrent } from '../../services/commands.ts';
-import { checkMultiResize, ratioAfterSize, ratioEligible, ratioLocked, ratioSize, resizeMultipleNodes } from '../../lib/multi-resize.ts';
+import { ALIGN_KEYS, alignRefusal, alignSelection, changeCurrent, selectionLockRefusal } from '../../services/commands.ts';
+import { drawnBox, drawnPlaces } from '../../services/stage-measure.ts';
+import { parentLayout, sizeModeOf, sizeModePatch, type Dimension, type SizeMode } from '../../lib/size-mode.ts';
+import { checkMultiResize, ratioAfterSize, ratioEligible, ratioLocked, ratioSize, resizeMultipleNodes, unionAfterEntry, type ResizeMember } from '../../lib/multi-resize.ts';
 import { useDeck } from '../../state/deck.ts';
 import { useView } from '../../state/view.ts';
+import { useStageGesture } from '../stage/store.ts';
 import { CssField, commitCss, patchTarget, pxOf, sharedStyle, targetLocked, type Target } from './shared.tsx';
+
+type SlideEdit = (slide: Slide) => Slide;
+
+interface DragPreview {
+  /** On while the stage draws the preview. */
+  shown: RefObject<boolean>;
+  /** Draws the slide with a field, at `from` in the deck, dragged to `value`. */
+  show(value: number | null, from: number | null, edit: (value: number) => SlideEdit): void;
+  end(): void;
+}
+
+/** Draws on the stage what a number being dragged makes of `slide`. The deck changes once, when it is let go. */
+function useDragPreview(slide: Slide): DragPreview {
+  const shown = useRef(false);
+  const clear = (): void => {
+    if (!shown.current) return;
+    shown.current = false;
+    useStageGesture.getState().set({ draft: null });
+  };
+  // A slide changed during the drag is no longer the one drawn.
+  useEffect(() => clear, [slide]);
+  return {
+    shown,
+    show(value, from, edit) {
+      // A drag leaves every field; the numbers typing passes through are not previewed.
+      if (document.activeElement instanceof HTMLInputElement || useView.getState().textEdit) return;
+      if (value === null || value === from) return clear();
+      shown.current = true;
+      useStageGesture.getState().set({ draft: { slideId: slide.id, slide: edit(value)(slide) } });
+    },
+    end() {
+      // What is written is measured on the stage, which has to show the deck again.
+      if (shown.current) flushSync(clear);
+    },
+  };
+}
 
 /* -------------------------------------------------------------------------- */
 /* Pinned geometry                                                             */
 /* -------------------------------------------------------------------------- */
 
+/** Where the stage draws the several elements of `target`. */
+function useDrawnPlaces({ slide, paths }: Target): ReadonlyMap<string, ResizeMember> | undefined {
+  const key = paths.map(pathKey).join('|');
+  const revision = useDeck((s) => s.revision);
+  const [places, setPlaces] = useState<ReadonlyMap<string, ResizeMember>>();
+  useLayoutEffect(() => {
+    if (paths.length < 2) return setPlaces(undefined);
+    const read = (): void => setPlaces(new Map(drawnPlaces(slide, paths).map((place) => [pathKey(place.path), place])));
+    read();
+    // The stage may render this revision after the panel does.
+    const frame = requestAnimationFrame(read);
+    return () => cancelAnimationFrame(frame);
+  }, [key, revision]);
+  return places;
+}
+
 /** Position, size and rotation of pinned elements, plus alignment buttons. */
 function PinnedSize({ target }: { target: Target }): ReactNode {
   const single = target.nodes.length === 1 ? target.nodes[0]! : null;
   const path = target.paths[0]!;
-  const rect = single ? pinnedRectOf(single) : null;
-  const multi = !single && target.nodes.length > 1 ? checkMultiResize(target.slide, target.paths) : null;
-  const offersRatio = single !== null && ratioEligible(single);
-  const keepRatio = single !== null && rect !== null && ratioLocked(single, rect.w, rect.h);
+  const rect = single ? placedRect(target.slide, path) : null;
+  const drawn = useDrawnPlaces(target);
+  const multi = !single && target.nodes.length > 1 ? checkMultiResize(target.slide, target.paths, drawn) : null;
+  const offersRatio = single !== null && ratioEligible(single) && !isPictureGroup(single);
+  const keepRatio = offersRatio && rect !== null && ratioLocked(single, rect.w, rect.h);
 
-  const setRect = (patch: Partial<{ x: number; y: number; w: number; h: number }>): void => {
-    if (!rect || !single) return;
+  const preview = useDragPreview(target.slide);
+
+  /** The box as the deck has it, so a drag keeps the proportions it began with. */
+  const rectEdit = (patch: Partial<Rect>): SlideEdit => {
+    if (!rect || !single) return (slide) => slide;
     let next = { ...rect, ...patch };
     const resized = patch.w !== undefined || patch.h !== undefined;
     if (keepRatio) {
@@ -88,17 +152,34 @@ function PinnedSize({ target }: { target: Target }): ReactNode {
         next = { ...next, w, h };
       }
     }
-    changeCurrent(uiText('Move'), (slide) => {
+    return (slide) => {
       const moved = setNodeRect(slide, path, next);
       return resized && !keepRatio ? updateNodeAt(moved, path, (n) => ratioAfterSize(n, next.w, next.h, single)) : moved;
-    });
+    };
+  };
+  const setRect = (patch: Partial<Rect>): void => {
+    changeCurrent(uiText('Move'), (slide) => settleMoved(slide, rectEdit(patch)(slide), [path], (p) => drawnBox(slide, p)));
   };
 
-  const setMultiBounds = (patch: Partial<{ x: number; y: number; w: number; h: number }>): void => {
-    if (!multi || !multi.ok) return;
-    const to = { ...multi.bounds, ...patch };
-    changeCurrent(uiText('Resize'), (slide) => resizeMultipleNodes(slide, multi.items, multi.bounds, to));
+  const boundsEdit = (patch: Partial<Rect>): SlideEdit =>
+    multi?.ok ? (slide) => resizeMultipleNodes(slide, multi.items, multi.bounds, unionAfterEntry(slide, multi.items, multi.bounds, patch)) : (slide) => slide;
+  const setMultiBounds = (patch: Partial<Rect>): void => {
+    changeCurrent(uiText('Resize'), boundsEdit(patch));
   };
+
+  const boxField = (side: keyof Rect, box: Rect, edit: (patch: Partial<Rect>) => SlideEdit, commit: (patch: Partial<Rect>) => void): ReactNode => (
+    <NumberInput
+      aria-label={side === 'w' ? uiText('Width') : side === 'h' ? uiText('Height') : side.toUpperCase()}
+      label={side.toUpperCase()}
+      value={box[side]}
+      {...(side === 'w' || side === 'h' ? { min: 1, unit: 'px' } : {})}
+      onChange={(v) => preview.show(v, box[side], (value) => edit({ [side]: value }))}
+      onCommit={(v) => {
+        preview.end();
+        if (v !== null) commit({ [side]: v });
+      }}
+    />
+  );
 
   const toggleKeepRatio = (on: boolean): void => {
     if (!single) return;
@@ -107,6 +188,7 @@ function PinnedSize({ target }: { target: Target }): ReactNode {
     );
   };
 
+  const refused = alignRefusal() ?? selectionLockRefusal() ?? undefined;
   const align = (
     [
       ['left', uiText('Align left'), AlignStartVertical],
@@ -116,26 +198,22 @@ function PinnedSize({ target }: { target: Target }): ReactNode {
       ['middle', uiText('Align middles'), AlignCenterHorizontal],
       ['bottom', uiText('Align bottom'), AlignEndHorizontal],
     ] as const
-  ).map(([edge, label, Icon]) => <IconButton key={edge} size="sm" label={`${target.nodes.length > 1 ? label : uiFormat`${label} to slide`} (${ALT}${ALIGN_KEYS[edge]})`} icon={<Icon className="size-3.5" />} onClick={() => alignSelection(edge)} />);
+  ).map(([edge, label, Icon]) => <IconButton key={edge} size="sm" label={target.nodes.length > 1 ? `${label} (${ALT}${ALIGN_KEYS[edge]})` : uiFormat`${label} to slide`} icon={<Icon className="size-3.5" />} disabled={refused !== undefined} reason={refused} onClick={() => alignSelection(edge)} />);
 
   return (
     <Section title={uiText('Size')}>
       {rect && single ? (
         <>
-          <Row label={uiText('Width')}>
-            <NumberInput aria-label={uiText('Width')} value={rect.w} min={1} unit="px" onCommit={(v) => v !== null && setRect({ w: v })} />
-          </Row>
-          <Row label={uiText('Height')}>
-            <NumberInput aria-label={uiText('Height')} value={rect.h} min={1} unit="px" onCommit={(v) => v !== null && setRect({ h: v })} />
-          </Row>
+          <Row label={uiText('Width')}>{boxField('w', rect, rectEdit, setRect)}</Row>
+          <Row label={uiText('Height')}>{boxField('h', rect, rectEdit, setRect)}</Row>
           {offersRatio ? (
             <Row label={uiText('Lock ratio')}>
               <SwitchInput aria-label={uiText('Lock ratio')} checked={keepRatio} onChange={toggleKeepRatio} />
             </Row>
           ) : null}
           <Row label={uiText('Position')}>
-            <NumberInput aria-label="X" label="X" value={rect.x} onCommit={(v) => v !== null && setRect({ x: v })} />
-            <NumberInput aria-label="Y" label="Y" value={rect.y} onCommit={(v) => v !== null && setRect({ y: v })} />
+            {boxField('x', rect, rectEdit, setRect)}
+            {boxField('y', rect, rectEdit, setRect)}
           </Row>
           <Row label={uiText('Rotation')}>
             <NumberInput
@@ -150,15 +228,11 @@ function PinnedSize({ target }: { target: Target }): ReactNode {
         </>
       ) : multi?.ok ? (
         <>
-          <Row label={uiText('Width')}>
-            <NumberInput aria-label={uiText('Width')} value={multi.bounds.w} min={1} unit="px" onCommit={(v) => v !== null && setMultiBounds({ w: v })} />
-          </Row>
-          <Row label={uiText('Height')}>
-            <NumberInput aria-label={uiText('Height')} value={multi.bounds.h} min={1} unit="px" onCommit={(v) => v !== null && setMultiBounds({ h: v })} />
-          </Row>
+          <Row label={uiText('Width')}>{boxField('w', multi.bounds, boundsEdit, setMultiBounds)}</Row>
+          <Row label={uiText('Height')}>{boxField('h', multi.bounds, boundsEdit, setMultiBounds)}</Row>
           <Row label={uiText('Position')}>
-            <NumberInput aria-label="X" label="X" value={multi.bounds.x} onCommit={(v) => v !== null && setMultiBounds({ x: v })} />
-            <NumberInput aria-label="Y" label="Y" value={multi.bounds.y} onCommit={(v) => v !== null && setMultiBounds({ y: v })} />
+            {boxField('x', multi.bounds, boundsEdit, setMultiBounds)}
+            {boxField('y', multi.bounds, boundsEdit, setMultiBounds)}
           </Row>
         </>
       ) : multi ? (
@@ -174,66 +248,6 @@ function PinnedSize({ target }: { target: Target }): ReactNode {
 /* -------------------------------------------------------------------------- */
 /* Flow children                                                               */
 /* -------------------------------------------------------------------------- */
-
-type SizeMode = 'hug' | 'fixed' | 'fill';
-type Dimension = 'w' | 'h';
-
-/** How the parent lays out its children. */
-interface ParentLayout {
-  kind: 'stack' | 'grid';
-  /** Stack direction. */
-  row: boolean;
-  /** The parent's align-items (stretch by default). */
-  alignItems: string;
-}
-
-function parentLayout(slide: Slide, path: NodePath): ParentLayout {
-  const style: StyleMap = (path.length > 1 ? parentAt(slide, path)?.style : slide.style) ?? {};
-  return {
-    kind: style.display === 'grid' ? 'grid' : 'stack',
-    row: style['flex-direction'] === 'row' || style['flex-direction'] === 'row-reverse',
-    alignItems: style['align-items'] ?? 'stretch',
-  };
-}
-
-/** True when `dimension` runs along the parent's main axis. */
-function isMain(parent: ParentLayout, dimension: Dimension): boolean {
-  return parent.kind === 'stack' && parent.row === (dimension === 'w');
-}
-
-/** The self-alignment property that sizes a cross-axis / cell dimension. */
-function selfKey(parent: ParentLayout, dimension: Dimension): 'align-self' | 'justify-self' {
-  return parent.kind === 'grid' && dimension === 'w' ? 'justify-self' : 'align-self';
-}
-
-/** Reads the size mode of a flow child along one dimension. */
-function sizeModeOf(node: SlideNode, parent: ParentLayout, dimension: Dimension): SizeMode {
-  const size = node.style[dimension === 'w' ? 'width' : 'height'];
-  if (size && size !== 'auto' && size !== '100%') return 'fixed';
-  if (size === '100%') return 'fill';
-  if (isMain(parent, dimension)) {
-    const flex = node.style.flex ?? '';
-    return /^[1-9]/.test(flex) || Number(node.style['flex-grow'] ?? 0) > 0 ? 'fill' : 'hug';
-  }
-  const self = node.style[selfKey(parent, dimension)];
-  if (self) return self === 'stretch' ? 'fill' : 'hug';
-  // No self-alignment: the parent's align-items decides (grid cells stretch too).
-  return parent.alignItems === 'stretch' || parent.alignItems === 'normal' ? 'fill' : 'hug';
-}
-
-/** The style patch that gives a flow child `mode` along `dimension`. */
-function sizeModePatch(node: SlideNode, parent: ParentLayout, dimension: Dimension, mode: SizeMode, measured: number): StylePatch {
-  const sizeKey = dimension === 'w' ? 'width' : 'height';
-  if (isMain(parent, dimension)) {
-    if (mode === 'fill') return { [sizeKey]: undefined, flex: '1', 'flex-grow': undefined, 'flex-basis': undefined };
-    if (mode === 'fixed') return { [sizeKey]: `${Math.round(measured)}px`, flex: 'none', 'flex-grow': undefined };
-    return { [sizeKey]: undefined, flex: undefined, 'flex-grow': undefined, 'flex-basis': undefined };
-  }
-  const key = selfKey(parent, dimension);
-  if (mode === 'fill') return { [sizeKey]: undefined, [key]: 'stretch' };
-  if (mode === 'fixed') return { [sizeKey]: `${Math.round(measured)}px`, [key]: node.style[key] === 'stretch' ? undefined : node.style[key] };
-  return { [sizeKey]: undefined, [key]: 'start' };
-}
 
 /** A grid child's `span N` (1 when not spanning). */
 function spanOf(value: string | undefined): number {
@@ -266,8 +280,8 @@ function measuredSize(path: NodePath): { w: number; h: number } {
   return el ? boxSize(el) : { w: 240, h: 120 };
 }
 
-/** The live size of the element at `path` on the stage (null until it shows). */
-function useMeasured(path: NodePath | null): { w: number; h: number } | null {
+/** The live size of the element at `path` on the stage (null until it shows). It stays as it was while `held`. */
+function useMeasured(path: NodePath | null, held: RefObject<boolean>): { w: number; h: number } | null {
   const key = path ? path.join('.') : null;
   const revision = useDeck((s) => s.revision);
   // Starting or ending a text edit swaps the element for the editor (or
@@ -282,6 +296,7 @@ function useMeasured(path: NodePath | null): { w: number; h: number } | null {
       const el = stageElement(key.split('.').map(Number));
       if (!el) return setSize(null);
       const read = (): void => {
+        if (held.current) return;
         const { w, h } = boxSize(el);
         // A hidden element (the text editor covers it while typing) measures
         // 0 × 0: keep the last real size rather than show zeros.
@@ -300,6 +315,8 @@ function useMeasured(path: NodePath | null): { w: number; h: number } | null {
   return size;
 }
 
+/** The size, translated apart from the Fill color. */
+const FILL_SIZE = uiText('Fill|size').split('|')[0]!;
 const SIZE_TIP = (label: string): string => uiFormat`${label}: Hug sizes to the content, Fixed is an exact size, Fill takes the space the group gives it.`;
 
 /** The limits "+" can add to Size. */
@@ -321,7 +338,8 @@ export function SizeSection({ target }: { target: Target }): ReactNode {
   const selectionKey = target.paths.map((p) => p.join('.')).join('|');
   const [revealed, setRevealed] = useState<ReadonlySet<Limit>>(new Set());
   useEffect(() => setRevealed(new Set()), [selectionKey]);
-  const measured = useMeasured(target.nodes.length === 1 ? target.paths[0]! : null);
+  const preview = useDragPreview(target.slide);
+  const measured = useMeasured(target.nodes.length === 1 ? target.paths[0]! : null, preview.shown);
   if (target.nodes.length === 0 || targetLocked(target)) return null;
   if (target.nodes.every((n) => isPinned(n) && n.kind !== 'connector')) return <PinnedSize target={target} />;
   if (target.nodes.some((n) => isPinned(n))) return null;
@@ -330,18 +348,21 @@ export function SizeSection({ target }: { target: Target }): ReactNode {
   const parent = parentLayout(target.slide, path);
   const shown = (key: Limit): boolean => revealed.has(key) || target.nodes.some((n) => n.style[key] !== undefined);
 
-  const setMode = (dimension: Dimension, mode: SizeMode, px?: number): void => {
-    changeCurrent(uiText('Size'), (slide) => {
+  const modeEdit =
+    (dimension: Dimension, mode: SizeMode, px?: number): SlideEdit =>
+    (slide) => {
       let next = slide;
       for (const p of target.paths) {
         const n = nodeAt(next, p);
         if (!n) continue;
         const size = measuredSize(p);
         const patch = sizeModePatch(n, parentLayout(next, p), dimension, mode, px ?? (dimension === 'w' ? size.w : size.h));
-        next = updateNodeAt(next, p, (m) => ({ ...m, style: applyPatch(m.style, patch) }) as SlideNode);
+        next = updateNodeAt(next, p, (m) => ({ ...m, style: patchStyle(m.style, patch) }) as SlideNode);
       }
       return next;
-    });
+    };
+  const setMode = (dimension: Dimension, mode: SizeMode, px?: number): void => {
+    changeCurrent(uiText('Size'), modeEdit(dimension, mode, px));
   };
 
   const dimensionRow = (dimension: Dimension): ReactNode => {
@@ -354,12 +375,17 @@ export function SizeSection({ target }: { target: Target }): ReactNode {
       <Row label={label} tip={SIZE_TIP(label)}>
         <NumberInput
           aria-label={label}
+          {...(target.nodes.length === 1 ? { label: dimension.toUpperCase() } : {})}
           value={target.nodes.length === 1 ? value : null}
           placeholder={target.nodes.length === 1 ? uiText('Auto') : uiText('Mixed')}
           min={1}
           max={4096}
           step={8}
-          onCommit={(v) => v !== null && setMode(dimension, 'fixed', v)}
+          onChange={(v) => preview.show(v, value, (px) => modeEdit(dimension, 'fixed', px))}
+          onCommit={(v) => {
+            preview.end();
+            if (v !== null) setMode(dimension, 'fixed', v);
+          }}
         />
         <SelectInput<SizeMode>
           aria-label={uiFormat`${label} sizing`}
@@ -369,7 +395,7 @@ export function SizeSection({ target }: { target: Target }): ReactNode {
           options={[
             { value: 'hug', label: uiText('Hug') },
             { value: 'fixed', label: uiText('Fixed') },
-            { value: 'fill', label: uiText('Fill') },
+            { value: 'fill', label: FILL_SIZE },
           ]}
           onChange={(value) => setMode(dimension, value)}
         />
@@ -485,15 +511,6 @@ function gridColumnCount(slide: Slide, path: NodePath): number {
   return parsed?.ok ? parsed.value.length : 12;
 }
 
-function applyPatch(style: StyleMap, patch: StylePatch): StyleMap {
-  const next: StyleMap = { ...style };
-  for (const [key, value] of Object.entries(patch) as Array<[keyof StyleMap, string | undefined]>) {
-    if (value === undefined) delete next[key];
-    else next[key] = value;
-  }
-  return next;
-}
-
 /* -------------------------------------------------------------------------- */
 /* Containers                                                                  */
 /* -------------------------------------------------------------------------- */
@@ -545,12 +562,12 @@ const COLUMN_ICONS = { justify: ROW_ICONS.align, align: ROW_ICONS.justify } as c
 /**
  * Layout of a container: the selected `<div>` (one, not a group of pinned
  * shapes) or the slide's own flow root when the slide is the target. Text
- * elements lay out their own lines: only their padding is offered.
+ * elements and charts lay out what they hold: only their padding is offered.
  */
 export function LayoutSection({ target }: { target: Target }): ReactNode {
   const node = target.nodes.length === 1 ? target.nodes[0]! : null;
   const isSlide = target.nodes.length === 0;
-  if (!isSlide && target.nodes.every((n) => n.kind === 'text' || n.kind === 'list' || n.kind === 'textbox')) {
+  if (!isSlide && target.nodes.every((n) => n.kind === 'text' || n.kind === 'list' || n.kind === 'textbox' || n.kind === 'chart')) {
     return (
       <Section title={uiText('Layout')}>
         <PaddingRow target={target} />

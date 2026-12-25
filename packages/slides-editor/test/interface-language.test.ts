@@ -3,22 +3,25 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { it } from 'node:test';
 import * as ts from 'typescript';
+import { SHORTCUT_KEY_NAMES } from '@openartifactsai/ui/key-chord';
 import { dictionaryFor, formatLabel, matchLanguage } from '@openartifactsai/ui/language';
 import { SLIDES_LANGUAGES } from '../src/i18n/locale.ts';
 import { SHRINK_WORDS } from '@openartifactsai/editor-kit/video-shrink';
 import { ANNOTATE_WORDS } from '@openartifactsai/editor-kit';
-import { LAYOUT_NAMES, SHAPE_LABELS, TEXT_STYLE_NAMES } from '@openartifactsai/slides-core';
+import { LAYOUT_NAMES, LAYOUT_WORDS, SHAPE_LABELS, TEXT_STYLE_NAMES } from '@openartifactsai/slides-core';
 
 const here = join(import.meta.dirname, '..');
 
 /** Collect the messages that the editor and the shared controls it uses can show. */
 export function interfaceLabels(): Set<string> {
   const labels = new Set<string>([
-    ...Object.values(LAYOUT_NAMES), ...Object.values(TEXT_STYLE_NAMES), ...Object.values(SHAPE_LABELS),
+    ...Object.values(LAYOUT_NAMES), ...Object.values(LAYOUT_WORDS), ...Object.values(TEXT_STYLE_NAMES), ...Object.values(SHAPE_LABELS),
   ]);
   for (const word of Object.values(SHRINK_WORDS)) if (typeof word === 'string') labels.add(word);
   // The annotation tools and the numbered pins in comment mode.
   for (const word of Object.values(ANNOTATE_WORDS)) labels.add(word);
+  // The keys of a shortcut, as a screen reader says them.
+  for (const word of SHORTCUT_KEY_NAMES) labels.add(word);
   const addLabel = (node: ts.Node): void => {
     if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'uiText') {
       const first = node.arguments[0];
@@ -42,9 +45,9 @@ export function interfaceLabels(): Set<string> {
     ...sources(join(here, 'src')),
     ...sources(join(here, '../editor-kit/src/collab')),
     ...sources(join(here, '../editor-kit/src/annotate')),
-    ...['WheelZoomItem.tsx', 'VideoShrinkNotice.tsx', 'video-shrink/plan.ts'].map(name => join(here, '../editor-kit/src', name)),
+    ...['ArtifactPicker.tsx', 'WheelZoomItem.tsx', 'VideoShrinkNotice.tsx', 'video-shrink/plan.ts'].map(name => join(here, '../editor-kit/src', name)),
     join(here, '../ui/src/number-entry.ts'),
-    ...['layout', 'overlays', 'link-card-view', 'history'].map(name => join(here, '../ui/src', name + '.tsx')),
+    ...['layout', 'overlays', 'link-card-view', 'history', 'segment-strip'].map(name => join(here, '../ui/src', name + '.tsx')),
   ];
   for (const path of files) {
     const source = readFileSync(path, 'utf8');

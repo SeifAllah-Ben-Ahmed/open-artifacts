@@ -9,6 +9,7 @@
  * - `design-systems.ts`: default design systems (a folder's, the person's own, the site's) and how they are inherited.
  * - `harness.ts`: the Harness API (`/__harness`, JSON-RPC) and polling API.
  * - `type-server.ts`: `entry.start`, `/__open-artifacts/*` and the Type API.
+ * - `artifact-search.ts`: finding an artifact by its title, for an editor's artifact picker.
  * - `wake.ts`: wake messages from pages to agent sessions.
  * - `annotation.ts`: marks drawn on an artifact with a comment, their picture, and a comment's place for the agent.
  * - `ask-attachments.ts`: images the person sends the agent with a message from the Ask pane.
@@ -65,6 +66,7 @@ export * from './folder-shares.ts';
 export * from './design-systems.ts';
 export * from './harness.ts';
 export * from './type-server.ts';
+export * from './artifact-search.ts';
 export * from './wake.ts';
 export * from './annotation.ts';
 export * from './ask-attachments.ts';

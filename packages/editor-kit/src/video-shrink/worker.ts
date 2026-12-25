@@ -12,14 +12,31 @@ import {
   BufferTarget,
   canEncodeVideo,
   Conversion,
+  EncodedAudioPacketSource,
+  EncodedPacketSink,
   Input,
   Mp4OutputFormat,
   Output,
   WebMOutputFormat,
   type AudioCodec,
   type ConversionAudioOptions,
+  type InputVideoTrack,
 } from 'mediabunny';
-import { defaultTracks, EncoderSilent, firstAudioCodec, installCodecFixes, longestShownSize, watchForSilence } from '../video-codecs/index.ts';
+import {
+  defaultTracks,
+  EncoderSilent,
+  fileParts,
+  firstAudioCodec,
+  installCodecFixes,
+  longestShownSize,
+  placeFrame,
+  placeSound,
+  playedCut,
+  playedSpans,
+  watchForSilence,
+  type PlayedCut,
+  type PlayedPart,
+} from '../video-codecs/index.ts';
 import { SHRINK_SOUND_BITRATE, soundCopyFits, type ShrinkCodec, type ShrinkPlan, type ShrinkProbe } from './plan.ts';
 import type { ShrinkAnswer, ShrinkJob, ShrinkSound } from './protocol.ts';
 
@@ -63,6 +80,30 @@ async function soundOptions(input: Input, codec: ShrinkCodec): Promise<Conversio
   }
 }
 
+/** The parts of `file` that are played, when `picture` has several edits. */
+async function cutOf(file: Blob, input: Input, picture: InputVideoTrack): Promise<PlayedCut | null> {
+  const parts = await fileParts(file);
+  if (!parts.get(picture.id)) return null;
+  const sound = await input.getPrimaryAudioTrack().catch(() => null);
+  return playedCut(parts, picture.id, sound?.id ?? null, sound && !parts.has(sound.id) ? await sound.computeDuration() : 0);
+}
+
+/** Adds a sound track to `output` that takes the played packets of the input's as they are; answers what copies them. */
+async function copiedSound(input: Input, output: Output, codec: ShrinkCodec, parts: readonly PlayedPart[]): Promise<() => Promise<void>> {
+  const track = await input.getPrimaryAudioTrack();
+  const decoderConfig = await track?.getDecoderConfig();
+  if (!track || !decoderConfig) throw new Error('the sound cannot be copied');
+  const source = new EncodedAudioPacketSource(SOUND_IN[codec]);
+  output.addAudioTrack(source);
+  return async () => {
+    for await (const packet of new EncodedPacketSink(track).packets()) {
+      const [span] = playedSpans(parts, packet.timestamp, packet.timestamp + packet.duration);
+      if (span?.start === packet.timestamp) await source.add(packet.clone({ timestamp: span.at }), { decoderConfig });
+    }
+    source.close();
+  };
+}
+
 const even = (value: number): number => Math.max(2, Math.round(value / 2) * 2);
 
 /** The first codec that writes the picture, at the largest of 1080/720/480 short sides it takes. */
@@ -85,14 +126,19 @@ async function probe(file: Blob, longest: boolean): Promise<ShrinkProbe> {
   try {
     const video = await input.getPrimaryVideoTrack();
     if (!video) return { width: 0, height: 0, duration: 0, fps: 0, decodable: false, codec: null, sound: false };
-    const [decodable, duration, stats] = await Promise.all([video.canDecode(), input.computeDuration(), video.computePacketStats(120).catch(() => null)]);
+    const [decodable, duration, stats, cut] = await Promise.all([
+      video.canDecode(),
+      input.computeDuration(),
+      video.computePacketStats(120).catch(() => null),
+      cutOf(file, input, video),
+    ]);
     const size = (longest && decodable ? await longestShownSize(video, duration) : null) ?? { width: video.displayWidth, height: video.displayHeight };
     const { codec, largestShort } = await encodableSizes(size.width, size.height);
     const sound = codec !== null && (await soundOptions(input, codec)) !== null;
     return {
       width: size.width,
       height: size.height,
-      duration,
+      duration: cut?.length ?? duration,
       fps: stats?.averagePacketRate ?? 0,
       decodable,
       codec,
@@ -123,6 +169,7 @@ async function writeOnce(file: Blob, plan: ShrinkPlan, codec: ShrinkCodec, withS
   encoders.reset(baseline);
   const { silent, stop } = watchForSilence(encoders, STALL_MS);
   let conversion: Conversion | undefined;
+  let filling: Output | undefined;
   try {
     const hadSound = (await input.getPrimaryAudioTrack().catch(() => null)) !== null;
     const sound = withSound && plan.withSound ? await soundOptions(input, codec) : null;
@@ -131,11 +178,15 @@ async function writeOnce(file: Blob, plan: ShrinkPlan, codec: ShrinkCodec, withS
     const matrix = source ? (await source.getColorSpace().catch(() => null))?.matrix : null;
     encoders.writeColours(matrix === undefined || matrix === null || matrix === 'bt709');
     const sameSize = source !== null && source.displayWidth === plan.width && source.displayHeight === plan.height;
+    const cut = source && (await cutOf(file, input, source));
     const output = defaultTracks(new Output({ format: codec === 'avc' ? new Mp4OutputFormat({ fastStart: 'in-memory' }) : new WebMOutputFormat(), target: new BufferTarget() }));
+    filling = output;
+    const copied = cut?.sound && sound && !sound.codec ? cut.sound : null;
     conversion = await Conversion.init({
       input,
       output,
       tracks: 'primary',
+      ...(cut ? { trim: { start: 0, end: cut.end } } : {}),
       video: {
         codec,
         width: plan.width,
@@ -147,9 +198,10 @@ async function writeOnce(file: Blob, plan: ShrinkPlan, codec: ShrinkCodec, withS
         ...(plan.fps !== undefined ? { frameRate: plan.fps } : {}),
         // A Baseline encode at the source's own size could hand the frames through untouched: the crop makes it redraw them.
         ...(baseline && sameSize ? { crop: { left: 0, top: 0, width: plan.width, height: plan.height } } : {}),
+        ...(cut ? { process: placeFrame(cut.picture, plan.fps, () => encoders.rewind()) } : {}),
       },
-      audio: sound ?? { discard: true },
-      tags: {},
+      audio: !sound || copied ? { discard: true } : cut?.sound ? { ...sound, process: placeSound(cut.sound) } : sound,
+      ...(copied ? { composable: true } : { tags: {} }),
       showWarnings: false,
     });
     const made = conversion;
@@ -164,14 +216,22 @@ async function writeOnce(file: Blob, plan: ShrinkPlan, codec: ShrinkCodec, withS
       attempt.progress = value;
       answer({ kind: 'progress', value });
     };
-    await Promise.race([made.execute(), silent]);
+    const copySound = copied && (await copiedSound(input, output, codec, copied));
+    const write = async (): Promise<void> => {
+      if (!copySound) return made.execute();
+      await output.start();
+      await Promise.all([made.execute(), copySound()]);
+      await output.finalize();
+    };
+    await Promise.race([write(), silent]);
     const bytes = output.target.buffer;
     if (!bytes) throw new Error('the encoder wrote nothing');
-    const keptSound = made.utilizedTracks.some((track) => track.isAudioTrack());
+    const keptSound = copySound !== null || made.utilizedTracks.some((track) => track.isAudioTrack());
     return { bytes, type: codec === 'avc' ? 'video/mp4' : 'video/webm', sound: !hadSound ? 'none' : keptSound ? 'kept' : 'dropped' };
   } catch (error) {
     encoders.closeAll();
     void conversion?.cancel().catch(() => undefined);
+    if (filling?.state === 'started') void filling.cancel().catch(() => undefined);
     throw error;
   } finally {
     stop();

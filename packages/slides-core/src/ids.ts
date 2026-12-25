@@ -16,21 +16,28 @@
  * - Any other element is named by the nearest ancestor (or itself) that has
  *   an `id` or is positioned, followed by `/index` segments walking down the
  *   markup's child order (the flow root's children are the section's flow
- *   children). At most four segments are written.
+ *   children). A comment's place keeps at most four segments of up to two
+ *   digits ({@link commentElementId}); a selection entry has no depth limit.
  * - A table cell being edited appends `row/col`.
  */
 
 import { ID_PATTERN } from './limits.ts';
 import { isPinned, nodeText, runsText, type BoxNode, type Slide, type SlideNode } from './model.ts';
+import { restsOffSlide } from './off-slide.ts';
 
 /** Internal address: indices from `slide.children` down through box children. */
 export type NodePath = readonly number[];
 
 /** Grammar of a view-context `selected` entry. */
-export const CONTEXT_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}(\/\d{1,2}){0,4}$/;
+export const CONTEXT_ID_PATTERN = /^[\w-]{1,64}(?:\/\d{1,4})*$/;
 
-/** Most `/index` segments a context id carries. */
-const MAX_SEGMENTS = 4;
+/** How deep, and how far along, an address may point. */
+interface AddressLimits {
+  segments: number;
+  index: number;
+}
+const SELECTION_LIMITS: AddressLimits = { segments: Infinity, index: 9999 };
+const COMMENT_LIMITS: AddressLimits = { segments: 4, index: 99 };
 
 /** 32-bit FNV-1a of a string. */
 export function fnv1a(text: string): number {
@@ -180,6 +187,15 @@ export interface ContextAddress {
  * when the path does not resolve.
  */
 export function contextId(slide: Slide, path: NodePath, cell?: readonly [number, number]): string | null {
+  return addressOf(slide, path, cell, SELECTION_LIMITS);
+}
+
+/** The name a comment or a drawn mark records for the node at `path`: past four levels, its deepest ancestor that fits. */
+export function commentElementId(slide: Slide, path: NodePath): string | null {
+  return addressOf(slide, path, undefined, COMMENT_LIMITS);
+}
+
+function addressOf(slide: Slide, path: NodePath, cell: readonly [number, number] | undefined, limits: AddressLimits): string | null {
   if (!nodeAt(slide, path)) return null;
   const positioned = positionedElements(slide);
   // Child indices below the anchor, nearest first.
@@ -188,26 +204,26 @@ export function contextId(slide: Slide, path: NodePath, cell?: readonly [number,
     const node = nodeAt(slide, path.slice(0, depth))!;
     if (depth === 1 && isPinned(node)) {
       const entry = positioned.find((p) => p.index === path[0]);
-      return finish(entry!.name, segments, cell);
+      return finish(entry!.name, segments, cell, limits);
     }
-    if (node.id) return finish(node.id, segments, cell);
+    if (node.id) return finish(node.id, segments, cell, limits);
     if (depth === 1) {
       // A flow child of the section: index among the flow root's children.
       const flowIndex = slide.children.slice(0, path[0]).filter((child) => !isPinned(child)).length;
       segments.unshift(flowIndex);
-      return finish(positioned[0]!.name, segments, cell);
+      return finish(positioned[0]!.name, segments, cell, limits);
     }
     segments.unshift(path[depth - 1]!);
   }
   return null;
 }
 
-/** Appends segments (and cell) to an anchor, keeping at most four segments. */
-function finish(anchor: string, segments: number[], cell?: readonly [number, number]): string | null {
-  // Deeper than the grammar allows: name the deepest addressable ancestor
+/** Appends segments (and cell) to an anchor, as far as `limits` allow. */
+function finish(anchor: string, segments: number[], cell: readonly [number, number] | undefined, limits: AddressLimits): string | null {
+  // Deeper than the limits allow: name the deepest addressable ancestor
   // (and drop the cell when it no longer fits).
-  const kept = cell && segments.length + 2 <= MAX_SEGMENTS ? [...segments, cell[0], cell[1]] : segments.slice(0, MAX_SEGMENTS);
-  if (kept.some((n) => n > 99)) return anchor;
+  const kept = cell && segments.length + 2 <= limits.segments ? [...segments, cell[0], cell[1]] : segments.slice(0, limits.segments);
+  if (kept.some((n) => n > limits.index)) return anchor;
   const id = [anchor, ...kept].join('/');
   return CONTEXT_ID_PATTERN.test(id) ? id : null;
 }
@@ -432,7 +448,7 @@ export function lookAlikeNote(slide: Slide, path: NodePath): string {
   return mine !== undefined && same.every((p, i) => i === at || around(p) !== mine) ? `in "${mine}"` : `${at + 1} of ${same.length}`;
 }
 
-/** A slide's title: its first heading, else its first text (≈ 60 chars); undefined when wordless. */
+/** A slide's title: its first heading, else its first text (≈ 60 chars); undefined when wordless. What is parked beside the slide does not count. */
 export function slideTitle(slide: Slide, max = 60): string | undefined {
   let heading: string | undefined;
   let any: string | undefined;
@@ -457,7 +473,7 @@ export function slideTitle(slide: Slide, max = 60): string | undefined {
       } else if (node.kind === 'box') visit(node.children);
     }
   };
-  visit(slide.children);
+  visit(slide.children.filter((node) => !restsOffSlide(node)));
   const title = heading ?? any;
   return title ? truncate(title, max) : undefined;
 }

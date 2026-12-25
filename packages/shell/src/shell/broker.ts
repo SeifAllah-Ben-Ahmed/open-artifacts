@@ -203,6 +203,10 @@ export async function want(message: Extract<CapToShell, { openArtifacts: 'cap_wa
   if (cap === 'artifact') config.id = ns.id;
   // Whether the page's server tells what the artifacts its links point at are called.
   if (cap === 'artifact' && typeof ns.info === 'function') config.info = true;
+  // Whether it finds the artifacts the person can open by their title.
+  if (cap === 'artifact' && typeof ns.search === 'function') config.search = true;
+  // Whether it takes pictures of the artifacts its links point at.
+  if (cap === 'artifact' && typeof ns.picture === 'function') config.picture = true;
   // Whether it tells that people from outside can open the artifact, or changed it.
   if (cap === 'artifact' && typeof ns.outsiders === 'function') config.outsiders = true;
   // Whether it compares an installed design system's copy with the system (Design, Slides).

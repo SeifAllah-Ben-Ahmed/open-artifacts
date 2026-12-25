@@ -11,11 +11,12 @@ import { LAYOUT_NAMES, type LayoutId } from '@openartifactsai/slides-core';
 import { cn } from '@openartifactsai/ui';
 import { addSlide } from '../services/commands.ts';
 import { useDesignSystems, type InstalledSystem } from '../services/design-systems.ts';
-import { applyLook, lookId } from '../services/theme/theme.ts';
+import { lookId } from '../services/theme/look-plan.ts';
+import { applyLook } from '../services/theme/theme.ts';
 import { startDeckHeading, startDeckLine } from '../lib/empty-deck.ts';
 import { START_LAYOUTS } from '../lib/start-layouts.ts';
 import { useStarted } from '../state/started.ts';
-import { LayoutPreview } from './Dialogs.tsx';
+import { StartCardSlide } from './StartCardSlide.tsx';
 import { ImportPanel } from '../import/ImportPanel.tsx';
 
 interface StartCard {
@@ -103,9 +104,7 @@ export function StartDeck({ agent }: { agent: string | null }): ReactNode {
               className="group flex w-full flex-col gap-1.5 rounded-[8px] p-1 text-left outline-none hover:bg-chrome-hover focus-visible:ring-2 focus-visible:ring-chrome-focus"
               onClick={card.onPick}
             >
-              <span aria-hidden="true" className="block overflow-hidden rounded-[4px] ring-1 ring-line group-hover:ring-line-strong">
-                <LayoutPreview layout={card.layout} />
-              </span>
+              <StartCardSlide layout={card.layout} className="group-hover:ring-line-strong" />
               <span
                 data-start-name=""
                 title={card.name}

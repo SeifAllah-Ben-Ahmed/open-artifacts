@@ -959,8 +959,6 @@
   "This video was shrunk to fit, but its sound couldn’t be kept. To keep the sound, trim or compress the file to under {1} MB and use that file instead.": "Це відео було зменшено для розміщення, але його звук не можна зберегти. Щоб зберегти звук, обріжте або стисніть файл до {1} МБ і використовуйте цей файл замість нього.",
   "Videos can be up to {1} MB.": "Відео можуть мати розмір до {1} МБ.",
   "Videos over {1} MB can’t be added. Trim or compress this one first.": "Відео об'ємом понад {1} МБ не можна додати. Спочатку скоротіть або стисніть це.",
-  "a minute": "хвилина",
-  "two and a half minutes": "дві з половиною хвилини",
   "under a minute": "менш ніж хвилина",
   "{1} minutes": "{1} хвилин",
   "{1} more videos waiting.": "Очікується ще {1} відео.",
@@ -1068,5 +1066,10 @@
   "This artifact runs the queries you approved, using your access, so viewers don’t need their own connectors.": "Цей матеріал виконує схвалені вами запити з вашим доступом, тому глядачам не потрібні власні конектори.",
   "{1} may still run the earlier query with your access. To change that, click Share or pick Their access in the sources panel.": "Конектор {1} досі може виконувати попередній запит із вашим доступом. Щоб це змінити, натисніть «Поділитися» або виберіть «Їхній доступ» на панелі джерел.",
   "The latest content failed to load": "Не вдалося завантажити останній вміст",
-  "Light only": "Лише світлий"
+  "Light only": "Лише світлий",
+  "Search by title or paste a link": "Введіть назву або вставте посилання",
+  "Paste a link to an artifact": "Вставте посилання на артефакт",
+  "Search results": "Результати пошуку",
+  "No matches. Try a link to the artifact.": "Нічого не знайдено. Спробуйте вставити посилання на артефакт.",
+  "1 minute": "1 хвилина"
 }

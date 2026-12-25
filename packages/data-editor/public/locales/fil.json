@@ -959,8 +959,6 @@
   "This video was shrunk to fit, but its sound couldn’t be kept. To keep the sound, trim or compress the file to under {1} MB and use that file instead.": "Binabawasan ang video na ito upang ma-fit, ngunit hindi naaangkop ang tunog. Upang mapanatili ang tunog, i-trim o i-compress ang file sa ilalim ng {1} MB at gamitin ang file na iyon sa halip.",
   "Videos can be up to {1} MB.": "Maaaring hanggang {1} MB ang mga video.",
   "Videos over {1} MB can’t be added. Trim or compress this one first.": "Hindi magdagdag ng video na higit sa {1} MB. I-trim o i-compress muna ito.",
-  "a minute": "isang minuto",
-  "two and a half minutes": "dalawang at kalahating minuto",
   "under a minute": "wala pang isang minuto",
   "{1} minutes": "{1} minutes",
   "{1} more videos waiting.": "May higit pa na {1} video na naghahanda.",
@@ -1068,5 +1066,10 @@
   "This artifact runs the queries you approved, using your access, so viewers don’t need their own connectors.": "Pinapatakbo ng artifact na ito ang mga query na inaprubahan mo gamit ang iyong access, kaya hindi kailangan ng mga tumitingin ng sarili nilang connector.",
   "{1} may still run the earlier query with your access. To change that, click Share or pick Their access in the sources panel.": "Maaaring pinapatakbo pa rin ng {1} ang dating query gamit ang iyong access. Para baguhin iyon, i-click ang Ibahagi o piliin ang Kanilang access sa panel ng mga source.",
   "The latest content failed to load": "Hindi ma-load ang pinakabagong nilalaman",
-  "Light only": "Maliwanag lang"
+  "Light only": "Maliwanag lang",
+  "Search by title or paste a link": "Maghanap ayon sa pamagat o mag-paste ng link",
+  "Paste a link to an artifact": "Mag-paste ng link sa artifact",
+  "Search results": "Mga resulta ng paghahanap",
+  "No matches. Try a link to the artifact.": "Walang tugma. Subukan ang link sa artifact.",
+  "1 minute": "1 minuto"
 }

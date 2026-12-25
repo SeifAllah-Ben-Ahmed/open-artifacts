@@ -959,8 +959,6 @@
   "This video was shrunk to fit, but its sound couldn’t be kept. To keep the sound, trim or compress the file to under {1} MB and use that file instead.": "この動画は収まるように縮小されましたが、音声は保持できませんでした。音声を保持するには、ファイルを {1} MB 以下にトリミングまたは圧縮し、そのファイルを使用してください。",
   "Videos can be up to {1} MB.": "動画は最大 {1} MB です。",
   "Videos over {1} MB can’t be added. Trim or compress this one first.": "{1} MB を超える動画は追加できません。まずトリミングまたは圧縮してください。",
-  "a minute": "1 分",
-  "two and a half minutes": "2 分半",
   "under a minute": "1分未満",
   "{1} minutes": "{1} 分",
   "{1} more videos waiting.": "{1} つの動画が待機中です。",
@@ -1068,5 +1066,10 @@
   "This artifact runs the queries you approved, using your access, so viewers don’t need their own connectors.": "この作品は、あなたが承認したクエリをあなたのアクセス権で実行するため、閲覧者が自分のコネクタを用意する必要はありません。",
   "{1} may still run the earlier query with your access. To change that, click Share or pick Their access in the sources panel.": "{1} は以前のクエリをあなたのアクセス権で引き続き実行する可能性があります。変更するには、「共有」をクリックするか、データソースのパネルで「閲覧者のアクセス権」を選択してください。",
   "The latest content failed to load": "最新の内容を読み込めませんでした",
-  "Light only": "ライトのみ"
+  "Light only": "ライトのみ",
+  "Search by title or paste a link": "タイトルで検索、またはリンクを貼り付け",
+  "Paste a link to an artifact": "アーティファクトのリンクを貼り付け",
+  "Search results": "検索結果",
+  "No matches. Try a link to the artifact.": "一致するものがありません。アーティファクトのリンクをお試しください。",
+  "1 minute": "1 分"
 }

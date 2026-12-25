@@ -1,10 +1,10 @@
 /** Connection gestures work in slide coordinates, independent of editor zoom. */
 import {
-  isAncestorPath, isPinned, mintedId, nodeAt, pinNode, pxValue, round2, samePath,
+  SIDE_CENTERS, isAncestorPath, isPinned, mintedId, nodeAt, pinNode, pxValue, round2, samePath,
   slideElementIds, updateNodeAt, walkNodes, type ConnectorBend, type ConnectorNode, type ConnectorTarget,
   type NodePath, type Slide, type SlideNode,
 } from '@openartifactsai/slides-core';
-import { SIDE_CENTERS, drawnConnector, screenProjector } from '../../render/anchors.ts';
+import { drawnConnector, screenProjector } from '../../render/anchors.ts';
 import { connectorGeometry, parseStroke, type Point } from '../../render/geometry.ts';
 import { elementOf, hostRect, measure, withConnectorEnds } from './geometry.ts';
 import type { StageContext } from './gestures.ts';
@@ -73,6 +73,13 @@ interface Run {
   node: ConnectorNode;
   a: Point;
   b: Point;
+  /** The drawn line as SVG path data. */
+  shaft: string;
+}
+
+/** True for a line placed by its two ends: it is selected by them, with no frame around it. */
+export function hasEnds(node: SlideNode): boolean {
+  return node.kind === 'connector' ? node.points !== undefined : node.kind === 'shape' && node.shape === 'line' && isPinned(node);
 }
 
 /** A line turns into an arrowless connector the first time it is bent. */
@@ -83,9 +90,9 @@ export function lineRun(ctx: StageContext, slide: Slide, path: NodePath): Run | 
   if (original.kind === 'connector') {
     const drawn = drawnConnector(el, original);
     const box = measure(ctx.root, el, ctx.scale);
-    const { points } = connectorGeometry(drawn, box.w, box.h);
-    const inSlide = ([x, y]: Point): Point => [box.x + x, box.y + y];
-    return { a: inSlide(points[0]!), b: inSlide(points.at(-1)!), node: original };
+    const { points, quadratic } = connectorGeometry(drawn, box.w, box.h);
+    const [a, ...rest] = points.map(([x, y]): Point => [box.x + x, box.y + y]);
+    return { a: a!, b: rest.at(-1)!, shaft: `M${a!}${quadratic ? 'Q' : 'L'}${rest.join(' ')}`, node: original };
   }
   if (original.kind !== 'shape' || original.shape !== 'line' || !isPinned(original)) return null;
   const convert = mapper(ctx);
@@ -101,7 +108,7 @@ export function lineRun(ctx: StageContext, slide: Slide, path: NodePath): Run | 
     style: { color: stroke?.color ?? style.background ?? '#000000', 'border-style': stroke?.line ?? 'solid', 'border-width': pxValue(stroke?.width ?? 2) },
   };
   if (style.opacity) edge.style.opacity = style.opacity;
-  return { a, b, node: withConnectorEnds(edge, relative(a), relative(b)) };
+  return { a, b, shaft: `M${a}L${b}`, node: withConnectorEnds(edge, relative(a), relative(b)) };
 }
 
 export function setCurve(node: ConnectorNode, bend?: ConnectorBend): SlideNode {

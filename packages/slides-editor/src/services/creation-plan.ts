@@ -26,6 +26,8 @@ export const CREATION_TIMING = {
   cellStagger: 25,
   /** A slide that arrives is drawn with the arrival animation for this long. */
   slideArrival: 375,
+  /** How long the agent's cursor takes to the corner of the first slide. */
+  cursorToCorner: 450,
   /** After the agent stops, wait this long for its last files before announcing. */
   completionSettle: 2000,
   /** Planned slides with no agent status and nothing arriving for this long: no longer "writing". */
@@ -74,6 +76,32 @@ export function workingLine(elapsed: number, tips: number, timing: TipTiming = C
   const rest = timing.tipRotation - (since % timing.tipRotation);
   if (step > tips || (step === 0 && tips === 0)) return { line: 'usual', forMs: timing.lateAfter - elapsed };
   return step === 0 ? { line: 'usual', forMs: rest } : { line: step - 1, forMs: rest };
+}
+
+/** The line to show with `written` slides there: the tips are for the wait, so with a slide to look at only the label is left. */
+export function lineOnStage(line: WorkingLine, written: number): WorkingLine {
+  return written > 0 ? 'label' : line;
+}
+
+interface Box {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** Where the agent's cursor waits on the stage, px from the stage's top left. */
+export interface CursorSpot {
+  by: 'slide' | 'title' | 'middle';
+  x: number;
+  y: number;
+}
+
+/** Just inside the corner of the slide on the stage; until there is one, above the start of the outline's title, or over the middle. */
+export function cursorSpot(stage: Pick<Box, 'width' | 'height'>, title: Box | null, slide: Box | null): CursorSpot {
+  if (slide) return { by: 'slide', x: slide.left + 12, y: slide.top + 12 };
+  if (title) return { by: 'title', x: title.left - 4, y: title.top - 40 };
+  return { by: 'middle', x: stage.width / 2, y: stage.height / 2 - 24 };
 }
 
 /** The words of a status line. */

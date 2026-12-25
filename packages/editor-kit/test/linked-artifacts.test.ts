@@ -48,6 +48,41 @@ describe('linked artifacts', () => {
     assert.equal(known.size, 0);
   });
 
+  it('asks again on a press a minute after the last lookup, whatever that one found', async () => {
+    let clock = 0;
+    let found = true;
+    const { calls, info } = host((links) => (found ? Object.fromEntries(links.map((link) => [link, { title: link, type: 'slides' }])) : {}));
+    const watcher = watchLinkedArtifacts({ lookup: () => info, publish: () => {}, now: () => clock });
+    const pressAt = async (time: number): Promise<number> => {
+      clock = time;
+      watcher.pressed();
+      await settle();
+      return calls.length;
+    };
+    assert.equal(await pressAt(100_000), 0, 'no links');
+    watcher.links(['a']);
+    await settle();
+    assert.equal(await pressAt(159_000), 1);
+    found = false;
+    assert.equal(await pressAt(160_000), 2);
+    assert.equal(await pressAt(160_001), 2);
+    assert.equal(await pressAt(200_000), 2);
+    assert.equal(await pressAt(220_000), 3);
+    watcher.links([]);
+    await settle();
+    assert.equal(await pressAt(999_000), 3);
+  });
+
+  it('leaves presses alone until the host has answered', async () => {
+    const { calls, info } = host(() => ({}));
+    const watcher = watchLinkedArtifacts({ lookup: () => info, publish: () => {}, now: () => 1e9 });
+    watcher.links(['a']);
+    await settle();
+    watcher.pressed();
+    await settle();
+    assert.equal(calls.length, 1);
+  });
+
   it('stops asking a host that does not look links up', async () => {
     const refused = Object.assign(new Error('not here'), { code: 'not_granted' });
     const { calls, info } = host(() => refused);
@@ -56,6 +91,7 @@ describe('linked artifacts', () => {
     await settle();
     watcher.links(['a', 'b']);
     watcher.cameBack();
+    watcher.pressed();
     await settle();
     assert.equal(calls.length, 1);
     let asked = 0;

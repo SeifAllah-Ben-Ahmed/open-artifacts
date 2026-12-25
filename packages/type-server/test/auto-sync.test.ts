@@ -45,15 +45,15 @@ describe('automatic sync of an installed design system', () => {
   /** Run once, when the system's next answer is settled and before whoever asked has it. */
   let afterLook: (() => Promise<void>) | undefined;
   const secret = 'test-secret';
-  const touched: Array<{ id: string; author: string; paths: string[] }> = [];
+  const touched: Array<{ id: string; author: string; paths: string[]; title?: string }> = [];
   const pages: AbortController[] = [];
 
   const daemon = {
     artifact: async () => ({ read_only: false }),
     wake: async () => ({ status: 'queued', via: 'inbox' }),
     presence: async () => ({ presence: 'none', canSend: false, canSendSession: false, busy: false, agentName: 'Agent' }),
-    async touch(id: string, change: { author: string; paths: string[] }) {
-      touched.push({ id, author: change.author, paths: change.paths });
+    async touch(id: string, change: { author: string; paths: string[]; title?: string }) {
+      touched.push({ id, ...change });
       return {};
     },
     async systemSource(_id: string, source: string) {

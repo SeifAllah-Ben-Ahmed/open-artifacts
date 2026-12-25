@@ -16,7 +16,7 @@ import {
 } from '@openartifactsai/slides-core';
 import { uiFormat, uiText } from '../../i18n/locale.ts';
 import { normalizeLinkAddress } from '../../lib/link-address.ts';
-import { changeCurrent } from '../../services/commands.ts';
+import { changeCurrent, selectionLockRefusal } from '../../services/commands.ts';
 import { useDeck } from '../../state/deck.ts';
 import { useOrder } from '../../state/outline.ts';
 import { Row, Section, SelectInput, TextInput, type Option } from './kit.tsx';
@@ -45,6 +45,7 @@ export function ObjectLinkSection({ target }: { target: Target }): ReactNode {
 
   const path = target.paths[0]!;
   const locked = targetLocked(target);
+  const lockedReason = locked ? (selectionLockRefusal() ?? undefined) : undefined;
   const current = node.link;
   const choice = classifyHref(current);
   const missingSlide = choice.startsWith('#') && !slides[choice.slice(1)];
@@ -116,21 +117,23 @@ export function ObjectLinkSection({ target }: { target: Target }): ReactNode {
 
   return (
     <Section title={uiText('Link')} collapsible defaultOpen={Boolean(current)}>
-      <Row label={uiText('Opens')}>
+      <Row label={uiText('Opens')} tip={lockedReason}>
         <SelectInput<LinkChoice>
           aria-label={uiText('Opens')}
           disabled={locked}
+          title={lockedReason}
           value={urlDraft !== null ? 'url' : choice}
           options={options}
           onChange={handleChoice}
         />
       </Row>
       {showUrlField ? (
-        <Row label={uiText('Web or email address')}>
+        <Row label={uiText('Web or email address')} tip={lockedReason}>
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <TextInput
               aria-label={uiText('Web or email address')}
               disabled={locked}
+              title={lockedReason}
               placeholder={uiText('Enter a web or email address')}
               value={urlDraft ?? (choice === 'url' ? (current ?? '') : '')}
               onChange={(e) => {
@@ -142,7 +145,7 @@ export function ObjectLinkSection({ target }: { target: Target }): ReactNode {
                 if (e.key === 'Enter') {
                   e.preventDefault();
                   commitUrl(e.currentTarget.value);
-                } else if (e.key === 'Escape') {
+                } else if (e.key === 'Escape' && urlDraft !== null) {
                   e.preventDefault();
                   setUrlDraft(null);
                   setInvalid(false);

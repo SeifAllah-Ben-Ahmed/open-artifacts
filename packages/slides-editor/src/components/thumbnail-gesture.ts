@@ -61,6 +61,8 @@ export function followThumbnails(
   list.addEventListener('lostpointercapture', (e) => {
     if (e.target === list && e.pointerId === id) stop();
   }, options);
+  // The slides' own words and numbers are not text to select here.
+  window.addEventListener('selectstart', (e) => e.preventDefault(), options);
   for (const type of ['blur', 'pagehide', 'pointercancel', 'pointerdown', 'contextmenu']) window.addEventListener(type, stop, options);
   signal.addEventListener('abort', () => {
     cancelAnimationFrame(loop);

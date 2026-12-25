@@ -12,6 +12,7 @@ import { mountFrameStill } from '../render/embed-still.ts';
 import { uiText } from '../i18n/locale.ts';
 import { drawCodeFrameStill, startCodeFrame, type CodeFrameHandle } from './host.ts';
 import { displayedScenes, type SceneArrival } from './arrival.ts';
+import { keepStill } from './stills.ts';
 import { poseController, measureSlideWordBoxes } from './words.ts';
 
 interface CodeStageProps {
@@ -45,6 +46,7 @@ export function CodeStage({ node, slideId, sceneJs, mode, style, frameProps, not
     const capture = drawCodeFrameStill({
       width, height, sceneJs, html: node.html, slideId, time: 0, boxes: measureSlideWordBoxes(slideRoot), notes,
     });
+    void keepStill(slideId, node.html, capture);
     return mountFrameStill(holder, capture, node.ariaLabel ?? '');
   }, [stillOnly, width, height, sceneJs, node.html, node.ariaLabel, slideId, notes]);
 

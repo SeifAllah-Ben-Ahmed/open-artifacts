@@ -2,7 +2,8 @@
  * Working with the agent and other viewers: the view context published as
  * presence (what this viewer has on screen, through the shared presence
  * controller of `@openartifactsai/editor-kit`), "Ask agent", "Ask agent to fix"
- * for held slides, the agent's working status, and following: a peer, the
+ * and the other requests the page writes itself, the agent's working status,
+ * and following: a peer, the
  * agent (the slides it writes), or "Follow me" (everyone else follows this
  * viewer, and sees how many do).
  *
@@ -24,8 +25,11 @@ import {
   sectionGroups,
   sectionKeyOfSlide,
   sectionsOf,
+  slideDimensions,
+  slideNotShownParts,
   slideTitle,
   validateViewContext,
+  type DeckSize,
   type SlidesViewContext,
 } from '@openartifactsai/slides-core';
 import { fenceUntrusted, type AgentSendResult, type AgentStatus, type Peer } from '@openartifactsai/runtime';
@@ -34,14 +38,17 @@ import { toast } from '@openartifactsai/ui';
 import { create } from 'zustand';
 import { deckOrder, isDirty, useDeck } from '../state/deck.ts';
 import { useView } from '../state/view.ts';
-import { maybeSession, session } from './session.ts';
-import { editorInCard } from '../lib/inline-view.ts';
+import { session } from './session.ts';
+import { canEmbedArtifacts } from './linked-artifacts.ts';
 import { supportsCodeFrames } from '../code-frames/host.ts';
 import { followOnPeers, followPeer, followPresence, setLead } from './follow.ts';
+import { notesPick } from './notes-pick.ts';
 import { slidesSelectionSnapshot } from '../lib/selection-snapshot.ts';
 import { usePickedLines, useStarted } from '../state/started.ts';
 import { hasTypedStarterText } from '../lib/start-layouts.ts';
-import { fixPrompt, slideErrors } from '../lib/fix-prompt.ts';
+import { fixPrompt, notShownPrompt, resizePrompt, slideErrors, stylesheetPrompt, unreadablePrompt } from '../lib/fix-prompt.ts';
+import { showSendOutcome } from '../lib/sent-notice.ts';
+import { slideSizeName } from '../lib/slide-size-name.ts';
 
 /** A peer with the view context it published (`state`: the slide it is looking at…). */
 export type PeerView = KitPeerView<SlidesViewContext>;
@@ -108,13 +115,11 @@ export function followAgentWrites(ids: readonly string[]): void {
 
 /** The view context of this viewer right now. */
 /** Where the viewer's typing is: in the speaker notes, and the words highlighted there or in the text being edited. */
-function highlighted(): { inNotes: boolean; words?: { text: string; at: number } } {
+function highlighted(slideId: string | null, notes: string): { inNotes: boolean; words?: { text: string; at: number } } {
   if (typeof document === 'undefined') return { inNotes: false };
+  const picked = notesPick(slideId, notes);
+  if (picked) return picked.text ? { inNotes: true, words: picked } : { inNotes: true };
   const active = document.activeElement;
-  if (active instanceof HTMLTextAreaElement && active.hasAttribute('data-speaker-notes')) {
-    const { selectionStart: from, selectionEnd: to, value } = active;
-    return to > from ? { inNotes: true, words: { text: value.slice(from, to), at: from } } : { inNotes: true };
-  }
   const root = active?.closest('[data-open-artifacts-editing]');
   const selection = document.getSelection();
   if (!root || !selection || selection.rangeCount === 0 || selection.isCollapsed) return { inNotes: false };
@@ -130,7 +135,7 @@ function highlighted(): { inNotes: boolean; words?: { text: string; at: number }
 function typedFirst(order: readonly string[]): boolean {
   const { started, changedElsewhere } = useStarted.getState();
   const entry = started && order.length === 1 && order[0] === started.slideId ? useDeck.getState().slides[started.slideId] : undefined;
-  return Boolean(entry && started && !changedElsewhere && hasTypedStarterText(entry.slide, started.layout));
+  return Boolean(entry && !changedElsewhere && hasTypedStarterText(entry.slide));
 }
 
 export function currentViewContext(): SlidesViewContext {
@@ -169,11 +174,10 @@ export function currentViewContext(): SlidesViewContext {
     }
   }
   const groups = sectionGroups(sectionsOf(deck.index), order);
-  const typing = mode === 'edit' ? highlighted() : { inNotes: false };
+  const typing = mode === 'edit' ? highlighted(slideId, entry?.slide.notes ?? '') : { inNotes: false };
   const picked = usePickedLines.getState().picked;
   const lines = mode === 'edit' && picked && view.selection.length === 1 && view.selection[0]!.join('.') === picked.path ? { axis: picked.axis, indexes: picked.lines } : undefined;
-  const host = maybeSession();
-  const embeds = Boolean(host?.shell && host.artifact.info && !editorInCard());
+  const embeds = canEmbedArtifacts();
   const codeFrames = supportsCodeFrames();
   const skippedSlides = order.filter(id => deck.slides[id]?.slide.hidden);
   return buildViewContext({
@@ -305,7 +309,7 @@ function showFollowed(slideId: string): void {
 function reportResult(result: AgentSendResult): void {
   const status = useAgent.getState().status;
   const subject = uiText('this deck');
-  toast.add(agentResultMessage(result, subject, status, {
+  const message = agentResultMessage(result, subject, status, {
     delivered: uiText('Sent to the agent'),
     drafted: (name) => uiFormat`It is in the ${name?.trim() || uiText('agent')} conversation now: send it there.`,
     waiting: (name) => {
@@ -327,7 +331,8 @@ function reportResult(result: AgentSendResult): void {
       title: uiText('Could not reach the agent'),
       description: uiText('Try again, or copy your request into the conversation.'),
     },
-  }));
+  });
+  showSendOutcome(toast, message, result.status === 'failed');
 }
 
 /** Sends the viewer's request with what they have selected; words over the Ask limit are refused, not cut. */
@@ -368,19 +373,50 @@ export async function sendToAgent(message: string): Promise<AgentSendResult | nu
   }
 }
 
-/** Hands the errors of held slides to the agent; when that fails, returns the request for the person to copy. */
-export async function askAgentToFix(slideIds: readonly string[]): Promise<string | null> {
+/** Sends a request the page wrote about these slides; when it does not get through, resolves to its text for the person to copy. */
+async function requestRepair(title: string, text: string, slides: readonly string[]): Promise<string | null> {
   const { agent } = session();
-  if (!agent) return null;
-  const errors = slideErrors(useDeck.getState().slides, slideIds);
-  if (errors.length === 0) return null;
-  const text = fixPrompt(errors);
+  if (!agent) return text;
   let result: AgentSendResult;
   try {
-    result = await agent.send({ title: uiText('Ask agent to fix'), text, context: { slides: errors.map((e) => e.slide) } });
+    result = await agent.send({ title, text, context: { slides: [...slides] } });
   } catch (error) {
     result = sendFailure(error);
   }
   reportResult(result);
   return result.status === 'failed' ? text : null;
+}
+
+/** Asks for held slides to be fixed: the errors in their files, and the files the editor failed on. */
+export async function askAgentToFix(slideIds: readonly string[]): Promise<string | null> {
+  const { slides, title } = useDeck.getState();
+  const unreadable = slideIds.filter((id) => slides[id]?.unreadable);
+  const errors = slideErrors(slides, slideIds.filter((id) => !slides[id]?.unreadable));
+  const about = [...errors.map((e) => e.slide), ...unreadable];
+  if (about.length === 0) return null;
+  const text = [
+    ...(errors.length ? [fixPrompt(errors, unreadable.length ? '' : title)] : []),
+    ...(unreadable.length ? [unreadablePrompt(unreadable, title)] : []),
+  ].join('\n\n');
+  return requestRepair(uiText('Ask agent to fix'), text, about);
+}
+
+/** Asks for the parts of a slide that cannot be shown to be made another way. */
+export async function askAgentToRebuild(slideId: string): Promise<string | null> {
+  const { slides, title } = useDeck.getState();
+  const slide = slides[slideId]?.slide;
+  const parts = slide ? slideNotShownParts(slide) : [];
+  return parts.length ? requestRepair(uiText('Ask agent to fix'), notShownPrompt(slideId, title, parts), [slideId]) : null;
+}
+
+/** Asks for the shared stylesheet that is missing. */
+export function askAgentForStylesheet(): Promise<string | null> {
+  return requestRepair(uiText('Ask agent to fix'), stylesheetPrompt(useDeck.getState().title), []);
+}
+
+/** Asks for the slides to be fitted to the size the deck just got. */
+export function askAgentToFit(before: DeckSize, size: DeckSize): Promise<string | null> {
+  const deck = useDeck.getState();
+  const text = resizePrompt(slideSizeName(size), slideDimensions(before), slideDimensions(size), deck.title);
+  return requestRepair(uiText('Ask agent to fit'), text, deckOrder(deck));
 }

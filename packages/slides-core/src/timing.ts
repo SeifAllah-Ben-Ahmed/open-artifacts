@@ -5,7 +5,7 @@
  */
 
 import { ID_PATTERN, LIMITS } from './limits.ts';
-import type { SlideNode } from './model.ts';
+import type { BuildSpec, SlideNode } from './model.ts';
 
 export const TIMING_EFFECTS = [
   'fade',
@@ -36,6 +36,8 @@ export interface NodeTiming {
   duration?: number;
   delay?: number;
   easing?: TimingEasing;
+  /** Plays when the element with this id is clicked, outside the slide's own steps. */
+  trigger?: string;
 }
 
 export type Timing = NodeTiming | 'none';
@@ -117,6 +119,7 @@ export function normalizeNodeTiming(raw: unknown): Timing | undefined {
   if (typeof src.easing === 'string' && (TIMING_EASINGS as readonly string[]).includes(src.easing)) {
     out.easing = src.easing as TimingEasing;
   }
+  if (typeof src.trigger === 'string' && ID_PATTERN.test(src.trigger)) out.trigger = src.trigger;
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
@@ -180,6 +183,9 @@ export function parseNodeTiming(raw: string): Timing | undefined {
       case 'delay':
         parsed[k] = readDurationMs(v);
         break;
+      case 'on':
+        parsed.trigger = v;
+        break;
       default:
         break;
     }
@@ -205,6 +211,7 @@ export function serializeNodeTiming(value: Timing): string {
   push('duration', value.duration, 'ms');
   push('delay', value.delay, 'ms');
   push('easing', value.easing);
+  push('on', value.trigger);
   return out.join(';');
 }
 
@@ -315,11 +322,10 @@ export function canLinkNode(node: SlideNode): boolean {
   return true;
 }
 
-/** Extracts an interactive click trigger target (`on:<id>`) from a build attribute. */
-export function buildTriggerId(raw: string | undefined): string | undefined {
-  if (!raw) return undefined;
-  const match = /\son:([A-Za-z0-9_-]{1,64})\b/i.exec(raw);
-  return match?.[1];
+/** The element id in an `on:<id>` word of a build value (ids keep their case). */
+export function buildTriggerId(word: string): string | undefined {
+  const id = /^on:(.*)$/i.exec(word)?.[1];
+  return id !== undefined && ID_PATTERN.test(id) ? id : undefined;
 }
 
 export type SlideAdvance = number;
@@ -330,3 +336,93 @@ export const parseStyledTransition = parseTransitionStyle;
 export const formatStyledTransition = serializeTransitionStyle;
 export const parseSlideAdvance = normalizeSlideAdvance;
 export const formatSlideAdvance = (seconds: number): string => `${Math.round(seconds * 10) / 10}s`;
+
+/** One moment of the show that brings an object on or takes it away. */
+interface Cue {
+  /** Its click; cues without a number come after all numbered ones. */
+  step: number;
+  timing: NodeTiming;
+}
+
+const cueOf = (timing: NodeTiming, step = timing.step): Cue => ({ step: step ?? Infinity, timing });
+
+const buildTiming = ({ effect, order, auto }: BuildSpec): NodeTiming => ({
+  effect,
+  ...(order === undefined ? {} : { step: order }),
+  ...(auto ? { auto } : {}),
+});
+
+/** When `node` itself comes and goes. A move or a scroll does neither. */
+function cues(node: SlideNode): { on?: Cue; off?: Cue } {
+  const { timing, buildIn, buildOut } = node;
+  if (!timing || timing === 'none') {
+    return { on: buildIn && cueOf(buildTiming(buildIn)), off: buildOut && cueOf(buildTiming(buildOut)) };
+  }
+  if (timing.effect === 'move' || timing.effect === 'scroll') return {};
+  if (timing.exit) return { off: cueOf(timing) };
+  return { on: cueOf(timing), off: timing.leaves ? cueOf(timing, timing.leaves) : undefined };
+}
+
+/** One `data-timing` for an object that comes at `on` and goes at `off`. */
+function timingOf(on: Cue | undefined, off: Cue | undefined): NodeTiming {
+  const timing: NodeTiming = { ...(on ?? off)!.timing };
+  delete timing.was;
+  delete timing.leaves;
+  if (!on) return { ...timing, exit: true };
+  delete timing.exit;
+  return off ? { ...timing, leaves: Math.min(off.step, LIMITS.buildOrder) } : timing;
+}
+
+/** `node` with no animation of its own. */
+export function withoutMotion<T extends SlideNode>(node: T): T {
+  const still = { ...node };
+  delete still.timing;
+  delete still.buildIn;
+  delete still.buildOut;
+  return still;
+}
+
+/**
+ * `node` as it is taken out of `boxes` (innermost first): it still comes when
+ * the last of them came and goes when the first of them went, and the link
+ * that covered it stays on it when it has none and can carry one.
+ */
+export function takenOutOf<T extends SlideNode>(node: T, boxes: readonly SlideNode[]): T {
+  const own = cues(node);
+  let { on, off } = own;
+  for (const box of boxes) {
+    const outer = cues(box);
+    if (outer.on && (!on || outer.on.step > on.step)) on = outer.on;
+    if (outer.off && (!off || outer.off.step < off.step)) off = outer.off;
+  }
+  let out = node;
+  if (on !== own.on || off !== own.off) {
+    out = withoutMotion(node);
+    // Something that would go before it came is not animated at all.
+    if (!on || !off || off.step > on.step) out = { ...out, timing: timingOf(on, off) };
+  }
+  const link = node.link === undefined && canLinkNode(node) ? boxes.find((box) => box.link)?.link : undefined;
+  return link === undefined ? out : { ...out, link };
+}
+
+/** `node` as it goes into a box: only the slide's own objects have `data-build-*`, so its builds become a timing. */
+export function takenInto<T extends SlideNode>(node: T): T {
+  if (!node.buildIn && !node.buildOut) return node;
+  const { on, off } = cues(node);
+  return on || off ? { ...withoutMotion(node), timing: timingOf(on, off) } : node;
+}
+
+/** The animation every one of `nodes` has, exactly alike, or null. A scroll belongs to its own picture. */
+export function sharedMotion(nodes: readonly SlideNode[]): Pick<SlideNode, 'timing' | 'buildIn' | 'buildOut'> | null {
+  const of = ({ timing, buildIn, buildOut }: SlideNode) => ({
+    ...(timing === undefined ? {} : { timing }),
+    ...(buildIn && { buildIn }),
+    ...(buildOut && { buildOut }),
+  });
+  const [first, ...rest] = nodes.map(of);
+  if (!first || (!first.buildIn && !first.buildOut && typeof first.timing !== 'object')) return null;
+  if (typeof first.timing === 'object' && first.timing.effect === 'scroll') return null;
+  const written = (motion: typeof first): string =>
+    [motion.timing && serializeNodeTiming(motion.timing), ...[motion.buildIn, motion.buildOut].map((b) => b && `${b.effect} ${b.order ?? ''} ${b.auto ?? false}`)].join('|');
+  return rest.every((motion) => written(motion) === written(first)) ? first : null;
+}

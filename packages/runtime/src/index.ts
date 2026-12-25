@@ -23,7 +23,7 @@ export * from './shell.ts';
 export * from './untrusted.ts';
 export * from './sample.ts';
 export * from './media.ts';
-export { isSavedMessage, mediaTypeOf } from '@openartifactsai/protocol';
+export { ARTIFACT_SEARCH_MAX_QUERY, isSavedMessage, mediaTypeOf, titleHasWords } from '@openartifactsai/protocol';
 /** Comment annotations: the marks a person draws with a comment, their limits, and the picture's files. */
 export {
   ANNOTATE_TOOLS,

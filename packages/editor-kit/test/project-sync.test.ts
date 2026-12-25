@@ -35,6 +35,7 @@ function fakeTimers() {
       }
     },
     pending: () => queue.map((t) => t.at - now),
+    now: () => now,
   };
 }
 
@@ -137,6 +138,9 @@ function fakeHost(initial: Record<string, string>) {
     unreadable(path: string) {
       unreadable.add(path);
     },
+    readable(path: string) {
+      unreadable.delete(path);
+    },
     /** The change stream started again: what was written meanwhile was not heard. */
     resync() {
       for (const listener of listeners) listener({ changes: {}, resync: true });
@@ -148,7 +152,7 @@ function fakeHost(initial: Record<string, string>) {
 }
 
 /** A toy editor: each file is a text; a remote change to a dirty file merges as `theirs+mine`. */
-function toyEditor(host: ReturnType<typeof fakeHost>, options: { maxRetries?: number } = {}) {
+function toyEditor(host: ReturnType<typeof fakeHost>, options: { maxRetries?: number; rereads?: boolean; doubt?: (text: string | null) => boolean } = {}) {
   const docs = new Map<string, { text: string; saved: string; hash: string | null }>();
   for (const [path, file] of host.files) docs.set(path, { text: file.text, saved: file.text, hash: file.hash });
   let save: ProjectSaveState = 'saved';
@@ -157,11 +161,14 @@ function toyEditor(host: ReturnType<typeof fakeHost>, options: { maxRetries?: nu
   let changed: () => void = () => undefined;
   let ended: () => void = () => undefined;
   const log: string[] = [];
+  const readings: string[] = [];
   const timers = fakeTimers();
   const sync = createProjectSync<Record<string, string>, { applied: string[] }>({
     artifact: () => host.artifact,
     saveDelay: 700,
     ...(options.maxRetries === undefined ? {} : { maxRetries: options.maxRetries }),
+    ...(options.rereads ? { rereads: true } : {}),
+    reading: (path, state) => void readings.push(`${path}:${state}`),
     readOnly: () => readOnly,
     isDirty: () => !readOnly && [...docs.values()].some((doc) => doc.text !== doc.saved),
     save: () => save,
@@ -198,7 +205,8 @@ function toyEditor(host: ReturnType<typeof fakeHost>, options: { maxRetries?: nu
         return {
           hash: doc?.hash,
           held: held === path,
-          apply(text, hash) {
+          apply(text, hash, settled) {
+            if (options.doubt?.(text) && !settled) return 'again';
             const current = docs.get(path);
             const dirty = current && current.text !== current.saved;
             const mine = dirty ? current.text.slice(current.saved.length) : '';
@@ -220,6 +228,7 @@ function toyEditor(host: ReturnType<typeof fakeHost>, options: { maxRetries?: nu
     sync,
     docs,
     log,
+    readings,
     timers,
     /** A local edit: appends `more` to the file. */
     edit(path: string, more: string) {
@@ -581,6 +590,99 @@ describe('catching up after the change stream was down', () => {
     await caught;
     assert.equal(host.files.get('project/a.txt')?.text, 'theirs+mine');
     assert.equal(host.published.length, 1);
+  });
+});
+
+describe('reading a changed file again', () => {
+  const A = 'project/a.txt';
+  const B = 'project/b.txt';
+
+  it('merges the files that can be read while one cannot, and that one once it can', async () => {
+    const host = fakeHost({ [A]: 'a', [B]: 'b' });
+    const editor = toyEditor(host, { rereads: true });
+    host.theirs(A, 'A', false);
+    host.theirs(B, 'B', false);
+    host.unreadable(B);
+    host.resync();
+    await settle();
+    assert.equal(editor.docs.get(A)?.text, 'A');
+    assert.equal(editor.docs.get(B)?.text, 'b');
+    assert.ok(editor.readings.includes(`${B}:retrying`));
+    // Saving goes on meanwhile.
+    editor.edit(A, '+1');
+    editor.timers.advance(700);
+    await settle();
+    assert.equal(host.files.get(A)?.text, 'A+1');
+    host.readable(B);
+    editor.timers.advance(2000);
+    await settle();
+    assert.equal(editor.docs.get(B)?.text, 'B');
+    assert.equal(editor.readings.at(-1), `${B}:done`);
+  });
+
+  it('counts a read that never returns as failed', async () => {
+    const host = fakeHost({ [A]: 'a' });
+    const read = host.artifact.readText;
+    let hang = true;
+    host.artifact.readText = (path) => (hang ? new Promise<string>(() => undefined) : read(path));
+    const editor = toyEditor(host, { rereads: true });
+    host.theirs(A, 'A');
+    await settle();
+    editor.timers.advance(59_999);
+    await settle();
+    assert.equal(editor.readings.at(-1), `${A}:pending`);
+    hang = false;
+    editor.timers.advance(1);
+    await settle();
+    assert.equal(editor.readings.at(-1), `${A}:retrying`);
+    editor.timers.advance(150);
+    await settle();
+    assert.equal(editor.docs.get(A)?.text, 'A');
+  });
+
+  it('stops waiting for a file that turned out as this tab has it', async () => {
+    const host = fakeHost({ [A]: 'a', [B]: 'b' });
+    const editor = toyEditor(host, { rereads: true });
+    const before = host.files.get(B)!;
+    host.unreadable(B);
+    host.theirs(B, 'B');
+    await settle();
+    host.files.set(B, before);
+    host.resync();
+    await settle();
+    assert.equal(editor.readings.filter((line) => line.startsWith(B)).at(-1), `${B}:done`);
+    assert.deepEqual(editor.timers.pending(), []);
+  });
+
+  it('reads a doubtful text once more before it is taken', async () => {
+    const host = fakeHost({ [A]: 'a' });
+    const editor = toyEditor(host, { doubt: (text) => text === 'old' });
+    host.theirs(A, 'old');
+    await settle();
+    assert.equal(editor.docs.get(A)?.text, 'a');
+    editor.timers.advance(1000);
+    await settle();
+    assert.equal(editor.docs.get(A)?.text, 'old');
+    assert.equal(host.reads.length, 2);
+  });
+
+  it('waits up to three seconds for the version that won a race', async () => {
+    const host = fakeHost({ [A]: 'a' });
+    const read = host.artifact.readText;
+    let stale = 3;
+    host.artifact.readText = async (path) => (stale-- > 0 ? 'old' : read(path));
+    const editor = toyEditor(host, { doubt: (text) => text === 'old' });
+    host.theirs(A, 'theirs', false);
+    editor.edit(A, '+mine');
+    editor.timers.advance(700);
+    await settle();
+    for (let second = 0; second < 3; second++) {
+      assert.equal(editor.docs.get(A)?.text, 'a+mine');
+      editor.timers.advance(1000);
+      await settle();
+    }
+    assert.equal(editor.docs.get(A)?.text, 'theirs+mine');
+    assert.equal(host.files.get(A)?.text, 'theirs+mine');
   });
 });
 

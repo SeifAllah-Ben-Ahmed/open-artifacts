@@ -37,7 +37,7 @@ export function trackReads(scan: () => Promise<void>, resume: () => void) {
     retry = undefined;
     void scan();
   }
-  function reading(path: string, state: 'pending' | 'done' | 'failed', error?: unknown): void {
+  function reading(path: string, state: 'pending' | 'done' | 'failed' | 'retrying', error?: unknown): void {
     const wasBlocked = blocked();
     if (!path && state === 'pending') {
       old.clear();
@@ -50,7 +50,8 @@ export function trackReads(scan: () => Promise<void>, resume: () => void) {
     old.delete(path);
     if (state === 'pending') pending.add(path);
     else pending.delete(path);
-    if (state === 'failed') failed.set(path, !isAccessRefused(error));
+    // A file the sync reads again by itself needs no rescan, only the notice.
+    if (state === 'failed' || state === 'retrying') failed.set(path, state === 'failed' && !isAccessRefused(error));
     if (state === 'done') failed.delete(path);
     if (!failed.size) {
       clearTimeout(retry);

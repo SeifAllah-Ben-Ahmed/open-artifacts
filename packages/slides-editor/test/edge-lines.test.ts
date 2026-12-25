@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   EDGE_ANIMATION_MS, EDGE_CARD_MAX_ROOM, EDGE_DEFAULT_PITCH, EDGE_DOOR_REACH, EDGE_END_ROOM, EDGE_LINE_STEP, EDGE_LINES_LEFT,
-  easedTimeAt, edgeFadeKeyframes, edgeFadeTimings, edgeLineOpacity, edgeLinesGeometry, edgeLinesLayout, edgeLinesRoom, edgeOpenScrollTop, medianRowPitch,
+  easedTimeAt, edgeCardCloses, edgeFadeKeyframes, edgeFadeTimings, edgeLineOpacity, edgeLinesGeometry, edgeLinesLayout, edgeLinesRoom, edgeOpenScrollTop, medianRowPitch,
   type EdgeLinesLayout,
 } from '../src/lib/edge-lines.ts';
 
@@ -159,4 +159,12 @@ test('with no rows the layout is empty and keeps its defaults', () => {
   assert.equal(at.pitch, EDGE_DEFAULT_PITCH);
   assert.equal(at.room, 0);
   assert.equal(EDGE_END_ROOM, 24);
+});
+
+test('the card goes only when the pointer is off the lines and the card and nothing holds it', () => {
+  const away = { onLines: false, onCard: false, hold: false };
+  assert.equal(edgeCardCloses(away), true);
+  assert.equal(edgeCardCloses({ ...away, onLines: true }), false);
+  assert.equal(edgeCardCloses({ ...away, onCard: true }), false);
+  assert.equal(edgeCardCloses({ ...away, hold: true }), false);
 });

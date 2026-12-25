@@ -26,6 +26,7 @@ import {
   linkAddressParts,
   linkCardPlace,
   MAX_SHOWN_ADDRESS_CHARS,
+  opensMail,
   placeLinkCard,
   screenBox,
   shownLink,
@@ -209,6 +210,8 @@ export function LinkCard({ link, target, href, normalize, invalidMessage, onCopy
 export interface LinkDetailsCardProps extends Omit<HTMLAttributes<HTMLDivElement>, 'onCopy' | 'children'> {
   /** The resolved address: shown, opened and copied. */
   href: string;
+  /** Shown in place of the address: what the link leads to, when `onOpen` goes there itself. */
+  words?: string;
   /** The link's box on screen; for a link over several lines, the line the card belongs to. */
   anchor: ScreenBox;
   /** A box the card keeps clear of (a toolbar over the link). */
@@ -220,9 +223,11 @@ export interface LinkDetailsCardProps extends Omit<HTMLAttributes<HTMLDivElement
   /**
    * Copies the address; resolves to whether it did. The button shows a check
    * mark for {@link LINK_COPIED_MS} after a copy; saying {@link LINK_COPIED_MESSAGE} or
-   * {@link LINK_COPY_FAILED_MESSAGE} is the caller's.
+   * {@link LINK_COPY_FAILED_MESSAGE} is the caller's. Without it there is no Copy link.
    */
-  onCopy: (href: string) => boolean | Promise<boolean>;
+  onCopy?: (href: string) => boolean | Promise<boolean>;
+  /** Changes the link where it is set. Without it there is no Edit link. */
+  onEdit?: () => void;
   /** Escape on the card (not while an input method composes). */
   onClose?: () => void;
   /**
@@ -243,11 +248,12 @@ function cardStops(card: HTMLElement): HTMLElement[] {
  * one line (the site in full, the path after it lighter and cut from its
  * end; a site too long for the card is cut from its start), and Copy link.
  * The address is a link that opens in a new tab; one that can't be opened
- * from here is greyed out and says so under it. It sits above the link,
+ * from here is greyed out and says so under it. `words` stand in for the
+ * address of a link the page follows itself. It sits above the link,
  * 6px away, or below it when above does not fit.
  */
 export const LinkDetailsCard = forwardRef<HTMLDivElement, LinkDetailsCardProps>(function LinkDetailsCard(
-  { href, anchor, avoid = null, openable = canOpenLink(href), onOpen, onCopy, onClose, onTabOut, className, style, onKeyDown, ...rest },
+  { href, anchor, avoid = null, openable = canOpenLink(href), words, onOpen, onCopy, onEdit, onClose, onTabOut, className, style, onKeyDown, ...rest },
   ref,
 ) {
   const root = useRef<HTMLDivElement | null>(null);
@@ -258,7 +264,7 @@ export const LinkDetailsCard = forwardRef<HTMLDivElement, LinkDetailsCardProps>(
   const [copied, setCopied] = useState(false);
   const [cut, setCut] = useState(false);
   const parts = linkAddressParts(href, { trimWww: true, dropControls: true });
-  const fullText = href.replace(/[\p{Cc}\p{Cf}]/gu, '');
+  const fullText = words ?? href.replace(/\p{Cc}|\p{Cf}/gu, '');
 
   useLayoutEffect(() => {
     const card = root.current;
@@ -266,7 +272,7 @@ export const LinkDetailsCard = forwardRef<HTMLDivElement, LinkDetailsCardProps>(
     setPlace(linkCardPlace(anchor, { w: card.offsetWidth, h: card.offsetHeight }, { w: window.innerWidth, h: window.innerHeight }, avoid, LINK_CARD_SHIFT_X_PX));
     const shown = address.current;
     setCut([...fullText].length > MAX_SHOWN_ADDRESS_CHARS || (shown !== null && [...shown.querySelectorAll<HTMLElement>('[data-link-part]')].some((part) => part.scrollWidth > part.clientWidth)));
-  }, [anchor.x, anchor.y, anchor.w, anchor.h, avoid?.x, avoid?.y, avoid?.w, avoid?.h, href]);
+  }, [anchor.x, anchor.y, anchor.w, anchor.h, avoid?.x, avoid?.y, avoid?.w, avoid?.h, href, words]);
 
   useEffect(() => {
     if (!copied) return;
@@ -290,32 +296,37 @@ export const LinkDetailsCard = forwardRef<HTMLDivElement, LinkDetailsCardProps>(
   };
 
   const copy = async () => {
-    if (await onCopy(href)) setCopied(true);
+    if (await onCopy?.(href)) setCopied(true);
   };
 
-  const site = (
+  const site = words !== undefined ? (
+    <span data-link-part="" dir="auto" className="min-w-0 truncate font-medium text-fg">
+      {words}
+    </span>
+  ) : (
     <span data-link-part="" dir="rtl" className="min-w-0 shrink truncate text-left font-medium text-fg">
       <bdi dir="ltr">{parts.host}</bdi>
     </span>
   );
-  const path = parts.path !== '' ? (
+  const path = words === undefined && parts.path !== '' ? (
     <span data-link-part="" className="min-w-[1.3em] truncate text-fg-subtle" style={{ flex: '0 1000 auto' }}>
       {parts.path}
     </span>
   ) : null;
-  const addressClass = 'flex min-w-0 flex-1 items-baseline rounded-control px-1.5 py-0.5 text-[13px] leading-5 outline-none focus-visible:outline-2 focus-visible:outline-accent';
+  const ownTab = !opensMail(href);
+  const addressClass = 'flex min-w-0 flex-1 items-baseline rounded-control px-1.5 py-0.5 text-[13px] leading-5 outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-accent';
   const row = !openable ? (
     <span ref={address} role="link" aria-disabled="true" tabIndex={0} aria-label={fullText} className={cn(addressClass, 'opacity-50')}>
       {site}
       {path}
     </span>
   ) : onOpen ? (
-    <button ref={(node) => { address.current = node; }} type="button" aria-label={fullText} aria-description={LINK_OPENS_NEW_TAB} className={cn(addressClass, 'text-left hover:bg-hover')} onClick={() => onOpen(href)}>
+    <button ref={(node) => { address.current = node; }} type="button" aria-label={fullText} aria-description={words === undefined && ownTab ? LINK_OPENS_NEW_TAB : undefined} className={cn(addressClass, 'text-left hover:bg-hover')} onClick={() => onOpen(href)}>
       {site}
       {path}
     </button>
   ) : (
-    <a ref={(node) => { address.current = node; }} href={href} target="_blank" rel="noopener noreferrer" aria-label={fullText} aria-description={LINK_OPENS_NEW_TAB} className={cn(addressClass, 'hover:bg-hover')}>
+    <a ref={(node) => { address.current = node; }} href={href} target={ownTab ? '_blank' : undefined} rel="noopener noreferrer" aria-label={fullText} aria-description={ownTab ? LINK_OPENS_NEW_TAB : undefined} className={cn(addressClass, 'hover:bg-hover')}>
       {site}
       {path}
     </a>
@@ -340,8 +351,9 @@ export const LinkDetailsCard = forwardRef<HTMLDivElement, LinkDetailsCardProps>(
     >
       <div className="flex min-w-0 items-center gap-1">
         {cut ? <Tooltip label={fullText}>{row}</Tooltip> : row}
-        <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-line" />
-        <IconButton size="sm" label={uiText('Copy link')} icon={copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />} onClick={() => void copy()} />
+        {onCopy || onEdit ? <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-line" /> : null}
+        {onCopy ? <IconButton size="sm" label={uiText('Copy link')} icon={copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />} onClick={() => void copy()} /> : null}
+        {onEdit ? <IconButton size="sm" label={uiText('Edit link')} icon={<Pencil className="size-3.5" />} onClick={onEdit} /> : null}
       </div>
       {!openable ? <p className="px-1.5 pb-0.5 text-[12px] text-fg-subtle">{LINK_BLOCKED_MESSAGE}</p> : null}
     </div>

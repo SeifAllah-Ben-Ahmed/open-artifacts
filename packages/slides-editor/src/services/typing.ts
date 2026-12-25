@@ -3,13 +3,15 @@
 import { uiText } from '../i18n/locale.ts';
 import { acceptsLabel, isTextual, nodeAt, shapeText, walkNodes, type NodePath, type Slide, type SlideNode } from '@openartifactsai/slides-core';
 import { toast } from '@openartifactsai/ui';
+import type { TextSpan } from '../lib/caret-offset.ts';
+import { cellWithSameWords } from '../lib/cell-reentry.ts';
 import { useView, type TextEdit } from '../state/view.ts';
 
 interface ActiveInput {
   id: string;
   composing(): boolean;
   flush(): void;
-  caret(): number | null;
+  caret(): TextSpan | null;
 }
 
 let input: ActiveInput | undefined;
@@ -43,14 +45,16 @@ function content(node: SlideNode, cell: TextEdit['cell']) {
   const subject = acceptsLabel(node) ? shapeText(node) : node;
   switch (subject.kind) {
     case 'text': return subject.runs;
-    case 'textbox': return subject.blocks;
+    // The markers of a list are drawn anew without touching the words.
+    case 'textbox': return subject.blocks.map((block) => [block.tag, block.style, block.kind === 'list' ? block.items : block.runs]);
     case 'list': return subject.items;
     case 'table': return cell ? subject.rows[cell[0]]?.cells[cell[1]]?.runs : undefined;
     default: return undefined;
   }
 }
 
-function locate(slide: Slide, path: NodePath, old: SlideNode): NodePath | undefined {
+/** Where `old`, once at `path`, is now: there, or wherever its id went. */
+export function locateNode(slide: Slide, path: NodePath, old: SlideNode): NodePath | undefined {
   const same = nodeAt(slide, path);
   if (same && same.kind === old.kind && (!old.id || old.id === same.id)) return path;
   if (!old.id) return undefined;
@@ -67,7 +71,7 @@ export function reflectFileChange(id: string, before?: Slide, after?: Slide): vo
   const edit = view.textEdit;
   const relocate = (path: NodePath) => {
     const old = nodeAt(before, path);
-    return after && old ? locate(after, path, old) : undefined;
+    return after && old ? locateNode(after, path, old) : undefined;
   };
   const selection = view.selection.flatMap(path => {
     const updated = relocate(path);
@@ -85,10 +89,11 @@ export function reflectFileChange(id: string, before?: Slide, after?: Slide): vo
     view.select(selection);
     return;
   }
-  const changed = JSON.stringify(content(current, edit.cell)) !== JSON.stringify(content(old, edit.cell));
-  if (changed || path !== edit.path) {
+  const cell = edit.cell && old.kind === 'table' && current.kind === 'table' ? cellWithSameWords(old, current, edit.cell) : edit.cell;
+  const changed = JSON.stringify(content(current, cell)) !== JSON.stringify(content(old, edit.cell));
+  if (changed || path !== edit.path || cell?.join() !== edit.cell?.join()) {
     const caret = input?.caret() ?? undefined;
-    useView.setState({ selection: [path], textEdit: { ...edit, path, caret, refresh: (edit.refresh ?? 0) + 1 } });
+    useView.setState({ selection: [path], textEdit: { ...edit, path, cell, caret, refresh: (edit.refresh ?? 0) + 1 } });
     if (changed) toast.add({ title: uiText('This text changed in another editor. The latest wording is shown.') });
   } else if (current.kind === 'table' && old.kind === 'table' && JSON.stringify(current.rows) !== JSON.stringify(old.rows)) {
     toast.add({ title: uiText('Other cells in this table changed in another editor.') });

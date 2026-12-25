@@ -1,8 +1,9 @@
 /**
- * The text keys: ⇧⌘X strikethrough, ⇧⌘7 / ⇧⌘8 numbered and bulleted lists,
- * ⇧⌘. / ⇧⌘, bigger and smaller text, and while typing ⇧⌘L / ⇧⌘E / ⇧⌘R to
- * align the text (Ctrl instead of ⌘ off Apple platforms). Keys are read by
- * the physical key where Shift changes the typed character.
+ * The text keys: ⇧⌘X strikethrough (also Alt+Shift+5 off Apple platforms),
+ * ⇧⌘7 / ⇧⌘8 numbered and bulleted lists, ⇧⌘. / ⇧⌘, bigger and smaller text,
+ * and ⇧⌘L / ⇧⌘E / ⇧⌘R / ⇧⌘J to align the text (Ctrl instead of ⌘ off Apple
+ * platforms). Keys are read by the physical key where Shift changes the
+ * typed character.
  */
 
 import { FONT_SIZE_RANGE } from '@openartifactsai/slides-core';
@@ -28,9 +29,22 @@ function shiftCommand(event: ModifiedKey, apple: boolean): boolean {
   return apple ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
 }
 
-/** ⇧⌘X: strikethrough. */
-export function isStrikeKey(event: ModifiedKey, apple: boolean): boolean {
-  return shiftCommand(event, apple) && shortcutLetter(event) === 'x';
+/** ⌘U: underline. */
+export function isUnderlineKey(event: ModifiedKey, apple: boolean): boolean {
+  if (event.shiftKey || event.altKey || shortcutLetter(event) !== 'u') return false;
+  return apple ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+}
+
+/** ⌘B: bold. */
+export function isBoldKey(event: ModifiedKey, apple: boolean): boolean {
+  if (event.shiftKey || event.altKey || shortcutLetter(event) !== 'b') return false;
+  return apple ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+}
+
+/** ⇧⌘X, or Alt+Shift+5 off Apple platforms: strikethrough. */
+export function isStrikeKey(event: ModifiedKey & { code?: string }, apple: boolean): boolean {
+  if (shiftCommand(event, apple)) return shortcutLetter(event) === 'x';
+  return !apple && event.shiftKey && event.altKey && !event.metaKey && !event.ctrlKey && event.code === 'Digit5';
 }
 
 /** ⇧⌘7 a numbered list, ⇧⌘8 a bulleted one. */
@@ -49,22 +63,33 @@ export function textSizeKey(event: ModifiedKey & { code?: string; keyCode?: numb
   return null;
 }
 
-/** While typing: ⇧⌘L left, ⇧⌘E center, ⇧⌘R right. */
-export function textAlignKey(event: ModifiedKey, apple: boolean): 'left' | 'center' | 'right' | null {
-  if (!shiftCommand(event, apple)) return null;
-  const letter = shortcutLetter(event);
-  return letter === 'l' ? 'left' : letter === 'e' ? 'center' : letter === 'r' ? 'right' : null;
+/** Enter that only breaks the line, in a table cell, a list item or a text box: with Shift or Alt. `shift` is Shift as the person meant it. */
+export function breaksLine(event: ModifiedKey, shift: boolean): boolean {
+  return event.key === 'Enter' && !event.metaKey && !event.ctrlKey && (event.altKey || shift);
 }
+
+export type KeyedAlign = 'left' | 'center' | 'right' | 'justify';
+
+const ALIGN_LETTERS: Readonly<Record<string, KeyedAlign>> = { l: 'left', e: 'center', r: 'right', j: 'justify' };
+
+/** ⇧⌘L left, ⇧⌘E center, ⇧⌘R right, ⇧⌘J justified. */
+export function textAlignKey(event: ModifiedKey, apple: boolean): KeyedAlign | null {
+  return (shiftCommand(event, apple) && ALIGN_LETTERS[shortcutLetter(event) ?? '']) || null;
+}
+
+/** The keys go smaller than the size field does. */
+const KEYED_SIZE_MIN = 2;
 
 /**
  * The next font size from `size` in `direction`: the next common size, or a
- * quarter more or less beyond the largest one; kept within `min`–`max` and
- * never a step the wrong way.
+ * quarter more or less beyond the largest one, or a pixel more or less below
+ * the smallest; kept within `min`–`max` and never a step the wrong way.
  */
-export function stepFontSize(size: number, direction: 1 | -1, min: number = FONT_SIZE_RANGE.min, max: number = FONT_SIZE_RANGE.max): number {
+export function stepFontSize(size: number, direction: 1 | -1, min: number = KEYED_SIZE_MIN, max: number = FONT_SIZE_RANGE.max): number {
   const largest = COMMON_SIZES[COMMON_SIZES.length - 1]!;
   let next: number;
-  if (direction > 0) next = COMMON_SIZES.find((common) => common > size) ?? Math.round(size * 1.25);
+  if (direction > 0 && size < COMMON_SIZES[0]!) next = Math.floor(size) + 1;
+  else if (direction > 0) next = COMMON_SIZES.find((common) => common > size) ?? Math.round(size * 1.25);
   else if (size > largest) next = Math.max(largest, Math.round(size / 1.25));
   else next = [...COMMON_SIZES].reverse().find((common) => common < size) ?? Math.ceil(size) - 1;
   const bounded = Math.min(max, Math.max(min, next));
@@ -77,24 +102,11 @@ export function sizeChoices(also: ReadonlyArray<number | undefined>, min: number
   return [...all].filter((n) => n >= min && n <= max).sort((a, b) => a - b);
 }
 
-/** The whole number typed in a size field (leading zeros, then "px" or "p", allowed), as its digits. */
-function typedNumber(typed: string): string | undefined {
-  let text = typed.normalize('NFKC').trim().toLowerCase();
-  if (text.endsWith('px')) text = text.slice(0, -2);
-  else if (text.endsWith('p')) text = text.slice(0, -1);
-  const digits = text.trimEnd().replace(/^0+/, '');
-  return digits !== '' && [...digits].every((char) => char >= '0' && char <= '9') ? digits : undefined;
-}
-
-/**
- * The sizes a typed size matches: whole numbers in range starting with the
- * digits typed (a trailing "px" allowed); all choices when nothing is typed.
- */
-export function sizesMatching(typed: string, also: ReadonlyArray<number | undefined>, min: number = FONT_SIZE_RANGE.min, max: number = FONT_SIZE_RANGE.max): number[] {
-  if (typed.trim() === '') return sizeChoices(also, min, max);
-  const digits = typedNumber(typed);
-  if (digits === undefined) return [];
-  const out: number[] = [];
-  for (let n = min; n <= max; n += 1) if (String(n).startsWith(digits)) out.push(n);
-  return out;
+/** The size typed in a size field ("px" allowed), to one decimal and within range: null for an empty field, undefined for what is no size. */
+export function typedSize(typed: string): number | null | undefined {
+  const text = typed.normalize('NFKC').trim().toLowerCase();
+  if (text === '') return null;
+  const px = Number(text.replace(/\s*px?$/, ''));
+  if (!Number.isFinite(px) || px <= 0) return undefined;
+  return Math.min(FONT_SIZE_RANGE.max, Math.max(FONT_SIZE_RANGE.min, Math.round(px * 10) / 10));
 }

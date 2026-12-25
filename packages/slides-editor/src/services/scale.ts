@@ -11,7 +11,7 @@
 import { uiFormat, uiText } from '../i18n/locale.ts';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { create } from 'zustand';
-import { nodeAt, rotationOf, type NodePath, type Rect, type Slide } from '@openartifactsai/slides-core';
+import { nodeAt, rotationOf, SLIDE_HEIGHT, SLIDE_WIDTH, type NodePath, type Rect, type Slide } from '@openartifactsai/slides-core';
 import { announce } from '@openartifactsai/editor-kit';
 import { isComposingKey, toast } from '@openartifactsai/ui';
 import {
@@ -20,6 +20,8 @@ import {
   formatScale,
   gripAnchor,
   gripFactor,
+  gripHold,
+  holdOnPage,
   measuredKey,
   needsMeasure,
   scaleGrips,
@@ -37,6 +39,7 @@ import { undoRedoKey } from '../lib/shortcut-keys.ts';
 import { useDeck } from '../state/deck.ts';
 import { stageScale, useView } from '../state/view.ts';
 import { changeSlide, editableEntry, refuse, selectedPaths, selectionLockRefusal } from './commands.ts';
+import { stageRoot } from './stage-measure.ts';
 import { elementOf, hostRect, measure, measureBox } from '../components/stage/geometry.ts';
 
 /** The strip while Scale is on (pointer presses in it leave the scale on). */
@@ -85,10 +88,6 @@ const selectionKey = (paths: readonly NodePath[]): string => paths.map((p) => p.
 /* -------------------------------------------------------------------------- */
 /* Measuring                                                                   */
 /* -------------------------------------------------------------------------- */
-
-function stageRoot(): HTMLElement | null {
-  return document.querySelector<HTMLElement>('[data-open-artifacts-stage] [data-open-artifacts-slide]');
-}
 
 /** Measures the selection as drawn now, or says why it cannot be. */
 function measureSelection(slide: Slide, paths: readonly NodePath[]): { target: ScaleTarget; rotation: number } | string {
@@ -273,7 +272,8 @@ export function startScaleGrip(event: ReactPointerEvent, grip: GripId): void {
   const zoom = stageScale(useView.getState());
   const from = { x: event.clientX, y: event.clientY, factor: session.factor, shift: session.shift, pointer: event.pointerId };
   const anchor = gripAnchor(grip);
-  const { box } = session.target;
+  const { box, units } = session.target;
+  const hold = units.length === 1 && !session.rotation ? gripHold(nodeAt(session.before, units[0]!.path)!, grip) : null;
   const onMove = (move: PointerEvent): void => {
     if (move.pointerId !== from.pointer) return;
     if (move.buttons === 0) {
@@ -283,7 +283,10 @@ export function startScaleGrip(event: ReactPointerEvent, grip: GripId): void {
     const ratio = gripFactor({ w: box.w * from.factor, h: box.h * from.factor }, grip, (move.clientX - from.x) / zoom, (move.clientY - from.y) / zoom, session.rotation);
     const factor = clampScale(Math.round(from.factor * ratio * 1000) / 1000, session.limits);
     const moved = anchorShift(box, anchor, from.factor, factor, session.rotation);
-    draw(factor, { x: from.shift.x + moved.x, y: from.shift.y + moved.y });
+    const shift = { x: from.shift.x + moved.x, y: from.shift.y + moved.y };
+    if (hold?.axis === 'x') shift.x = holdOnPage(box.x + shift.x, box.w * factor, SLIDE_WIDTH, hold.side) - box.x;
+    if (hold?.axis === 'y') shift.y = holdOnPage(box.y + shift.y, box.h * factor, SLIDE_HEIGHT, hold.side) - box.y;
+    draw(factor, shift);
   };
   const onUp = (up: PointerEvent): void => {
     if (up.pointerId === from.pointer) stopDrag?.();

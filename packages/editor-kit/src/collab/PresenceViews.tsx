@@ -21,7 +21,7 @@ export interface PeerBox {
   rect: Box;
   /** A chip over its top-right corner ("Ana is editing", "Agent edited"). */
   label?: string;
-  /** The chip carries the agent's mark, and the outline pulses. */
+  /** The chip carries the agent's mark and shines, and the outline pulses. */
   agent?: boolean;
 }
 
@@ -40,7 +40,7 @@ export function PeerBoxes({ camera, boxes }: { camera: Camera; boxes: readonly P
             {b.label ? (
               <span
                 role="status"
-                className="absolute -top-6 right-0 flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium text-white shadow"
+                className={cn('absolute -top-6 right-0 flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium text-white shadow', b.agent && 'agent-shine')}
                 style={{ background: b.color }}
               >
                 {b.agent ? <Bot className="size-3" /> : null}
@@ -92,7 +92,7 @@ export function PeerCursors<S>({
                 {line}
               </span>
             ) : (
-              <span className="absolute left-3.5 top-4 whitespace-nowrap rounded-full px-1.5 py-px text-[11px] font-medium text-white" style={{ background: peer.color }}>
+              <span className={cn('absolute left-3.5 top-4 whitespace-nowrap rounded-full px-1.5 py-px text-[11px] font-medium text-white', peer.kind === 'agent' && 'agent-shine')} style={{ background: peer.color }}>
                 {peer.name}
               </span>
             )}

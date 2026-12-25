@@ -71,12 +71,12 @@ export function hasPictureEffects(node: ImageNode): boolean {
   return node.video === undefined && (node.contactShadow !== undefined || node.reflection !== undefined);
 }
 
-/** CSS `scale` transform pair for a picture flip. */
+/** What CSS `scale()` takes to mirror a picture. */
 export function pictureFlipScale(flip: ImageFlip | undefined): string | undefined {
   if (!flip) return undefined;
   const sx = flip === 'x' || flip === 'xy' ? -1 : 1;
   const sy = flip === 'y' || flip === 'xy' ? -1 : 1;
-  return `${sx} ${sy}`;
+  return `${sx}, ${sy}`;
 }
 
 /** Applies a new flip state to an image while mirroring its crop focal point on flipped axes. */

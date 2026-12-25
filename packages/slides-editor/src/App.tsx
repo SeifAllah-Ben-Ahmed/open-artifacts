@@ -9,15 +9,17 @@
 
 import { uiText } from './i18n/locale.ts';
 import { useEffect, useRef, type ReactNode } from 'react';
-import { Presentation, TriangleAlert } from 'lucide-react';
+import { Presentation } from 'lucide-react';
 import { LIMITS } from '@openartifactsai/slides-core';
-import { Button, CrashBoundary, EmptyState } from '@openartifactsai/ui';
+import { CrashBoundary } from '@openartifactsai/ui';
+import { inSafari, watchTextareaArrows } from '@openartifactsai/ui/textarea-arrows';
 import { useDeck } from './state/deck.ts';
 import { useOrder } from './state/outline.ts';
 import { useUi } from './state/ui.ts';
-import { propertiesWanted, railWanted, useView, watchRailFit } from './state/view.ts';
+import { propertiesWanted, railWanted, slideOnly, useView, watchRailFit, watchTightTyping } from './state/view.ts';
 import { watchSlidePicks } from './components/useSlideDrag.ts';
 import { watchKeyboardRoom } from './lib/keyboard-room.ts';
+import { deckTitle } from './lib/deck-title.ts';
 import { installKeyboard } from './keyboard.ts';
 import { startPresence, useAgent, usePresence } from './services/agent.ts';
 import { installClipboard } from './services/clipboard.ts';
@@ -25,24 +27,32 @@ import { installLockedSelection } from './services/lock-selection.ts';
 import { canChange } from './services/commands.ts';
 import { emptyDeckMessage, emptyDeckToolbar } from './lib/empty-deck.ts';
 import { startComments, useComments } from './services/comments.ts';
-import { startCreation, useCreation } from './services/creation.ts';
+import { startCreation, useCreation, useImportPending } from './services/creation.ts';
 import { startCursors } from './services/cursors.ts';
 import { startDesignSystems } from './services/design-systems.ts';
+import { stillsHeld } from './services/embed-stills.ts';
+import { startFrameFocus } from './services/frame-focus.ts';
 import { HistoryDialog } from './components/HistoryDialog.tsx';
 import { startHistory } from './services/history.ts';
 import { initialSlide, startLocationSync } from './services/location.ts';
 import { watchRecovery } from './services/recovery.ts';
 import { maybeSession, resolveSrc, startSession } from './services/session.ts';
-import { startShellBridge } from './services/shell.ts';
+import { startShellBridge, waitingSaved } from './services/shell.ts';
+import { awaitPhoneShow, startPhoneShow, usePhoneShow } from './services/phone-show.ts';
+import { watchPrinting } from './services/print.ts';
+import { focusStage } from './lib/focus-landing.ts';
 import { openWithRetry } from './services/open-retry.ts';
 import { followCards } from './services/linked-artifacts.ts';
 import { loadDeck } from './services/sync.ts';
+import { holdStills } from './render/embed-still.ts';
 import { syncDeckFonts } from './render/fonts.ts';
 import { Banners, useRecoveryOffer } from './components/Banners.tsx';
+import { OpenFailed } from './components/OpenFailed.tsx';
 import { OpeningView } from './components/OpeningView.tsx';
 import { CrashCard } from './components/CrashCard.tsx';
 import { CreationAnnouncer, CreationStatus, CreationView } from './components/Creation.tsx';
 import { Dialogs } from './components/Dialogs.tsx';
+import { MissingFontDialog } from './components/MissingFontDialog.tsx';
 import { StartDeck } from './components/StartDeck.tsx';
 import { FindBar } from './components/FindBar.tsx';
 import { Rail } from './components/Rail.tsx';
@@ -50,8 +60,8 @@ import { SlideEdgeLines } from './components/SlideEdgeLines.tsx';
 import { useEdgeLinesShown } from './components/useEdgeLinesShown.ts';
 import { Stage } from './components/Stage.tsx';
 import { StageChrome } from './components/StageChrome.tsx';
-import { Announcer, TipGroup } from '@openartifactsai/editor-kit/react';
-import { announce, guardFileDrops } from '@openartifactsai/editor-kit';
+import { Announcer, ExportDeliveryDialog, TipGroup } from '@openartifactsai/editor-kit/react';
+import { announce, closeMenusForFiles, guardFileDrops } from '@openartifactsai/editor-kit';
 import { COMMENTS_ROOM, CommentList } from './components/comments/CommentList.tsx';
 import { PropertiesPanel } from './components/properties/PropertiesPanel.tsx';
 import { Presenter } from './components/present/Presenter.tsx';
@@ -69,10 +79,12 @@ async function boot(): Promise<void> {
   const deck = useDeck.getState();
   if (deck.status !== 'ready') return;
   // Start at the linked slide when opening a shared address.
-  useView.getState().showSlide(initialSlide());
+  const first = initialSlide();
+  useView.getState().showSlide(first);
   startLocationSync();
   startPresence();
   startCreation();
+  startPhoneShow(first, () => useRecoveryOffer.getState().offer !== null);
   const room = maybeSession()?.room;
   if (room) {
     startCursors(room, {
@@ -98,21 +110,31 @@ async function boot(): Promise<void> {
       offerRecovery();
     });
   }
-  document.title = deck.title || uiText('Slides');
+  document.title = deckTitle(deck) || uiText('Slides');
 }
 
 const openDeck = openWithRetry(boot);
+
+/** The stage is blank until the first slide is picked, right after the deck opens. */
+const landOnStage = (): void => {
+  requestAnimationFrame(() => {
+    if (document.activeElement === document.body) focusStage();
+  });
+};
+awaitPhoneShow();
 
 /**
  * The deck has no slides yet: a faint deck icon, one line, and Add slide
  * (which opens the layout picker), centred on the whole stage.
  */
 function EmptyDeck(): ReactNode {
-  const editable = useDeck((s) => !s.readOnly) && canChange();
+  const importing = useImportPending();
+  // The notice above says how the import goes and takes the file again.
+  const editable = useDeck((s) => !s.readOnly) && canChange() && !importing;
   const agent = useAgent((s) => s.status);
   const writing = useCreation((s) => s.writing);
   // The agent is writing this deck: its outline as skeleton cells.
-  if (writing) return <CreationView />;
+  if (writing && !importing) return <CreationView />;
   if (editable) return <StartDeck agent={agent.available ? agent.name : null} />;
   return (
     <div data-open-artifacts-empty-deck="" className="flex min-w-0 flex-1 flex-col overflow-y-auto text-center">
@@ -135,8 +157,7 @@ function EmptyDeck(): ReactNode {
 
 export function App(): ReactNode {
   const status = useDeck((s) => s.status);
-  const error = useDeck((s) => s.error);
-  const title = useDeck((s) => s.title);
+  const title = useDeck(deckTitle);
   const faces = useDeck((s) => s.index.faces);
   const order = useOrder();
   const mode = useView((s) => s.mode);
@@ -148,28 +169,41 @@ export function App(): ReactNode {
   const showProperties = useView(propertiesWanted);
   const readOnly = useDeck((s) => s.readOnly);
   const writing = useCreation((s) => s.writing);
+  const importing = useImportPending();
   const commentsOpen = useComments((s) => s.listOpen && s.available);
   const edgeLines = useEdgeLinesShown();
+  const showAwaited = usePhoneShow((s) => s.waiting);
+  const alone = useView(slideOnly);
+  const smallCard = useView((s) => s.smallCard);
 
   useEffect(() => {
     openDeck();
     const keyboard = installKeyboard();
     const clipboard = installClipboard();
     const locks = installLockedSelection();
-    const drops = guardFileDrops(window);
+    const drops = guardFileDrops(window, closeMenusForFiles);
     const railFit = watchRailFit();
+    const tightTyping = watchTightTyping();
     const keyboardRoom = watchKeyboardRoom();
     const picks = watchSlidePicks();
+    const prints = watchPrinting();
+    const frameFocus = startFrameFocus();
+    holdStills(stillsHeld);
     return () => {
       railFit();
+      tightTyping();
       keyboardRoom();
       picks();
+      prints();
+      frameFocus();
       keyboard();
       clipboard();
       locks();
       drops();
     };
   }, []);
+
+  useEffect(() => (inSafari(window) ? watchTextareaArrows(document) : undefined), []);
 
   useEffect(() => {
     if (title) document.title = title;
@@ -197,30 +231,21 @@ export function App(): ReactNode {
     if (current !== null && current === settledOn.current && next !== null) announce(SLIDE_REMOVED);
   }, [status, order, current]);
 
-  if (status === 'loading') return <OpeningView />;
-  if (status === 'error') {
-    return (
-      <div className="h-full bg-canvas">
-        <EmptyState icon={<TriangleAlert className="size-6" />} title={uiText('This presentation could not be opened')}>
-          <p role="alert">{error}</p>
-          <Button className="mt-3" onClick={openDeck}>{uiText('Try again')}</Button>
-        </EmptyState>
-      </div>
-    );
-  }
+  if (status === 'error') return <OpenFailed retry={openDeck} land={landOnStage} />;
+  if (status === 'loading' || showAwaited) return <OpeningView show={showAwaited} />;
 
   // The one-slide stage is up: the edit view, or a slide edited on the canvas.
   const onStage = mode === 'edit' || canvasEdit;
   const empty = order.length === 0;
   const railShown = mode === 'edit' && showRail && !empty;
   // An empty deck's own Add slide stands in for the top-left card, as nothing else there applies yet.
-  const emptyToolbar = mode === 'edit' && emptyDeckToolbar({ editable: !readOnly && canChange(), writing, slides: order.length, maxSlides: LIMITS.slides });
+  const emptyToolbar = mode === 'edit' && emptyDeckToolbar({ editable: !readOnly && canChange(), writing, importing, slides: order.length, maxSlides: LIMITS.slides });
 
   return (
     <CrashBoundary fallback={<CrashCard />}>
       <TipGroup>
         <div data-slide-workspace="" data-compact={compact || undefined} className="relative flex h-full bg-stage text-fg">
-          {railShown && !bottomRail ? <Rail /> : null}
+          {railShown && !bottomRail && !alone ? <Rail /> : null}
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             <Banners />
             <main className="relative flex min-h-0 min-w-0 flex-1">
@@ -232,13 +257,15 @@ export function App(): ReactNode {
               <CreationAnnouncer />
               <Announcer />
             </main>
-            {railShown && bottomRail ? <Rail bottom /> : null}
+            {railShown && bottomRail && !alone ? <Rail bottom /> : null}
           </div>
-          {onStage && showProperties && !empty && !commentsOpen ? <PropertiesPanel /> : null}
+          {onStage && showProperties && !empty && !commentsOpen && !smallCard ? <PropertiesPanel /> : null}
           {/* The All comments panel floats at the right; this keeps its room, so the stage narrows beside it. */}
           {commentsOpen && !compact ? <div data-open-artifacts-comments-room="" aria-hidden className="shrink-0" style={{ width: COMMENTS_ROOM }} /> : null}
           <CommentList />
           <Dialogs />
+          <MissingFontDialog />
+          <ExportDeliveryDialog downloads={maybeSession()?.downloads ?? null} onSaved={waitingSaved} home={focusStage} />
           <VideoShrinkNotice />
           <HistoryDialog />
           <Presenter />

@@ -20,6 +20,7 @@
     "@openartifactsai/ui": "0.36.0",
     "@openartifactsai/wasm-export": "0.36.0",
     "dom-to-svg": "^0.12.2",
+    "mediabunny": "1.63.0",
     "pdfjs-dist": "6.4.299",
     "woff2-encoder": "^2.0.0"
   },

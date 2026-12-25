@@ -2268,7 +2268,6 @@
   "ZruBrGyewX": "用作列标题",
   "Zz7Z7brAw/": "修复此交互式工作表。它的某个控件无法更改对应的单元格。",
   "ZzzQ2lCT0h": "向下移动一屏",
-  "a minute": "一分钟",
   "a+xpHqYvcN": "无法撤销 Agent 的更改。你可以从“{pane}”中恢复更早的版本。",
   "a/W/ysctBI": "更多单元格类型",
   "a/antv1YPn": "版本历史",
@@ -3285,7 +3284,6 @@
   "tpuOjPvDyz": "这是唯一可见的工作表，无法删除。",
   "trials": "试验次数",
   "tt67oQyMwo": "Agent 生成的摘要",
-  "two and a half minutes": "两分半钟",
   "u/c8x0k6Cd": "标题",
   "u19kydsgzq": "Agent 推荐",
   "u1IiELqxAz": "日期",
@@ -3569,5 +3567,15 @@
   "Files with no extension can’t be downloaded here": "此处无法下载没有扩展名的文件",
   "Files with no extension can’t be downloaded here yet": "此处暂不支持下载没有扩展名的文件",
   "The save didn’t go through. Try Download again now or in a minute": "保存未成功。请立即或稍后再点一次“下载”",
-  "{1} ({2} MB) is too large to download here.": "{1}（{2} MB）过大，无法在此下载。"
+  "{1} ({2} MB) is too large to download here.": "{1}（{2} MB）过大，无法在此下载。",
+  "Search by title or paste a link": "按标题搜索或粘贴链接",
+  "Paste a link to an artifact": "粘贴作品链接",
+  "Search results": "搜索结果",
+  "No matches. Try a link to the artifact.": "没有匹配项。请试试粘贴作品链接。",
+  "1 minute": "1 分钟",
+  "Not a color, so it went back to {1}.": "这不是颜色，已恢复为 {1}。",
+  "Search": "搜索",
+  "No matches": "无匹配项",
+  "Scroll forward": "向前滚动",
+  "Scroll back": "向后滚动"
 }

@@ -39,7 +39,7 @@ export function exportWarning(facts: WarningFacts): WarningPart[] {
       kind: 'writing',
       line: facts.range ? lead : `${lead} ${partialDownloadWords(written, planned, adding).message}`,
       say: lead,
-      cleared: facts.range ? uiText('All the slides have arrived.') : ALL_SLIDES_ARRIVED,
+      cleared: ALL_SLIDES_ARRIVED,
     });
   }
   const { range } = facts;

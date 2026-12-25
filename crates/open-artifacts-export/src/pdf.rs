@@ -20,7 +20,7 @@ use std::fmt::Write as _;
 
 use crate::deflate;
 use crate::font;
-use crate::tags::{Block, Kid, Owner, Role, Tags};
+use crate::tags::{Block, Blocks, Kid, Owner, Role, Tags};
 
 /// Name of the text layer's font.
 const FONT_NAME: &str = "OAGlyphless";
@@ -57,14 +57,18 @@ pub struct TextRun {
     pub block: Option<u32>,
     pub item: Option<u32>,
     pub link: Option<u32>,
-    /// The figure the run follows inside its block (0 for none).
+    /// The figure or nested list the run follows inside its block (0 for none).
     pub after: u32,
+    /// The run is the marker of its list item.
+    pub label: bool,
 }
 
-/// A clickable area that opens a web address.
+/// A clickable area that opens a web address, or a page of the document.
 #[derive(Clone, Debug, Default)]
 pub struct Link {
     pub uri: String,
+    /// The page to go to (0 is the first), in place of an address.
+    pub page: Option<usize>,
     /// Top-left corner and size, pt from the page's top left.
     pub x: f64,
     pub y: f64,
@@ -172,6 +176,15 @@ fn linkable(uri: &str) -> bool {
     lower.starts_with("http:") || lower.starts_with("https:") || lower.starts_with("mailto:")
 }
 
+/// A link to a page, written once every page is known.
+struct Jump {
+    object: u32,
+    page: usize,
+    /// The annotation up to and after its destination.
+    front: String,
+    back: String,
+}
+
 /// A PDF being written.
 pub struct Pdf {
     out: Vec<u8>,
@@ -182,6 +195,7 @@ pub struct Pdf {
     info: u32,
     pages: Vec<u32>,
     bookmarks: Vec<(String, u32)>,
+    jumps: Vec<Jump>,
     /// CID of each character of the text layer (CID n is the n-th character seen).
     cids: BTreeMap<char, u16>,
     characters: Vec<char>,
@@ -214,6 +228,7 @@ impl Pdf {
             info: 0,
             pages: Vec::new(),
             bookmarks: Vec::new(),
+            jumps: Vec::new(),
             cids: BTreeMap::new(),
             characters: Vec::new(),
             font: None,
@@ -300,7 +315,9 @@ impl Pdf {
         // The turned run just written: its direction, x, start (PDF y) and glyph width.
         let mut before: Option<(Turn, f64, f64, f64)> = None;
         for run in runs {
-            if run.text.trim().is_empty() || !(run.size > 0.0) || !(run.width > 0.0) {
+            // A no-break space stands for an empty table cell.
+            let blank = run.text.chars().all(|c| c.is_whitespace() && c != '\u{a0}');
+            if blank || !(run.size > 0.0) || !(run.width > 0.0) {
                 continue;
             }
             let mut natural = 0.0;
@@ -357,16 +374,16 @@ impl Pdf {
             offsets.push(None);
             offsets.len() as u32
         };
-        let by_id: BTreeMap<u32, &Block> = blocks.iter().map(|block| (block.id, block)).collect();
+        let by_id: Blocks = blocks.iter().map(|block| (block.id, block)).collect();
         let mut marked: Vec<usize> = Vec::new();
         let mut ops = String::new();
         // Heading levels close up in reading order, so headings come before what else makes one.
         for block in blocks.iter().filter(|block| matches!(block.role, Role::Heading(_))) {
-            tags.container(&mut alloc, block, None);
+            tags.container(&mut alloc, &by_id, block, None);
         }
         for block in blocks {
             let (Role::Figure, Some([x, y, width, box_height])) = (block.role, block.bbox) else { continue };
-            let parent = block.parent.and_then(|(id, item)| by_id.get(&id).map(|around| tags.container(&mut alloc, around, item)));
+            let parent = block.parent.and_then(|(id, item)| by_id.get(&id).map(|around| tags.container(&mut alloc, &by_id, around, item)));
             let element = tags.figure(&mut alloc, block, parent);
             let bottom = height - y - box_height;
             if tags.elements[element].attributes.is_empty() {
@@ -378,7 +395,7 @@ impl Pdf {
             marked.push(element);
             tags.put(element, block.id, Kid::Content { page: page_id, mcid });
             let _ = write!(ops, "\n/Figure <</MCID {mcid}>> BDC");
-            if block.alt.is_empty() {
+            if block.alt.is_empty() || block.inline {
                 let _ = write!(ops, "\n{} {} {} {} re n", num(x), num(bottom), num(width), num(box_height));
             } else {
                 // An image mask whose one sample paints nothing: it gives assistive technology a place to find.
@@ -401,7 +418,10 @@ impl Pdf {
         let mut open: Option<(Option<usize>, u32)> = None;
         for Laid { run, operators } in laid {
             let element = run.block.and_then(|id| by_id.get(&id)).filter(|block| block.role != Role::Artifact).map(|block| {
-                let container = tags.container(&mut alloc, block, run.item);
+                if run.label {
+                    return tags.label(&mut alloc, &by_id, block, run.item);
+                }
+                let container = tags.container(&mut alloc, &by_id, block, run.item);
                 match run.link {
                     Some(link) => tags.link(&mut alloc, Some(container), link, (block.id, run.after)),
                     None => container,
@@ -456,7 +476,7 @@ impl Pdf {
 
         let mut annots = Vec::new();
         for link in &page.links {
-            if !linkable(&link.uri) {
+            if link.page.is_none() && !linkable(&link.uri) {
                 continue;
             }
             let id = self.alloc();
@@ -470,19 +490,25 @@ impl Pdf {
                 };
                 let element = tags.link_for_annotation(&mut alloc, link.id.unwrap_or(u32::MAX - id));
                 let title = if link.title.is_empty() { &link.uri } else { &link.title };
-                described = format!(" /StructParent {} /Contents {}", tags.parents.len(), text_string(title));
+                described = format!(" /StructParent {}", tags.parents.len());
+                if !title.is_empty() {
+                    let _ = write!(described, " /Contents {}", text_string(title));
+                }
                 tags.parents.push(Owner::Annotation(element));
                 tags.put(element, u32::MAX, Kid::Object { page: page_id, object: id });
             }
-            let body = format!(
-                "<< /Type /Annot /Subtype /Link /Rect [{} {} {} {}] /Border [0 0 0] /F 4 /A << /Type /Action /S /URI /URI {} >>{described} >>",
+            let front = format!(
+                "<< /Type /Annot /Subtype /Link /Rect [{} {} {} {}] /Border [0 0 0] /F 4",
                 num(link.x),
                 num(height_value - link.y - link.height),
                 num(link.x + link.width),
-                num(height_value - link.y),
-                ascii_string(&link.uri)
+                num(height_value - link.y)
             );
-            self.object(id, &body);
+            let back = format!("{described} >>");
+            match link.page {
+                Some(page) => self.jumps.push(Jump { object: id, page, front, back }),
+                None => self.object(id, &format!("{front} /A << /Type /Action /S /URI /URI {} >>{back}", ascii_string(&link.uri))),
+            }
             annots.push(id);
         }
 
@@ -632,6 +658,10 @@ impl Pdf {
         if let Some(font_id) = self.font {
             self.write_font(font_id);
         }
+        for Jump { object, page, front, back } in std::mem::take(&mut self.jumps) {
+            let target = self.pages.get(page).map_or_else(String::new, |id| format!(" /Dest [{id} 0 R /Fit]"));
+            self.object(object, &format!("{front}{target}{back}"));
+        }
         let kids = self.pages.iter().map(|id| format!("{id} 0 R")).collect::<Vec<_>>().join(" ");
         let body = format!("<< /Type /Pages /Kids [{kids}] /Count {} >>", self.pages.len());
         self.object(self.pages_id, &body);
@@ -692,6 +722,7 @@ impl Pdf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tags::Numbering;
 
     fn latin1(bytes: &[u8]) -> String {
         bytes.iter().map(|&b| b as char).collect()
@@ -878,7 +909,7 @@ mod tests {
         let mut pdf = Pdf::new();
         let mut page = sample(
             vec![run("Title", 1), run("First", 2), run("Read", 3), TextRun { link: Some(7), ..run("more", 3) }, run("★", 4), run("Sub", 5), run("Third", 6)],
-            vec![Link { uri: "https://x.test/".into(), x: 1.0, y: 1.0, width: 9.0, height: 9.0, id: Some(7), title: "more".into() }],
+            vec![Link { uri: "https://x.test/".into(), x: 1.0, y: 1.0, width: 9.0, height: 9.0, id: Some(7), title: "more".into(), ..Default::default() }],
             None,
         );
         page.blocks = Some(vec![
@@ -942,21 +973,90 @@ mod tests {
         assert_eq!(elements(&objects, "LBody").len(), 2);
     }
 
+    /// The first number in `body` after `name`.
+    fn number_after(body: &str, name: &str) -> u32 {
+        let from = body.find(name).expect(name) + name.len();
+        body[from..].split(|c: char| !c.is_ascii_digit()).find(|part| !part.is_empty()).expect(name).parse().expect(name)
+    }
+
+    #[test]
+    fn a_list_names_its_markers_and_a_nested_one_sits_in_the_item() {
+        let mut pdf = Pdf::new();
+        let entry = |text: &str, block: u32, item: u32, after: u32, label: bool| TextRun { item: Some(item), after, label, ..run(text, block) };
+        let mut page = sample(
+            vec![
+                entry("1. ", 1, 0, 0, true),
+                entry("outer", 1, 0, 0, false),
+                entry("a. ", 2, 0, 0, true),
+                entry("inner", 2, 0, 0, false),
+                entry("rest", 1, 0, 2, false),
+            ],
+            vec![],
+            None,
+        );
+        page.blocks = Some(vec![
+            Block { numbering: Some(Numbering::Decimal), ..block(1, Role::List) },
+            Block { numbering: Some(Numbering::LowerAlpha), parent: Some((1, Some(0))), ..block(2, Role::List) },
+        ]);
+        pdf.add_page(&page);
+        let objects = parse(&pdf.finish(None, 0.0));
+        let lists = elements(&objects, "L");
+        assert_eq!(lists.len(), 2);
+        assert!(lists[0].1.contains("/A << /O /List /ListNumbering /Decimal >>"), "{}", lists[0].1);
+        assert!(lists[1].1.contains("/A << /O /List /ListNumbering /LowerAlpha >>"), "{}", lists[1].1);
+        assert_eq!(elements(&objects, "Document")[0].1.matches(" 0 R").count() - 1, 1);
+        let bodies = elements(&objects, "LBody");
+        assert_eq!(number_after(lists[1].1, "/P "), bodies[0].0);
+        // The outer item reads: its words, the nested list, the words after it.
+        assert!(bodies[0].1.contains(&format!("/K [1 {} 0 R 4]", lists[1].0)), "{}", bodies[0].1);
+        let labels = elements(&objects, "Lbl");
+        assert_eq!(labels.len(), 2);
+        let entries = elements(&objects, "LI");
+        assert!(entries[0].1.contains(&format!("/K [{} 0 R {} 0 R]", labels[0].0, bodies[0].0)), "{}", entries[0].1);
+        assert!(content(&objects).contains("/Lbl <</MCID 0>> BDC"));
+    }
+
+    #[test]
+    fn a_link_goes_to_a_page_of_the_document() {
+        let mut pdf = Pdf::new();
+        let jump = |page: usize| Link { page: Some(page), x: 1.0, y: 1.0, width: 9.0, height: 9.0, title: "Results".into(), id: Some(1), ..Default::default() };
+        let mut first = sample(vec![], vec![jump(1), jump(7)], None);
+        first.blocks = Some(vec![]);
+        pdf.add_page(&first);
+        pdf.add_page(&sample(vec![], vec![], None));
+        let objects = parse(&pdf.finish(None, 0.0));
+        let second = objects.iter().filter(|(_, body)| body.contains("/Type /Page ")).map(|(&id, _)| id).nth(1).expect("two pages");
+        let links: Vec<&String> = objects.values().filter(|body| body.contains("/Subtype /Link")).collect();
+        assert!(links[0].contains(&format!("/F 4 /Dest [{second} 0 R /Fit] /StructParent 1 /Contents {}", text_string("Results"))), "{}", links[0]);
+        assert!(!links[0].contains("/URI"));
+        assert!(!links[1].contains("/Dest"), "{}", links[1]);
+    }
+
+    #[test]
+    fn no_break_spaces_are_written_and_plain_ones_are_not() {
+        let mut pdf = Pdf::new();
+        pdf.add_page(&sample(vec![run("\u{a0}\u{a0}", 1), run("  ", 1)], vec![], None));
+        let all = content(&parse(&pdf.finish(None, 0.0)));
+        assert_eq!(all.matches(" Tj").count(), 1, "{all}");
+    }
+
     #[test]
     fn figures_carry_their_text_and_box() {
         let mut pdf = Pdf::new();
         let mut page = sample(vec![], vec![], None);
         let figure = |id, alt: &str| Block { id, role: Role::Figure, alt: alt.into(), bbox: Some([10.0, 20.0, 100.0, 50.0]), ..Default::default() };
-        page.blocks = Some(vec![figure(1, "Logo"), figure(2, ""), Block { link: Some(3), ..figure(3, "Home") }]);
+        page.blocks = Some(vec![figure(1, "Logo"), figure(2, ""), Block { link: Some(3), ..figure(3, "Home") }, Block { inline: true, ..figure(4, "Flag") }]);
         pdf.add_page(&page);
         let objects = parse(&pdf.finish(None, 0.0));
         let figures = elements(&objects, "Figure");
-        assert_eq!(figures.len(), 3);
+        assert_eq!(figures.len(), 4);
         assert!(figures[0].1.contains(&format!("/Alt {} /A << /O /Layout /BBox [10 740 110 790] /Placement /Block >>", text_string("Logo"))), "{}", figures[0].1);
         assert!(!figures[1].1.contains("/Alt"));
         let all = content(&objects);
         assert!(all.contains("/Figure <</MCID 0>> BDC\nq 3 0 0 3 58.5 763.5 cm BI /W 1 /H 1 /IM true /F /AHx ID 80> EI Q\nEMC"), "{all}");
         assert!(all.contains("/Figure <</MCID 1>> BDC\n10 740 100 50 re n\nEMC"), "{all}");
+        assert!(all.contains("/Figure <</MCID 3>> BDC\n10 740 100 50 re n\nEMC"), "{all}");
+        assert!(figures[3].1.contains(&format!("/Alt {}", text_string("Flag"))), "{}", figures[3].1);
         let (link_id, _) = elements(&objects, "Link")[0];
         assert!(figures[2].1.contains(&format!("/P {link_id} 0 R")));
     }

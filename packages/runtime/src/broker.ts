@@ -33,9 +33,12 @@ import {
   type SamplePermissionState,
 } from '@openartifactsai/protocol';
 import {
+  ARTIFACT_PICTURE_TIMEOUT_MS,
   ArtifactError,
   type AgentCapability,
   type ArtifactCapability,
+  type ArtifactMatches,
+  type ArtifactPictureOptions,
   type LinkedArtifact,
   type SystemCopyAction,
   type SystemCopyStatus,
@@ -72,7 +75,7 @@ import { shellOrigin } from './shell.ts';
  * listen to `cap_ev`.
  */
 export const BROKERED_METHODS: { readonly [K in CapabilityName]: readonly string[] } = {
-  artifact: ['title', 'list', 'readText', 'readBytes', 'publish', 'info', 'outsiders', 'systemCopy'],
+  artifact: ['title', 'list', 'readText', 'readBytes', 'publish', 'info', 'search', 'picture', 'outsiders', 'systemCopy'],
   assets: ['upload'],
   user: ['me'],
   agent: ['send', 'status'],
@@ -347,6 +350,14 @@ export function createShellProvider(options: ShellProviderOptions = {}): Capabil
           readBytes: (path) => c('readBytes', [path]),
           publish: (batch) => c('publish', [batch]),
           onChange: (listener) => listen('artifact', BROKERED_EVENTS.artifact.onChange, listener),
+          ...(config.search === true ? { search: (query: string, options?: { cursor?: string }) => c<ArtifactMatches>('search', [query, options]) } : {}),
+          ...(config.picture === true ? {
+            picture: (link: string, { signal, ...options }: ArtifactPictureOptions) => {
+              // The page waits a little longer than the host does, so the host's own refusal arrives.
+              const budget = Math.min(options.timeoutMs ?? ARTIFACT_PICTURE_TIMEOUT_MS, ARTIFACT_PICTURE_TIMEOUT_MS) + 5000;
+              return call('artifact', 'picture', [link, options], false, budget, signal) as Promise<Blob>;
+            },
+          } : {}),
           ...(config.info === true ? { info: (links: readonly string[]) => c<Record<string, LinkedArtifact>>('info', [links]) } : {}),
           ...(config.outsiders === true ? {
             outsiders: () => c<boolean>('outsiders'),

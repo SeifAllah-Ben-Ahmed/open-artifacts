@@ -41,13 +41,20 @@ export interface PdfTextRun {
   block?: number;
   item?: number;
   link?: number;
-  /** The figure the run follows inside its block. */
+  /** The figure or nested list the run follows inside its block. */
   after?: number;
+  /** The run is the marker of its list item ("1. "). */
+  label?: true;
 }
 
-/** A clickable area that opens a web address (http, https or mailto; others are left out). */
+/**
+ * A clickable area that opens a web address (http, https or mailto; others
+ * are left out), or goes to a page of the document.
+ */
 export interface PdfLink {
   uri: string;
+  /** The page to go to (0 is the first), in place of `uri`; the link is left out when there is none. */
+  page?: number;
   /** On a tagged page: which link of the document this is an area of, and what it says. */
   id?: number;
   title?: string;
@@ -58,18 +65,24 @@ export interface PdfLink {
   height: number;
 }
 
+/** How a list marks its items, as PDF names it. */
+export type ListNumbering = 'None' | 'Disc' | 'Circle' | 'Square' | 'Decimal' | 'UpperRoman' | 'LowerRoman' | 'UpperAlpha' | 'LowerAlpha';
+
 /** A heading, paragraph, list or figure of a tagged document, as one page shows it. */
 export interface PdfBlock {
   /** Numbered through the document, in reading order. */
   id: number;
   role: 'P' | 'H1' | 'H2' | 'H3' | 'H4' | 'H5' | 'H6' | 'L' | 'Figure' | 'Artifact';
-  /** The block and list item a figure sits in. */
+  /** The block and list item a figure or a nested list sits in. */
   parent?: { block: number; item?: number };
+  numbering?: ListNumbering;
   link?: number;
   /** A figure's alternate text. */
   alt?: string;
   /** A figure's box, pt from the page's top left. */
   box?: { x: number; y: number; width: number; height: number };
+  /** A figure among the text of a table cell. */
+  inline?: true;
 }
 
 /** One page: a JPEG filling the page, the page size in points, and what lies over it. */

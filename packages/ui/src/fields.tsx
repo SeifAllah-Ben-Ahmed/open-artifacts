@@ -3,6 +3,7 @@
  * switch, slider, segmented control and color.
  */
 import { useControlLabels } from './control-language.ts';
+import { SegmentStrip } from './segment-strip.tsx';
 import { NumberField as BaseNumberField } from '@base-ui/react/number-field';
 import { Select as BaseSelect } from '@base-ui/react/select';
 import { Slider as BaseSlider } from '@base-ui/react/slider';
@@ -408,31 +409,32 @@ export interface SegmentedProps<T extends string> {
 /** A segmented control (one of a few options, all visible). */
 export function Segmented<T extends string>({ value, options, onChange, onRepick, className, ...aria }: SegmentedProps<T>) {
   return (
-    <ToggleGroup
-      value={value === null ? [] : [value]}
-      onValueChange={(next) => {
-        const picked = next[0];
-        // Pressing the pressed option again leaves the group empty.
-        if (picked !== undefined) onChange(picked as T);
-        else if (value !== null) onRepick?.(value);
-      }}
-      aria-label={aria['aria-label']}
-      data-ui-field=""
-      className={cn('flex h-7 items-center gap-0.5 rounded-control bg-surface-2 p-0.5', className)}
-    >
-      {options.map((option) => (
-        <Toggle
-          key={option.value}
-          value={option.value}
-          aria-label={option.title}
-          title={option.title}
-          disabled={option.disabled}
-          className="flex h-full flex-1 items-center justify-center whitespace-nowrap rounded-[4px] px-1.5 text-fg-muted outline-none hover:text-fg data-[pressed]:bg-surface data-[pressed]:text-fg data-[pressed]:shadow-sm focus-visible:outline-2 focus-visible:outline-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
-        >
-          {option.label}
-        </Toggle>
-      ))}
-    </ToggleGroup>
+    <SegmentStrip picked={value} data-ui-field="" className={cn('h-7 rounded-control bg-surface-2 p-0.5', className)}>
+      <ToggleGroup
+        value={value === null ? [] : [value]}
+        onValueChange={(next) => {
+          const picked = next[0];
+          // Pressing the pressed option again leaves the group empty.
+          if (picked !== undefined) onChange(picked as T);
+          else if (value !== null) onRepick?.(value);
+        }}
+        aria-label={aria['aria-label']}
+        className="flex h-full w-full items-center gap-0.5"
+      >
+        {options.map((option) => (
+          <Toggle
+            key={option.value}
+            value={option.value}
+            aria-label={option.title}
+            title={option.title}
+            disabled={option.disabled}
+            className="flex h-full flex-1 items-center justify-center whitespace-nowrap rounded-[4px] px-1.5 text-fg-muted outline-none hover:text-fg data-[pressed]:bg-surface data-[pressed]:text-fg data-[pressed]:shadow-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-accent contrast-more:focus-visible:outline-[3px] data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
+          >
+            {option.label}
+          </Toggle>
+        ))}
+      </ToggleGroup>
+    </SegmentStrip>
   );
 }
 
@@ -474,7 +476,7 @@ const SLIDER_LOOK: Required<SliderLook> = {
   control: 'flex h-4 w-full items-center',
   track: 'h-1 w-full rounded-full bg-line-strong',
   indicator: 'rounded-full bg-accent',
-  thumb: 'size-3.5 rounded-full border border-line-strong bg-white shadow outline-none focus-visible:outline-2 focus-visible:outline-accent',
+  thumb: 'size-3.5 rounded-full border border-line-strong bg-white shadow outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-accent',
 };
 
 /** Props of {@link SliderInput}. */

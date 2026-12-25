@@ -13,6 +13,8 @@ export interface RecoveryOffer extends Recovery {
   offered: Record<string, OfferedSlide>;
   outlineSeen: string | null;
   sources: StoredCopy[];
+  /** What {@link sources} keep once this is answered: earlier versions, offered at the next visit. */
+  later: StoredCopy[];
 }
 
 export const useRecoveryState = create<{ persisted: boolean }>(() => ({ persisted: false }));
@@ -20,7 +22,7 @@ const LOOK_AGAIN = [2000, 3000, 5000, 10_000, 10_000];
 let writeTimer: ReturnType<typeof setTimeout> | undefined;
 let slots: RecoverySlots | undefined;
 let stopLooking: (() => void) | undefined;
-let lastRestored: StoredCopy[] = [];
+let restored: Pick<RecoveryOffer, 'sources' | 'later'> | null = null;
 
 function storage(): RecoverySlots {
   if (!slots) {
@@ -63,10 +65,7 @@ function writeCopy(): void {
     }
     const persisted = storage().write(copy);
     useRecoveryState.setState({ persisted });
-    if (persisted && lastRestored.length) {
-      forgetCopies(lastRestored);
-      lastRestored = [];
-    }
+    if (persisted) forgetRestored();
   } catch {
     useRecoveryState.setState({ persisted: false });
   }
@@ -85,13 +84,17 @@ export function clearRecovery(): void {
   clearTimeout(writeTimer);
   if (hasUnsavedWork(useDeck.getState())) return writeCopy();
   slots?.write(null);
-  if (lastRestored.length) forgetCopies(lastRestored);
-  lastRestored = [];
+  forgetRestored();
   useRecoveryState.setState({ persisted: false });
 }
 
 export function discardRecovery(offer: RecoveryOffer): void {
-  forgetCopies(offer.sources);
+  forgetCopies(offer.sources, offer.later);
+}
+
+function forgetRestored(): void {
+  if (restored) forgetCopies(restored.sources, restored.later);
+  restored = null;
 }
 
 /** A change to a slide or the outline during the offer must be visible before the restore click. */
@@ -111,24 +114,22 @@ export function outlineMoved(offer: RecoveryOffer, latest: string): boolean {
 }
 
 function pendingRecovery(sources: StoredCopy[]): RecoveryOffer | null {
-  const record = combineCopies(sources);
-  if (!record) return null;
   const state = useDeck.getState();
-  const slides: Record<string, string | null> = {};
-  const offered: Record<string, OfferedSlide> = {};
-  for (const [id, text] of Object.entries(record.slides)) {
-    const entry = state.slides[id];
-    if (text === null ? !entry : entry?.savedText === text) continue;
-    slides[id] = text;
-    offered[id] = { text, present: !!entry, seen: entry?.savedText ?? null, base: record.bases?.[id] };
-  }
   const outlineSeen = state.indexSaved ? serializeDeckIndex(state.indexSaved) : null;
-  const index = record.index !== undefined && (outlineSeen === null || normalizeJson(record.index) !== normalizeJson(outlineSeen)) ? record.index : undefined;
-  if (!Object.keys(slides).length && index === undefined) {
+  const { offer, later } = combineCopies(sources, {
+    slide: (id, text) => (text === null ? !state.slides[id] : state.slides[id]?.savedText === text),
+    index: (text) => outlineSeen !== null && normalizeJson(text) === normalizeJson(outlineSeen),
+  });
+  if (!offer) {
     forgetCopies(sources);
     return null;
   }
-  return { ...record, slides, index, offered, outlineSeen, sources };
+  const offered: Record<string, OfferedSlide> = {};
+  for (const [id, text] of Object.entries(offer.slides)) {
+    const entry = state.slides[id];
+    offered[id] = { text, present: !!entry, seen: entry?.savedText ?? null, base: offer.bases?.[id] };
+  }
+  return { ...offer, offered, outlineSeen, sources, later };
 }
 
 /** A preceding tab can finish its last write or release its lock after the first check. */
@@ -188,7 +189,7 @@ export function restoreRecovery(record: RecoveryOffer): boolean {
       if (!state.slides[id] && !index.order.includes(id)) index = { ...index, order: [...index.order, id] };
     }
   }
-  lastRestored = record.sources;
+  restored = record;
   state.apply(uiText('Restore unsaved changes'), { slides, index });
   saveRecovery(true);
   return true;

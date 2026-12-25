@@ -356,6 +356,17 @@ export const TYPE_API_ROUTES = {
    */
   artifactInfo: 'artifact.info',
   /**
+   * `POST` `TypeApiArtifactSearchRequest` → `ArtifactMatches` (artifact-search.ts): the artifacts on this computer by
+   * title, for the picker of a built-in editor. An artifact of any other type is refused.
+   */
+  artifactSearch: 'artifact.search',
+  /**
+   * `POST` `TypeApiArtifactPictureRequest` → `image/png`: the artifact a link names, drawn by a browser out of sight as a
+   * card of a built-in editor shows it, what is saved only. An artifact of any other type is refused, as is a computer
+   * with no such browser (`unsupported`). Closing the request gives up a picture that has not been started.
+   */
+  artifactPicture: 'artifact.picture',
+  /**
    * `POST` `TypeApiSystemSourceRequest` → `TypeApiSystemSource`: the design system an installed copy's record names (by
    * its address, or the folder an older record names), so the asking design or deck can compare its copy.
    */
@@ -383,6 +394,31 @@ export interface LinkedArtifactInfo {
 /** The answer to `artifact.info`: by each link exactly as asked; links that name no artifact here are left out. */
 export interface TypeApiArtifactInfo {
   artifacts: Record<string, LinkedArtifactInfo>;
+}
+
+/** `POST /api/open-artifacts.type.artifact.search`: `id` is the asking artifact, which is never among the results. */
+export interface TypeApiArtifactSearchRequest {
+  id: string;
+  query: string;
+  cursor?: string;
+}
+
+/** The longest side of an `artifact.picture`, CSS pixels. */
+export const ARTIFACT_PICTURE_MAX_SIDE = 4096;
+/** The most device pixels an `artifact.picture` has for each CSS pixel. */
+export const ARTIFACT_PICTURE_MAX_SCALE = 3;
+/** The most device pixels in an `artifact.picture`: a larger one is taken at a smaller scale. */
+export const ARTIFACT_PICTURE_MAX_PIXELS = 40_000_000;
+
+/** `POST /api/open-artifacts.type.artifact.picture`: `id` is the asking artifact, `link` the address on it, with its place. */
+export interface TypeApiArtifactPictureRequest {
+  id: string;
+  link: string;
+  /** The size the artifact is laid out at, CSS pixels. */
+  width: number;
+  height: number;
+  /** Device pixels for each CSS pixel. Default 1. */
+  scale?: number;
 }
 
 /** `POST /api/open-artifacts.type.system.source`: `id` is the asking design or deck, `source` a record's `artifact`. */

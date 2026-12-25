@@ -596,7 +596,7 @@ describe('check, pack and install', () => {
     assert.equal(good.ok, true, JSON.stringify(good.errors));
     assert.equal(existsSync(join(dir, 'starter', '.artifact.json')), false, 'the check ran on a copy');
     const file = join(dir, 'starter', 'project', 'slides', 'second.html');
-    writeFileSync(file, readFileSync(file, 'utf8').replace('</section>', '<script>alert(1)</script></section>'));
+    writeFileSync(file, readFileSync(file, 'utf8').replace('</section>', '</section><section id="another"></section>'));
     const bad = checkType(dir, options(true));
     assert.ok(bad.errors.some((e) => e.code === 'template_starter_check' && !!e.file?.startsWith('starter/') && /^slides check: /.test(e.message)), JSON.stringify(bad.errors));
   });

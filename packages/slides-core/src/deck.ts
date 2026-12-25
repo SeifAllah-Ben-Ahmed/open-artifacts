@@ -8,7 +8,8 @@
  * are kept as they were.
  */
 
-import { FAMILY_PATTERN, ID_PATTERN, LIMITS, NAMESPACE_PATTERN, BLOB_PATTERN, normalizeDeckSize, type DeckSize } from './limits.ts';
+import { checkDeckFace, readDeckFace, type DeckFace } from './faces.ts';
+import { FAMILY_PATTERN, ID_PATTERN, LIMITS, NAMESPACE_PATTERN, normalizeDeckSize, type DeckSize } from './limits.ts';
 
 /** Path of the index. */
 export const DECK_PATH = 'project/deck.json';
@@ -50,26 +51,6 @@ export function slideIdFromPath(path: string): string | undefined {
   if (!path.startsWith(SLIDES_DIR) || !path.endsWith('.html')) return undefined;
   const id = path.slice(SLIDES_DIR.length, -5);
   return ID_PATTERN.test(id) ? id : undefined;
-}
-
-/** One font file within a multi-weight typeface family. */
-export interface DeckFaceFile {
-  /** `/_blob/<id>` or `project/ds/<folder>/….woff2|woff|ttf|otf` */
-  src: string;
-  weight?: number | string;
-  style?: 'normal' | 'italic' | 'oblique';
-  stretch?: string;
-}
-
-/** One typeface: a Google Fonts link, a single font file, or multiple weight/style files. */
-export interface DeckFace {
-  family: string;
-  /** `https://fonts.googleapis.com/css2?…` */
-  href?: string;
-  /** `/_blob/<id>` or `project/ds/<folder>/….woff2|woff|ttf|otf` */
-  src?: string;
-  /** Multiple weight/style/stretch font files for the same family. */
-  files?: DeckFaceFile[];
 }
 
 /** Deck-level canvas guides (percentages or px positions along X and Y axes). */
@@ -237,24 +218,8 @@ export function normalizeDeckIndex(raw: unknown): DeckIndex {
   const faces: Record<string, DeckFace> = {};
   if (isObject(value.faces)) {
     for (const [key, entry] of Object.entries(value.faces)) {
-      if (!isObject(entry) || typeof entry.family !== 'string') continue;
-      const face: DeckFace = { family: entry.family };
-      if (typeof entry.href === 'string') face.href = entry.href;
-      if (typeof entry.src === 'string' && !entry.src.startsWith('data:')) face.src = entry.src;
-      if (Array.isArray(entry.files)) {
-        const files: DeckFaceFile[] = [];
-        for (const item of entry.files) {
-          if (!isObject(item) || typeof item.src !== 'string' || item.src.startsWith('data:')) continue;
-          const file: DeckFaceFile = { src: item.src };
-          if (typeof item.weight === 'number' && Number.isFinite(item.weight)) file.weight = item.weight;
-          else if (typeof item.weight === 'string' && item.weight.trim()) file.weight = item.weight.trim();
-          if (item.style === 'normal' || item.style === 'italic' || item.style === 'oblique') file.style = item.style;
-          if (typeof item.stretch === 'string' && item.stretch.trim()) file.stretch = item.stretch.trim();
-          files.push(file);
-        }
-        if (files.length) face.files = files.slice(0, LIMITS.faceFiles);
-      }
-      faces[key] = face;
+      const face = readDeckFace(entry);
+      if (face) faces[key] = face;
     }
   }
   const systems = Array.isArray(value.designSystems)
@@ -403,11 +368,12 @@ export function normalizeDeckLayouts(raw: unknown): DeckLayoutEntry[] | undefine
   return collected.size > 0 ? [...collected.values()] : undefined;
 }
 
-/** Parses the index file's text. A parse failure yields an empty index and the error. */
-export function parseDeckIndex(text: string | undefined): { index: DeckIndex; error?: string } {
+/** Parses the index file's text (`written` is its JSON). A parse failure yields an empty index and the error. */
+export function parseDeckIndex(text: string | undefined): { index: DeckIndex; written?: unknown; error?: string } {
   if (text === undefined || text.trim() === '') return { index: normalizeDeckIndex({}) };
   try {
-    return { index: normalizeDeckIndex(JSON.parse(text)) };
+    const written: unknown = JSON.parse(text);
+    return { index: normalizeDeckIndex(written), written };
   } catch (error) {
     return { index: normalizeDeckIndex({}), error: `project/deck.json is not valid JSON (${(error as Error).message})` };
   }
@@ -432,15 +398,15 @@ export function editableDeckIndex(text: string): { index: DeckIndex; error?: str
   }
   if (data.v !== undefined && (!Number.isSafeInteger(data.v) || index.v < 1)) return invalid;
   if (data.title !== undefined && typeof data.title !== 'string') return invalid;
-  if (data.order !== undefined && (!Array.isArray(data.order) || !data.order.every(id => typeof id === 'string' && ID_PATTERN.test(id)))) return invalid;
-  if (data.format !== undefined) {
+  if (data.order !== undefined && data.order !== null && (!Array.isArray(data.order) || !data.order.every(id => typeof id === 'string' && ID_PATTERN.test(id)))) return invalid;
+  if (data.format !== undefined && data.format !== null) {
     if (!isObject(data.format) || index.format?.v !== 1) return invalid;
     const shared = data.format.shared;
     if (shared !== undefined && (!Array.isArray(shared) || !shared.every(path => path === 'project/deck.css'))) return invalid;
   }
   for (const key of ['sections', 'faces'] as const) {
     const map = data[key];
-    if (map !== undefined && (!isObject(map) || Object.keys(map).length !== Object.keys(index[key]).length)) return invalid;
+    if (map !== undefined && map !== null && (!isObject(map) || Object.keys(map).length !== Object.keys(index[key]).length)) return invalid;
   }
   return { index };
 }
@@ -456,7 +422,8 @@ export function serializeDeckIndex(index: DeckIndex): string {
   for (const [key, value] of Object.entries(index)) {
     if (!(key in out) && value !== undefined) out[key] = value;
   }
-  return `${JSON.stringify(out, null, 2)}\n`;
+  // A character that could not be read is written as an escape: as itself it looks like a damaged file.
+  return `${JSON.stringify(out, null, 2).replaceAll('\uFFFD', '\\ufffd')}\n`;
 }
 
 /**
@@ -603,28 +570,15 @@ export interface DeckProblem {
   message: string;
 }
 
-/** True for a Google Fonts css2 link. */
-export function isFontHref(href: string): boolean {
-  return href.length <= LIMITS.fontHref && /^https:\/\/fonts\.googleapis\.com\/css2\?[^\s"'<>]+$/.test(href);
-}
-
-/** True for a font file source the deck may name. */
-export function isFontSrc(src: string): boolean {
-  return (
-    BLOB_PATTERN.test(src) ||
-    /^project\/ds\/[a-z0-9][a-z0-9_-]{0,63}\/(?:[A-Za-z0-9][A-Za-z0-9._-]{0,99}\/){0,8}[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.(?:woff2|woff|ttf|otf)$/.test(src)
-  );
-}
-
-/** Checks the index against the files that exist. */
-export function checkDeckIndex(index: DeckIndex, slideIds: ReadonlySet<string>): DeckProblem[] {
+/** Checks the index against the files that exist. `written` is the file's JSON, for what reading it leaves out. */
+export function checkDeckIndex(index: DeckIndex, slideIds: ReadonlySet<string>, written: unknown = index): DeckProblem[] {
   const problems: DeckProblem[] = [];
   const add = (level: DeckProblem['level'], message: string): void => {
     problems.push({ level, message: `project/deck.json: ${message}` });
   };
   if (index.v > SOURCE_DECK_VERSION) add('warning', `"v": ${index.v} is newer than this editor (${SOURCE_DECK_VERSION})`);
   if (index.format !== undefined && !(index.format.v === 1 && index.format.shared.every((p) => p === 'project/deck.css'))) {
-    add('error', `"format" ${JSON.stringify(index.format).slice(0, 80)} is not one this editor reads ({"v":1,"shared":["project/deck.css"]})`);
+    add('error', `"format" ${JSON.stringify(index.format).slice(0, 80)} is not one this editor reads, so the deck opens read-only: write {"v":1,"shared":["project/deck.css"]}, or leave it out`);
   }
   for (const id of index.order) {
     if (!ID_PATTERN.test(id)) add('error', `order lists "${id.slice(0, 40)}" — slide ids are 1–64 letters, digits, _ or -`);
@@ -646,19 +600,10 @@ export function checkDeckIndex(index: DeckIndex, slideIds: ReadonlySet<string>):
   }
   const faceEntries = Object.entries(index.faces);
   if (faceEntries.length > LIMITS.faces) add('error', `${faceEntries.length} faces — at most ${LIMITS.faces}`);
+  const writtenFaces = isObject(written) && isObject(written.faces) ? written.faces : {};
   for (const [key, face] of faceEntries) {
-    if (!FAMILY_PATTERN.test(face.family)) add('error', `face "${key}" family "${face.family.slice(0, 40)}" — a letter, then letters, digits, spaces, _ or - (40 at most)`);
-    else if (key !== faceKey(face.family)) add('note', `face key "${key}" should be "${faceKey(face.family)}"`);
-    const hasFiles = Array.isArray(face.files) && face.files.length > 0;
-    if (face.href === undefined && face.src === undefined && !hasFiles) add('error', `face "${key}" has neither href, src, nor files`);
-    if (face.href !== undefined && !isFontHref(face.href)) add('error', `face "${key}" href is not a https://fonts.googleapis.com/css2?… link of at most ${LIMITS.fontHref} characters`);
-    if (face.src !== undefined && !isFontSrc(face.src)) add('error', `face "${key}" src must be /_blob/<id> or project/ds/<folder>/….woff2|woff|ttf|otf`);
-    if (face.files) {
-      if (face.files.length > LIMITS.faceFiles) add('error', `face "${key}" has ${face.files.length} files \u2014 at most ${LIMITS.faceFiles}`);
-      for (const file of face.files) {
-        if (!isFontSrc(file.src)) add('error', `face "${key}" file src "${file.src.slice(0, 60)}" must be /_blob/<id> or project/ds/<folder>/\u2026.woff2|woff|ttf|otf`);
-      }
-    }
+    checkDeckFace(key, face, writtenFaces[key], add);
+    if (FAMILY_PATTERN.test(face.family) && key !== faceKey(face.family)) add('note', `face key "${key}" should be "${faceKey(face.family)}"`);
   }
   if (index.layouts && index.layouts.length > LIMITS.layouts) {
     add('error', `${index.layouts.length} layouts \u2014 at most ${LIMITS.layouts}`);

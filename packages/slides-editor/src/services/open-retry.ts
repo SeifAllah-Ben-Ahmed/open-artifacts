@@ -1,5 +1,9 @@
+import { create } from 'zustand';
 import { isServerFailure } from '@openartifactsai/editor-kit';
 import { useDeck } from '../state/deck.ts';
+
+/** Whether an attempt after a failed one is under way; the deck's status stays `error`, with its reason, until it opens. */
+export const useReopening = create<{ trying: boolean }>(() => ({ trying: false }));
 
 const delays = [2000, 4000, 8000, 15_000, 30_000, 60_000, 120_000, 300_000];
 
@@ -27,7 +31,7 @@ export function openWithRetry(open: () => Promise<void>): () => void {
     if (hidden || running || useDeck.getState().status === 'ready') return;
     clearTimeout(timer);
     running = true;
-    useDeck.setState({ status: 'loading', error: null });
+    useReopening.setState({ trying: useDeck.getState().status === 'error' });
     void open().then(detach, error => {
       if (useDeck.getState().status === 'ready') {
         detach();
@@ -39,7 +43,10 @@ export function openWithRetry(open: () => Promise<void>): () => void {
       window.addEventListener('pageshow', returnToPage);
       window.addEventListener('online', retry);
       timer = setTimeout(retry, delays[Math.min(attempt++, delays.length - 1)]);
-    }).finally(() => { running = false; });
+    }).finally(() => {
+      running = false;
+      useReopening.setState({ trying: false });
+    });
   }
   return retry;
 }

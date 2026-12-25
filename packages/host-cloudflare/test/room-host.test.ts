@@ -676,6 +676,31 @@ describe('the product room host', () => {
     assert.equal((await at(board, 'GET', `/whiteboard/${stale}/_api/session`)).status, 403);
   });
 
+  it('finds artifacts by title for a deck\u2019s picker: only what the person asking can open', async () => {
+    const talk = await catalog.createArtifact({ type: 'slides', title: 'Quarterly talk', ownerUser: ada.id });
+    await catalog.upsertGrant({ artifactId: talk.id, subjectKind: 'user', subject: eve.id, role: 'editor', createdBy: ada.id });
+    await catalog.upsertGrant({ artifactId: talk.id, subjectKind: 'user', subject: cam.id, role: 'commenter', createdBy: ada.id });
+    await catalog.createArtifact({ type: 'docs', title: 'Eve\u2019s poster notes', ownerUser: eve.id });
+    const search = async (artifact: ArtifactRow, path: string, query: string): Promise<{ status: number; titles: string[] }> => {
+      const answer = await at(artifact, 'POST', `${path}_api/artifact-search`, {}, { query });
+      return { status: answer.status, titles: answer.status === 200 ? (json(answer).results as { title: string }[]).map((found) => found.title).sort() : [] };
+    };
+    const offered = async (artifact: ArtifactRow, path: string): Promise<unknown> => (json(await at(artifact, 'GET', `${path}_api/session`)).stores as Record<string, unknown>).artifactSearch;
+
+    const eves = await pathFor(talk, userOf(eve), 'editor');
+    assert.equal(await offered(talk, eves), true);
+    // Bob's private poster is not hers to find.
+    assert.deepEqual(await search(talk, eves, 'poster'), { status: 200, titles: ['Eve\u2019s poster notes'] });
+    assert.deepEqual(await search(talk, eves, 'quarterly'), { status: 200, titles: [] });
+    const cams = await pathFor(talk, userOf(cam), 'commenter');
+    assert.equal(await offered(talk, cams), undefined);
+    assert.equal((await search(talk, cams, '')).status, 403);
+    // A canvas runs its authors' code at its own address, so its page never gets the list.
+    const canvas = await pathFor(design, userOf(bob), 'owner');
+    assert.equal(await offered(design, canvas), undefined);
+    assert.equal((await search(design, canvas, '')).status, 403);
+  });
+
   it('keeps an access answer: repeated page calls read D1 once per 2 s', async () => {
     const driver = d1.d1Driver(fakeD1());
     await d1.ensureMigrated(driver, {});

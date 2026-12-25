@@ -34,7 +34,7 @@
  * loopback listener `listen()` opens, behind the Bearer secret.
  */
 
-import { ARTIFACT_ID, ARTIFACT_INFO_MAX_LINKS, DATA_REFRESH_ACTION, mediaMetadata, OpenArtifactsError, PREVIEW_ACTION, SHELL_PARAMS, shellComputer, shellPath, steadily, withCardPageReady, type ShellBoot, type TypeApiArtifactInfo } from '@openartifactsai/protocol';
+import { ARTIFACT_ID, ARTIFACT_INFO_MAX_LINKS, ARTIFACT_PICTURE_MAX_SCALE, ARTIFACT_PICTURE_MAX_SIDE, ARTIFACT_SEARCH_MAX_QUERY, DATA_REFRESH_ACTION, mayFindArtifacts, mediaMetadata, OpenArtifactsError, PREVIEW_ACTION, SHELL_PARAMS, shellComputer, shellPath, steadily, withCardPageReady, type ArtifactMatches, type ShellBoot, type TypeApiArtifactInfo } from '@openartifactsai/protocol';
 import { loopbackHostPort } from '@openartifactsai/protocol/local-names';
 import { MAX_TITLE_CHARS as MAX_FILM_TITLE } from '@openartifactsai/motion-core';
 import { dataPeerState, refreshDataSnapshot } from './data.ts';
@@ -52,7 +52,7 @@ import type { Duplex } from 'node:stream';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { WorkspaceDirectory, type WorkspaceDirectoryIdentity } from '@openartifactsai/protocol/workspace-files';
-import { DB_LIMITS, ROOM_MESSAGE_MAX_BYTES, canEdit, type AgentStatus, type FileListing, type HistoryAuthor, type Peer, type SystemCopyStatus, type Viewer } from '@openartifactsai/runtime/capabilities';
+import { ARTIFACT_PICTURE_TIMEOUT_MS, DB_LIMITS, ROOM_MESSAGE_MAX_BYTES, canEdit, type AgentStatus, type FileListing, type HistoryAuthor, type Peer, type SystemCopyStatus, type Viewer } from '@openartifactsai/runtime/capabilities';
 import {
   API,
   BLOB_PREFIX,
@@ -72,6 +72,7 @@ import {
   type ServerEvents,
   type SessionResponse,
   type ArtifactInfoResponse,
+  type ArtifactPictureRequest,
   type DataShareRequest,
   type DataSharedRequest,
   type DataSharedResponse,
@@ -163,6 +164,16 @@ function systemSourceApiOf(daemon: unknown): Pick<TypeApi, 'systemSource'> | nul
 function artifactInfoOf(daemon: unknown): Pick<TypeApi, 'artifactInfo'> | null {
   const api = daemon as Partial<Pick<TypeApi, 'artifactInfo'>> | null;
   return api && typeof api.artifactInfo === 'function' ? (api as Pick<TypeApi, 'artifactInfo'>) : null;
+}
+
+function artifactSearchOf(daemon: unknown): Pick<TypeApi, 'artifactSearch'> | null {
+  const api = daemon as Partial<Pick<TypeApi, 'artifactSearch'>> | null;
+  return api && typeof api.artifactSearch === 'function' ? (api as Pick<TypeApi, 'artifactSearch'>) : null;
+}
+
+function artifactPictureOf(daemon: unknown): Pick<TypeApi, 'artifactPicture'> | null {
+  const api = daemon as Partial<Pick<TypeApi, 'artifactPicture'>> | null;
+  return api && typeof api.artifactPicture === 'function' ? (api as Pick<TypeApi, 'artifactPicture'>) : null;
 }
 
 /** A connector failure as the page API answers it. */
@@ -341,6 +352,11 @@ export interface TypeServerHosting {
    * hosted design or deck shows no copy status.
    */
   systemSource?(id: string, viewer: Viewer, source: string): Promise<HostedSystemSource | null>;
+  /**
+   * The artifacts `viewer` can open on this host, by title (`_api/artifact-search`): asked only for an owner's or an
+   * editor's page of a built-in editor. Null: this person has no list here. Without it no page is offered the search.
+   */
+  findArtifacts?(id: string, viewer: Viewer, query: string, cursor?: string): Promise<ArtifactMatches | null>;
   /**
    * Who `viewer` is, to act for later without them (an installed system synced automatically, `auto-sync.ts`): kept with
    * the artifact, and given back to {@link systemSourceFor}. Null: nobody to act for. Without the two, no copy is
@@ -1918,6 +1934,19 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
     }
   };
 
+  /**
+   * Whether `who`'s page may look up artifacts by title: on this computer the owner's, whose they all are; on a host
+   * someone signed in who may change this one, never a snapshot of it.
+   */
+  const maySearch = (artifact: OpenArtifacts, who: Viewer): boolean => {
+    if (!mayFindArtifacts(artifact.type) || snapshotUntil.has(who)) return false;
+    if (!hosting) return who.role === 'owner';
+    return (who.role === 'owner' || who.role === 'editor') && who.kind !== 'guest' && who.kind !== 'anonymous';
+  };
+
+  /** Whether `who`'s page may have pictures of the artifacts it links to: a built-in editor's owner's, on this computer. */
+  const mayPicture = (artifact: OpenArtifacts, who: Viewer): boolean => !hosting && who.role === 'owner' && mayFindArtifacts(artifact.type);
+
   const handleApi = async (artifact: OpenArtifacts, route: string, req: IncomingMessage, res: ServerResponse, url: URL, who: Viewer = viewer): Promise<void> => {
     const method = req.method ?? 'GET';
     // The Shell's broker calls from the Shell's origin: let it read the answers.
@@ -1951,6 +1980,8 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
       if (route === API.mcpTools || route === API.mcpCall) throw unsupported('Connectors');
       if (route === API.downloads) throw unsupported('Saving a download');
       if (route === API.artifactInfo) throw unsupported('Looking up linked artifacts');
+      if (route === API.artifactSearch && !hosting.findArtifacts) throw unsupported('Looking up artifacts by title');
+      if (route === API.artifactPicture) throw unsupported('Taking pictures of linked artifacts');
       if (SAMPLE_ROUTES.has(route)) throw unsupported('Asking a model');
       if (MEDIA_ROUTES.has(route)) throw unsupported('Making speech, transcripts, pictures, music, sound effects or video');
     }
@@ -1962,6 +1993,8 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
     if (MEDIA_ROUTES.has(route) && who.role !== 'owner') throw new HttpError(403, 'not_granted', 'Only the owner can make media.');
     // What else is on this computer is the owner's to know.
     if (route === API.artifactInfo && who.role !== 'owner') throw new HttpError(403, 'not_granted', 'Only the owner can look up linked artifacts.');
+    if (route === API.artifactSearch && !maySearch(artifact, who)) throw new HttpError(403, 'not_granted', 'This page cannot look up the artifacts of the person who opened it.');
+    if (route === API.artifactPicture && !mayPicture(artifact, who)) throw new HttpError(403, 'not_granted', 'This page cannot take pictures of the artifacts it links to.');
     if (method !== 'GET') {
       assertSameOrigin(artifact, req);
       // A guest's role decides what they may write (their page only hides the rest).
@@ -2064,6 +2097,40 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
         const body: ArtifactInfoResponse = { artifacts: answer.artifacts ?? {} };
         return sendJson(res, 200, body);
       }
+      case API.artifactSearch: {
+        if (method !== 'POST') throw new HttpError(405, 'invalid', 'POST required.');
+        const api = artifactSearchOf(daemon);
+        if (!hosting && !api) throw new HttpError(404, 'not_found', 'No artifacts are looked up here: this server was not started by an Open Artifacts daemon.');
+        const { query, cursor } = await readJson<{ query?: unknown; cursor?: unknown }>(req, 4096);
+        if (typeof query !== 'string' || query.length > ARTIFACT_SEARCH_MAX_QUERY || (cursor !== undefined && typeof cursor !== 'string')) {
+          throw new HttpError(400, 'invalid', `query: up to ${ARTIFACT_SEARCH_MAX_QUERY} characters.`);
+        }
+        const found = hosting ? await hosting.findArtifacts!(artifact.id, who, query, cursor) : await api!.artifactSearch(artifact.id, query, cursor);
+        if (!found) throw new HttpError(403, 'not_granted', 'Sign in to look up your artifacts.');
+        return sendJson(res, 200, found);
+      }
+      case API.artifactPicture: {
+        if (method !== 'POST') throw new HttpError(405, 'invalid', 'POST required.');
+        const api = artifactPictureOf(daemon);
+        if (!api) throw new HttpError(404, 'not_found', 'No pictures are taken here: this server was not started by an Open Artifacts daemon.');
+        const { link, width, height, scale, timeoutMs = ARTIFACT_PICTURE_TIMEOUT_MS } = await readJson<Partial<Record<keyof ArtifactPictureRequest, unknown>>>(req, 8192);
+        const side = (value: unknown): value is number => typeof value === 'number' && value >= 1 && value <= ARTIFACT_PICTURE_MAX_SIDE;
+        if (
+          typeof link !== 'string' || link.length > 4096 || !side(width) || !side(height)
+          || !(scale === undefined || (typeof scale === 'number' && scale >= 0.5 && scale <= ARTIFACT_PICTURE_MAX_SCALE))
+          || typeof timeoutMs !== 'number' || !(timeoutMs > 0)
+        ) throw new HttpError(400, 'invalid', `link: an address; width and height: 1 to ${ARTIFACT_PICTURE_MAX_SIDE}; scale: 0.5 to ${ARTIFACT_PICTURE_MAX_SCALE}; timeoutMs: over 0.`);
+        // A page that stops waiting gives up the picture: the daemon does not start on it then.
+        const gone = new AbortController();
+        res.on('close', () => gone.abort());
+        const within = AbortSignal.any([gone.signal, AbortSignal.timeout(Math.min(Math.ceil(timeoutMs), ARTIFACT_PICTURE_TIMEOUT_MS))]);
+        try {
+          return send(res, 200, await api.artifactPicture({ id: artifact.id, link, width, height, scale }, within), 'image/png');
+        } catch (error) {
+          if (error instanceof OpenArtifactsError) throw new HttpError(error.status ?? 502, error.code, error.message);
+          throw error;
+        }
+      }
       case API.session: {
         const agent = agentFor(artifact.id, who, await refreshStatus(artifact));
         const body: SessionResponse = {
@@ -2075,6 +2142,8 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
           stores: {
             ...(SYSTEM_RECORD_INDEX[artifact.type as TypeName] && (hosting ? !!hosting.systemSource : true) ? { systemCopy: true } : {}),
             ...(who.role === 'owner' && !hosting && artifactInfoOf(daemon) ? { artifactInfo: true } : {}),
+            ...(maySearch(artifact, who) && (hosting ? hosting.findArtifacts : artifactSearchOf(daemon)) ? { artifactSearch: true } : {}),
+            ...(mayPicture(artifact, who) && artifactPictureOf(daemon) ? { artifactPicture: true } : {}),
             ...(artifact.db ? { db: artifact.db.documents, comments: TYPES[artifact.type].comments === true } : {}),
             ...(artifact.history ? { history: true } : {}),
             ...(artifact.sheet ? { sheet: true } : {}),
@@ -2116,9 +2185,9 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
         if (Object.keys(hashes).length) {
           noteGuestWrite(artifact, who);
           emit(artifact, 'files', { changes: hashes, author }, typeof body.client === 'string' ? body.client : undefined);
-          void reportTouch(daemon, artifact.id, who.role === 'owner' ? 'owner' : who.name, Object.keys(hashes));
-          // The index title may have changed.
-          await refreshIndexTitle(artifact);
+          const titled = `${PROJECT_DIR}/${TYPES[artifact.type].marker}` in hashes;
+          if (titled) await refreshIndexTitle(artifact);
+          void reportTouch(daemon, artifact.id, who.role === 'owner' ? 'owner' : who.name, Object.keys(hashes), titled ? artifact.title : undefined);
         }
         return sendJson(res, 200, { hashes });
       }

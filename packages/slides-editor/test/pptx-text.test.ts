@@ -22,9 +22,9 @@ it('keeps the proofing language independent of the editor locale', () => {
   ] as const) assert.equal(proofingLanguage(text, stated, inherited), tag, text);
 });
 
-it('restarts native numbering once and renders other counters without clipping or reversing them', () => {
+it('says the first number of a count on every item and renders other counters without clipping or reversing them', () => {
   assert.deepEqual(listMarker('upper-alpha', false, 27, false, 0).bullet, { type: 'number', scheme: 'alphaUcPeriod', start: 27 });
-  assert.deepEqual(listMarker('upper-alpha', false, 27, false, 1).bullet, { type: 'number', scheme: 'alphaUcPeriod', start: 1 });
+  assert.deepEqual(listMarker('upper-alpha', false, 27, false, 1).bullet, { type: 'number', scheme: 'alphaUcPeriod', start: 27 });
   assert.equal(listMarker('lower-alpha', false, 27, true, 0).prefix, 'aa.\t');
   assert.equal(listMarker('lower-alpha', false, 27, true, 1).prefix, 'z.\t');
   assert.equal(listMarker('lower-roman', false, 0, false, 1).prefix, 'i.\t');

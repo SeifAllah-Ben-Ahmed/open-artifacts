@@ -5,10 +5,12 @@
  */
 
 import { uiFormat, uiText } from '../i18n/locale.ts';
-import { contextKind, isDecorative, isUndescribed, nodeText, SHAPE_LABELS, truncate, VIDEO_PROVIDER_LABELS, type SlideNode } from '@openartifactsai/slides-core';
+import { chartKindName } from './chart-names.ts';
+import { isVideoMedia } from './media-words.ts';
+import { acceptsLabel, chartDisplayKind, contextKind, isDecorative, isTextual, isUndescribed, nodeText, SHAPE_LABELS, truncate, VIDEO_PROVIDER_LABELS, type SlideNode } from '@openartifactsai/slides-core';
 
 /** The kinds an object is named by. */
-export type ObjectKind = 'heading' | 'text' | 'video' | 'image' | 'icon' | 'shape' | 'chart' | 'web embed' | 'table' | 'group' | 'layered group' | 'spacer';
+export type ObjectKind = 'heading' | 'text' | 'video' | 'image' | 'icon' | 'shape' | 'chart' | 'web embed' | 'live artifact' | 'artifact link' | 'table' | 'group' | 'layered group' | 'spacer';
 
 const KIND_NAMES: Record<ObjectKind, string> = {
   heading: uiText('Heading'),
@@ -19,6 +21,8 @@ const KIND_NAMES: Record<ObjectKind, string> = {
   shape: uiText('Shape'),
   chart: uiText('Chart'),
   'web embed': uiText('Web embed'),
+  'live artifact': uiText('Live artifact'),
+  'artifact link': uiText('Artifact link'),
   table: uiText('Table'),
   group: uiText('Group'),
   'layered group': uiText('Layered group'),
@@ -40,7 +44,7 @@ export function objectKind(node: SlideNode): ObjectKind {
     case 'textbox':
       return 'text';
     case 'image':
-      return node.video ? 'video' : 'image';
+      return isVideoMedia(node) ? 'video' : 'image';
     case 'svg':
       return 'image';
     case 'icon':
@@ -56,6 +60,7 @@ export function objectKind(node: SlideNode): ObjectKind {
     case 'table':
       return 'table';
     case 'box': {
+      if (node.artifact) return node.artifact.live ? 'live artifact' : 'artifact link';
       const kind = contextKind(node);
       if (kind === 'spacer') return 'spacer';
       if (kind === 'overlay' && !node.group) return 'layered group';
@@ -107,7 +112,7 @@ export function objectContent(node: SlideNode): string {
     case 'icon':
       return node.name.replace(/-/g, ' ') || uiText('Unnamed');
     case 'shape': {
-      const text = squash(nodeText(node));
+      const text = squash(node.ariaLabel ?? '') || squash(nodeText(node));
       const name = uiText(SHAPE_LABELS[node.shape]);
       return text ? `${name}, ${quote(text)}` : name;
     }
@@ -116,7 +121,7 @@ export function objectContent(node: SlideNode): string {
     case 'rule':
       return uiText('Line');
     case 'chart':
-      return node.chart.title ? quote(squash(node.chart.title)) : uiText('Chart');
+      return node.chart.title ? quote(squash(node.chart.title)) : chartKindName(chartDisplayKind(node.chart));
     case 'embed':
       return node.scene ? uiText('Code frame') : uiText('Interactive content');
     case 'table': {
@@ -126,6 +131,10 @@ export function objectContent(node: SlideNode): string {
       return `${rows}, ${cols}`;
     }
     case 'box': {
+      if (node.artifact) {
+        const words = firstWords(node.children);
+        return words === undefined ? '' : quote(words);
+      }
       const kind = contextKind(node);
       if (kind === 'spacer') return '';
       const stops = node.children.filter((child) => contextKind(child) !== 'spacer').length;
@@ -156,8 +165,26 @@ export function objectName(node: SlideNode, place: ObjectPlace | null, locked: b
 
 /** Announce the kind that was removed, without repeating the object's contents. */
 export function deletedObjectsWords(count: number, node?: SlideNode): string {
+  if (count === 1 && node?.kind === 'box' && node.artifact) return node.artifact.live ? uiText('Live artifact removed') : uiText('Artifact link deleted');
   const what = node && count === 1 ? KIND_NAMES[objectKind(node)] : uiFormat`${count} elements`;
   return uiFormat`${what} deleted`;
+}
+
+/** What Enter does with the selected object, said after its name; null when it does nothing. */
+export function enterHint(node: SlideNode, { several, editable }: { several: boolean; editable: boolean }): string | null {
+  if (several) return uiText('Press Enter to keep only this object selected.');
+  if (node.kind === 'box') {
+    if (!node.children.length) return null;
+    return node.artifact ? uiText('Press Enter to go inside.') : uiText('Press Enter to go into this group; Shift+Enter comes back up.');
+  }
+  if (!editable) return null;
+  if (node.kind === 'table') {
+    return uiText('Press Enter to edit the table; inside it Tab and Enter move between cells; Escape finishes and keeps your change, as does Ctrl or Command with Enter.');
+  }
+  if (!isTextual(node) && !acceptsLabel(node)) return null;
+  return 'tabs' in node && node.tabs?.length
+    ? uiText('Press Enter to edit this text. Escape ends the edit and keeps your change. Tab usually types a tab character.')
+    : uiText('Press Enter to edit this text. Escape ends the edit and keeps your change. Tab indents the line, or in a list the item, and Shift+Tab takes that back.');
 }
 
 /** Said when several objects are selected: how many, then the one just reached. */

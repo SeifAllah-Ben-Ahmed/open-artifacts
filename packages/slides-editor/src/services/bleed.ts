@@ -42,6 +42,26 @@ export interface SlideBleed {
   apply(surface: HTMLElement, room: BleedRoom, travel?: readonly BleedTravel[]): () => void;
 }
 
+/** Runs `task` with the style sheets switched off; the ones that were on are on again after it, even when it fails. */
+export function withSheetsOff<T>(sheets: Iterable<{ disabled: boolean }>, task: () => T): T {
+  const on = Array.from(sheets).filter((sheet) => !sheet.disabled);
+  for (const sheet of on) sheet.disabled = true;
+  try {
+    return task();
+  } finally {
+    for (const sheet of on) sheet.disabled = false;
+  }
+}
+
+/**
+ * Runs `measure` with every slide in the element's page back at its own size,
+ * so text fits and lines meet their boxes as they do in the editor. The bleeds
+ * are on again before anything is painted.
+ */
+export function withoutBleeds<T>(element: Element, measure: () => T): T {
+  return withSheetsOff(element.ownerDocument.querySelectorAll<HTMLStyleElement>('style[data-open-artifacts-bleeds]'), measure);
+}
+
 export function createSlideBleed(): SlideBleed {
   const NEAR = 1.5;
   const EDGES = ['top', 'right', 'bottom', 'left'];
@@ -82,6 +102,17 @@ export function createSlideBleed(): SlideBleed {
     const outside = box.l >= slideW || box.r <= 0 || box.t >= slideH || box.b <= 0;
     const seen = box.l < slideW + spare.x && box.r > -spare.x && box.t < slideH + spare.y && box.b > -spare.y;
     return outside && seen;
+  }
+
+  // An embedded page keeps its size until the task ends, so a bleed taken off and put back does not lay it out twice.
+  function holdPages(surface: HTMLElement): void {
+    for (const page of Array.from(surface.querySelectorAll('iframe'))) {
+      const { minWidth, minHeight } = page.style;
+      const [width, height] = [`${page.offsetWidth}px`, `${page.offsetHeight}px`];
+      if (minWidth === width && minHeight === height) continue;
+      Object.assign(page.style, { minWidth: width, minHeight: height });
+      queueMicrotask(() => Object.assign(page.style, { minWidth, minHeight }));
+    }
   }
 
   function apply(surface: HTMLElement, spare: BleedRoom, travel: readonly BleedTravel[] = []): () => void {
@@ -307,8 +338,10 @@ export function createSlideBleed(): SlideBleed {
       .join('')
       .replace(/</g, '\\3c ');
     rules.forEach(([el], i) => el.setAttribute('data-open-artifacts-bleed', `${el.getAttribute('data-open-artifacts-bleed') ?? ''} ${token}-${i}`.trim()));
+    holdPages(surface);
     doc.head.append(sheet);
     return () => {
+      holdPages(surface);
       sheet.remove();
       for (const [el] of rules) {
         const left = (el.getAttribute('data-open-artifacts-bleed') ?? '').split(' ').filter((t) => t && !t.startsWith(`${token}-`));

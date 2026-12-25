@@ -959,8 +959,6 @@
   "This video was shrunk to fit, but its sound couldn’t be kept. To keep the sound, trim or compress the file to under {1} MB and use that file instead.": "Video sığdırılmak için küçültüldü ancak sesi korunamadı. Sesi korumak için dosyayı {1} MB'nin altına kırpın veya sıkıştırın ve bu dosyayı kullanın.",
   "Videos can be up to {1} MB.": "Videolar {1} MB'ye kadar olabilir.",
   "Videos over {1} MB can’t be added. Trim or compress this one first.": "{1} MB'den büyük videolar eklenemez. Önce bu videoyu kısaltın veya sıkıştırın.",
-  "a minute": "bir dakika",
-  "two and a half minutes": "iki buçuk dakika",
   "under a minute": "bir dakikadan az",
   "{1} minutes": "{1} dakika",
   "{1} more videos waiting.": "{1} video bekliyor.",
@@ -1068,5 +1066,10 @@
   "This artifact runs the queries you approved, using your access, so viewers don’t need their own connectors.": "Bu çalışma, onayladığınız sorguları sizin erişiminizle çalıştırır. Bu yüzden görüntüleyenlerin kendi bağlayıcılarına ihtiyacı yoktur.",
   "{1} may still run the earlier query with your access. To change that, click Share or pick Their access in the sources panel.": "{1} önceki sorguyu hâlâ sizin erişiminizle çalıştırabilir. Bunu değiştirmek için Paylaş düğmesine tıklayın veya kaynaklar panelinde Kendi erişimleri seçeneğini seçin.",
   "The latest content failed to load": "Son içerik yüklenemedi",
-  "Light only": "Yalnızca açık"
+  "Light only": "Yalnızca açık",
+  "Search by title or paste a link": "Başlığa göre arayın veya bir bağlantı yapıştırın",
+  "Paste a link to an artifact": "Bir yapıtın bağlantısını yapıştırın",
+  "Search results": "Arama sonuçları",
+  "No matches. Try a link to the artifact.": "Eşleşme yok. Yapıtın bağlantısını deneyin.",
+  "1 minute": "1 dakika"
 }

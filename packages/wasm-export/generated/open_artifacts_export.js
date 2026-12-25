@@ -16,12 +16,12 @@ export class PdfWriter {
     /**
      * Adds a page: a JPEG of `pixel_width` × `pixel_height` filling a page
      * of `width` × `height` pt. `texts` holds the text-layer runs joined by
-     * `\0`, `text_boxes` nine numbers per run (x, baseline, size, width,
-     * turn, block, item, link, after), `uris`, `link_titles` and `link_boxes`
-     * (x, y, width, height, id) the same for links. A tagged page also gives
-     * `blocks`, ten numbers per block (id, role, parent block, parent item,
-     * link, boxed, x, y, width, height), and their `alts`. -1 stands for
-     * none.
+     * `\0`, `text_boxes` ten numbers per run (x, baseline, size, width,
+     * turn, block, item, link, after, label), `uris`, `link_titles` and
+     * `link_boxes` (x, y, width, height, id, page) the same for links. A
+     * tagged page also gives `blocks`, eleven numbers per block (id, role,
+     * parent block, parent item, link, boxed, x, y, width, height,
+     * numbering), and their `alts`. -1 stands for none.
      * @param {Uint8Array} jpeg
      * @param {number} pixel_width
      * @param {number} pixel_height

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { makeLayout, nodeText, walkNodes, type Slide } from '@openartifactsai/slides-core';
-import { changeLayoutChoices, hasTypedStarterText, slideInLayout } from '../src/lib/start-layouts.ts';
+import { cardSlideShare, changeLayoutChoices, hasTypedStarterText, slideInLayout } from '../src/lib/start-layouts.ts';
 
 function firstText(slide: Slide): string {
   let text = '';
@@ -18,20 +18,30 @@ function typed(slide: Slide, words: string): Slide {
   return { ...slide, children };
 }
 
+describe('the small slide on a layout card', () => {
+  it('keeps the height of a 16:9 one and never outgrows its card', () => {
+    const share = (width: number, height: number): number => Math.round(cardSlideShare(width, height) * 1000) / 1000;
+    assert.equal(share(1920, 1080), 1);
+    assert.equal(share(1440, 1080), 0.75);
+    assert.equal(share(1080, 1920), 0.316);
+    assert.equal(share(2560, 1080), 1);
+  });
+});
+
 describe('changing the started slide’s layout', () => {
   it('offers Blank only until the first text box is typed in', () => {
     const slide = makeLayout('title', 's1');
-    assert.ok(changeLayoutChoices(slide, { slideId: 's1', layout: 'title' }).includes('blank'));
+    assert.ok(changeLayoutChoices(slide).includes('blank'));
     const edited = typed(slide, 'Quarterly review');
-    assert.equal(hasTypedStarterText(edited, 'title'), true);
-    assert.equal(changeLayoutChoices(edited, { slideId: 's1', layout: 'title' }).includes('blank'), false);
+    assert.equal(hasTypedStarterText(edited), true);
+    assert.equal(changeLayoutChoices(edited).includes('blank'), false);
   });
 
   it('carries the typed title into the new layout and keeps the slide id', () => {
     const edited = typed(makeLayout('title', 's1'), 'Quarterly review');
-    const next = slideInLayout(edited, 'title', 'bullets');
+    const next = slideInLayout(edited, 'bullets');
     assert.equal(next.id, 's1');
     assert.equal(firstText(next), 'Quarterly review');
-    assert.equal(firstText(slideInLayout(makeLayout('title', 's1'), 'title', 'bullets')), firstText(makeLayout('bullets', 's1')));
+    assert.equal(firstText(slideInLayout(makeLayout('title', 's1'), 'bullets')), firstText(makeLayout('bullets', 's1')));
   });
 });

@@ -1,6 +1,6 @@
 import { uiText } from '../i18n/locale.ts';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { compileSlide, isFlatSlideHtml, LIMITS, readSourceSlide, slideDimensions, slidePath, type Slide } from '@openartifactsai/slides-core';
+import { deckReading, LIMITS, readDeckSlide, slideDimensions, slidePath, type Slide } from '@openartifactsai/slides-core';
 import { Dialog, HistoryPanel } from '@openartifactsai/ui';
 import { SlideView, useElementSize } from '../render/SlideView.tsx';
 import { slideHistory } from '../services/history.ts';
@@ -27,10 +27,10 @@ function PreviousSlides({ preview }: { preview: Preview }): ReactNode {
     if (!id) return;
     const path = slidePath(id);
     async function read(): Promise<void> {
-      if ((preview.files[path]?.size ?? 0) > LIMITS.slideFileBytes) throw new Error(uiText('This slide is too large to preview.'));
+      if ((preview.files[path]?.size ?? 0) > LIMITS.slideWithPicturesBytes) throw new Error(uiText('This slide is too large to preview.'));
       const text = await slideHistory.capability()!.read(preview.version, path);
       const opts = { id, index: at, faces: deckFaces(preview.index), lints: false };
-      const result = preview.source && !isFlatSlideHtml(text) ? readSourceSlide(text, preview.source, opts) : compileSlide(text, opts);
+      const result = readDeckSlide(text, deckReading(preview.index, preview.css, [text]), opts);
       if (result.held) throw new Error(result.diagnostics.find(item => item.level === 'error')?.message ?? uiText('This slide could not be read.'));
       // Uploads have immutable addresses. Copied design-system files can change between versions.
       await Promise.all(result.assets.filter(src => src.startsWith('project/')).map(async src => {

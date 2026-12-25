@@ -11,6 +11,8 @@ export interface EmptyDeckState {
   editable: boolean;
   /** The agent is writing the deck: its outline takes the stage. */
   writing: boolean;
+  /** An import is adding slides, or stopped before its last one. */
+  importing: boolean;
   /** Slides the deck has, and the most it may hold. */
   slides: number;
   maxSlides: number;
@@ -21,7 +23,7 @@ export interface EmptyDeckState {
  * field): only where a slide could be added right now.
  */
 export function emptyDeckToolbar(state: EmptyDeckState): boolean {
-  return state.slides === 0 && state.editable && !state.writing && state.slides < state.maxSlides;
+  return state.slides === 0 && state.editable && !state.writing && !state.importing && state.slides < state.maxSlides;
 }
 
 /** Who is looking at an empty deck, for its one line. */

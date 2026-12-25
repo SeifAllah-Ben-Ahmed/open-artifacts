@@ -16,6 +16,7 @@ describe('roleMay', () => {
     for (const role of ['editor', 'commenter', 'viewer'] as const) {
       assert.equal(roleMay(role, API.agentSend), false);
       assert.equal(roleMay(role, API.downloads), false);
+      assert.equal(roleMay(role, API.artifactPicture), false);
       assert.equal(roleMay(role, SHEET_API.importFile), false);
     }
   });

@@ -13,22 +13,30 @@
  */
 
 import { uiFormat, uiText } from '../i18n/locale.ts';
-import { assertMayExport, mayExportHere } from '@openartifactsai/editor-kit';
-import { displayTitle } from '@openartifactsai/slides-core';
+import { assertMayExport, mayExportHere, type HostSaveAnswer } from '@openartifactsai/editor-kit';
+import { displayTitle, withoutStarterWords } from '@openartifactsai/slides-core';
+import { ArtifactError } from '@openartifactsai/runtime';
+import { deckTitle } from '../lib/deck-title.ts';
+import { onWebKit } from '../lib/typed-steps.ts';
 import { deckOrder, useDeck } from '../state/deck.ts';
 import type { CaptureContext } from './capture.ts';
 import { AssetCache } from './export/assets.ts';
 import { fitWithinLimit, type QualityStep, type StepTry } from './export/budget.ts';
-import { exportFileName, hostExportTitle, saveExport, slideFileName } from './export/files.ts';
-export { hostExportTitle };
+import { deliver } from './export/delivery.ts';
+import { exportFileName, sizeLimit, slideFileName } from './export/files.ts';
 import { deckFontCss, deckText } from './export/fonts.ts';
 import { exportHtml } from './export/html.ts';
 import type { ExportJob, ExportSlide } from './export/job.ts';
 import { ExportNotes } from './export/notes.ts';
 import { exportPdf, PDF_LADDER, PDF_STEPS } from './export/pdf.ts';
+import { readPictureTypes } from './export/picture-types.ts';
 import { exportPng } from './export/png.ts';
 import { exportPicturePptx } from './export/picture-pptx.ts';
 import { exportPptx, type PptxFonts } from './export/pptx.ts';
+import { idleStandIns } from './export/stand-ins.ts';
+import { whileRunning } from './export/stopping.ts';
+import { isInstalledHere } from './installed-fonts.ts';
+import { withLivePictures } from './live-pictures.ts';
 import { maybeSession, resolveSrc } from './session.ts';
 
 export type ExportFormat = 'pdf' | 'pptx' | 'html' | 'png';
@@ -50,14 +58,20 @@ export type ExportRequest =
   | { format: 'html'; quality: HtmlQuality; notes?: boolean; range?: SlideRange }
   | { format: 'png'; slideId: string };
 
-/** A finished export. */
-export interface ExportResult {
+/** What a finished export says of itself. */
+export interface ExportReport {
   /** The file name written. */
   name: string;
   /** What the export could not carry over, as sentences. */
   notes: string[];
-  /** Where the host saved the file, when it says. */
-  savedTo?: string;
+  /** How many of the notes after the first are about fonts (none when the first is). */
+  fontNotes: number;
+}
+
+/** A finished export: the file, and whether it was saved. */
+export interface ExportResult extends ExportReport {
+  data: Blob;
+  answer: HostSaveAnswer;
 }
 
 /** Most bytes of fonts drawn into slide pictures. */
@@ -77,11 +91,6 @@ export function writingNote(written: number, planned: number): string {
     : uiFormat`The agent is still adding slides (${written} of ${planned} so far); exporting only those ${written}.`;
 }
 
-/** The deck's title for file names and documents. */
-function deckTitle(state: ReturnType<typeof useDeck.getState>): string {
-  return hostExportTitle(state.index.title, state.title, displayTitle(state.index));
-}
-
 /** Numbers (in the deck) of the slides an export leaves out because their files have errors. */
 export function heldSlideNumbers(state: Parameters<typeof deckOrder>[0]): number[] {
   const out: number[] = [];
@@ -99,7 +108,7 @@ function selectSlides(request: ExportRequest, notes: ExportNotes, state: ReturnT
     const entry = state.slides[request.slideId];
     if (at < 0 || !entry) throw new Error(uiText('That slide is no longer in the deck.'));
     if (entry.held) throw new Error(uiText('This slide has errors, so it cannot be exported. Fix the file first.'));
-    return [{ slide: entry.slide, number: at + 1 }];
+    return [{ slide: withoutStarterWords(entry.slide), number: at + 1 }];
   }
   const range = 'range' in request ? request.range : undefined;
   const out: ExportSlide[] = [];
@@ -110,7 +119,7 @@ function selectSlides(request: ExportRequest, notes: ExportNotes, state: ReturnT
     if (!entry) return;
     if (entry.held) notes.add('held', num);
     else if (entry.slide.hidden) notes.add('hidden', num);
-    else out.push({ slide: entry.slide, number: num });
+    else out.push({ slide: withoutStarterWords(entry.slide), number: num });
   });
   return out;
 }
@@ -144,7 +153,7 @@ async function render(request: ExportRequest, job: ExportJob, at: StepTry): Prom
 /**
  * Runs an export and saves the file. `progress` hears how many slides are
  * done. Rejects with a readable error (nothing to export, a file too large,
- * the host refusing it, another export running).
+ * another export running); a file the host refuses comes back with the refusal.
  */
 /** An export the person stopped. */
 export class ExportCancelled extends Error {
@@ -157,7 +166,12 @@ export class ExportCancelled extends Error {
 export async function runExport(
   request: ExportRequest,
   progress?: (done: number, total: number) => void,
-  options: { writing?: { written: number; planned: number }; signal?: AbortSignal } = {},
+  options: {
+    writing?: { written: number; planned: number };
+    signal?: AbortSignal;
+    /** Take pictures of the live artifacts on the slides: only for a download the person asked for themselves. */
+    livePictures?: boolean;
+  } = {},
 ): Promise<ExportResult> {
   const stopped = (): void => {
     if (options.signal?.aborted) throw new ExportCancelled();
@@ -178,11 +192,16 @@ export async function runExport(
       if (options.writing) notes.text(writingNote(options.writing.written, options.writing.planned));
       return selectSlides(request, notes, state);
     };
-    const slides = freshNotes();
-    if (slides.length === 0) throw new Error(uiText('There are no slides to export: every slide is hidden or has errors.'));
-    const title = deckTitle(state);
+    const written = freshNotes();
+    if (written.length === 0) throw new Error(uiText('There are no slides to export: every slide is hidden or has errors.'));
+    const slides = options.livePictures ? await withLivePictures(written, options.signal) : written;
+    stopped();
+    const title = deckTitle(state) || displayTitle(state.index);
     const assets = new AssetCache(resolveSrc);
+    await readPictureTypes(slides, assets);
     const faces = state.index.faces;
+    // A page may be opened where the first font of a list is missing: it keeps every font.
+    const idle = request.format === 'html' ? new Set<string>() : idleStandIns(slides.map((entry) => entry.slide), faces, { installed: isInstalledHere, safari: onWebKit() });
     let current: number | undefined;
     const capture: CaptureContext = {
       resolveSrc,
@@ -190,15 +209,17 @@ export async function runExport(
       faces,
       fontCss: '',
       onFallback: () => notes.add('rasterFallback', current),
+      retakeEmbeds: request.format !== 'png',
       onMissingEmbed: () => notes.add('embedPdf', current),
       onMissingPicture: () => notes.add('picture', current),
       onMissingTextPicture: (reason) => notes.add(reason === 'format' ? 'wrongTextPicture' : 'missingTextPicture', current),
-      onLateFonts: (families) => families.forEach((family) => notes.family('fontLate', family)),
+      onLateFonts: (families) => families.filter((family) => !idle.has(family.toLowerCase())).forEach((family) => notes.family('fontLate', family)),
+      signal: options.signal,
     };
     let fontsMissing = false;
     if (request.format !== 'html') {
       // Slide pictures cannot load fonts from the network: inline them.
-      const bundle = await deckFontCss(faces, { text: deckText(slides.map((entry) => entry.slide)), assets, maxBytes: PICTURE_FONT_BYTES });
+      const bundle = await whileRunning(deckFontCss(faces, { text: deckText(slides.map((entry) => entry.slide)), assets, maxBytes: PICTURE_FONT_BYTES, skip: idle }), options.signal);
       capture.fontCss = bundle.css;
       // Editable PowerPoint names its fonts instead of drawing them; pictures of slides need them.
       fontsMissing = bundle.missing.length > 0 && (request.format !== 'pptx' || request.pictures === true);
@@ -221,6 +242,8 @@ export async function runExport(
           stopped();
           progress?.(Math.min(done, total), total);
         },
+        signal: options.signal,
+        sizeLimit: (size) => sizeLimit(size, session.downloads),
       };
       return render(request, job, at);
     };
@@ -229,12 +252,13 @@ export async function runExport(
     const name = request.format === 'png' ? slideFileName(title, slides[0]!.number, 'png') : exportFileName(title, request.format);
     // Rendering can outlive a change to the viewer's download permission.
     const currentSession = maybeSession();
-    if (!currentSession || !mayExportHere(currentSession.viewer.role, currentSession.downloads)) throw new Error(uiText('Downloads are not available.'));
+    if (!currentSession || !mayExportHere(currentSession.viewer.role, currentSession.downloads)) throw new ArtifactError('not_granted', uiText('Downloads are not available.'));
     await assertMayExport(currentSession.downloads);
     stopped();
-    const saved = await saveExport(name, blob, currentSession.downloads);
-    return { name, notes: notes.list(), savedTo: saved.savedTo };
+    const answer = await deliver(name, blob, currentSession.downloads);
+    return { name, notes: notes.list(), fontNotes: notes.fontsAfterFirst(), data: blob, answer };
   } catch (error) {
+    stopped();
     if (error instanceof Error && error.message) throw error;
     throw new Error(uiFormat`The export failed: ${String(error)}`);
   } finally {

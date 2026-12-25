@@ -36,14 +36,15 @@ longer following `project/deck.css`: a flat slide (`<section data-flat …>`). A
 
 A slide can carry marks you didn't write. Keep any `data-` attribute you didn't write (`data-crop`, `data-flip`,
 `data-outline`, `data-reflection`, `data-contact-shadow`, `data-video…`, `data-group`, `data-diagram`, `data-href`,
-`data-timing`, `data-not-shown`, `data-keep-ratio`; people's edits, animations, crops, groups and comments key on them,
+`data-timing`, `data-not-shown`, `data-keep-ratio`, `data-item`; people's edits, animations, crops, groups and comments key on them,
 and on section and element `id`s), with three exceptions:
 1. When a picture gets a new `src` or `poster`, discard the saved crop (`data-crop`) and frame (`data-video-still`),
    and remove `data-alt`, any cached description in `data-alt-kept`, and the previous `alt` (a clip keeps its `alt`,
    which describes the clip, when only its still changes). Change `object-fit:fill` to `cover` on replacement.
 2. `data-timing` stores per-element animations from the Animate tab and overrides CSS motion (`none` disables it). Edit
-   its `effect`, `duration`, `delay`, `easing`, `x`, or `y` when asked, and preserve `step`, `leaves`, `was`, `auto`,
-   and `with` unless the request changes build order.
+   its `effect`, `duration`, `delay` (written `2s`), `easing`, `x`, or `y` when asked, and preserve `step`, `leaves`,
+   `was`, `auto`, and `with` unless the request changes build order. An element that leaves carries `exit:true`: keep
+   it whatever effect you give, or the element arrives on that click instead of leaving.
 3. To bring a flat slide back to the shared rules, rewrite it in classes and drop its `data-flat`. Otherwise edit it as
    it stands (a flat slide in the inline format). The new picture's `alt`, like that of any picture you add, comes only from what you know: what the
 person said it shows, a picture file of theirs you looked at yourself, a chart or drawing you made, or a file name

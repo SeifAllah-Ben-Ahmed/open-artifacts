@@ -14,7 +14,7 @@ Options:
 
 | Option | What it does |
 | --- | --- |
-| `--only design,design-system` | Run some suites only (file names in `e2e/` without `.test.mjs`). A suite run in parts brings its parts (`design` brings `design-2` and `design-3`; `docs` brings `docs-2` and `docs-3`; `motion` brings `motion-2`). |
+| `--only design,design-system` | Run some suites only (file names in `e2e/` without `.test.mjs`). A suite run in parts brings its parts (`design` brings `design-2` and `design-3`; `docs` brings `docs-2` and `docs-3`; `motion` brings `motion-2`; `slides` brings `slides-2` to `slides-8`). |
 | `--concurrency 4` | Run that many suites at once (`E2E_CONCURRENCY`). The default is half the cores, at least 2 and at most 8. |
 | `--no-browser` | Skip the Chrome checks (`E2E_BROWSER=0`). |
 | `--keep` | Keep the temporary folders and print their paths (`E2E_KEEP=1`). |

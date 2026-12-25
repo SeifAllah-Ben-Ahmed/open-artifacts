@@ -5,8 +5,9 @@
  * change it.
  */
 
-import { cardEditsOriginal } from '@openartifactsai/editor-kit/card-in-use';
 import type { LinkElement } from '@openartifactsai/whiteboard-core';
+
+export { canEditInCard } from '@openartifactsai/editor-kit/card-in-use';
 
 /** Below this width (board pixels) the connected mark shows as an icon only. */
 export const CONNECTED_WORDS_MIN_WIDTH = 560;
@@ -39,16 +40,6 @@ export function connectionOverlay(state: { connected: boolean; asked: boolean; c
 /** How much the question is scaled to fit a card `w` × `h`, never above `zoomCap`. */
 export function connectAskScale(w: number, h: number, zoomCap = 2): number {
   return Math.max(0, Math.min(zoomCap, w / CONNECT_ASK_SIZE.w, (h - CONNECT_ASK_SIZE.foot) / CONNECT_ASK_SIZE.h));
-}
-
-/**
- * Whether an artifact of `type` can be edited in its card at `place` (its address's `#…`, or none): documents and
- * sheets anywhere, a page never (it has no editor of its own), others where the card shows the whole of it, a page
- * or a slide.
- */
-export function canEditInCard(type: string | undefined, place: string | undefined): boolean {
-  if (type === undefined || type === 'page') return false;
-  return type === 'docs' || type === 'sheets' || cardEditsOriginal(type, place ?? '');
 }
 
 /** `preview` connected (`on`) or not; the rest of it stays. */

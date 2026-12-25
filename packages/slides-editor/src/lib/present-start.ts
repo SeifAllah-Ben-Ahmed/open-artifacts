@@ -48,6 +48,51 @@ export function windowBlockedToast(notes: boolean): string {
     : uiText('Couldn\u2019t open a new window, so the presentation is playing in this one. Pop-ups are blocked or not supported here.');
 }
 
+/** A screen with a shorter side than this is a phone's, px. */
+const PHONE_SCREEN = 600;
+
+/** A phone-sized screen, whichever way it is held. */
+export function isPhoneSized(screen: { width: number; height: number }): boolean {
+  return Math.min(screen.width, screen.height) < PHONE_SCREEN;
+}
+
+/** Used with a finger on a phone-sized screen. */
+export function isPhone(coarse: boolean, screen: { width: number; height: number }): boolean {
+  return coarse && isPhoneSized(screen);
+}
+
+/** The page as it opens, before the deck is read. */
+export interface PageOpening {
+  phone: boolean;
+  /** `#…` of the address: a link to a slide or a comment. */
+  hash: string;
+  /** The deck was open in this tab before. */
+  seen: boolean;
+  /** A show of the deck was left on this device. */
+  left: boolean;
+}
+
+/** On a phone a deck opens in the show, once: not from a link to a place in it, nor after its show was left for the editor. */
+export function awaitsShow({ phone, hash, seen, left }: PageOpening): boolean {
+  return phone && hash === '' && !seen && !left;
+}
+
+/** What is going on once the deck is read. */
+export interface DeckOpening {
+  /** The agent is writing the deck. */
+  writing: boolean;
+  /** The person moved to another slide, selected or focused something. */
+  acted: boolean;
+  /** Unsaved changes of an earlier visit wait for a choice. */
+  recovery: boolean;
+  commenting: boolean;
+}
+
+/** The show a phone waits for starts, unless something in the editor comes first. */
+export function startsWaitingShow({ writing, acted, recovery, commenting }: DeckOpening): boolean {
+  return !writing && !acted && !recovery && !commenting;
+}
+
 /** Width of a show window, px. */
 export const SHOW_WINDOW_WIDTH = 1280;
 

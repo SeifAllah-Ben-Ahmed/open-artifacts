@@ -87,8 +87,9 @@ when it would be larger, `wordsAt` goes first, then labels, then the oldest entr
   `present`. In `grid`, each entry is the `<section>` id of one selected slide (it can be empty while
   only sections are selected; `selectedCount` says how many slides are selected when more than 20). In
   `edit`, each entry addresses one selected element on the slide `slideId` names (How to resolve an
-  entry, below). Every `edit` entry matches `^[A-Za-z0-9_-]{1,64}(\/\d{1,2}){0,4}$`; anything else,
-  discard the whole record.
+  entry, below). Every `edit` entry is a name of 1 to 64
+  letters, digits, `_` or `-`, then any number of `/` segments, each a number of one to four digits; on
+  anything else, discard the whole record.
 - `selectedSlides`: in `edit` only, present only while the viewer has several slides selected in the
   slide list (`selected` is then empty): their `<section>` ids in deck order, each matching
   `^[A-Za-z0-9_-]{1,64}$`. `selectedCount` beside it says how many are selected (in `grid`,
@@ -127,7 +128,7 @@ when it would be larger, `wordsAt` goes first, then labels, then the oldest entr
 
 ## How to resolve an entry
 
-In `edit`, an entry is an **anchor**, optionally followed by up to four `/index` segments walking down
+In `edit`, an entry is an **anchor**, optionally followed by `/index` segments walking down
 the markup's child order. Work it out from `project/slides/<slideId>.html`:
 
 1. **The positioned elements.** List the section's direct children that are pinned
@@ -151,8 +152,8 @@ the markup's child order. Work it out from `project/slides/<slideId>.html`:
 For a minted id the file does not have, count the positioned elements; if the one at that number has
 its own `id`, the entry names another one that has none, usually the flow root.
 
-An element nested more than four segments below its anchor is named by its ancestor four segments
-down; one past the 100th child of its parent, by its anchor alone. The minted ids are deterministic: the same file gives the same names.
+However deep an element sits, its entry has a segment for every level. A comment's place is shorter: it stops four
+segments below the anchor, at the ancestor there. The minted ids are deterministic: the same file gives the same names.
 They change when you add, remove or reorder pinned elements, so resolve the entries before you edit,
 and give an element an `id` only when you would anyway (the ids people see then change too).
 
@@ -164,9 +165,10 @@ row; `e0-1ezvxn6/1/0/0` the card's `<h3>`; `e0-1ezvxn6/1/1` the picture; `e0-1ez
 been written `<div id="onboarding" class="card">`, the card would be `onboarding` and its `<h3>`
 `onboarding/0`.
 
-In a deck with a `format` key the page counts the slide as it reads it, so a wrapper, a spacer or a
-reordered grid cell can shift a path: name the box back by its label before you change it, and if the
-entry has no label, or the box you find isn't plainly the one the person means, ask.
+In a deck with a `format` key the page counts the slide as it reads it: children in the order the file
+has them, wherever the layout draws them, with every wrapper and spacer counted, a `::before` box as the
+first child and an `::after` box as the last. So name the box back by its label before you change it, and
+if the entry has no label, or the box you find isn't plainly the one the person means, ask.
 
 A minted name never repeats an `id` written on the slide (the page takes the lowest free number when
 one would), so never write ids of the form `e<digits>-…` yourself.

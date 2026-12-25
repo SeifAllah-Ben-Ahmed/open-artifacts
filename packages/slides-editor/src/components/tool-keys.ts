@@ -32,7 +32,8 @@ export function toolKeys(bar: HTMLDivElement | null): (() => void) | undefined {
     }
     if (last && shown.length) position = shown.indexOf(last);
     for (const item of all) {
-      const desired = item === last ? 0 : -1;
+      // What is folded away has Tab stops of its own while its card is open.
+      const desired = item === last || item.closest('[data-fold-card]') ? 0 : -1;
       if (item.tabIndex !== desired) item.tabIndex = desired;
     }
     return shown;
@@ -46,7 +47,7 @@ export function toolKeys(bar: HTMLDivElement | null): (() => void) | undefined {
   }, { signal });
   bar.addEventListener('keydown', (e) => {
     if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || isComposingKey(e)) return;
-    if (!(e.target instanceof HTMLButtonElement) || e.target.getAttribute('aria-expanded') === 'true') return;
+    if (!(e.target instanceof HTMLButtonElement) || (e.target.getAttribute('aria-expanded') === 'true' && !e.target.hasAttribute('data-fold-toggle'))) return;
     const options = refresh();
     let arrow = e.key;
     if (getComputedStyle(bar).direction === 'rtl') {

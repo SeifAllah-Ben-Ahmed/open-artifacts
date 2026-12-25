@@ -107,6 +107,11 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
+/** Whether the card goes once the pointer has been away for {@link EDGE_CLOSE_DELAY_MS}: not when the pointer came back to the lines or the card, nor while something holds it open. */
+export function edgeCardCloses(at: { onLines: boolean; onCard: boolean; hold: boolean }): boolean {
+  return !at.onLines && !at.onCard && !at.hold;
+}
+
 /** The typical distance between rows: the median gap, rounded to 1/32 px. */
 export function medianRowPitch(mids: readonly number[]): number {
   const gaps = mids

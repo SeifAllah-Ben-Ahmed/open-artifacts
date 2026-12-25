@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CARD_IDLE, cardEditsOriginal, cardLeft, cardLook, type CardFocus, type CardUse } from '../src/card-in-use.ts';
+import { canEditInCard, CARD_IDLE, cardEditing, cardEditsOriginal, cardLeft, cardLook, type CardFocus, type CardUse } from '../src/card-in-use.ts';
 
 const inFrame: CardFocus = { frame: true, window: true, bar: false };
 const away: CardFocus = { frame: false, window: true, bar: false };
@@ -33,6 +33,32 @@ test('which cards change the original', () => {
   assert.equal(cardEditsOriginal('design', '#page-one'), true);
   assert.equal(cardEditsOriginal('slides', '#slide-0123456789ab'), true);
   assert.equal(cardEditsOriginal('slides', '#slide-~0123456789ab'), true);
+  assert.equal(cardEditsOriginal('slides', '#slide-~plan_2'), true);
+  assert.equal(cardEditsOriginal('slides', '#slide-~plan.only'), false);
   assert.equal(cardEditsOriginal('slides', '#slide-3'), false);
   assert.equal(cardEditsOriginal('design', '#artboard-main'), false);
+});
+
+test('where an artifact can be edited in its card', () => {
+  const places = [undefined, '#page-a1', '#slide-~0123456789ab', '#artboard-x'];
+  const table: Record<string, boolean[]> = {
+    docs: [true, true, true, true],
+    sheets: [true, true, true, true],
+    data: [true, false, false, false],
+    slides: [true, true, true, false],
+    design: [true, true, true, false],
+    whiteboard: [true, true, true, false],
+    motion: [false, false, false, false],
+    page: [false, false, false, false],
+  };
+  for (const [type, offered] of Object.entries(table)) {
+    assert.deepEqual(places.map((place) => canEditInCard(type, place)), offered, type);
+  }
+  assert.equal(canEditInCard(undefined, undefined), false, 'not known yet');
+});
+
+test('what people with access can change in a card', () => {
+  for (const type of ['slides', 'whiteboard', 'design']) assert.equal(cardEditing(true, type), 'words', type);
+  for (const type of ['docs', 'sheets', 'data', undefined]) assert.equal(cardEditing(true, type), 'all', type);
+  assert.equal(cardEditing(false, 'slides'), 'none');
 });

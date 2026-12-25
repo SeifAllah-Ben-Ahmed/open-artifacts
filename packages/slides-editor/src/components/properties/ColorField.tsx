@@ -15,7 +15,8 @@
  *   shade", is in the picker.
  *
  * Picking a theme color keeps the panel open; None closes it. Dragging in
- * the picker commits as it goes (callers coalesce those into one undo step).
+ * the picker commits as it goes, a drag or a held key in one undo step. What
+ * is typed shows in the picker alone until the field is left.
  */
 
 import { uiFormat, uiText } from '../../i18n/locale.ts';
@@ -23,15 +24,18 @@ import { announce } from '@openartifactsai/editor-kit';
 import { Popover as BasePopover } from '@base-ui/react/popover';
 import { Tabs } from '@base-ui/react/tabs';
 import { Check, Pipette, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
-import { toRgba, walkNodes, type Rgba, type Run, type Slide, type SlideNode, type StyleMap } from '@openartifactsai/slides-core';
-import { cn, isComposingKey } from '@openartifactsai/ui';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { cellPictures, toRgba, walkNodes, type Rgba, type Run, type Slide, type SlideNode, type StyleMap } from '@openartifactsai/slides-core';
+import { SliderInput, cn, isComposingKey, type SliderLook } from '@openartifactsai/ui';
 import { colorLabel, colorNames, formatPicked, hsvaToRgba, labelIsColorCode, rgbaToHsva, sameColor, type Hsva } from '../../lib/colorspace.ts';
-import { useDeck } from '../../state/deck.ts';
+import { hexGoesOn, leaveColor, readPercent, typeColor, wentBackMessage, type ColorDraft } from '../../lib/color-draft.ts';
+import { ECHO_MS, NO_PICKS, isEcho, picked, type PickTrail } from '../../lib/pick-echo.ts';
+import { holdStep, useDeck } from '../../state/deck.ts';
 import { useView } from '../../state/view.ts';
 import { useDesignSystems } from '../../services/design-systems.ts';
+import { useHeldStep } from '../../services/held-step.ts';
 import { TypeScaleIcon } from './icons.tsx';
-import { Button, CommitInput, FIELD, NumberInput, Row, Segmented, TextInput, usePropertyPopover, type Option } from './kit.tsx';
+import { Button, DraftInput, FIELD, Row, Segmented, TextInput, THUMB_RING, usePropertyPopover, type DraftInputProps, type Option } from './kit.tsx';
 
 /* -------------------------------------------------------------------------- */
 /* Theme colors                                                                */
@@ -92,6 +96,7 @@ function countNode(node: SlideNode, counts: Map<string, number>): void {
       for (const cell of row.cells) {
         countStyle(cell.style, counts);
         countRuns(cell.runs, counts);
+        for (const picture of cellPictures(cell)) countStyle(picture.style, counts);
       }
     }
   }
@@ -155,26 +160,37 @@ function choiceFor(groups: readonly ColorGroup[], value: string | null): ColorCh
 /* -------------------------------------------------------------------------- */
 
 /** How readable a text or icon color is on what is behind it. */
-export interface ContrastInfo {
+export interface ContrastCheck {
   ratio: number;
+  /** CSS of what the color stands on, and what that is ("the slide background"). */
+  ground: string;
+  where: string;
+}
+
+export interface ContrastInfo {
   /** The ratio it needs (4.5 text, 3 large text and icons). */
   target: number;
-  /** CSS of the text color and of the ground, for the chip. */
+  /** CSS of the text color, for the chip. */
   text: string;
-  ground: string;
-  /** What the ground is ("slide background", "box fill"). */
-  where: string;
+  /** One for each color it stands on, the worst first. */
+  checks: readonly [ContrastCheck, ...ContrastCheck[]];
   /** The nearest shade that passes, or null when none does. */
   fix: string | null;
 }
 
-/** "Good contrast" / "Poor contrast" with a chip in the colors themselves. */
+const passes = ({ checks: [worst], target }: ContrastInfo): boolean => worst.ratio >= target;
+
+/** "Good contrast" / "Poor contrast" with a chip in the colors themselves, one for each ground. */
 export function ContrastLockup({ info }: { info: ContrastInfo }): ReactNode {
-  const good = info.ratio >= info.target;
+  const good = passes(info);
   return (
-    <span className="flex min-w-0 items-center gap-1.5" title={uiFormat`${info.ratio.toFixed(1)}:1 on ${info.where}`}>
-      <span aria-hidden className="flex size-4 shrink-0 items-center justify-center rounded-[4px] shadow-[inset_0_0_0_1px_rgb(0_0_0/0.12)]" style={{ background: info.ground, color: info.text }}>
-        <TypeScaleIcon className="size-3" />
+    <span className="flex min-w-0 items-center gap-1.5" title={info.checks.map(({ ratio, where }) => uiFormat`${ratio.toFixed(1)}:1 on ${where}`).join('\n')}>
+      <span aria-hidden className="flex shrink-0 gap-0.5">
+        {info.checks.slice(0, 4).map(({ ground, where }) => (
+          <span key={`${where} ${ground}`} className="flex size-4 items-center justify-center rounded-[4px] shadow-[inset_0_0_0_1px_rgb(0_0_0/0.12)]" style={{ background: ground, color: info.text }}>
+            <TypeScaleIcon className="size-3" />
+          </span>
+        ))}
       </span>
       <span className={cn('truncate text-[12px]', good ? 'text-chrome-fg' : 'text-warning')}>{good ? uiText('Good contrast') : uiText('Poor contrast')}</span>
     </span>
@@ -317,7 +333,7 @@ export function ColorPanel({ value, fallback, groups, allowNone, opaque, contras
   const isColor = !kinds || kinds.value === 'color';
   const [source, setSource] = useState<Source>(hasChoices && isColor ? 'system' : 'custom');
   const close = (
-    <button type="button" aria-label={uiText('Close')} title={uiText('Close')} onClick={onClose} className="ml-auto flex size-7 shrink-0 items-center justify-center rounded-[8px] text-chrome-secondary outline-none hover:bg-chrome-hover hover:text-chrome-fg focus-visible:outline-2 focus-visible:outline-chrome-accent">
+    <button type="button" aria-label={uiText('Close')} title={uiText('Close')} onClick={onClose} className="ml-auto flex size-7 shrink-0 items-center justify-center rounded-[8px] text-chrome-secondary outline-none hover:bg-chrome-hover hover:text-chrome-fg focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-chrome-accent">
       <X className="size-4" strokeWidth={1.5} />
     </button>
   );
@@ -352,7 +368,7 @@ export function ColorPanel({ value, fallback, groups, allowNone, opaque, contras
             <Tabs.Tab
               key={tab}
               value={tab}
-              className="h-7 rounded-[8px] px-2.5 text-[13px] text-chrome-secondary outline-none hover:bg-chrome-hover hover:text-chrome-fg data-[selected]:text-chrome-fg focus-visible:outline-2 focus-visible:outline-chrome-accent data-[selected]:bg-chrome-selected"
+              className="h-7 rounded-[8px] px-2.5 text-[13px] text-chrome-secondary outline-none hover:bg-chrome-hover hover:text-chrome-fg data-[active]:text-chrome-fg focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-chrome-accent data-[active]:bg-chrome-selected"
             >
               {tab === 'system' ? uiText('Theme') : uiText('Custom')}
             </Tabs.Tab>
@@ -448,74 +464,173 @@ function ThemeList({ value, groups, allowNone, onPick }: { value: string | null;
 
 const BLACK: Rgba = { r: 0, g: 0, b: 0, a: 1 };
 
-/** Calls `fn` at most once a frame with the latest value. */
-function useFrameThrottle<T>(fn: (value: T) => void): (value: T) => void {
+/** Calls `fn` at most once a frame with the latest value; `flush` makes a waiting call at once. */
+function useFrameThrottle<T>(fn: (value: T) => void): { send: (value: T) => void; flush: () => void } {
   const latest = useRef<{ value: T } | null>(null);
   const frame = useRef<number | null>(null);
   const fnRef = useRef(fn);
   fnRef.current = fn;
-  useEffect(() => () => {
+  const flush = (): void => {
     if (frame.current !== null) cancelAnimationFrame(frame.current);
-  }, []);
-  return (value: T) => {
-    latest.current = { value };
-    if (frame.current !== null) return;
-    frame.current = requestAnimationFrame(() => {
-      frame.current = null;
-      if (latest.current) fnRef.current(latest.current.value);
-    });
+    frame.current = null;
+    const waiting = latest.current;
+    latest.current = null;
+    if (waiting) fnRef.current(waiting.value);
   };
+  useEffect(() => flush, []);
+  return {
+    send: (value) => {
+      latest.current = { value };
+      frame.current ??= requestAnimationFrame(flush);
+    },
+    flush,
+  };
+}
+
+const HUE_RAMP = 'linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)';
+
+/** The hue and opacity sliders: a thin ramp (`--picker-ramp`) and a round thumb in the color (`--picker-thumb`). */
+const RAMP_SLIDER: SliderLook = {
+  root: 'w-full',
+  control: 'flex h-4 w-full cursor-pointer touch-none items-center',
+  track: 'h-3 w-full rounded-full shadow-[inset_0_0_0_1px_rgb(0_0_0/0.08)] [background:var(--picker-ramp)]',
+  indicator: 'hidden',
+  thumb: `size-3.5 rounded-full border-2 border-white shadow-[0_0_0_1px_rgb(0_0_0/0.25),0_1px_3px_rgb(0_0_0/0.3)] [background:var(--picker-thumb)] ${THUMB_RING}`,
+};
+
+/** Hands {@link RAMP_SLIDER} its two paints. */
+const rampPaint = (ramp: string, thumb: string): CSSProperties & Record<`--${string}`, string> => ({ '--picker-ramp': ramp, '--picker-thumb': thumb });
+
+/** The browser's screen color picker, where it has one. */
+interface ScreenPicker {
+  open(): Promise<{ sRGBHex: string }>;
+}
+
+function screenPicker(): (new () => ScreenPicker) | null {
+  if (typeof window === 'undefined' || !('EyeDropper' in window) || typeof window.EyeDropper !== 'function') return null;
+  return window.EyeDropper as new () => ScreenPicker;
 }
 
 /** The Custom tab's picker. */
 function Picker({ value, fallback, opaque, contrast, onPick }: { value: string | null; fallback: string | null; opaque?: boolean; contrast: ContrastInfo | null; onPick: (value: string) => void }): ReactNode {
-  const [hsva, setHsva] = useState<Hsva>(() => rgbaToHsva(toRgba(value ?? fallback ?? '') ?? BLACK));
-  const emit = useFrameThrottle(onPick);
-  // Follow edits made elsewhere (a theme color, undo) unless they are ours.
-  useEffect(() => {
-    const rgba = value ? toRgba(value) : null;
-    if (rgba && !sameColor(formatPicked(hsvaToRgba(hsva)), value)) setHsva(rgbaToHsva(rgba, hsva.h));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value]);
-
-  const change = (next: Hsva): void => {
-    const fixed = opaque ? { ...next, a: 1 } : next;
-    setHsva(fixed);
-    emit(formatPicked(hsvaToRgba(fixed)));
+  const set = value && toRgba(value) ? value : null;
+  const outside = set ?? fallback;
+  const fit = (color: Hsva): Hsva => (opaque ? { ...color, a: 1 } : color);
+  const [hsva, setHsva] = useState<Hsva>(() => fit(rgbaToHsva(toRgba(outside ?? '') ?? BLACK)));
+  /** The color as of now: a drag moves on before the picker is drawn again. */
+  const now = useRef(hsva);
+  const show = (next: Hsva): void => {
+    now.current = next;
+    setHsva(next);
   };
-  const rgb = hsvaToRgba({ ...hsva, a: 1 });
+  const write = useFrameThrottle(onPick);
+  const trail = useRef<PickTrail>(NO_PICKS);
+  const [settled, setSettled] = useState(0);
+  const settleTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(settleTimer.current), []);
+
+  // Follow edits made elsewhere (a theme color, undo), but not this picker's own coming back late.
+  useEffect(() => {
+    const rgba = outside ? toRgba(outside) : null;
+    if (!outside || !rgba || isEcho(trail.current, outside, performance.now())) return;
+    const next = fit(rgbaToHsva(rgba, now.current.h));
+    if (!sameColor(formatPicked(hsvaToRgba(next)), formatPicked(hsvaToRgba(now.current)))) show(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [outside, settled]);
+
+  const pick = (change: Partial<Hsva>): void => {
+    const before = formatPicked(hsvaToRgba(now.current));
+    show(fit({ ...now.current, ...change }));
+    const color = formatPicked(hsvaToRgba(now.current));
+    if (color === before && set !== null) return;
+    trail.current = picked(trail.current, color);
+    write.send(color);
+  };
+  /** The drag or key is over: its last color is written, and half a second later the picker follows any value again. */
+  const settle = (): void => {
+    write.flush();
+    trail.current = { ...trail.current, endedAt: performance.now() };
+    window.clearTimeout(settleTimer.current);
+    settleTimer.current = window.setTimeout(() => setSettled((n) => n + 1), ECHO_MS);
+  };
+  /** One color picked at once, an undo step of its own. */
+  const pickOnce = (rgba: Rgba): void => {
+    const release = holdStep();
+    trail.current = NO_PICKS;
+    pick(rgbaToHsva(rgba, now.current.h));
+    settle();
+    release();
+  };
+
+  const [draft, setDraft] = useState<ColorDraft | null>(null);
+  const typing = useRef<ColorDraft | null>(null);
+  const type = (next: ColorDraft | null): void => {
+    typing.current = next;
+    setDraft(next);
+  };
+  const leave = (): void => {
+    const left = typing.current;
+    if (!left) return;
+    type(null);
+    const { color, backTo } = leaveColor(left, hsvaToRgba(now.current), set);
+    if (color) pickOnce(color);
+    if (backTo !== null) announce(wentBackMessage(backTo));
+  };
+  // Closing the popover on a field still being typed in leaves it.
+  const leaveNow = useRef(leave);
+  leaveNow.current = leave;
+  useEffect(() => () => leaveNow.current(), []);
+  const draftProps = (field: ColorDraft['field']): Pick<DraftInputProps, 'draft' | 'onDraft' | 'onLeave' | 'onRevert'> => ({
+    draft: draft?.field === field ? draft.text : null,
+    onDraft: (text) => type(typeColor(typing.current, field, text, set, now.current.a)),
+    onLeave: leave,
+    onRevert: () => type(null),
+  });
+
+  const held = useHeldStep(() => {
+    trail.current = NO_PICKS;
+  });
+  const shown = draft?.typed ? fit(rgbaToHsva(draft.typed, hsva.h)) : hsva;
+  const rgb = hsvaToRgba({ ...shown, a: 1 });
   const solid = formatPicked(rgb);
   const hex = solid.toUpperCase();
-  const canDrop = typeof window !== 'undefined' && 'EyeDropper' in window;
+  const percent = Math.round(shown.a * 100);
+  const Dropper = screenPicker();
 
   return (
     <div className="flex flex-col gap-3">
-      <SaturationSquare hsva={hsva} onChange={change} />
-      <Track label={uiText('Hue')} value={hsva.h / 360} background="linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)" thumb={`hsl(${hsva.h} 100% 50%)`} valueText={`${Math.round(hsva.h)}\u00b0`} onChange={(t) => change({ ...hsva, h: t * 360 })} />
-      {!opaque ? (
-        <Track
-          label={uiText('Opacity')}
-          value={hsva.a}
-          background={`linear-gradient(to right, transparent, ${solid}), ${CHECKER}`}
-          thumb={formatPicked({ ...rgb, a: hsva.a })}
-          valueText={`${Math.round(hsva.a * 100)}%`}
-          onChange={(t) => change({ ...hsva, a: Math.round(t * 100) / 100 })}
-        />
-      ) : null}
+      <div
+        className="flex flex-col gap-3"
+        {...held}
+        onPointerDownCapture={(event) => {
+          // What is being typed is a step before the drag, not part of it.
+          leave();
+          held.onPointerDownCapture(event);
+        }}
+      >
+        <SaturationSquare hsva={shown} onChange={pick} onSettle={settle} />
+        <div style={rampPaint(HUE_RAMP, `hsl(${shown.h} 100% 50%)`)}>
+          <SliderInput aria-label={uiText('Hue')} value={Math.round(shown.h)} min={0} max={360} valueText={(h) => `${h}\u00b0`} thumbAlignment="edge" look={RAMP_SLIDER} onChange={(h) => pick({ h })} onCommit={settle} />
+        </div>
+        {!opaque ? (
+          <div style={rampPaint(`linear-gradient(to right, transparent, ${solid}), ${CHECKER}`, formatPicked({ ...rgb, a: shown.a }))}>
+            <SliderInput aria-label={uiText('Opacity')} value={percent} min={0} max={100} unit="%" thumbAlignment="edge" look={RAMP_SLIDER} onChange={(a) => pick({ a: a / 100 })} onCommit={settle} />
+          </div>
+        ) : null}
+      </div>
       <div className="flex items-center gap-1.5">
-        {canDrop ? (
+        {Dropper ? (
           <button
             type="button"
             aria-label={uiText('Pick color from screen')}
             title={uiText('Pick color from screen')}
-            className="flex size-6 shrink-0 items-center justify-center rounded-[6px] text-chrome-secondary outline-none hover:bg-chrome-hover hover:text-chrome-fg focus-visible:outline-2 focus-visible:outline-chrome-accent"
+            className="flex size-6 shrink-0 items-center justify-center rounded-[6px] text-chrome-secondary outline-none hover:bg-chrome-hover hover:text-chrome-fg focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-chrome-accent"
             onClick={() => {
-              const Dropper = (window as unknown as { EyeDropper: new () => { open(): Promise<{ sRGBHex: string }> } }).EyeDropper;
               void new Dropper()
                 .open()
                 .then((result) => {
                   const rgba = toRgba(result.sRGBHex);
-                  if (rgba) change(rgbaToHsva({ ...rgba, a: hsva.a }, hsva.h));
+                  if (rgba) pickOnce({ ...rgba, a: now.current.a });
                 })
                 .catch(() => undefined);
             }}
@@ -523,36 +638,40 @@ function Picker({ value, fallback, opaque, contrast, onPick }: { value: string |
             <Pipette className="size-4" strokeWidth={1.5} />
           </button>
         ) : null}
-        <CommitInput
+        <DraftInput
+          {...draftProps('hex')}
           aria-label={uiText('Hex color')}
-          staysOnCommit
-          value={hex}
+          aria-invalid={(draft?.field === 'hex' && !hexGoesOn(draft.text)) || undefined}
+          shown={set === null ? '' : hex}
+          placeholder={hex}
           className="min-w-0 flex-1 font-mono text-[12px] uppercase"
-          onCommit={(text) => {
-            const raw = text.trim();
-            const rgba = toRgba(/^[0-9a-f]{3,8}$/i.test(raw) ? `#${raw}` : raw);
-            if (rgba) change(rgbaToHsva({ ...rgba, a: opaque ? 1 : rgba.a < 1 ? rgba.a : hsva.a }, hsva.h));
-            else if (raw) announce(uiText('Not a color. Enter a hex code, such as #336699.'));
-          }}
         />
         {!opaque ? (
-          <NumberInput
-            aria-label={uiText('Opacity percent')}
-            staysOnCommit
-            className="w-[64px] shrink-0"
-            value={Math.round(hsva.a * 100)}
-            unit="%"
-            min={0}
-            max={100}
-            steppers={false}
-            onCommit={(v) => v !== null && change({ ...hsva, a: Math.max(0, Math.min(100, v)) / 100 })}
-          />
+          <div className="relative w-[56px] shrink-0">
+            <DraftInput
+              {...draftProps('opacity')}
+              aria-label={uiText('Opacity percent')}
+              inputMode="decimal"
+              shown={String(percent)}
+              className="pr-5 tabular-nums"
+              onStep={(by) => {
+                const from = draft?.field === 'opacity' ? (readPercent(draft.text) ?? percent) : percent;
+                type(null);
+                trail.current = NO_PICKS;
+                pick({ a: Math.max(0, Math.min(100, Math.round(from) + by)) / 100 });
+                settle();
+              }}
+            />
+            <span aria-hidden className="pointer-events-none absolute inset-y-0 right-2 flex items-center text-[12px] text-chrome-muted">
+              %
+            </span>
+          </div>
         ) : null}
       </div>
       {contrast ? (
         <div className="flex flex-col gap-2">
           <ContrastLockup info={contrast} />
-          {contrast.ratio < contrast.target && contrast.fix ? (
+          {!passes(contrast) && contrast.fix ? (
             <Button size="sm" className="self-start" onClick={() => contrast.fix && onPick(contrast.fix)}>
               {uiText('Use a readable shade')}
             </Button>
@@ -572,26 +691,33 @@ function relative(event: PointerEvent<HTMLElement>, el: HTMLElement): { x: numbe
   };
 }
 
-/** Step of an arrow key (Shift: ten times). */
-function keyStep(event: KeyboardEvent): number {
-  return event.shiftKey ? 0.1 : 0.01;
-}
+/** What the keys move on {@link SaturationSquare}, in hundredths (an arrow with Shift: ten times that). */
+const SQUARE_KEYS: Readonly<Record<string, { s: number } | { v: number }>> = {
+  ArrowLeft: { s: -1 },
+  ArrowRight: { s: 1 },
+  ArrowUp: { v: 1 },
+  ArrowDown: { v: -1 },
+  PageUp: { v: 10 },
+  PageDown: { v: -10 },
+  Home: { s: -100 },
+  End: { s: 100 },
+};
 
-/** The saturation (x) / brightness (y) square in the current hue. */
-function SaturationSquare({ hsva, onChange }: { hsva: Hsva; onChange: (next: Hsva) => void }): ReactNode {
+/** The saturation (x) / brightness (y) square in the current hue. `onSettle`: a drag or a key is over. */
+function SaturationSquare({ hsva, onChange, onSettle }: { hsva: Hsva; onChange: (change: Partial<Hsva>) => void; onSettle: () => void }): ReactNode {
   const move = (event: PointerEvent<HTMLDivElement>): void => {
     const { x, y } = relative(event, event.currentTarget);
-    onChange({ ...hsva, s: x, v: 1 - y });
+    onChange({ s: x, v: 1 - y });
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.altKey || event.metaKey || event.ctrlKey || isComposingKey(event.nativeEvent)) return;
-    const d = keyStep(event);
-    const next =
-      event.key === 'ArrowLeft' ? { s: hsva.s - d } : event.key === 'ArrowRight' ? { s: hsva.s + d } : event.key === 'ArrowUp' ? { v: hsva.v + d } : event.key === 'ArrowDown' ? { v: hsva.v - d } : null;
-    if (!next) return;
+    const by = SQUARE_KEYS[event.key];
+    if (!by) return;
     event.preventDefault();
     event.stopPropagation();
-    onChange({ ...hsva, s: Math.max(0, Math.min(1, next.s ?? hsva.s)), v: Math.max(0, Math.min(1, next.v ?? hsva.v)) });
+    const step = (from: number, hundredths: number): number => Math.max(0, Math.min(100, Math.round(from * 100) + hundredths * (event.shiftKey && event.key.startsWith('Arrow') ? 10 : 1))) / 100;
+    onChange('s' in by ? { s: step(hsva.s, by.s) } : { v: step(hsva.v, by.v) });
+    onSettle();
   };
   return (
     <div
@@ -603,73 +729,22 @@ function SaturationSquare({ hsva, onChange }: { hsva: Hsva; onChange: (next: Hsv
       aria-valuemax={100}
       aria-valuenow={Math.round(hsva.s * 100)}
       aria-valuetext={uiFormat`Saturation ${Math.round(hsva.s * 100)}%, brightness ${Math.round(hsva.v * 100)}%`}
-      className="relative aspect-[3/2] w-full cursor-crosshair touch-none rounded-[8px] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-chrome-accent"
+      className="relative aspect-[3/2] w-full cursor-crosshair touch-none rounded-[8px] outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-chrome-accent"
       style={{ background: `linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent), hsl(${hsva.h} 100% 50%)` }}
       onPointerDown={(event) => {
+        if (event.button !== 0) return;
         event.currentTarget.setPointerCapture(event.pointerId);
         move(event);
       }}
       onPointerMove={(event) => {
         if (event.currentTarget.hasPointerCapture(event.pointerId)) move(event);
       }}
+      onLostPointerCapture={onSettle}
       onKeyDown={onKeyDown}
     >
       <span
         className="pointer-events-none absolute size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1px_rgb(0_0_0/0.25),0_1px_3px_rgb(0_0_0/0.3)]"
         style={{ left: `${hsva.s * 100}%`, top: `${(1 - hsva.v) * 100}%`, background: formatPicked(hsvaToRgba({ ...hsva, a: 1 })) }}
-      />
-    </div>
-  );
-}
-
-/** A horizontal 0–1 track (hue, opacity). */
-function Track({ label, value, background, thumb, valueText, onChange }: { label: string; value: number; background: string; thumb: string; valueText: string; onChange: (value: number) => void }): ReactNode {
-  const move = (event: PointerEvent<HTMLDivElement>): void => onChange(relative(event, event.currentTarget).x);
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
-    if (event.altKey || event.metaKey || event.ctrlKey || isComposingKey(event.nativeEvent)) return;
-    const d = keyStep(event);
-    const next =
-      event.key === 'ArrowLeft' || event.key === 'ArrowDown'
-        ? value - d
-        : event.key === 'ArrowRight' || event.key === 'ArrowUp'
-          ? value + d
-          : event.key === 'PageDown'
-            ? value - 0.1
-            : event.key === 'PageUp'
-              ? value + 0.1
-              : event.key === 'Home'
-                ? 0
-                : event.key === 'End'
-                  ? 1
-                  : null;
-    if (next === null) return;
-    event.preventDefault();
-    event.stopPropagation();
-    onChange(Math.max(0, Math.min(1, next)));
-  };
-  return (
-    <div
-      role="slider"
-      tabIndex={0}
-      aria-label={label}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={Math.round(value * 100)}
-      aria-valuetext={valueText}
-      className="relative h-3 w-full cursor-pointer touch-none rounded-full shadow-[inset_0_0_0_1px_rgb(0_0_0/0.08)] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-chrome-accent"
-      style={{ background, backgroundSize: background.includes('conic') ? 'auto, 8px 8px' : undefined }}
-      onPointerDown={(event) => {
-        event.currentTarget.setPointerCapture(event.pointerId);
-        move(event);
-      }}
-      onPointerMove={(event) => {
-        if (event.currentTarget.hasPointerCapture(event.pointerId)) move(event);
-      }}
-      onKeyDown={onKeyDown}
-    >
-      <span
-        className="pointer-events-none absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1px_rgb(0_0_0/0.25),0_1px_3px_rgb(0_0_0/0.3)]"
-        style={{ left: `${value * 100}%`, background: thumb }}
       />
     </div>
   );

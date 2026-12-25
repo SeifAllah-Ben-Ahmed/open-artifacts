@@ -959,8 +959,6 @@
   "This video was shrunk to fit, but its sound couldn’t be kept. To keep the sound, trim or compress the file to under {1} MB and use that file instead.": "Dieses Video wurde verkleinert, um Platz zu finden, aber der Ton konnte nicht erhalten werden. Um den Ton zu erhalten, kürzen oder komprimieren Sie die Datei auf unter {1} MB und verwenden Sie diese Datei stattdessen.",
   "Videos can be up to {1} MB.": "Videos können bis zu {1} MB groß sein.",
   "Videos over {1} MB can’t be added. Trim or compress this one first.": "Videos über {1} MB können nicht hinzugefügt werden. Schneiden oder komprimieren Sie dieses zuerst.",
-  "a minute": "eine Minute",
-  "two and a half minutes": "zwei und eine halbe Minuten",
   "under a minute": "unter einer Minute",
   "{1} minutes": "{1} Minuten",
   "{1} more videos waiting.": "{1} weitere Videos warten.",
@@ -1068,5 +1066,10 @@
   "This artifact runs the queries you approved, using your access, so viewers don’t need their own connectors.": "Dieses Artefakt führt die von dir genehmigten Abfragen mit deinem Zugriff aus. Betrachter benötigen daher keine eigenen Konnektoren.",
   "{1} may still run the earlier query with your access. To change that, click Share or pick Their access in the sources panel.": "{1} führt möglicherweise weiterhin die frühere Abfrage mit deinem Zugriff aus. Um das zu ändern, klicke auf „Freigeben“ oder wähle im Quellenbereich „Eigener Zugriff“.",
   "The latest content failed to load": "Die neuesten Inhalte konnten nicht geladen werden",
-  "Light only": "Nur hell"
+  "Light only": "Nur hell",
+  "Search by title or paste a link": "Nach Titel suchen oder Link einfügen",
+  "Paste a link to an artifact": "Link zu einem Artefakt einfügen",
+  "Search results": "Suchergebnisse",
+  "No matches. Try a link to the artifact.": "Keine Treffer. Versuchen Sie es mit einem Link zum Artefakt.",
+  "1 minute": "1 Minute"
 }

@@ -567,12 +567,16 @@ function onPageMessage(message: PageToShell, event: MessageEvent): void {
         if (message.hash !== '' || acceptsAnchor(store.boot.type, location.hash)) history.replaceState(history.state, '', location.pathname + location.search + message.hash);
       }
       break;
-    case 'current_slide':
-      // The inline fragment stays on the address, so a reload shows the inline view again.
-      if (store.boot?.type === 'slides' && typeof message.hash === 'string' && SLIDE_FRAGMENT.test(message.hash) && location.hash !== message.hash && !inlineView(store.boot, location.href, embedded)) {
+    case 'current_slide': {
+      if (store.boot?.type !== 'slides' || typeof message.hash !== 'string' || !SLIDE_FRAGMENT.test(message.hash)) break;
+      const card = onBoardCard() && !embedRelay;
+      // The inline fragment stays on the address, so a reload shows the inline view again. A card is one at any slide.
+      if (location.hash !== message.hash && (card || !inlineView(store.boot, location.href, embedded))) {
         history.replaceState(history.state, '', message.hash);
       }
+      if (card) window.parent.postMessage({ openArtifacts: 'embed_turn', hash: message.hash }, '*');
       break;
+    }
     case 'cap_want':
       void brokerWant(message, pageOrigin, toPageCap);
       break;
@@ -644,16 +648,22 @@ function onPageMessage(message: PageToShell, event: MessageEvent): void {
       // As sample: media is made in this window (the viewer's key, or the site's own source); the inner shell stores it.
       onMediaCall(message, toPage);
       break;
-    case 'embed_size':
+    case 'embed_size': {
+      // An embedded page's height, for the page that embeds it or the canvas or slide that shows it as a live card.
+      const said = pageEmbedOf(message);
+      if (embedRelay) embedRelay.fromPage(message);
+      else if (said && onBoardCard()) window.parent.postMessage(said, '*');
+      break;
+    }
     case 'embed_emit':
-      // An embedded page's height and messages, for the page that embeds it (nothing outside an embed).
+      // An embedded page's messages, for the page that embeds it (nothing outside an embed).
       embedRelay?.fromPage(message);
       break;
     case 'embed_part':
       passPart(message);
       break;
     case 'embed_escape':
-      if (onBoardCard() && !embedRelay) window.parent.postMessage({ openArtifacts: 'embed_escape' }, '*');
+      if (onBoardCard()) window.parent.postMessage({ openArtifacts: 'embed_escape' }, '*');
       break;
     case 'embed_frame':
     case 'embed_place':
@@ -786,6 +796,22 @@ function onViewCommand(message: unknown): void {
 }
 
 /**
+ * Shown as a live card, this window has nothing of its own to press: the keyboard it is given goes to the page, once the
+ * page shows.
+ */
+export function passFocus(): void {
+  if (!onBoardCard()) return;
+  // Not while the focus is still on its way here, or the page is marked as having it without getting it.
+  setTimeout(() => {
+    const { activeElement } = document;
+    if (!frame || !document.hasFocus() || (activeElement !== document.body && activeElement !== frame)) return;
+    // The frame may still be marked from the last time the page had the keyboard: focusing it again would do nothing.
+    frame.blur();
+    frame.focus({ preventScroll: true });
+  });
+}
+
+/**
  * A press in the page's frame is no event in this window: when the window
  * loses focus to the frame, the open menus and panels close.
  */
@@ -845,6 +871,7 @@ export function startBridge(): () => void {
   window.addEventListener('hashchange', followPage);
   window.addEventListener('message', onMessage);
   window.addEventListener('blur', onBlur);
+  window.addEventListener('focus', passFocus);
   window.addEventListener('beforeunload', onBeforeUnload);
   const boot = useShell.getState().boot;
   const hello: ShellToHost | null = boot && !boot.cloud
@@ -897,6 +924,7 @@ export function startBridge(): () => void {
     window.removeEventListener('hashchange', followPage);
     window.removeEventListener('message', onMessage);
     window.removeEventListener('blur', onBlur);
+    window.removeEventListener('focus', passFocus);
     window.removeEventListener('beforeunload', onBeforeUnload);
   };
 }

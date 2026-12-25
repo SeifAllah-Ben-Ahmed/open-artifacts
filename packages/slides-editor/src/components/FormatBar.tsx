@@ -3,19 +3,22 @@
  * text element, and stays while it is typed into.
  *
  * It holds the text style, the color, bold / italic / underline, the link,
- * the alignment and the list kind, then Properties; a selected
- * table has its rows and columns instead.
- * the properties panel is closed. While typing with text selected, the marks, the color and the
- * link apply to the selected text (the browser's editing commands, read back
- * by the editor); otherwise they apply to the whole element.
+ * the alignment and the list kind, then Properties; a selected table has these
+ * for its cells, and its rows and columns; and a chart its type, colors, parts
+ * and data. A diagram and what is in it have the tools for its steps, and those
+ * stay when the properties panel opens; the rest shows while the panel is
+ * closed. While typing with text selected, the marks, the color and the link
+ * apply to the selected text (the browser's editing commands, read back by the
+ * editor); otherwise they apply to the whole element.
  *
- * It sits 10px above the selection, or below it when there is no room (see
- * `lib/floating.ts`), centered over it and kept inside the visible stage,
- * clear of the floating cards. While the pointer or the focus is in it (or
- * one of its menus is open) it stays where it is, so a selection that grows
- * under it does not pull it away. It hides while the selection is moved,
- * resized or drawn over, and fades while distances show. F6 moves the focus
- * into it.
+ * It sits 10px above the selection, or below it when there is no room or when
+ * it would hide other words above (see `lib/floating.ts`), centered over it
+ * and kept inside the visible stage, clear of the floating cards. While the
+ * pointer or the focus is in it (or one of its menus is open) it stays where
+ * it is, so a selection that grows under it does not pull it away. It hides
+ * while the selection is moved, resized or drawn over, and fades while
+ * distances show. F6 walks the focus into it (see
+ * `services/focus-regions.ts`), Escape back to the slide.
  *
  * ⌘K while typing opens the strip's link field; while the strip is hidden
  * (the properties panel is open) the same field opens on its own, over the
@@ -53,41 +56,57 @@ import {
   Underline,
   Unlink,
 } from 'lucide-react';
-import { LIMITS, isTextual, nodeAt, nodeHasMark, nodeUniformLink, resizeTable, changeList, textSubject, setNodeMark, tableColumns, toggleNodeMark, type NodePath, type SlideNode, type TableNode } from '@openartifactsai/slides-core';
-import { Popover, cn, isComposingKey, toast } from '@openartifactsai/ui';
-import { alignTableColumns, cellStyle, fillTableCells, formatTableCells, tableMarkActive, toggleTableMark, type TableMark, type TableScope } from '@openartifactsai/slides-core';
-import { Crop, Eraser, Highlighter, PaintBucket, Subscript, Superscript } from 'lucide-react';
+import { LIMITS, isTextual, lineAligns, nodeAt, nodeHasMark, nodeUniformLink, resizeTable, changeList, textSubject, setNodeMark, tableLineCount, type NodePath, type Slide, type SlideNode, type TableNode } from '@openartifactsai/slides-core';
+import { Popover, cn, isComposingKey, toast, watchPopup } from '@openartifactsai/ui';
+import { alignTableColumns, cellStyle, fillTableCells, firstCell, formatTableCells, strikeTableWords, tableIsStruck, tableMarkActive, tableWords, toggleTableMark, type TableMark } from '@openartifactsai/slides-core';
+import { Crop, Eraser, Highlighter, PaintBucket, Paintbrush, Subscript, Superscript } from 'lucide-react';
+import { ChartToolGroup } from '../charts/ChartToolGroup.tsx';
+import { DiagramToolGroup, offersSteps } from '../diagram/DiagramToolGroup.tsx';
+import { useStepChoices } from '../diagram/use-step-choices.ts';
+import { diagramAt } from '../lib/diagram-steps.ts';
 import { cropRefusal } from './stage/crop.ts';
 import { beginCrop } from './stage/crop-session.ts';
 import { usePickedLines } from '../state/started.ts';
 import { useTableScope } from '../state/table.ts';
 import { useSelectedNodes } from '../state/selection.ts';
 import { useUi } from '../state/ui.ts';
-import { propertiesWanted, useView } from '../state/view.ts';
-import { ALIGN_KEYS, DISTRIBUTE_WORDS, alignRefusal, alignSelection, canChange, currentSlide, distributeSelection, patchSelectionStyle, selectionLockRefusal, updateSelection, type AlignEdge } from '../services/commands.ts';
-import { placeFloatingAcross, placeFloatingToolbar, stripMiddle, type StripSpot } from '../lib/floating.ts';
+import { stageScale, toolbarMakesWay, useView } from '../state/view.ts';
+import { ALIGN_KEYS, DISTRIBUTE_WORDS, alignRefusal, alignSelection, canChange, currentSlide, distributeSelection, patchNodes, selectionLockRefusal, updateNodes, updateSelection } from '../services/commands.ts';
+import type { AlignEdge } from '../lib/align.ts';
+import { keepsSide, placeFloatingAcross, placeFloatingToolbar, reflectionUnder, stripMiddle, type StripSpot } from '../lib/floating.ts';
 import { EDGE_LINES_GUTTER } from '../lib/edge-lines.ts';
+import { useMenuClearance } from './useMenuClearance.ts';
 import { isLinkKey } from '../lib/shortcut-keys.ts';
 import { openAddress } from '../services/location.ts';
+import { flushTyping } from '../services/typing.ts';
 import { linkWords, normalizeLinkAddress } from '../lib/link-address.ts';
 import { linkPromptBox } from '../lib/link-prompt.ts';
-import { activeEditor, sizeSelectedWords, editorHasMark, editorSelectionCollapsed, editorSelectionHref, editorSelectionInLink, editorSelectionRange, editorCaretOffset, focusEditor, focusEditorAt, formatEditor, linkEditorSelection } from './TextEditor.tsx';
+import { activeEditor, editorHasMark, editorSelectionCollapsed, editorSelectionHref, editorSelectionInLink, editorSelectionLines, editorSelectionRange, editorCaretOffset, editorWordsHighlighted, formatEditor, highlightSelectedWords, linkEditorSelection, showSavedMarks, sizeSelectedWords } from './TextEditor.tsx';
 import { useStageGesture } from './stage/store.ts';
 import { ScaleStrip } from './ScaleStrip.tsx';
+import { stripSubject } from './strip-subject.ts';
+import { StripSeat } from './StripSeat.tsx';
 import { useScale } from '../services/scale.ts';
-import { toggleSelectionStrike } from '../services/text-commands.ts';
-import { FONT_SIZE_RANGE, sizesMatching } from '../lib/text-keys.ts';
-import { shownFontSize } from './properties/resolve.ts';
-import { pxOf } from './properties/shared.tsx';
+import { alignSelectionText, clearSelectionFormat, readsRightToLeft, selectionIsHighlighted, shownCellSide, toggleSelectionHighlight, toggleSelectionMark, toggleSelectionStrike } from '../services/text-commands.ts';
+import { allMarked, readoutName, runDown, sideNames } from '../lib/text-controls.ts';
+import { textTargets, type TextTargets } from '../lib/text-targets.ts';
+import { pageInk } from '../lib/ink-colors.ts';
+import { flatGround } from '../lib/source-look.ts';
+import { cellsInTableSize, sizeTableType, tableTypeSize } from '../lib/whole-type.ts';
+import { FontMenu, putOnText } from './FontMenu.tsx';
+import { familyShown, useResolvedText } from './properties/resolve.ts';
+import { pxOf, textPlaceAt, typedGround } from './properties/shared.tsx';
 import { announce } from '@openartifactsai/editor-kit';
 import { hasOpenOverlay } from '../lib/open-overlay.ts';
 import { ColorPanel, useColorGroups } from './properties/ColorField.tsx';
 import { Button, NumberInput, TextInput } from './properties/kit.tsx';
-import { updateTable } from './properties/ContentSections.tsx';
-import { useTextStyleMenu } from './properties/shared.tsx';
+import { CardGroup, hasCardControls, useSelectedCard, type SelectedCard } from './card-controls.tsx';
+import { drawingInk, updateTable } from './properties/ContentSections.tsx';
+import { sideIcons } from './properties/TextSection.tsx';
+import { SizeButton, TextStyleControl, refocusEditor } from './TextStyleControl.tsx';
 import { CHROME_CARD, CHROME_INSET } from './StageChrome.tsx';
 import { isApplePlatform } from '@openartifactsai/editor-kit';
-import { ChromeButton, ChromeMenu, ChromeMenuItem, ChromeMenuSeparator, ChromeSubmenu, FoldDivider, FoldGroup, FoldToolbar, MOD, Tip, useFolded, type FoldBand } from '@openartifactsai/editor-kit/react';
+import { ChromeButton, ChromeMenu, ChromeMenuItem, ChromeMenuSeparator, FoldDivider, FoldGroup, FoldToolbar, MOD, SHIFT, Tip, TipButton, useFolded, type FoldBand } from '@openartifactsai/editor-kit/react';
 
 /** Height of the strip, px. */
 const STRIP_HEIGHT = 40;
@@ -109,6 +128,8 @@ const ALIGNS = [
 
 type Align = (typeof ALIGNS)[number][0];
 
+const LIST_NAMES = { none: uiText('None'), ul: uiText('Bulleted'), ol: uiText('Numbered') } as const;
+
 /** Aligning several elements to each other, in two rows: across, then down. */
 const ITEM_ALIGNS = [
   [
@@ -123,74 +144,22 @@ const ITEM_ALIGNS = [
   ],
 ] as const satisfies readonly (readonly (readonly [AlignEdge, string, unknown])[])[];
 
-/** True when a node has text the strip formats. */
-function hasText(node: SlideNode): boolean {
-  return isTextual(textSubject(node)) || node.kind === 'table';
-}
-
 /** True when marks should go to the text selected in the editor. */
 function onSelectedText(): boolean {
   return Boolean(activeEditor()) && !editorSelectionCollapsed();
-}
-
-/**
- * Puts the focus back into the text being typed after a menu or popover
- * closes; with `offset`, the caret goes after that many characters of the text
- * (a change that redraws the text keeps it after the same words).
- */
-function refocusEditor(offset: number | null = null): void {
-  // After the popup has handed the focus back to its trigger.
-  setTimeout(() => {
-    if (!activeEditor()) return;
-    if (offset === null) focusEditor();
-    else focusEditorAt(offset);
-  }, 0);
-}
-
-/** The Custom size submenu of the text style menu: a size typed, or picked from the list it narrows. */
-function TypeASize({ current, onPick }: { current: number | null; onPick: (size: number) => void }): ReactNode {
-  const [typed, setTyped] = useState('');
-  const { min, max } = FONT_SIZE_RANGE;
-  const matches = sizesMatching(typed, [current ?? undefined], min, max);
-  const outOfRange = uiFormat`Enter a whole number from ${new Intl.NumberFormat().format(min)} to ${new Intl.NumberFormat().format(max)}.`;
-  const said = typed.trim() === '' ? null : matches[0] === undefined ? outOfRange : new Intl.NumberFormat().format(matches[0]);
-  useEffect(() => {
-    if (said !== null) announce(said);
-  }, [said]);
-  return (
-    <div className="flex flex-col">
-      <div className="px-1 pb-1">
-        <TextInput
-          aria-label={uiText('Type a size')}
-          placeholder={uiText('Type a size')}
-          inputMode="numeric"
-          value={typed}
-          onChange={(event) => setTyped(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && matches[0] !== undefined) {
-              event.preventDefault();
-              onPick(matches[0]);
-            }
-            if (event.key !== 'Escape' && event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && event.key !== 'Tab') event.stopPropagation();
-          }}
-        />
-      </div>
-      <div role="group" aria-label={uiText('Type a size')} className="max-h-60 overflow-y-auto">
-        {matches.length === 0 ? <p className="px-2.5 py-1 text-[12px] text-chrome-muted">{outOfRange}</p> : null}
-        {matches.map((n) => (
-          <ChromeMenuItem key={n} checked={n === current} onSelect={() => onPick(n)}>
-            <span className="tabular-nums">{new Intl.NumberFormat().format(n)}</span>
-          </ChromeMenuItem>
-        ))}
-      </div>
-    </div>
-  );
 }
 
 /** A line menu row's name: "— mixed" when only some of the selection has the line. */
 function lineLabel(name: string, on: readonly boolean[]): string {
   const base = name.replace(/ \(whole text box\)$/, '');
   return on.some(Boolean) && !on.every(Boolean) ? uiFormat`${base} \u2014 mixed` : name;
+}
+
+/** Changes whole texts or cells while one may be typed into: the change is made on what is typed, and shows in the editor. */
+function changeWhole(change: () => void): void {
+  flushTyping();
+  change();
+  showSavedMarks();
 }
 
 /** Buttons of the strip must not take the focus (and the selection) from the text. */
@@ -357,13 +326,24 @@ function FormatStrip(): ReactNode {
   const gesturing = useStageGesture((s) => Boolean(s.move || s.draft || s.marquee || s.draw));
   const measuring = useStageGesture((s) => s.measuring);
   const picked = usePickedLines(s => s.picked);
-  const showProperties = useView(propertiesWanted);
+  const showProperties = useView(toolbarMakesWay);
   const scaleOn = useScale((s) => s.session !== null);
   // The edge lines' card is open over the stage: the strip steps aside until it closes.
   const aside = useView((s) => s.edgeCardOpen);
   const picture = nodes.length === 1 && nodes[0]?.kind === 'image';
+  const selectedCard = useSelectedCard(slide, textEdit ? [] : paths);
+  const card = selectedCard && hasCardControls(selectedCard) ? selectedCard : undefined;
+  const drawnChart = nodes.length === 1 && nodes[0]?.kind === 'chart' ? nodes[0] : null;
+  const ink = slide && !textEdit && nodes.some((node) => node.kind === 'image' || node.kind === 'svg') && !selectionLockRefusal() ? drawingInk(slide, paths, nodes) : null;
+  const diagram = slide && nodes.length === 1 && !textEdit && !picture && !card && !drawnChart && nodes[0]!.kind !== 'table' ? diagramAt(slide, paths[0]!) : null;
+  const stepsOffered = useStepChoices(slide, diagram);
+  const compact = useView((s) => s.compact);
+  // Beside the open panel a diagram keeps the tools for its steps; the panel has the rest.
+  const besidePanel = showProperties && !textEdit?.cell && !picked;
+  const stepsBesidePanel = !compact && diagram !== null && selectionLockRefusal() === null && offersSteps(diagram, stepsOffered);
   const noCrop = slide && picture ? selectionLockRefusal() ?? cropRefusal(slide, paths[0]!) : null;
-  const visible = scaleOn || (!readOnly && canChange() && (!showProperties || !!textEdit?.cell || !!picked) && nodes.length > 0 && (picture || nodes.every(hasText)) && tool === 'select' && !cropping && !gesturing);
+  const texts = slide ? textTargets(slide, paths) : null;
+  const visible = scaleOn || (!readOnly && canChange() && (!besidePanel || stepsBesidePanel) && nodes.length > 0 && (picture || ink !== null || card !== undefined || drawnChart !== null || diagram !== null || Boolean(texts?.paths.length)) && tool === 'select' && !cropping && !gesturing);
   const anchor = useAnchor(visible ? paths : null);
   const strip = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -381,9 +361,11 @@ function FormatStrip(): ReactNode {
   }, [shown]);
   const spotKey = `${paths.map((p) => p.join('.')).join(',')}|${textEdit?.cell?.join('.') ?? ''}`;
   const middle = useStripMiddle(strip, spotKey, anchor, Boolean(textEdit && !textEdit.cell) || scaleOn);
-  // While scaling, the strip stays where it appeared: the preview and the grips move under it.
-  const heldTop = useRef<number | null>(null);
-  if (!scaleOn) heldTop.current = null;
+  const typing = Boolean(textEdit);
+  // The selection's foot, held the same way: a strip under it does not slide off the pointer when the text grows.
+  const foot = useStripMiddle(strip, `${spotKey}|${typing}`, anchor && { ...anchor, left: anchor.top, right: 2 * anchor.bottom - anchor.top }, false);
+  const scale = useView(stageScale);
+  const clearance = useMenuClearance(strip, anchor && !scaleOn ? anchor.band : null);
 
   if (!visible || !anchor || !slide) return null;
   const { band } = anchor;
@@ -395,37 +377,83 @@ function FormatStrip(): ReactNode {
   // strip would cover it, the strip goes above the handle instead.
   const handle = (anchor.left + anchor.right) / 2;
   const lift = !textEdit && nodes.length === 1 && handle >= left - HANDLE_CLEARANCE && handle <= left + width + HANDLE_CLEARANCE ? ROTATE_HANDLE : 0;
-  const placed = placeFloatingToolbar({
+  const place = (selBottom: number) => placeFloatingToolbar({
     selTop: anchor.top - lift,
-    selBottom: anchor.bottom,
+    selBottom,
     menuH: STRIP_HEIGHT,
     bandTop: band.top,
     bandBottom: band.bottom,
     caret: caretBox,
   });
-  const top = scaleOn ? (heldTop.current ??= placed.top) : placed.top;
-  const fold: StripFold = { foldKey: spotKey, placed: placed.placed, band: { top: band.top, bottom: band.bottom }, limit: band.right - band.left - 16 };
+  // Under a picture the strip goes under its reflection, where there is room for that.
+  const reflection = textEdit ? 0 : reflectionUnder(nodes, anchor.bottom - anchor.top);
+  const clear = place(anchor.bottom + reflection);
+  const placed = reflection && clear.overlaps ? place(anchor.bottom) : clear;
+  const looks = placed.placed === 'above' && !placed.overlaps && !keepsSide(slide, useView.getState().selection);
+  const limit = band.right - band.left - 16;
+  const foldOn = (side: 'above' | 'below'): StripFold => ({ foldKey: spotKey, placed: side, band: { top: band.top, bottom: band.bottom }, limit });
+  const inkColor = ink && <TextColor of="drawing" value={ink.colors.every((color) => color === ink.colors[0]) ? ink.colors[0]! : null} apply={(color) => color && ink.apply(color)} />;
+  const diagramTools = diagram && <DiagramToolGroup spot={diagram} choices={stepsOffered} locked={selectionLockRefusal() !== null} panelOpen={besidePanel} />;
 
   return (
-    <div
-      ref={strip}
-      data-open-artifacts-format-bar
-      data-measuring={measuring || undefined}
-      className={cn('pointer-events-none fixed z-30 flex', aside && 'opacity-0 **:pointer-events-none!')}
-      style={{ left, top, maxWidth: band.right - band.left - 16 }}
+    <StripSeat
+      strip={strip}
+      left={left}
+      limit={limit}
+      top={placed.top}
+      shift={clearance}
+      placed={placed.placed}
+      room={looks ? { selection: { left: anchor.left, right: anchor.right, top: anchor.top, bottom: (typing ? anchor.bottom : foot) + reflection }, band, height: STRIP_HEIGHT } : null}
+      sideKey={[slide.id, spotKey, scale, showProperties, selectionLockRefusal() !== null].join('|')}
+      still={scaleOn}
+      aside={aside}
+      measuring={measuring}
     >
-      {scaleOn ? (
+      {(side) => scaleOn ? (
         <ScaleStrip />
-      ) : picture ? (
-        <div className="pointer-events-auto rounded-control border border-line bg-surface p-1 shadow-popup" title={noCrop ?? uiText('Double-click the picture to crop')}>
-          <Button icon={<Crop className="size-4" />} disabled={!!noCrop} onClick={() => beginCrop(paths[0]!)}>{uiText('Crop')}</Button>
+      ) : picture || (ink && !diagram) ? (
+        <div className="pointer-events-auto flex items-center gap-1 rounded-control border border-line bg-surface p-1 shadow-popup" title={picture ? (noCrop ?? uiText('Double-click the picture to crop')) : undefined}>
+          {inkColor}
+          {picture ? <Button icon={<Crop className="size-4" />} disabled={!!noCrop} onClick={() => beginCrop(paths[0]!)}>{uiText('Crop')}</Button> : null}
         </div>
+      ) : card ? (
+        <CardStrip card={card} fold={foldOn(side)} />
       ) : nodes.length === 1 && nodes[0]!.kind === 'table' ? (
-        <TableStrip table={nodes[0] as TableNode} path={paths[0]!} fold={fold} />
-      ) : (
-        <Strip nodes={nodes.map(textSubject)} fold={fold} />
-      )}
-    </div>
+        <TableStrip table={nodes[0] as TableNode} path={paths[0]!} fold={foldOn(side)} />
+      ) : drawnChart ? (
+        <FoldToolbar moreLabel={uiText('More tools')} aria-label={uiText('Chart')} className="min-w-0" rowClassName="h-10 gap-0.5 px-1" fold {...foldOn(side)} onMouseDown={keepTextFocus}>
+          <ChartToolGroup slide={slide} path={paths[0]!} node={drawnChart} locked={selectionLockRefusal() !== null} />
+          <FoldDivider />
+          <FoldGroup>
+            <AlignItems nodes={nodes} />
+          </FoldGroup>
+          <FoldDivider />
+          <FoldGroup tail>
+            <PropertiesButton />
+          </FoldGroup>
+        </FoldToolbar>
+      ) : diagram && (besidePanel || !texts?.paths.length) ? (
+        <FoldToolbar moreLabel={uiText('More tools')} aria-label={uiText('Diagram')} className="min-w-0" rowClassName="h-10 gap-0.5 px-1" fold {...foldOn(side)} onMouseDown={keepTextFocus}>
+          {diagramTools}
+          {besidePanel ? null : (
+            <>
+              {inkColor ? (
+                <>
+                  <FoldDivider />
+                  <FoldGroup>{inkColor}</FoldGroup>
+                </>
+              ) : null}
+              <FoldDivider />
+              <FoldGroup tail>
+                <PropertiesButton />
+              </FoldGroup>
+            </>
+          )}
+        </FoldToolbar>
+      ) : texts ? (
+        <Strip slide={slide} texts={texts} picked={nodes} fold={foldOn(side)} first={diagramTools} />
+      ) : null}
+    </StripSeat>
   );
 }
 
@@ -437,27 +465,29 @@ interface StripFold {
   limit: number;
 }
 
-/** The controls. */
-function Strip({ nodes, fold }: { nodes: SlideNode[]; fold: StripFold }): ReactNode {
+/** The controls of `texts`, and those of the elements `picked` as a whole; those of the diagram they are in come `first`. */
+function Strip({ slide, texts: { paths, inBoxes }, picked, fold, first }: { slide: Slide; texts: TextTargets; picked: SlideNode[]; fold: StripFold; first?: ReactNode }): ReactNode {
   useSelectionTick();
   const editing = useView((s) => s.textEdit !== null);
-  const single = nodes.length === 1 ? nodes[0]! : null;
-  const textNode = single?.kind === 'text' ? single : null;
-  const styleMenu = useTextStyleMenu(textNode);
-  const textPath = useView((s) => (s.selection.length === 1 ? s.selection[0]! : null));
-  const textSize = textNode ? (pxOf(textNode.style['font-size']) ?? (textPath ? shownFontSize(textPath) : null)) : null;
-  const first = nodes[0]!;
-  const align = (first.style['text-align'] ?? 'left') as Align;
-  const alignSame = nodes.every((n) => (n.style['text-align'] ?? 'left') === align);
-  const AlignIcon = ALIGNS.find(([value]) => value === align)?.[2] ?? AlignLeft;
-  const listKind = single?.kind === 'list' ? single.tag : null;
+  const nodes = paths.map((path) => textSubject(nodeAt(slide, path)!));
+  const lead = nodes.findLast(isTextual) ?? nodes.at(-1)!;
+  const lines = editing ? editorSelectionLines() : null;
+  const sides = nodes.flatMap((n): Align[] => (isTextual(n) ? lineAligns(n, readsRightToLeft(n)).slice(lines?.[0] ?? 0, lines ? lines[1] + 1 : undefined) : [(n.style['text-align'] ?? 'left') as Align]));
+  const align = sides[0] ?? 'left';
+  const alignSame = sides.every((side) => side === align);
+  const down = runDown(nodes);
+  const names = sideNames(down);
+  const icons = sideIcons(down);
+  const AlignIcon = icons[align];
+  const listed = nodes.filter((node) => node.kind === 'text' || node.kind === 'list').map((node) => (node.kind === 'list' ? node.tag : 'none'));
+  const listKind = listed.every((kind) => kind === listed[0]) ? listed[0] : undefined;
 
   const mark = (key: 'b' | 'i' | 'u'): void => {
     if (onSelectedText()) formatEditor(key === 'b' ? 'bold' : key === 'i' ? 'italic' : 'underline');
-    else updateSelection(key === 'b' ? uiText('Bold') : key === 'i' ? uiText('Italic') : uiText('Underline'), (node) => toggleNodeMark(node, key));
+    else changeWhole(() => toggleSelectionMark(key));
   };
   const markOn = (key: 'b' | 'i' | 'u'): boolean =>
-    editing && activeEditor() ? editorHasMark(key === 'b' ? 'bold' : key === 'i' ? 'italic' : 'underline') : nodes.every((n) => nodeHasMark(n, key));
+    editing && activeEditor() ? editorHasMark(key === 'b' ? 'bold' : key === 'i' ? 'italic' : 'underline') : allMarked(nodes.map((node) => ({ node })), key);
   const struck = nodes.map((n) => /line-through/.test(n.style['text-decoration'] ?? ''));
   const strike = (): void => {
     if (editing && activeEditor()) formatEditor('strikeThrough');
@@ -465,61 +495,28 @@ function Strip({ nodes, fold }: { nodes: SlideNode[]; fold: StripFold }): ReactN
   };
   const setList = (kind: 'ul' | 'ol' | null): void => {
     const caret = editing ? editorCaretOffset() : null;
-    updateSelection(uiText('List'), (node) => changeList(node, kind));
+    updateNodes(paths, uiText('List'), (node) => changeList(node, kind, currentSlide()?.dir));
     refocusEditor(caret);
   };
 
   return (
     <FoldToolbar moreLabel={uiText('More tools')} aria-label={uiText('Text format')} className="min-w-0" rowClassName="h-10 gap-0.5 px-1" fold {...fold} onMouseDown={keepTextFocus}>
-      {textNode ? (
+      {first ? (
+        <>
+          {first}
+          <FoldDivider />
+        </>
+      ) : null}
+      {nodes.some((node) => node.kind === 'text') ? (
         <>
           <FoldGroup>
-          <ChromeMenu
-            tip={{ label: uiText('Text style') }}
-            trigger={
-              <ChromeButton aria-label={uiText('Text style')} className="max-w-[148px] gap-0.5 pl-2 pr-1">
-                <span className="min-w-0 truncate">{styleMenu.options.find((o) => o.value === styleMenu.value)?.label ?? uiText('Custom')}</span>
-                <ChevronDown className="size-4 shrink-0 text-chrome-muted" strokeWidth={1.5} />
-              </ChromeButton>
-            }
-          >
-            {styleMenu.options.map((option) => (
-              <ChromeMenuItem
-                key={option.value}
-                checked={option.value === styleMenu.value}
-                onSelect={() => {
-                  styleMenu.apply(option.value);
-                  refocusEditor();
-                }}
-              >
-                {option.label}
-              </ChromeMenuItem>
-            ))}
-            <ChromeMenuSeparator />
-            <ChromeSubmenu
-              label={
-                <span className="flex items-baseline gap-1.5">
-                  <span>{uiText('Custom')}</span>
-                  {textSize !== null ? <span className="text-[11px] tabular-nums text-chrome-muted">{new Intl.NumberFormat().format(textSize)} px</span> : null}
-                </span>
-              }
-              className="w-40"
-            >
-              <TypeASize
-                current={textSize}
-                onPick={(n) => {
-                  if (!sizeSelectedWords(n)) patchSelectionStyle(uiText('Font size'), { 'font-size': `${n}px` });
-                  refocusEditor();
-                }}
-              />
-            </ChromeSubmenu>
-          </ChromeMenu>
+            <TextStyleControl target={{ slide, paths, nodes }} />
           </FoldGroup>
           <FoldDivider />
         </>
       ) : null}
       <FoldGroup>
-      <TextColor value={first.style.color ?? null} />
+      <TextColor value={lead.style.color ?? null} apply={(color) => patchNodes(paths, uiText('Text color'), { color }, { coalesce: 'text-color' })} />
       <Tip label={uiText('Bold')} shortcut={`${MOD}B`}>
         <ChromeButton square aria-label={uiText('Bold')} pressed={markOn('b')} onClick={() => mark('b')}>
           <Bold {...ICON} />
@@ -539,7 +536,7 @@ function Strip({ nodes, fold }: { nodes: SlideNode[]; fold: StripFold }): ReactN
         tip={{ label: uiText('Underline or strikethrough') }}
         trigger={
           <ChromeButton aria-label={uiText('Underline or strikethrough')} className="-ml-0.5 w-3 min-w-0 !px-0">
-            <ChevronDown className="size-3 text-chrome-muted" strokeWidth={1.5} />
+            <ChevronDown className="size-3 not-in-disabled:text-chrome-muted" strokeWidth={1.5} />
           </ChromeButton>
         }
       >
@@ -550,46 +547,50 @@ function Strip({ nodes, fold }: { nodes: SlideNode[]; fold: StripFold }): ReactN
           {editing && activeEditor() ? uiText('Strikethrough') : lineLabel(uiText('Strikethrough (whole text box)'), struck)}
         </ChromeMenuItem>
       </ChromeMenu>
-      <LinkButton node={single} />
-      <MoreFormattingMenu editing={editing} />
+      {inBoxes ? null : <LinkButton node={picked.length === 1 ? picked[0]! : null} />}
+      <MoreFormattingMenu />
       </FoldGroup>
       <FoldDivider />
       <FoldGroup>
       <ChromeMenu
         tip={{ label: uiText('Alignment') }}
         trigger={
-          <ChromeButton aria-label={uiText('Alignment')} className="gap-0 pl-1.5 pr-0.5">
+          <ChromeButton aria-label={readoutName(uiText('Alignment'), alignSame ? names[align] : uiText('Mixed'))} className="gap-0 pl-1.5 pr-0.5">
             <AlignIcon {...ICON} />
-            <ChevronDown className="size-3.5 text-chrome-muted" strokeWidth={1.5} />
+            <ChevronDown className="size-3.5 not-in-disabled:text-chrome-muted" strokeWidth={1.5} />
           </ChromeButton>
         }
       >
-        {ALIGNS.map(([value, label, Icon]) => (
-          <ChromeMenuItem
-            key={value}
-            checked={alignSame && align === value}
-            icon={<Icon className="size-4" />}
-            onSelect={() => {
-              patchSelectionStyle(uiText('Align'), { 'text-align': value === 'left' ? undefined : value });
-              refocusEditor();
-            }}
-          >
-            {label}
-          </ChromeMenuItem>
-        ))}
+        {ALIGNS.map(([value, label]) => {
+          const Icon = icons[value];
+          return (
+            <ChromeMenuItem
+              key={value}
+              checked={alignSame && align === value}
+              icon={<Icon className="size-4" />}
+              onSelect={() => {
+                flushTyping();
+                alignSelectionText(value, editing ? editorSelectionLines() : null);
+                refocusEditor();
+              }}
+            >
+              {down ? names[value] : label}
+            </ChromeMenuItem>
+          );
+        })}
       </ChromeMenu>
-      <AlignItems nodes={nodes} />
-      {single && (single.kind === 'text' || single.kind === 'list') ? (
+      <AlignItems nodes={picked} />
+      {listed.length > 0 ? (
         <ChromeMenu
           tip={{ label: uiText('List') }}
           trigger={
-            <ChromeButton aria-label={uiText('List')} pressed={listKind !== null} className="gap-0 pl-1.5 pr-0.5">
+            <ChromeButton aria-label={readoutName(uiText('List'), listKind ? LIST_NAMES[listKind] : uiText('Mixed'))} pressed={listKind === 'ul' || listKind === 'ol'} className="gap-0 pl-1.5 pr-0.5">
               {listKind === 'ol' ? <ListOrdered {...ICON} /> : <List {...ICON} />}
-              <ChevronDown className="size-3.5 text-chrome-muted" strokeWidth={1.5} />
+              <ChevronDown className="size-3.5 not-in-disabled:text-chrome-muted" strokeWidth={1.5} />
             </ChromeButton>
           }
         >
-          <ChromeMenuItem checked={listKind === null} onSelect={() => setList(null)}>
+          <ChromeMenuItem checked={listKind === 'none'} onSelect={() => setList(null)}>
             {uiText('No list')}
           </ChromeMenuItem>
           <ChromeMenuItem checked={listKind === 'ul'} icon={<List className="size-4" />} onSelect={() => setList('ul')}>
@@ -645,42 +646,101 @@ const tableMarks = [
   ['u', uiText('Underline'), 'underline', Underline],
 ] as const;
 
-function tableFocus(scope: TableScope): readonly [number, number] {
-  if (!scope) return [0, 0];
-  if ('cell' in scope) return scope.cell;
-  return scope.axis === 'row' ? [scope.lines[0] ?? 0, 0] : [0, scope.lines[0] ?? 0];
+/** The strip of a selected artifact card. */
+function CardStrip({ card, fold }: { card: SelectedCard; fold: StripFold }): ReactNode {
+  return (
+    <FoldToolbar moreLabel={uiText('More tools')} aria-label={uiText('Linked artifact')} className="min-w-0" rowClassName="h-10 gap-1 px-1" fold {...fold} onMouseDown={keepTextFocus}>
+      <CardGroup {...card} />
+      <FoldDivider />
+      <FoldGroup tail>
+        <PropertiesButton />
+      </FoldGroup>
+    </FoldToolbar>
+  );
 }
 
 function TableStrip({ table, path, fold }: { table: TableNode; path: NodePath; fold: StripFold }): ReactNode {
   useSelectionTick();
   const scope = useTableScope(path);
   const rows = table.rows.length;
-  const cols = tableColumns(table);
-  const [r, c] = tableFocus(scope);
+  const cols = tableLineCount(table, 'column');
+  const [r, c] = firstCell(scope);
   const style = table.rows[r]?.cells[c] ? cellStyle(table, r, c) : table.style;
-  const align = style['text-align'] ?? 'left';
+  const resolved = useResolvedText([path]);
+  const fonts = new Set(tableWords(table, scope).map((run) => run.marks?.look?.['font-family'] ?? style['font-family']));
+  const size = tableTypeSize(table, scope) ?? resolved?.size ?? null;
+  const align = shownCellSide(table, scope) ?? 'left';
+  const change = (label: string, fn: (table: TableNode) => TableNode): void => changeWhole(() => updateTable(path, label, fn));
+  const ownSize = pxOf((scope && table.ownCells ? table.rows[r]?.cells[c]?.style : table.style)?.['font-size']);
+  const setSize = (px: number | null): void => {
+    if (px !== null) {
+      if (!sizeSelectedWords(px)) change(uiText('Font size'), (t) => sizeTableType(t, scope, () => px, resolved?.size));
+    } else if (scope && table.ownCells) change(uiText('Font size'), (t) => cellsInTableSize(t, scope, resolved?.size));
+    else changeWhole(() => patchNodes([path], uiText('Font size'), { 'font-size': undefined }));
+  };
   const AlignIcon = ALIGNS.find(([position]) => position === align)?.[2] ?? AlignLeft;
   const mark = (key: TableMark, command: 'bold' | 'italic' | 'underline', label: string): void => {
     if (onSelectedText()) formatEditor(command);
-    else updateTable(path, label, t => toggleTableMark(t, scope, key));
+    else change(label, t => toggleTableMark(t, scope, key));
   };
+  const words = onSelectedText();
+  const strikes = words || (scope !== null && tableWords(table, scope).length > 0);
   return (
     <FoldToolbar moreLabel={uiText('More tools')} aria-label={uiText('Table')} className="min-w-0" rowClassName="h-10 gap-1 px-1" fold {...fold} onMouseDown={keepTextFocus}>
       <FoldGroup>
-        <TextColor value={style.color ?? null} apply={color => updateTable(path, uiText('Text color'), t => formatTableCells(t, scope, { color }))} />
+        <span className="flex w-[120px] shrink-0">
+          <FontMenu
+            stack={fonts.size > 1 ? null : ([...fonts][0] ?? null)}
+            mixed={fonts.size > 1}
+            inherited={resolved ? familyShown(resolved.family) : uiText('Style default')}
+            base={uiText('Style default')}
+            name={(font) => uiFormat`Font: ${font}`}
+            target={() => {
+              const put = putOnText({ paths: [path] });
+              return (pick) => {
+                const done = put(pick);
+                refocusEditor();
+                return done;
+              };
+            }}
+          />
+        </span>
+        <SizeButton size={size} own={ownSize} put={setSize} />
+      </FoldGroup>
+      <FoldDivider />
+      <FoldGroup>
+        <TextColor value={style.color ?? null} apply={color => change(uiText('Text color'), t => formatTableCells(t, scope, { color }))} />
         {tableMarks.map(([key, label, command, Icon]) => (
           <Tip key={key} label={label} shortcut={`${MOD}${key.toUpperCase()}`}>
-            <ChromeButton square aria-label={label} pressed={onSelectedText() ? editorHasMark(command) : tableMarkActive(table, scope, key)} onClick={() => mark(key, command, label)}>
+            <ChromeButton square aria-label={label} pressed={words ? editorHasMark(command) : tableMarkActive(table, scope, key)} onClick={() => mark(key, command, label)}>
               <Icon {...ICON} />
             </ChromeButton>
           </Tip>
         ))}
+        <TipButton
+          square
+          aria-label={uiText('Strikethrough')}
+          tip={strikes ? uiText('Strikethrough') : uiText('Select some text first.')}
+          shortcut={strikes ? `${SHIFT}${MOD}X` : undefined}
+          disabled={!strikes}
+          pressed={words ? editorHasMark('strikeThrough') : strikes && tableIsStruck(table, scope)}
+          onClick={() => {
+            if (onSelectedText()) formatEditor('strikeThrough');
+            else change(uiText('Strikethrough'), (t) => strikeTableWords(t, scope, !tableIsStruck(t, scope)));
+          }}
+        >
+          <Strikethrough {...ICON} />
+        </TipButton>
         {scope && 'cell' in scope ? <LinkButton node={null} /> : null}
-        <TextColor fill value={style.background ?? null} apply={color => updateTable(path, uiText('Cell fill'), t => fillTableCells(t, scope, color))} />
+        <MoreFormattingMenu />
+        <TextColor of="cells" value={style.background ?? null} apply={color => change(uiText('Cell fill'), t => {
+          const slide = currentSlide();
+          return fillTableCells(t, scope, color, slide ? flatGround(slide) : undefined, slide ? pageInk(slide) : undefined);
+        })} />
         <ChromeMenu tip={{ label: uiText('Alignment') }} trigger={<ChromeButton square aria-label={uiText('Alignment')}><AlignIcon {...ICON} /></ChromeButton>}>
           {ALIGNS.filter(([position]) => position !== 'justify').map(([position, label, Icon]) => (
             <ChromeMenuItem key={position} icon={<Icon {...ICON} />} checked={align === position} onSelect={() => {
-              updateTable(path, uiText('Column alignment'), t => alignTableColumns(t, scope, position));
+              change(uiText('Column alignment'), t => alignTableColumns(t, scope, position));
               refocusEditor();
             }}>{label}</ChromeMenuItem>
           ))}
@@ -696,7 +756,7 @@ function TableStrip({ table, path, fold }: { table: TableNode; path: NodePath; f
         min={1}
         max={LIMITS.tableRows}
         className="w-[76px] shrink-0"
-        onCommit={(v) => v && v !== rows && updateTable(path, uiText('Table rows'), (t) => resizeTable(t, v, tableColumns(t)))}
+        onCommit={(v) => v && v !== rows && updateTable(path, uiText('Table rows'), (t) => resizeTable(t, v, tableLineCount(t, 'column')))}
       />
       <NumberInput
         aria-label={uiText('Columns')}
@@ -717,18 +777,19 @@ function TableStrip({ table, path, fold }: { table: TableNode; path: NodePath; f
   );
 }
 
-/** Extra inline formatting commands: Highlight, Superscript, Subscript, and Clear formatting. */
-function MoreFormattingMenu({ editing }: { editing: boolean }): ReactNode {
+/** More formatting of the selected words, or of whole texts and cells: Highlight, Superscript, Subscript, and Clear formatting. */
+function MoreFormattingMenu(): ReactNode {
+  const highlighted = onSelectedText() ? editorWordsHighlighted() === true : selectionIsHighlighted();
   const applyHighlight = (): void => {
-    if (!editing || !onSelectedText()) {
-      toast.add({ title: uiText('Select some text first.') });
-      return;
-    }
-    formatEditor('hiliteColor', '#fff3a3');
+    const slide = currentSlide();
+    const { textEdit } = useView.getState();
+    if (!slide) return;
+    if (textEdit && onSelectedText()) highlightSelectedWords(typedGround(slide, textEdit.path, textEdit.cell));
+    else changeWhole(() => toggleSelectionHighlight((path) => textPlaceAt(slide, path)));
     refocusEditor();
   };
   const applyScript = (kind: 'sup' | 'sub'): void => {
-    if (editing && activeEditor()) {
+    if (activeEditor()) {
       if (editorSelectionCollapsed()) {
         toast.add({ title: uiText('Select some text first.') });
         return;
@@ -737,12 +798,10 @@ function MoreFormattingMenu({ editing }: { editing: boolean }): ReactNode {
       refocusEditor();
       return;
     }
-    updateSelection(kind === 'sup' ? uiText('Superscript') : uiText('Subscript'), (node) =>
-      toggleNodeMark(node, kind),
-    );
+    toggleSelectionMark(kind);
   };
   const clearFormatting = (): void => {
-    if (editing && activeEditor()) {
+    if (activeEditor()) {
       if (editorSelectionCollapsed()) {
         toast.add({ title: uiText('Select some text first.') });
         return;
@@ -751,13 +810,7 @@ function MoreFormattingMenu({ editing }: { editing: boolean }): ReactNode {
       refocusEditor();
       return;
     }
-    patchSelectionStyle(uiText('Clear formatting'), {
-      'font-weight': undefined,
-      'font-style': undefined,
-      'text-decoration': undefined,
-      'text-transform': undefined,
-      background: undefined,
-    });
+    clearSelectionFormat();
   };
   return (
     <ChromeMenu
@@ -768,7 +821,7 @@ function MoreFormattingMenu({ editing }: { editing: boolean }): ReactNode {
         </ChromeButton>
       }
     >
-      <ChromeMenuItem icon={<Highlighter className="size-4" />} onSelect={applyHighlight}>
+      <ChromeMenuItem icon={<Highlighter className="size-4" />} checked={highlighted} checkAt="end" onSelect={applyHighlight}>
         {uiText('Highlight')}
       </ChromeMenuItem>
       <ChromeMenuItem icon={<Superscript className="size-4" />} onSelect={() => applyScript('sup')}>
@@ -789,7 +842,7 @@ function MoreFormattingMenu({ editing }: { editing: boolean }): ReactNode {
 function AlignItems({ nodes }: { nodes: SlideNode[] }): ReactNode {
   const toSlide = nodes.length === 1;
   const label = toSlide ? uiText('Align to slide') : uiText('Align items');
-  const refused = alignRefusal(nodes) ?? selectionLockRefusal();
+  const refused = alignRefusal() ?? selectionLockRefusal();
   if (refused) {
     return (
       <Tip label={toSlide ? uiFormat`Align to slide. ${refused}` : uiFormat`Align items. ${refused}`}>
@@ -805,14 +858,14 @@ function AlignItems({ nodes }: { nodes: SlideNode[] }): ReactNode {
       trigger={
         <ChromeButton aria-label={label} className="gap-0 pl-1.5 pr-0.5">
           <AlignStartVertical {...ICON} />
-          <ChevronDown className="size-3.5 text-chrome-muted" strokeWidth={1.5} />
+          <ChevronDown className="size-3.5 not-in-disabled:text-chrome-muted" strokeWidth={1.5} />
         </ChromeButton>
       }
     >
       {ITEM_ALIGNS.map((row, i) => [
         i > 0 ? <ChromeMenuSeparator key={`sep${i}`} /> : null,
         ...row.map(([edge, label, Icon]) => (
-          <ChromeMenuItem key={edge} icon={<Icon className="size-4" />} keys={{ alt: true, key: ALIGN_KEYS[edge] }} onSelect={() => alignSelection(edge)}>
+          <ChromeMenuItem key={edge} icon={<Icon className="size-4" />} keys={toSlide ? undefined : { alt: true, key: ALIGN_KEYS[edge] }} onSelect={() => { alignSelection(edge); refocusEditor(); }}>
             {label}
           </ChromeMenuItem>
         )),
@@ -820,10 +873,10 @@ function AlignItems({ nodes }: { nodes: SlideNode[] }): ReactNode {
       {nodes.length > 2 ? (
         <>
           <ChromeMenuSeparator />
-          <ChromeMenuItem icon={<AlignHorizontalDistributeCenter className="size-4" />} onSelect={() => distributeSelection('x')}>
+          <ChromeMenuItem icon={<AlignHorizontalDistributeCenter className="size-4" />} onSelect={() => { distributeSelection('x'); refocusEditor(); }}>
             {DISTRIBUTE_WORDS.x.name}
           </ChromeMenuItem>
-          <ChromeMenuItem icon={<AlignVerticalDistributeCenter className="size-4" />} onSelect={() => distributeSelection('y')}>
+          <ChromeMenuItem icon={<AlignVerticalDistributeCenter className="size-4" />} onSelect={() => { distributeSelection('y'); refocusEditor(); }}>
             {DISTRIBUTE_WORDS.y.name}
           </ChromeMenuItem>
         </>
@@ -832,9 +885,10 @@ function AlignItems({ nodes }: { nodes: SlideNode[] }): ReactNode {
   );
 }
 
-/** Text color: of the selected text while typing, else of the element. */
-function TextColor({ value, apply, fill }: { value: string | null; apply?: (color?: string) => void; fill?: boolean }): ReactNode {
-  const label = fill ? uiText('Cell fill') : uiText('Text color');
+/** Text color: of the selected text while typing, else of the element. Also the fill of cells, and the one color of a drawing. */
+function TextColor({ value, apply, of = 'text' }: { value: string | null; apply: (color?: string) => void; of?: 'text' | 'cells' | 'drawing' }): ReactNode {
+  const fill = of === 'cells';
+  const label = fill ? uiText('Cell fill') : of === 'drawing' ? uiText('Color') : uiText('Text color');
   const groups = useColorGroups();
   const [open, setOpen] = useState(false);
   return (
@@ -842,13 +896,14 @@ function TextColor({ value, apply, fill }: { value: string | null; apply?: (colo
       open={open}
       side="bottom"
       align="start"
+      subject={stripSubject}
       onOpenChange={(next) => {
         setOpen(next);
         if (!next) refocusEditor();
       }}
       trigger={
         <ChromeButton square aria-label={label} title={label} className="flex-col gap-0">
-          {fill ? <PaintBucket {...ICON} /> : <span className="text-[14px] font-semibold leading-none">A</span>}
+          {fill ? <PaintBucket {...ICON} /> : of === 'drawing' ? <Paintbrush {...ICON} /> : <span className="text-[14px] font-semibold leading-none">A</span>}
           <span className="mt-0.5 h-[3px] w-4 rounded-full shadow-[inset_0_0_0_1px_rgb(0_0_0/0.12)]" style={{ background: value ?? 'currentColor' }} />
         </ChromeButton>
       }
@@ -863,15 +918,14 @@ function TextColor({ value, apply, fill }: { value: string | null; apply?: (colo
             refocusEditor();
           }}
           onPick={(color) => {
-            if (fill) return apply?.(color ?? undefined);
+            if (fill) return apply(color ?? undefined);
             if (!color) return;
             if (onSelectedText()) {
               // Coloring a run puts focus back in the text, so the popover
               // closes with it: otherwise Escape would end the edit under it.
               formatEditor('foreColor', color);
               setOpen(false);
-            } else if (apply) apply(color);
-            else patchSelectionStyle(uiText('Text color'), { color }, { coalesce: 'text-color' });
+            } else apply(color);
           }}
         />
       </div>
@@ -881,6 +935,9 @@ function TextColor({ value, apply, fill }: { value: string | null; apply?: (colo
 
 /** Link buttons on screen: while one is, ⌘K opens its field rather than the one of {@link LinkPrompt}. */
 let linkButtonsShown = 0;
+
+/** The keyboard shortcuts are open over the link field: it stays, with what is typed in it. */
+const underShortcuts = (): boolean => useUi.getState().dialog === 'shortcuts';
 
 /** How the link field closed: saved, cancelled, or neither (a press elsewhere), which loses what was typed. */
 type LinkFieldEnd = 'saved' | 'cancelled';
@@ -942,6 +999,8 @@ function LinkFields({ node, onDone, draft }: { node: SlideNode | null; onDone: (
           ref={input}
           autoFocus
           aria-label={linkWords.field}
+          data-open-artifacts-link-field=""
+          data-open-artifacts-unsaved={draft.current === null ? undefined : ''}
           placeholder={linkWords.placeholder}
           inputMode="url"
           autoCapitalize="off"
@@ -1023,13 +1082,22 @@ function LinkButton({ node }: { node: SlideNode | null }): ReactNode {
     ended.current = end;
     setOpen(false);
   };
+  // The words it was opened for are let go when their typing ends, by a right click on something else say.
+  const editing = useView((s) => s.textEdit !== null);
+  const heldWords = useRef(false);
+  useEffect(() => {
+    if (open && heldWords.current && !editing) close(null);
+    heldWords.current = open && editing;
+  }, [open, editing]);
   const tip = linkWords.button(typing, current);
   return (
     <Popover
       open={open}
       side="bottom"
       align="start"
+      subject={stripSubject}
       onOpenChange={(next) => {
+        if (!next && underShortcuts()) return;
         if (next && !typing && current !== undefined) {
           // A selected element's link button takes its link off.
           updateSelection(uiText('Remove link'), (n) => setNodeMark(n, 'href', undefined));
@@ -1099,7 +1167,7 @@ function LinkPrompt(): ReactNode {
     <BasePopover.Root
       open
       onOpenChange={(next) => {
-        if (next) return;
+        if (next || underShortcuts()) return;
         if (promptDraft.current !== null) announce(linkWords.unsaved);
         promptDraft.current = null;
         close();
@@ -1108,7 +1176,7 @@ function LinkPrompt(): ReactNode {
     >
       <BasePopover.Portal>
         <BasePopover.Positioner anchor={anchor} side="top" align="start" sideOffset={8} collisionPadding={8} className="z-[1000]">
-          <BasePopover.Popup aria-label={uiText('Link')} finalFocus={false} className={cn(POPUP_LOOK, 'p-3')}>
+          <BasePopover.Popup ref={watchPopup} aria-label={uiText('Link')} finalFocus={false} className={cn(POPUP_LOOK, 'p-3')}>
             <LinkFields
               node={nodes.length === 1 ? nodes[0]! : null}
               draft={promptDraft}

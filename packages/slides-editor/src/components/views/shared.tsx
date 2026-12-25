@@ -15,12 +15,12 @@ import { setClipboardRegion } from '../../services/clipboard.ts';
 import { useDeck } from '../../state/deck.ts';
 import { useView } from '../../state/view.ts';
 import type { PeerView } from '../../services/agent.ts';
-import { addSectionAt, addSlide, canChange, describeOpeningRun, moveSection, removeSection, setSectionDescription, targetSlides } from '../../services/commands.ts';
+import { addSectionAt, addSlide, canChange, describeOpeningRun, moveSection, removeSection, setSectionDescription } from '../../services/commands.ts';
 import { ContextMenu } from '../ContextMenu.tsx';
 import { useArriving } from '../Creation.tsx';
 import { startSectionDrag } from './sectionDrag.ts';
 import { PeerDots } from '../Rail.tsx';
-import { SlideActions, SlideMenuItems } from '../SlideMenu.tsx';
+import { menuSlides, SlideActions, ThumbMenuItems } from '../SlideMenu.tsx';
 import { OthersCursorsRow } from '../Presence.tsx';
 import { SlideThumb } from '../SlideThumb.tsx';
 
@@ -66,10 +66,11 @@ export const SlideTile = memo(function SlideTile({ id, index, comments, peers, d
     <ContextMenu
       menu={
         <>
-          <SlideMenuItems ids={useView.getState().slideSelection.includes(id) ? targetSlides() : [id]} />
+          <ThumbMenuItems id={id} />
           <OthersCursorsRow />
         </>
       }
+      slides={() => menuSlides(id)}
       onOpen={() => {
         if (!useView.getState().slideSelection.includes(id)) useView.getState().showSlide(id);
       }}

@@ -41,13 +41,33 @@ export function cardLeft(use: CardUse): CardUse {
   return { using: false, seen: 0, held: use.using || use.held };
 }
 
-const SLIDE_PLACE = /^#slide-~?[0-9a-f]{12}$/;
+const SLIDE_PLACE = /^#slide-(?:~[A-Za-z0-9_-]{1,64}|[0-9a-f]{12})$/;
 
 /** Whether what is edited in a card changes the artifact it was made from: its whole, or one page or slide of it. */
 export function cardEditsOriginal(type: string, hash: string): boolean {
   if (type === 'motion') return false;
   if (type === 'data' || !hash) return !hash;
   return hash.startsWith('#page-') || SLIDE_PLACE.test(hash);
+}
+
+/**
+ * Whether an artifact of `type` can be edited in its card at `place` (its address's `#…`, or none): documents and
+ * sheets anywhere, a page never (it has no editor of its own), others where the card shows the whole of it, a page or
+ * a slide.
+ */
+export function canEditInCard(type: string | undefined, place: string | undefined): boolean {
+  if (type === undefined || type === 'page') return false;
+  return type === 'docs' || type === 'sheets' || cardEditsOriginal(type, place ?? '');
+}
+
+/** What people with access can change of an artifact in its card: nothing, its words by a double-click, or all of it. */
+export type CardEditing = 'none' | 'words' | 'all';
+
+const WORDS_BY_DOUBLE_CLICK: ReadonlySet<string> = new Set(['slides', 'whiteboard', 'design']);
+
+export function cardEditing(editable: boolean, type: string | undefined): CardEditing {
+  if (!editable) return 'none';
+  return WORDS_BY_DOUBLE_CLICK.has(type ?? '') ? 'words' : 'all';
 }
 
 export interface CardWatchOptions {

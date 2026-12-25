@@ -206,6 +206,7 @@ class FontWatch {
         if (files.length) task.files = files;
       } else task.files = [request];
     }
+    const lazy: FontFace[] = [];
     for (const file of task.files ?? []) {
       const key = faceKey({ family: file.family, ...file.descriptors });
       if (needs.size && !needs.has(key)) continue;
@@ -227,8 +228,26 @@ class FontWatch {
       this.installed.add(face);
       task.temporary.add(face);
       this.doc.fonts.add(face);
+      if (!needs.size) lazy.push(face);
       if (face.status === 'loaded') this.announce(face);
     }
+    if (lazy.length) this.dropStuck(task, lazy);
+  }
+
+  /**
+   * A font that never arrives keeps `document.fonts` loading, which measuring and exporting wait for. Its removal is
+   * not called off with the watch: only the next look is.
+   */
+  private dropStuck(task: Task, faces: readonly FontFace[]): void {
+    const stuck = () => faces.filter(face => face.status === 'loading');
+    this.win.setTimeout(() => {
+      if (!stuck().length) return;
+      this.win.setTimeout(() => {
+        const left = stuck();
+        if (!left.length) return;
+        for (const face of faces.some(face => face.status === 'loaded') ? left : faces) this.remove(task, face);
+      }, WAIT);
+    }, WAIT);
   }
 
   /** Manually loaded faces need the same layout and thumbnail invalidation as CSS fonts. */

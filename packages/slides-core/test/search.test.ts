@@ -54,6 +54,13 @@ describe('searching a slide', () => {
     assert.equal(searchSlide(result.slide, 'Z').length, 3);
   });
 
+  it('leaves the words of elements it is told to, and counts their matches', () => {
+    const slide = read('<p>ok ok</p><p>ok</p><p data-locked>ok</p>');
+    const result = replaceOnSlide(slide, 'ok', 'fine', {}, undefined, (_, path) => path[0] !== 1);
+    assert.deepEqual([result.changed, result.left, result.locked], [1, 2, 1]);
+    assert.match(serializeSlide(result.slide), /ok ok[^]*fine/);
+  });
+
   it('leaves locked descendants and overlong edits untouched', () => {
     const slide = read('<div data-locked><p>ok</p></div><p>ok</p><aside>ok!</aside>');
     const opts = { notes: true };

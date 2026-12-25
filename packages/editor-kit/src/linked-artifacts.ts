@@ -61,6 +61,8 @@ export interface LinkedArtifactsWatcher {
   links(links: Iterable<string>): void;
   /** The page came back to the front. */
   cameBack(): void;
+  /** The person pressed a key or the pointer on the page: titles more than a minute old are asked for again. */
+  pressed(): void;
 }
 
 export interface LinkedArtifactsOptions {
@@ -77,13 +79,14 @@ export function watchLinkedArtifacts({ lookup, publish, now = Date.now }: Linked
   let key = '';
   let run = 0;
   let askedAt = 0;
+  let lastAsk = 0;
   let stopped = false;
   let known: LinkedArtifacts = NO_LINKED_ARTIFACTS;
 
   const ask = async (): Promise<void> => {
     const mine = ++run;
     const links = asked;
-    askedAt = now();
+    askedAt = lastAsk = now();
     const info = lookup();
     if (!info) {
       stopped = true;
@@ -118,6 +121,9 @@ export function watchLinkedArtifacts({ lookup, publish, now = Date.now }: Linked
     },
     cameBack() {
       if (!stopped && asked.length > 0 && now() - askedAt >= LINKED_ARTIFACTS_REFRESH_MS) void ask();
+    },
+    pressed() {
+      if (!stopped && asked.length > 0 && known.size > 0 && now() - lastAsk >= LINKED_ARTIFACTS_REFRESH_MS) void ask();
     },
   };
 }

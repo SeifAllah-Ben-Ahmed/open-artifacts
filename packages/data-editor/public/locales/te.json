@@ -959,8 +959,6 @@
   "This video was shrunk to fit, but its sound couldn’t be kept. To keep the sound, trim or compress the file to under {1} MB and use that file instead.": "ఈ వీడియోను సరిపోయేలా చిన్నదిగా చేశాను, కానీ దాని శబ్దాన్ని కాపాడలేకపోయాను. శబ్దాన్ని కాపాడాలంటే, దీనిని {1} MB కిందకు కట్ చేయండి లేదా సంపీడనం (compress) చేసి, ఆ ఫైల్‌ను ఉపయోగించండి.",
   "Videos can be up to {1} MB.": "వీడియోలు గరిష్టంగా {1} MB వరకు ఉండవచ్చు.",
   "Videos over {1} MB can’t be added. Trim or compress this one first.": "{1} MB కంటే ఎక్కువ ఉన్న వీడియోలను జోడించలేము. దీనిని ముందుగా కట్ చేయండి లేదా సంపీడనం చేయండి.",
-  "a minute": "ఒక నిమిషం",
-  "two and a half minutes": "రెండు మరియు అర్ధ నిమిషాలు",
   "under a minute": "నిమిషంలోపు",
   "{1} minutes": "{1} నిమిషాలు",
   "{1} more videos waiting.": "{1} వీడియోలు ఎదురుచూస్తున్నాయి.",
@@ -1068,5 +1066,10 @@
   "This artifact runs the queries you approved, using your access, so viewers don’t need their own connectors.": "ఈ కృతి మీరు ఆమోదించిన క్వెరీలను మీ యాక్సెస్‌తో అమలు చేస్తుంది, కాబట్టి వీక్షకులకు వారి సొంత కనెక్టర్లు అవసరం లేదు.",
   "{1} may still run the earlier query with your access. To change that, click Share or pick Their access in the sources panel.": "{1} ఇప్పటికీ పాత క్వెరీని మీ యాక్సెస్‌తో అమలు చేయవచ్చు. దాన్ని మార్చడానికి, “షేర్ చేయండి” క్లిక్ చేయండి లేదా మూలాల ప్యానెల్‌లో “వారి యాక్సెస్” ఎంచుకోండి.",
   "The latest content failed to load": "తాజా కంటెంట్ లోడ్ కాలేదు",
-  "Light only": "లైట్ మాత్రమే"
+  "Light only": "లైట్ మాత్రమే",
+  "Search by title or paste a link": "శీర్షికతో వెతకండి లేదా లింక్‌ను పేస్ట్ చేయండి",
+  "Paste a link to an artifact": "ఆర్టిఫాక్ట్ లింక్‌ను పేస్ట్ చేయండి",
+  "Search results": "శోధన ఫలితాలు",
+  "No matches. Try a link to the artifact.": "ఏమీ సరిపోలలేదు. ఆర్టిఫాక్ట్ లింక్‌తో ప్రయత్నించండి.",
+  "1 minute": "1 నిమిషం"
 }

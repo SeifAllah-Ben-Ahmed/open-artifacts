@@ -15,6 +15,12 @@ describe('media download', () => {
     assert.equal(downloadWords('video'), 'Download video');
   });
 
+  it('saves the picture shown for a sound, never the sound', () => {
+    const video = { src: 'project/sound/intro.mp3' };
+    assert.deepEqual(mediaDownload(picture({ src: '/_blob/p', alt: 'Cover', video })), { kind: 'image', src: '/_blob/p', alt: 'Cover' });
+    assert.equal(mediaDownload(picture({ video })), undefined);
+  });
+
   it('names the file after the description', () => {
     assert.equal(downloadBase({ kind: 'image', src: '', alt: 'IMG_2041.JPG' }), 'IMG_2041');
     assert.equal(downloadBase({ kind: 'image', src: '', alt: 'A red barn' }), 'A red barn');

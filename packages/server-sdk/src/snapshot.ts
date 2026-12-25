@@ -84,6 +84,10 @@ export interface SnapshotRequest {
   ready?: string;
   /** Wait this long after `ready`, for frames and fonts, ms. Default 1500. */
   settleMs?: number;
+  /** After that, wait until the page looks the same twice in a row, at most this long, ms. Default: no such wait. */
+  stillMs?: number;
+  /** Device pixels for each CSS pixel. Default 1. */
+  scale?: number;
   /**
    * An expression that gives the part of the page to take, `{ x, y, width, height }` in CSS pixels, or `null` while it
    * is not there yet. Waited for like `ready`, and measured again after settling; the whole viewport when it never is.
@@ -117,6 +121,9 @@ const DEFAULT_READY =
   "document.readyState === 'complete' && !!document.body && (document.body.innerText.trim().length > 0 || document.querySelector('img,canvas,svg,iframe,video') !== null)";
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+
+/** The time between two looks at a page that should come to rest, ms. */
+const LOOK_EVERY_MS = 400;
 
 /** Resolves with `work` or `fallback` after `ms`, clearing the timer as soon as `work` settles. */
 function withDeadline<T>(work: Promise<T>, ms: number, fallback: T): Promise<T> {
@@ -212,6 +219,8 @@ export interface ChromePage {
 export interface ChromePageOptions {
   width: number;
   height: number;
+  /** Device pixels for each CSS pixel. Default 1. */
+  scale?: number;
   /** The whole run, Chrome's start included, ms; past it the work is abandoned with `timeoutMessage`. */
   timeoutMs: number;
   timeoutMessage: string;
@@ -232,7 +241,7 @@ interface CdpBrowser {
 let sharedBrowser: CdpBrowser | null = null;
 
 /** Starts a headless Chrome process with a fresh temporary profile and connects a DevTools WebSocket. */
-async function launchChromeBrowser(chrome: string, opts: { width?: number; height?: number; timeoutMs: number }): Promise<CdpBrowser> {
+async function launchChromeBrowser(chrome: string, opts: { width?: number; height?: number; scale?: number; timeoutMs: number }): Promise<CdpBrowser> {
   const profile = mkdtempSync(join(tmpdir(), 'open-artifacts-snapshot-'));
   const stderr = join(profile, 'chrome-stderr.log');
   const fd = openSync(stderr, 'a');
@@ -245,6 +254,8 @@ async function launchChromeBrowser(chrome: string, opts: { width?: number; heigh
       // Keep this temporary profile independent of the macOS login keychain.
       ...(process.platform === 'darwin' ? ['--use-mock-keychain'] : []),
       ...(opts.width && opts.height ? [`--window-size=${opts.width},${opts.height}`] : []),
+      // The emulated scale of a page does not reach a frame that has a process of its own.
+      ...(opts.scale ? [`--force-device-scale-factor=${opts.scale}`] : []),
       '--hide-scrollbars',
       '--no-first-run',
       '--no-default-browser-check',
@@ -351,7 +362,8 @@ export async function startSharedChrome(chrome: string, timeoutMs = 60_000): Pro
  * `BrowserContext`. `work` is abandoned past `timeoutMs`.
  */
 export async function withChromePage<T>(chrome: string, options: ChromePageOptions, work: (page: ChromePage) => Promise<T>): Promise<T> {
-  const reused = sharedBrowser && sharedBrowser.chrome === chrome ? sharedBrowser : null;
+  // A scale is asked for as Chrome starts, so a page that has one gets a Chrome of its own.
+  const reused = !options.scale && sharedBrowser?.chrome === chrome ? sharedBrowser : null;
   let ownedBrowser: CdpBrowser | null = null;
   let browserContextId: string | null = null;
   let targetId: string | null = null;
@@ -377,7 +389,7 @@ export async function withChromePage<T>(chrome: string, options: ChromePageOptio
   };
 
   const run = async (): Promise<T> => {
-    const browser = reused ?? (ownedBrowser = await launchChromeBrowser(chrome, { width: options.width, height: options.height, timeoutMs: options.timeoutMs }));
+    const browser = reused ?? (ownedBrowser = await launchChromeBrowser(chrome, { width: options.width, height: options.height, scale: options.scale, timeoutMs: options.timeoutMs }));
     if (reused) {
       const created = (await browser.send('Target.createBrowserContext', { disposeOnDetach: false })) as { browserContextId: string };
       browserContextId = created.browserContextId;
@@ -389,7 +401,7 @@ export async function withChromePage<T>(chrome: string, options: ChromePageOptio
     targetId = createdTarget.targetId;
     const { sessionId } = (await browser.send('Target.attachToTarget', { targetId, flatten: true })) as { sessionId: string };
     await browser.send('Page.enable', {}, sessionId);
-    await browser.send('Emulation.setDeviceMetricsOverride', { width: options.width, height: options.height, deviceScaleFactor: 1, mobile: false }, sessionId);
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: options.width, height: options.height, deviceScaleFactor: options.scale ?? 1, mobile: false }, sessionId);
 
     // Track this page's session tree so concurrent pages on a shared Chrome never see each other's events.
     const ownedSessions = new Set<string>([sessionId]);
@@ -463,7 +475,7 @@ export async function withChromePage<T>(chrome: string, options: ChromePageOptio
 async function capturePage(
   chrome: string, request: SnapshotRequest, format: 'png' | 'jpeg', frameCapture = false,
 ): Promise<{ data: string; read: unknown; inner?: InnerLook; screens?: number }> {
-  const options = { width: request.width, height: request.height, timeoutMs: request.timeoutMs ?? 45_000, timeoutMessage: 'the page took too long to draw' };
+  const options = { width: request.width, height: request.height, scale: request.scale, timeoutMs: request.timeoutMs ?? 45_000, timeoutMessage: 'the page took too long to draw' };
   return withChromePage(chrome, options, async (page) => {
     if (frameCapture) {
       await page.send('Page.addScriptToEvaluateOnNewDocument', {
@@ -493,6 +505,17 @@ async function capturePage(
     const envSettle = process.env.OPEN_ARTIFACTS_SNAPSHOT_SETTLE_MS !== undefined ? Number(process.env.OPEN_ARTIFACTS_SNAPSHOT_SETTLE_MS) : Number.NaN;
     const defaultSettle = Number.isFinite(envSettle) && envSettle >= 0 ? envSettle : 1500;
     await sleep(request.settleMs ?? defaultSettle);
+    if (request.stillMs) {
+      const look = async (): Promise<unknown> => (await page.send('Page.captureScreenshot', { format: 'jpeg', quality: 60 })).data;
+      const end = Date.now() + request.stillMs;
+      let last = await look();
+      for (let same = false; !same && Date.now() < end; ) {
+        await sleep(LOOK_EVERY_MS);
+        const now = await look();
+        same = now === last;
+        last = now;
+      }
+    }
     let screens: number | undefined;
     if (request.screen) {
       screens = (inner ? await inner.screen(request.screen, PREVIEW_SCREENS) : ((await page.evaluate(screenScript(request.screen, PREVIEW_SCREENS))) as number | undefined)) ?? 1;

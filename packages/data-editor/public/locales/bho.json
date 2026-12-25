@@ -959,8 +959,6 @@
   "This video was shrunk to fit, but its sound couldn’t be kept. To keep the sound, trim or compress the file to under {1} MB and use that file instead.": "यह वीडियो फिट होने के लिए छोटा करल, लेकिन उसका आवाज बचा नइकै। आवाज बचाने के लिए फाइल को {1} MB से कम तक काटें या संपीड़ित करके उस फाइल का उपयोग करीं।",
   "Videos can be up to {1} MB.": "वीडियो {1} MB तक हो सकेगे।",
   "Videos over {1} MB can’t be added. Trim or compress this one first.": "{1} MB से बड़ी वीडियो जोड़ल नहि सकत। पहिले एही कोट या संपीड़ित करो।",
-  "a minute": "एक मिनट",
-  "two and a half minutes": "दो और आधा मिनट",
   "under a minute": "एक मिनट से कम",
   "{1} minutes": "{1} मिनट",
   "{1} more videos waiting.": "{1} और वीडियो इंतज़ार कर रहल है।",
@@ -1068,5 +1066,10 @@
   "This artifact runs the queries you approved, using your access, so viewers don’t need their own connectors.": "ई रचना रउआ के मंजूर कइल क्वेरी रउआ के पहुँच से चलावेले, एह से देखे वाला लोग के अपना कनेक्टर के जरूरत ना पड़े।",
   "{1} may still run the earlier query with your access. To change that, click Share or pick Their access in the sources panel.": "{1} अबहियो पुरान क्वेरी रउआ के पहुँच से चला सकेला। एकरा के बदले खातिर, “शेयर करीं” पर क्लिक करीं भा स्रोत पैनल में “ओह लोग के पहुँच” चुनीं।",
   "The latest content failed to load": "नया सामग्री लोड ना भइल",
-  "Light only": "खाली हलुक"
+  "Light only": "खाली हलुक",
+  "Search by title or paste a link": "शीर्षक से खोजीं भा लिंक पेस्ट करीं",
+  "Paste a link to an artifact": "आर्टिफैक्ट के लिंक पेस्ट करीं",
+  "Search results": "खोज के नतीजा",
+  "No matches. Try a link to the artifact.": "कुछु ना मिलल। आर्टिफैक्ट के लिंक डाल के देखीं।",
+  "1 minute": "1 मिनट"
 }

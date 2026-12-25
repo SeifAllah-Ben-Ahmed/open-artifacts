@@ -478,7 +478,7 @@ describe(TYPE, { skip: skip() }, () => {
 
   it('in full screen, a pressed word opens its line’s text styles on a bar over the words that folds when narrow', { ...T, skip: browserSkip }, async () => {
     const BAR = `document.querySelector('[data-video-text-bar]')`;
-    const inBar = (label) => `${BAR}?.querySelector('[aria-label=${JSON.stringify(label)}]')`;
+    const inBar = (label) => `${BAR}?.querySelector('button[aria-label=${JSON.stringify(label)}]')`;
     const centre = async (expression) => page.evaluate(`(() => { const e = ${expression}; if (!e) return null; const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
     // Where an element rests once the page has settled (full screen moves the picture as the page grows).
     const settled = async (expression) => {
@@ -518,7 +518,7 @@ describe(TYPE, { skip: skip() }, () => {
         const bar = ${BAR}.getBoundingClientRect();
         const picture = document.querySelector('[data-video-stage]').getBoundingClientRect();
         const word = ${word}.getBoundingClientRect();
-        const tail = [...${BAR}.querySelectorAll('[data-fold-tail] [aria-label]')].map((b) => b.getAttribute('aria-label'));
+        const tail = [...${BAR}.querySelectorAll('[data-fold-tail] button[aria-label]')].map((b) => b.getAttribute('aria-label'));
         return { inside: bar.left >= picture.left && bar.right <= picture.right + 0.5 && bar.top >= picture.top && bar.bottom <= picture.bottom + 0.5, above: bar.bottom <= word.top, tail };
       })()`);
       assert.deepEqual(layout, { inside: true, above: true, tail: ['Reset', 'Close'] }, JSON.stringify(layout));
@@ -566,7 +566,7 @@ describe(TYPE, { skip: skip() }, () => {
         const bar = ${BAR}.getBoundingClientRect();
         return {
           inCard: [...${card}.querySelectorAll('button[aria-label]')].map((b) => b.getAttribute('aria-label')),
-          tail: [...${BAR}.querySelectorAll('[data-fold-tail] [aria-label]')].filter((b) => !${card}.contains(b)).map((b) => b.getAttribute('aria-label')),
+          tail: [...${BAR}.querySelectorAll('[data-fold-tail] button[aria-label]')].filter((b) => !${card}.contains(b)).map((b) => b.getAttribute('aria-label')),
           fits: bar.left >= stage.left - 0.5 && bar.right <= stage.right + 0.5,
         };
       })()`);

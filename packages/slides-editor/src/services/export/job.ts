@@ -22,8 +22,12 @@ export interface ExportJob {
   notes: ExportNotes;
   /** Marks the slide being worked on: notes raised by capture callbacks attach to it. */
   begin(number: number): void;
-  /** Reports how many slides are finished. */
+  /** Reports how many slides are finished. Throws once the export is cancelled. */
   progress(done: number): void;
+  /** Aborted when the person cancels the export. */
+  signal?: AbortSignal;
+  /** The most a file of `size` bytes may grow to and still be saved the way it is. */
+  sizeLimit(size: number): number;
 }
 
 /** Calls `visit` for every node of a slide, depth first in source order. */

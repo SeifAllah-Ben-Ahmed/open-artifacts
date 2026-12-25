@@ -11,9 +11,10 @@ import { useView, stageScale } from '../../state/view.ts';
 import { CROP_LOST } from '../../lib/media-words.ts';
 import { elementOf, hostRect, measureBox, MIN_SIZE, rotate } from './geometry.ts';
 import {
-  applyPictureEdit, CENTER, cropRefusal, cropTarget, handleState, placePicture, trimPicture,
+  applyPictureEdit, CENTER, cropRefusal, cropTarget, handleState, placePicture, trimPicture, zoomFits,
   type CropEdge, type CropPreview, type PictureEdit,
 } from './crop.ts';
+import { cropStart } from './crop-start.ts';
 
 export const useCrop = create<{ session: PictureEdit | null }>(() => ({ session: null }));
 const active = (): PictureEdit | null => useCrop.getState().session;
@@ -21,7 +22,7 @@ let listeners: AbortController | undefined;
 let drag: AbortController | undefined;
 
 function show(edit: PictureEdit, live: CropPreview): void {
-  if (active()?.start === edit.start) useCrop.setState({ session: { ...edit, live } });
+  if (active()?.start === edit.start && zoomFits(edit, live)) useCrop.setState({ session: { ...edit, live } });
 }
 
 export function finishCrop(save = true): void {
@@ -61,18 +62,20 @@ export function beginCrop(path: NodePath): void {
   if (!root || !frame?.clientWidth || !frame.clientHeight || !img?.complete || !img.naturalWidth || !img.naturalHeight) {
     return refuse(uiText('The picture must finish loading before you can crop it.'));
   }
-  const natural = { w: img.naturalWidth, h: img.naturalHeight };
   const scale = stageScale(view);
   const rect = measureBox(root, frame, scale, rotationOf(node));
   const host = isPinned(node) ? hostRect(root, slide, path, scale) : { x: 0, y: 0 };
   const bounds = { x: rect.x - host.x, y: rect.y - host.y, w: rect.w, h: rect.h };
-  const start = {
-    window: { x: 0, y: 0, w: frame.clientWidth, h: frame.clientHeight },
-    crop: node.style['object-fit'] === 'contain' ? CENTER : node.crop ?? CENTER,
-  };
+  const opened = cropStart(
+    slide,
+    path,
+    { w: img.naturalWidth, h: img.naturalHeight },
+    { w: frame.clientWidth, h: frame.clientHeight },
+    { w: frame.offsetWidth, h: frame.offsetHeight },
+  );
   view.select([path]);
   view.setCropping(path);
-  useCrop.setState({ session: { slideId: slide.id, path, identity, natural, start, bounds, live: start } });
+  useCrop.setState({ session: { slideId: slide.id, path, identity, bounds, ...opened, live: opened.start } });
 
   listeners = new AbortController();
   const { signal } = listeners;

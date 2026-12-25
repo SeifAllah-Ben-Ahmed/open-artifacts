@@ -5,14 +5,14 @@
  * every element wearing that style, as one undo step.
  */
 
-import { uiText } from '../i18n/locale.ts';
+import { uiFormat, uiText } from '../i18n/locale.ts';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Collapsible } from '@base-ui/react/collapsible';
 import { ChevronRight } from 'lucide-react';
-import type { DeckFace, Slide } from '@openartifactsai/slides-core';
+import { FONT_SIZE_RANGE, type DeckFace, type Slide } from '@openartifactsai/slides-core';
 import { changeSlides } from '../services/commands.ts';
-import { familyStack } from '../services/theme/theme.ts';
-import { variantKey, parseVariantKey } from '../lib/fonts.ts';
+import { putFontOnDeck, type PutFont } from '../services/font-put.ts';
+import { variantChoices, variantKey, parseVariantKey, withSecondFont } from '../lib/fonts.ts';
 import {
   deckTextStyles,
   faceName,
@@ -25,10 +25,9 @@ import {
   type DeckTextStyle,
   type TextStylePatch,
 } from '../lib/text-styles.ts';
+import { useDeck } from '../state/deck.ts';
+import { FontMenu } from './FontMenu.tsx';
 import { NumberInput, Row, Section, SelectInput } from './properties/kit.tsx';
-
-const DEFAULT_FAMILY = '\u0000default';
-const WEIGHTS = [100, 200, 300, 400, 500, 600, 700, 800, 900];
 
 /** The Text styles section, for the editable slides `entries`. */
 export function TextStyles({ entries, faces, disabled }: { entries: readonly { id: string; slide: Slide }[]; faces: Record<string, DeckFace>; disabled: boolean }): ReactNode {
@@ -47,10 +46,16 @@ export function TextStyles({ entries, faces, disabled }: { entries: readonly { i
       (slide) => restyleText(slide, style.key, patch),
     );
   };
+  const putter = ({ key }: { key: string }): PutFont => (pick) => {
+    const state = useDeck.getState();
+    if (!Object.values(state.slides).some((entry) => restyleText(entry.slide, key, {}) !== entry.slide)) return 'moved';
+    const carried = pick.face ? { ...state.index.faces, '\u0000': pick.face } : state.index.faces;
+    return putFontOnDeck(uiText('Text style'), pick, (slide) => restyleText(slide, key, { stack: (worn) => withSecondFont(pick.css, worn, carried) }));
+  };
   return (
     <Section title={uiText('Text styles')} collapsible summary={textStylesCount(styles.length)}>
       {styles.map((style) => (
-        <StyleRow key={style.first} style={style} detail={textStyleDetail(style, styles, familyLabel)} families={families} familyLabel={familyLabel} disabled={disabled} onChange={(patch) => change(style, patch)} />
+        <StyleRow key={style.first} style={style} detail={textStyleDetail(style, styles, familyLabel)} faces={faces} disabled={disabled} putter={() => putter(style)} onChange={(patch) => change(style, patch)} />
       ))}
     </Section>
   );
@@ -59,25 +64,20 @@ export function TextStyles({ entries, faces, disabled }: { entries: readonly { i
 function StyleRow({
   style,
   detail,
-  families,
-  familyLabel,
+  faces,
   disabled,
+  putter,
   onChange,
 }: {
   style: DeckTextStyle;
   detail: string[];
-  families: Map<string, string>;
-  familyLabel: (family: string) => string;
+  faces: Readonly<Record<string, DeckFace>>;
   disabled: boolean;
+  putter: () => PutFont;
   onChange: (patch: TextStylePatch) => void;
 }): ReactNode {
   const [open, setOpen] = useState(false);
-  const familyOptions = [
-    { value: DEFAULT_FAMILY, label: uiText('Default font') },
-    ...[...families].map(([key, family]) => ({ value: key, label: family })),
-    ...(style.family && !families.has(style.family.toLowerCase()) ? [{ value: style.family.toLowerCase(), label: style.family }] : []),
-  ];
-  const faceOptions = WEIGHTS.flatMap((weight) => [false, true].map((italic) => ({ value: variantKey({ weight, italic }), label: faceName({ fontWeight: weight, italic }) })));
+  const faceOptions = variantChoices(style.stack, { weight: style.fontWeight, italic: style.italic }, faces).map((face) => ({ value: variantKey(face), label: faceName({ fontWeight: face.weight, italic: face.italic }) }));
   const preview = {
     fontFamily: style.family || undefined,
     fontWeight: style.fontWeight,
@@ -103,12 +103,13 @@ function StyleRow({
       </h4>
       <Collapsible.Panel className="flex min-w-0 flex-col pb-2">
         <Row label={uiText('Font')}>
-          <SelectInput<string>
-            aria-label={uiText('Font')}
-            value={style.family ? style.family.toLowerCase() : DEFAULT_FAMILY}
-            options={familyOptions}
+          <FontMenu
+            stack={style.stack || null}
+            inherited={uiText('Default font')}
+            base={uiText('Default font')}
+            name={(font) => uiFormat`Font: ${font}`}
             disabled={disabled}
-            onChange={(value) => onChange({ stack: value === DEFAULT_FAMILY ? '' : familyStack(families.get(value) ?? value) })}
+            target={putter}
           />
         </Row>
         <Row label={uiText('Weight')}>
@@ -124,7 +125,7 @@ function StyleRow({
           />
         </Row>
         <Row label={uiText('Size')}>
-          <NumberInput aria-label={uiText('Size')} label={uiText('Size')} value={style.fontSize} min={8} max={400} unit="px" disabled={disabled} onCommit={(value) => value !== null && onChange({ fontSize: value })} />
+          <NumberInput aria-label={uiText('Size')} label={uiText('Size')} value={style.fontSize} min={FONT_SIZE_RANGE.min} max={FONT_SIZE_RANGE.max} unit="px" disabled={disabled} onCommit={(value) => value !== null && onChange({ fontSize: value })} />
         </Row>
         <Row label={uiText('Line height')}>
           <NumberInput aria-label={uiText('Line height')} label={uiText('Line height')} value={style.lineHeight} min={0.5} max={4} step={0.05} disabled={disabled} onCommit={(value) => value !== null && onChange({ lineHeight: value })} />

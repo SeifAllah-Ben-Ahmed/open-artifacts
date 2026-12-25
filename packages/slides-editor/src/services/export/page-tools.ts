@@ -1,4 +1,5 @@
-import { uiText } from '../../i18n/locale.ts';
+import { slideTitle, type Slide } from '@openartifactsai/slides-core';
+import { uiFormat, uiText } from '../../i18n/locale.ts';
 
 /** This function travels inside a saved web page. All dependencies are arguments. */
 export function createPageTools(
@@ -7,6 +8,7 @@ export function createPageTools(
   position: () => number,
   handleKey: (event: KeyboardEvent) => void,
   fullscreen: () => void,
+  say: (notice: string) => void,
   words: PageLabels,
 ) {
   const preference = 'open-artifacts.page.single-keys';
@@ -18,11 +20,8 @@ export function createPageTools(
   summary.setAttribute('aria-label', words.more);
   summary.textContent = '\u2022\u2022\u2022';
   const choices = document.createElement('div');
-  const status = document.createElement('div');
-  status.setAttribute('role', 'status');
-  status.className = 'open-artifacts-announcement';
   tools.append(summary, choices);
-  document.body.append(tools, status);
+  document.body.append(tools);
 
   function closeMenu() {
     tools.open = false;
@@ -37,38 +36,25 @@ export function createPageTools(
     return button;
   }
   let popup: Window | null = null;
-  let displayed = -1;
   function closeNotes() {
     if (popup && !popup.closed) popup.close();
     popup = null;
   }
   function refresh() {
+    if (!popup || popup.closed) return;
+    const content = popup.document.querySelector('main');
+    const heading = popup.document.querySelector('h1');
+    if (!content || !heading) return;
     const i = position();
-    if (i === displayed) return;
-    displayed = i;
-    const title = (frames[i]?.getAttribute('aria-label') ?? '') + ' / ' + frames.length;
-    status.textContent = title;
-    if (popup && !popup.closed) {
-      const content = popup.document.querySelector('main');
-      const heading = popup.document.querySelector('h1');
-      if (content && heading) {
-        heading.textContent = title;
-        content.textContent = notes?.[i] || words.empty;
-        popup.scrollTo(0, 0);
-      }
-    }
+    heading.textContent = frames[i]?.getAttribute('aria-label') ?? '';
+    content.textContent = notes?.[i] || words.empty;
+    popup.scrollTo(0, 0);
   }
   function toggleNotes() {
     if (popup && !popup.closed) return closeNotes();
     const opened = window.open('', '_blank', 'popup,width=540,height=640');
-    if (!opened) {
-      status.textContent = words.blocked;
-      status.classList.add('open-artifacts-alert');
-      setTimeout(() => status.classList.remove('open-artifacts-alert'), 5000);
-      return;
-    }
+    if (!opened) return say(words.blocked);
     popup = opened;
-    displayed = -1;
     opened.addEventListener('pagehide', () => { if (popup === opened) popup = null; }, { once: true });
     const doc = popup.document;
     doc.title = words.notes + ' \u00b7 ' + document.title;
@@ -104,7 +90,6 @@ export function createPageTools(
     if (!tools.contains(event.target as Node)) tools.open = false;
   });
   frames.forEach(frame => { frame.tabIndex = -1; });
-  refresh();
   return {
     refresh, toggleNotes,
     enabled: () => shortcuts,
@@ -116,10 +101,17 @@ export function createPageTools(
   };
 }
 
+/** What a page of the file is called: "Slide 2 of 5: Results". */
+export function pageName(slide: Slide, number: number, count: number): string {
+  const title = slideTitle(slide, 80);
+  return title ? uiFormat`Slide ${number} of ${count}: ${title}` : uiFormat`Slide ${number} of ${count}`;
+}
+
 export const PAGE_LABELS = {
   more: uiText('More'), notes: uiText('Speaker notes'), empty: uiText('No notes on this slide.'),
   keys: uiText('Single-key shortcuts'), fullscreen: uiText('Toggle full screen'),
-  blocked: uiText('Allow pop-ups to open the speaker notes window.'),
+  blocked: uiText('Pop-ups are blocked. Allow them, then try again to see the speaker notes.'),
+  previous: uiText('Previous'), next: uiText('Next'), emptyCell: uiText('empty'),
   play: uiText('Play video'), video: uiText('Video'),
 };
-type PageLabels = typeof PAGE_LABELS;
+export type PageLabels = typeof PAGE_LABELS;

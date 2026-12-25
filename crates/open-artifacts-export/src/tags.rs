@@ -19,13 +19,49 @@ pub enum Role {
     Artifact,
 }
 
+/// How the items of a list are marked, as PDF names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Numbering {
+    None,
+    Disc,
+    Circle,
+    Square,
+    Decimal,
+    UpperRoman,
+    LowerRoman,
+    UpperAlpha,
+    LowerAlpha,
+}
+
+impl Numbering {
+    /// Every kind, in the order the page numbers them.
+    pub const ALL: [Numbering; 9] = [
+        Numbering::None,
+        Numbering::Disc,
+        Numbering::Circle,
+        Numbering::Square,
+        Numbering::Decimal,
+        Numbering::UpperRoman,
+        Numbering::LowerRoman,
+        Numbering::UpperAlpha,
+        Numbering::LowerAlpha,
+    ];
+
+    fn attributes(self) -> String {
+        format!(" /A << /O /List /ListNumbering /{self:?} >>")
+    }
+}
+
+/// The blocks of a page by number.
+pub(crate) type Blocks<'a> = BTreeMap<u32, &'a Block>;
+
 /// A block of the document as one page shows it.
 #[derive(Clone, Debug, Default)]
 pub struct Block {
     /// Number through the document; blocks read in this order.
     pub id: u32,
     pub role: Role,
-    /// The block, and list item, a figure sits in.
+    /// The block, and list item, a figure or a nested list sits in.
     pub parent: Option<(u32, Option<u32>)>,
     /// The link a figure is part of.
     pub link: Option<u32>,
@@ -33,6 +69,10 @@ pub struct Block {
     pub alt: String,
     /// A figure's box on this page: x, y, width, height, pt from the top left.
     pub bbox: Option<[f64; 4]>,
+    /// A figure among the text of a table cell, which is where reading stops for it.
+    pub inline: bool,
+    /// How a list marks its items, when that is known.
+    pub numbering: Option<Numbering>,
 }
 
 #[derive(Debug)]
@@ -71,6 +111,8 @@ pub(crate) struct Tags {
     pub parents: Vec<Owner>,
     blocks: BTreeMap<u32, usize>,
     items: BTreeMap<(u32, u32), usize>,
+    /// The marker of a list item, by the item's body.
+    labels: BTreeMap<usize, usize>,
     /// The link element inside an element, by (element or none, link).
     links: BTreeMap<(Option<usize>, u32), usize>,
     first_link: BTreeMap<u32, usize>,
@@ -90,8 +132,9 @@ impl Tags {
         index
     }
 
-    /// The element of a top-level block. Heading levels are closed up so that none is skipped.
-    fn block(&mut self, alloc: &mut dyn FnMut() -> u32, block: &Block) -> usize {
+    /// The element of a block. Heading levels are closed up so that none is skipped; a list
+    /// inside another's item goes into that item.
+    fn block(&mut self, alloc: &mut dyn FnMut() -> u32, blocks: &Blocks, block: &Block) -> usize {
         if let Some(&index) = self.blocks.get(&block.id) {
             return index;
         }
@@ -106,15 +149,30 @@ impl Tags {
             Role::List => "L".to_string(),
             _ => "P".to_string(),
         };
-        let index = self.element(alloc(), &tag, None);
-        self.top.insert((block.id, 0), index);
+        // A list is numbered after the one around it, which also keeps this from going round.
+        let around = block.parent.filter(|&(id, _)| block.role == Role::List && id < block.id);
+        let around = around.and_then(|(id, item)| blocks.get(&id).filter(|outer| outer.role == Role::List).map(|outer| (*outer, item)));
+        let index = match around {
+            Some((outer, item)) => {
+                let body = self.container(alloc, blocks, outer, item);
+                self.child(alloc, &tag, body, block.id)
+            }
+            None => {
+                let index = self.element(alloc(), &tag, None);
+                self.top.insert((block.id, 0), index);
+                index
+            }
+        };
+        if let Some(numbering) = block.numbering {
+            self.elements[index].attributes = numbering.attributes();
+        }
         self.blocks.insert(block.id, index);
         index
     }
 
     /// Where the content of a block (and list item) goes.
-    pub fn container(&mut self, alloc: &mut dyn FnMut() -> u32, block: &Block, item: Option<u32>) -> usize {
-        let index = self.block(alloc, block);
+    pub fn container(&mut self, alloc: &mut dyn FnMut() -> u32, blocks: &Blocks, block: &Block, item: Option<u32>) -> usize {
+        let index = self.block(alloc, blocks, block);
         if block.role != Role::List {
             return index;
         }
@@ -123,9 +181,21 @@ impl Tags {
             return body;
         }
         let entry = self.child(alloc, "LI", index, item + 1);
-        let body = self.child(alloc, "LBody", entry, 0);
+        let body = self.child(alloc, "LBody", entry, 1);
         self.items.insert((block.id, item), body);
         body
+    }
+
+    /// Where the marker of a list item goes; the block itself when it is no list.
+    pub fn label(&mut self, alloc: &mut dyn FnMut() -> u32, blocks: &Blocks, block: &Block, item: Option<u32>) -> usize {
+        let body = self.container(alloc, blocks, block, item);
+        if let Some(&label) = self.labels.get(&body) {
+            return label;
+        }
+        let Some(entry) = self.elements[body].parent.filter(|_| block.role == Role::List) else { return body };
+        let label = self.child(alloc, "Lbl", entry, 0);
+        self.labels.insert(body, label);
+        label
     }
 
     /// The element of `link` inside `parent` (the document element for `None`); `at` places a new one.

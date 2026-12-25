@@ -881,22 +881,25 @@ export async function launch({ chrome = findChrome(), width = 1440, height = 900
      * own drag and drop (dragstart, then dragenter, dragover and drop where it is let go), which `dragMouse`'s moves never
      * start. Chrome hands the drag over (`Input.setInterceptDrags`), and the drop is sent with the data the page put in it.
      * `over`, when given, runs once the drag is over the drop point and before the drop: to see what the page shows there.
+     * `hold` is how long the button is down before the first move: Chrome drags selected words only after a short press,
+     * and selects anew otherwise. `modifiers` are the keys held at the drop, as CDP counts them (1 Alt, 2 Ctrl).
      */
-    async function dragDrop([x, y], [toX, toY], { steps = 5, over = null } = {}) {
+    async function dragDrop([x, y], [toX, toY], { steps = 5, over = null, hold = 0, modifiers = 0 } = {}) {
       [x, y] = await drawn(x, y);
       await onTop('Input.setInterceptDrags', { enabled: true });
       try {
         const intercepted = nextEvent('Input.dragIntercepted', 5000);
         await onTop('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
         await onTop('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
+        if (hold) await sleep(hold);
         for (let n = 1; n <= steps; n++) {
           await onTop('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + ((toX - x) * n) / steps, y: y + ((toY - y) * n) / steps, button: 'left', buttons: 1 });
           await sleep(16);
         }
         const { data } = await intercepted;
-        for (const type of ['dragEnter', 'dragOver']) await onTop('Input.dispatchDragEvent', { type, x: toX, y: toY, data });
+        for (const type of ['dragEnter', 'dragOver']) await onTop('Input.dispatchDragEvent', { type, x: toX, y: toY, data, modifiers });
         if (over) await over();
-        await onTop('Input.dispatchDragEvent', { type: 'drop', x: toX, y: toY, data });
+        await onTop('Input.dispatchDragEvent', { type: 'drop', x: toX, y: toY, data, modifiers });
         await onTop('Input.dispatchMouseEvent', { type: 'mouseReleased', x: toX, y: toY, button: 'left', buttons: 0, clickCount: 1 });
       } finally {
         await onTop('Input.setInterceptDrags', { enabled: false });

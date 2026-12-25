@@ -12,16 +12,11 @@ import { Button, Dialog, cn, errorToast, toast } from '@openartifactsai/ui';
 import { create } from 'zustand';
 import { uiFormat, uiText } from '../i18n/locale.ts';
 import { useDeck } from '../state/deck.ts';
-import {
-  importErrorWords,
-  isKeynoteFile,
-  runDeckImport,
-  type ImportStage,
-} from './import-file.ts';
-import { DeckImportError } from './import-model.ts';
+import { isKeynoteFile, runDeckImport } from './import-file.ts';
+import { useImportStage, type ImportStage } from './import-progress.ts';
+import { importFailure } from './import-words.ts';
 
 interface ImportUiState {
-  stage: ImportStage | null;
   summaryNotes: string[] | null;
   summaryOpen: boolean;
   setSummary(notes: string[] | null, open?: boolean): void;
@@ -29,7 +24,6 @@ interface ImportUiState {
 }
 
 export const useImportUi = create<ImportUiState>()((set) => ({
-  stage: null,
   summaryNotes: null,
   summaryOpen: false,
   setSummary(summaryNotes, open = false) {
@@ -49,12 +43,12 @@ function stageWords(stage: ImportStage): string {
 export function ImportPanel({ resume = false }: { resume?: boolean }): ReactNode {
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
-  const stage = useImportUi(s => s.stage);
-  const setStage = (next: ImportStage | null): void => useImportUi.setState({ stage: next });
+  const stage = useImportStage(s => s.stage);
+  const setStage = (next: ImportStage | null): void => useImportStage.setState({ stage: next });
   const [keynoteOpen, setKeynoteOpen] = useState(false);
 
   const handleFile = async (file: File): Promise<void> => {
-    if (useImportUi.getState().stage || useDeck.getState().readOnly) return;
+    if (useImportStage.getState().stage || useDeck.getState().readOnly) return;
     if (isKeynoteFile(file)) {
       setKeynoteOpen(true);
       return;
@@ -78,12 +72,9 @@ export function ImportPanel({ resume = false }: { resume?: boolean }): ReactNode
           },
         });
       }
-    } catch (err) {
-      if (err instanceof DeckImportError) {
-        errorToast({ title: importErrorWords(err.why) });
-      } else {
-        errorToast({ title: uiText('Couldn\u2019t import that file.') });
-      }
+    } catch (error) {
+      const { title, durationMs } = importFailure(error, navigator.onLine);
+      errorToast({ title }, durationMs);
     } finally {
       setStage(null);
     }

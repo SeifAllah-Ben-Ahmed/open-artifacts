@@ -7,6 +7,7 @@
 
 import { uiFormat, uiText } from '../i18n/locale.ts';
 import {
+  dropLineLook,
   familyList,
   matchTextStyle,
   readPx,
@@ -41,6 +42,8 @@ export interface DeckTextStyle extends TextLook {
   /** `role`, then `role-2`, `role-3` for further styles of one role. */
   id: string;
   count: number;
+  /** The whole `font-family` its first element is set in ('' for the default). */
+  stack: string;
 }
 
 type TextNode = Extract<SlideNode, { kind: 'text' }>;
@@ -79,17 +82,17 @@ export function lookOf(node: TextNode, family: string): TextLook {
 
 const firstFamily = (value: string | undefined): string => (value ? (familyList(value)[0] ?? '') : '');
 
-/** Visits every text element of a slide with the family it renders in. */
-export function walkText(slide: Slide, visit: (node: TextNode, family: string) => void): void {
+/** Visits every text element of a slide with the `font-family` it is set in. */
+export function walkText(slide: Slide, visit: (node: TextNode, stack: string) => void): void {
   const walk = (nodes: readonly SlideNode[], inherited: string): void => {
     for (const node of nodes) {
-      const family = firstFamily(node.style['font-family']) || inherited;
-      if (node.kind === 'box') walk(node.children, family);
-      else if (node.kind === 'shape' && node.label) walk([node.label], family);
-      else if (node.kind === 'text') visit(node, family);
+      const stack = node.style['font-family'] || inherited;
+      if (node.kind === 'box') walk(node.children, stack);
+      else if (node.kind === 'shape' && node.label) walk([node.label], stack);
+      else if (node.kind === 'text') visit(node, stack);
     }
   };
-  walk(slide.children, firstFamily(slide.style['font-family']));
+  walk(slide.children, slide.style['font-family'] ?? '');
 }
 
 const keyOf = (look: TextLook): string =>
@@ -101,16 +104,16 @@ export const textStyleKey = keyOf;
 /** The deck's styles, by role (in the menu's order), then larger first. */
 export function deckTextStyles(slides: readonly Slide[]): (DeckTextStyle & { key: string; first: string })[] {
   // Editing the style changes its key and can move the row. Keep the opened controls on its first member.
-  const found = new Map<string, TextLook & { count: number; first: string }>();
+  const found = new Map<string, TextLook & { count: number; stack: string; first: string }>();
   for (const slide of slides) {
     let ordinal = 0;
-    walkText(slide, (node, family) => {
+    walkText(slide, (node, stack) => {
       const first = `${slide.id}:${ordinal++}`;
-      const look = lookOf(node, family);
+      const look = lookOf(node, firstFamily(stack));
       const key = keyOf(look);
       const had = found.get(key);
       if (had) had.count += 1;
-      else found.set(key, { ...look, count: 1, first });
+      else found.set(key, { ...look, count: 1, stack, first });
     });
   }
   const sorted = [...found].sort(([, a], [, b]) => TEXT_STYLE_IDS.indexOf(a.role) - TEXT_STYLE_IDS.indexOf(b.role) || b.fontSize - a.fontSize || b.count - a.count);
@@ -172,13 +175,17 @@ export function textStyleSummary(style: DeckTextStyle, detail: readonly string[]
 export const textStylesCount = (count: number): string => (count === 1 ? uiText('1 style') : uiFormat`${count} styles`);
 
 /** A change to a style. */
-export type TextStylePatch = Partial<Pick<TextLook, 'fontWeight' | 'italic' | 'fontSize' | 'lineHeight' | 'letterSpacing'>> & { stack?: string };
+export type TextStylePatch = Partial<Pick<TextLook, 'fontWeight' | 'italic' | 'fontSize' | 'lineHeight' | 'letterSpacing'>> & {
+  /** The `font-family` for text set in `worn` ('' clears it). */
+  stack?: (worn: string) => string;
+};
 
-/** The declarations a text element in a style takes for `patch`. */
-export function patchedStyle(style: StyleMap, patch: TextStylePatch): StyleMap {
+/** The declarations a text element in a style takes for `patch`; `inherited` is the `font-family` around it. */
+export function patchedStyle(style: StyleMap, patch: TextStylePatch, inherited = ''): StyleMap {
   const next: StyleMap = { ...style };
   if (patch.stack !== undefined) {
-    if (patch.stack) next['font-family'] = patch.stack;
+    const stack = patch.stack(style['font-family'] || inherited);
+    if (stack) next['font-family'] = stack;
     else delete next['font-family'];
   }
   if (patch.fontWeight !== undefined) next['font-weight'] = String(patch.fontWeight);
@@ -200,19 +207,20 @@ export function restyleText(slide: Slide, key: string, patch: TextStylePatch): S
   let changed = false;
   const walk = (nodes: readonly SlideNode[], inherited: string): SlideNode[] =>
     nodes.map((node) => {
-      const family = firstFamily(node.style['font-family']) || inherited;
+      const stack = node.style['font-family'] || inherited;
       if (node.kind === 'box') {
-        const children = walk(node.children, family);
+        const children = walk(node.children, stack);
         return children.every((child, i) => child === node.children[i]) ? node : { ...node, children };
       }
       if (node.kind === 'shape' && node.label) {
-        const label = walk([node.label], family)[0] as typeof node.label;
+        const label = walk([node.label], stack)[0] as typeof node.label;
         return label === node.label ? node : { ...node, label };
       }
-      if (node.kind !== 'text' || keyOf(lookOf(node, family)) !== key) return node;
+      if (node.kind !== 'text' || keyOf(lookOf(node, firstFamily(stack))) !== key) return node;
       changed = true;
-      return { ...node, style: patchedStyle(node.style, patch) };
+      const styled = { ...node, style: patchedStyle(node.style, patch, inherited) };
+      return patch.lineHeight === undefined ? styled : dropLineLook(styled, 'line');
     });
-  const children = walk(slide.children, firstFamily(slide.style['font-family']));
+  const children = walk(slide.children, slide.style['font-family'] ?? '');
   return changed ? { ...slide, children } : slide;
 }

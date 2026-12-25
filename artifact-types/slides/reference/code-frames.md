@@ -7,7 +7,7 @@ Reach for code frames when the viewer requests animated code slides or a continu
 ## Files and structure
 
 - `project/scene.js`: shared module loaded ahead of every slide frame. Put palette constants, surface helpers, rigged characters, reusable props, and shared camera code at the top level, with a short header comment summarizing the module's parts. Write `project/scene.js` before the slides that reference it.
-- Slide entry: place an `<x-embed>` as the first child inside `<section>`, covering the full canvas and staying within 16 KB. Never include literal `</script>` or `</x-embed>` strings inside the script body:
+- Slide entry: place an `<x-embed>` as the first child inside `<section>`, covering the full canvas and staying within 16 KB (`open-artifacts check` warns past it). Never include literal `</script>` or `</x-embed>` strings inside the script body:
 
 ```html
 <section id="launch" style="background:#EEEBE2">

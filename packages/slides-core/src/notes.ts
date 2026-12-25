@@ -223,39 +223,192 @@ export function parseNoteLines(raw: string): NoteLine[] {
     });
 }
 
-/** Escapes special markdown formatting characters inside a plain text segment. */
-function serializeRunText(text: string): string {
-  return text
-    .replaceAll('<b>', '<\u200cb>')
-    .replaceAll('</b>', '<\u200c/b>')
-    .replaceAll('<i>', '<\u200ci>')
-    .replaceAll('</i>', '<\u200c/i>');
-}
+/** What it takes to write a line: its words, and its place in a list. */
+export type NoteRow = Pick<NoteLine, 'runs' | 'list' | 'level' | 'n'>;
 
-/** Serializes structured note lines back to `<aside>` markdown text. */
-export function serializeNoteLines(lines: readonly Pick<NoteLine, 'runs' | 'list' | 'level' | 'n'>[]): string {
-  return lines
-    .map((line) => {
-      const body = line.runs
+type EmphasisSpelling = (run: NoteRun, words: string) => string;
+
+const inStars: EmphasisSpelling = ({ bold, italic }, words) => {
+  const mark = `${bold ? '**' : ''}${italic ? '*' : ''}`;
+  return mark + words + mark;
+};
+
+const inTags: EmphasisSpelling = ({ bold, italic }, words) => {
+  const slanted = italic ? `<i>${words}</i>` : words;
+  return bold ? `<b>${slanted}</b>` : slanted;
+};
+
+/** The ways to write a line's runs, the most readable first. */
+function* noteSpellings(runs: readonly NoteRun[]): Generator<string> {
+  for (const emphasize of [inStars, inTags]) {
+    for (const star of ['*', '\\*']) {
+      yield runs
         .map((run) => {
-          const text = serializeRunText(run.text);
-          if (run.bold && run.italic) return `***${text}***`;
-          if (run.bold) return `**${text}**`;
-          if (run.italic) return `*${text}*`;
-          return text;
+          const guarded = run.text.replace(/<(\/?[bi]>)/g, '<\u200c$1').replaceAll('*', star);
+          return emphasize(run, guarded);
         })
         .join('');
-      if (line.list === 'bullet') return `${'  '.repeat(line.level)}- ${body}`;
-      if (line.list === 'number') return `${'  '.repeat(line.level)}${Math.max(1, line.n || 1)}. ${body}`;
-      return body;
+    }
+  }
+}
+
+/** Emphasis cannot open or close on a space, so the spaces at a run's edges are written outside it. */
+function hugWords(runs: readonly NoteRun[]): NoteRun[] {
+  const out: NoteRun[] = [];
+  for (const run of runs) {
+    if (!run.bold && !run.italic) {
+      out.push({ ...run });
+      continue;
+    }
+    const words = run.text.trim();
+    const lead = run.text.length - run.text.trimStart().length;
+    out.push(
+      { text: run.text.slice(0, lead) },
+      { ...run, text: words },
+      { text: run.text.slice(lead + words.length) },
+    );
+  }
+  return mergeAdjacentNoteRuns(out);
+}
+
+function sameRuns(a: readonly NoteRun[], b: readonly NoteRun[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((run, i) => {
+      const other = b[i]!;
+      return run.text === other.text && !run.bold === !other.bold && !run.italic === !other.italic;
+    })
+  );
+}
+
+function escapeMarker(text: string): string {
+  const marker = MARKER_START.exec(text)?.[0];
+  if (!marker) return text;
+  const sign = marker.length - 2;
+  return `${text.slice(0, sign)}\\${text.slice(sign)}`;
+}
+
+function noteMarker({ list, level, n }: NoteRow): string {
+  if (list === null) return '';
+  return `${'  '.repeat(level)}${list === 'bullet' ? '-' : `${n}.`} `;
+}
+
+/**
+ * One line as stored text. Emphasis takes the first spelling that reads back the same;
+ * where none does, the line keeps its words and loses the emphasis.
+ */
+export function writeNoteLine(row: NoteRow): string {
+  const marker = noteMarker(row);
+  const wanted = hugWords(mergeAdjacentNoteRuns(row.runs));
+  const words = noteLineText(row);
+  for (const runs of [wanted, words ? [{ text: words }] : []]) {
+    for (const spelling of noteSpellings(runs)) {
+      const body = marker ? spelling : escapeMarker(spelling);
+      const read = parseNoteRuns(marker ? body : stripMarkerEscape(body));
+      if (sameRuns(mergeAdjacentNoteRuns(read), runs)) return marker + body;
+    }
+  }
+  return marker + (marker ? words : escapeMarker(words));
+}
+
+/**
+ * Lines as stored notes. An item goes at most one level below the item above it and a list
+ * starts at the first level, or its indent would read back as words.
+ */
+export function serializeNoteLines(rows: readonly NoteRow[]): string {
+  const levels: number[] = [];
+  return rows
+    .map((row) => {
+      if (row.list === null) {
+        const underList = levels.length > 0;
+        levels.length = 0;
+        const line = writeNoteLine(row);
+        // Indented and under no list, a marker reads as words without an escape.
+        return !underList && line.startsWith(' ') ? stripMarkerEscape(line) : line;
+      }
+      while (levels.length > 0 && levels[levels.length - 1]! > row.level) levels.pop();
+      const deeper = levels.length === 0 || levels[levels.length - 1]! < row.level;
+      if (deeper && levels.length <= MAX_NOTE_LEVEL) levels.push(row.level);
+      return writeNoteLine({ ...row, level: levels.length - 1 });
     })
     .join('\n');
 }
 
-/** Flattened visible text and per-line boundaries of formatted notes (used by Find & Replace). */
-export function displayedNotes(raw: string): { text: string; lines: NoteLine[] } {
+const INLINE_TAG = /<\/?[bi]>/y;
+
+/** For a line's start and after each of its letters, the offset in the line as stored. */
+function storedOffsets(source: string, line: NoteLine): number[] {
+  const words = noteLineText(line);
+  let at = line.list ? (MARKER_START.exec(source)?.[0].length ?? 0) : 0;
+  const offsets = [at];
+  for (let i = 0; i < words.length; i++) {
+    let seek = at;
+    while (seek < source.length) {
+      INLINE_TAG.lastIndex = seek;
+      const tag = INLINE_TAG.exec(source)?.[0];
+      if (tag && !words.includes(tag)) seek += tag.length;
+      else if (source[seek] === words[i]) break;
+      else seek++;
+    }
+    if (seek < source.length) at = seek + 1;
+    offsets.push(at);
+  }
+  return offsets;
+}
+
+/**
+ * The notes as drawn: their text without marks or list markers, the parsed lines, and for each
+ * offset of that text the offset it has in the stored notes.
+ */
+export function displayedNotes(raw: string): { text: string; lines: NoteLine[]; stored: number[] } {
   const lines = parseNoteLines(raw);
-  return { text: lines.map(noteLineText).join('\n'), lines };
+  const stored: number[] = [];
+  let start = 0;
+  normalizeSpaces(raw)
+    .split('\n')
+    .forEach((source, i) => {
+      for (const offset of storedOffsets(source, lines[i]!)) stored.push(start + offset);
+      start += source.length + 1;
+    });
+  return { text: lines.map(noteLineText).join('\n'), lines, stored };
+}
+
+/** Two offsets of the drawn notes, a caret when they are equal; the second may come first. */
+export type NoteSpan = readonly [anchor: number, focus: number];
+
+/**
+ * A selection of the drawn notes as offsets in the stored ones. A range starts right before its
+ * first letter, past a mark that opens there; its end, and a caret, stay right after the letter before.
+ */
+export function storedNoteSpan(raw: string, [anchor, focus]: NoteSpan): NoteSpan {
+  const { text, stored } = displayedNotes(raw);
+  const place = (drawn: number, other: number): number => {
+    const startsRange = drawn < other && text[drawn] !== '\n';
+    if (startsRange && stored[drawn + 1] !== undefined) return stored[drawn + 1]! - 1;
+    return stored[drawn] ?? stored[stored.length - 1]!;
+  };
+  return [place(anchor, focus), place(focus, anchor)];
+}
+
+/** Where offsets in the stored notes are in the drawn ones. */
+export function drawnNoteSpan(raw: string, [anchor, focus]: NoteSpan): NoteSpan {
+  const { stored } = displayedNotes(raw);
+  const place = (at: number): number => Math.max(0, stored.findLastIndex((offset) => offset <= at));
+  return [place(anchor), place(focus)];
+}
+
+/** Notes whose spaces differ only in kind, or that are blank in different ways, are the same notes. */
+export function sameNotes(a: string, b: string): boolean {
+  return a === b || comparableNotes(a) === comparableNotes(b);
+}
+
+/** Spaces of every kind as plain ones, each letter keeping its offset. */
+export function plainNoteSpaces(raw: string): string {
+  return raw.replaceAll('\u00a0', ' ').replace(/[\t\r\f]/g, ' ');
+}
+
+function comparableNotes(raw: string): string {
+  return raw.trim() === '' ? '' : plainNoteSpaces(raw);
 }
 
 /**
@@ -324,7 +477,7 @@ export function replaceNoteWords(
   return { text: serializeNoteLines(nextLines), replaced };
 }
 
-function mergeAdjacentNoteRuns(runs: NoteRun[]): NoteRun[] {
+function mergeAdjacentNoteRuns(runs: readonly NoteRun[]): NoteRun[] {
   const out: NoteRun[] = [];
   for (const run of runs) {
     if (!run.text) continue;
@@ -332,7 +485,7 @@ function mergeAdjacentNoteRuns(runs: NoteRun[]): NoteRun[] {
     if (prev && Boolean(prev.bold) === Boolean(run.bold) && Boolean(prev.italic) === Boolean(run.italic)) {
       prev.text += run.text;
     } else {
-      out.push(run);
+      out.push({ ...run });
     }
   }
   return out;

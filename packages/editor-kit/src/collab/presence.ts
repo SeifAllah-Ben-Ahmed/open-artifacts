@@ -12,6 +12,7 @@
 
 import type { ArtifactCapability, Peer, RoomCapability } from '@openartifactsai/runtime';
 import { create, type StoreApi, type UseBoundStore } from 'zustand';
+import { drawnName } from './peer-name.ts';
 import type { Point } from './pins.ts';
 
 /** Peer colors (cursor, outline, avatar). */
@@ -110,7 +111,7 @@ export function peerViews<S>(peers: readonly Peer[], self: string | null, key: s
       const value = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
       return {
         id: p.id,
-        name: (p.name || (p.kind === 'agent' ? 'Agent' : 'Guest')).slice(0, 60),
+        name: (drawnName(p.name) || (p.kind === 'agent' ? 'Agent' : 'Guest')).slice(0, 60),
         kind: p.kind,
         color: p.kind === 'agent' ? AGENT_COLOR : peerColor(p.id),
         cursor: value ? peerValue.point(value.cursor) : null,

@@ -4,7 +4,8 @@
  * only that slide, carrying over the text typed into its first text box.
  */
 
-import { makeLayout, nodeText, replaceNodeAt, walkNodes, type LayoutId, type NodePath, type Slide, type TextNode } from '@openartifactsai/slides-core';
+import { SLIDE_HEIGHT, SLIDE_WIDTH, makeLayout, nodeText, replaceNodeAt, starterLeft, walkNodes, type LayoutId, type NodePath, type Slide, type TextNode } from '@openartifactsai/slides-core';
+import { uiText } from '../i18n/locale.ts';
 
 /** The first slides the start screen offers, in order. */
 export const START_LAYOUTS: readonly LayoutId[] = ['title', 'bullets', 'image-caption', 'blank'];
@@ -18,7 +19,12 @@ export interface StartedSlide {
   layout: LayoutId;
 }
 
-function starterText(slide: Slide): { node: TextNode; path: NodePath } | null {
+/** How much of a layout card's width its small slide takes: a slide narrower than 16:9 keeps the height of one. */
+export function cardSlideShare(width = SLIDE_WIDTH, height = SLIDE_HEIGHT): number {
+  return Math.min(1, (width / height) * (9 / 16));
+}
+
+function firstTextBox(slide: Slide): { node: TextNode; path: NodePath } | null {
   let found: { node: TextNode; path: NodePath } | null = null;
   walkNodes(slide, (node, path) => {
     if (found) return false;
@@ -31,30 +37,28 @@ function starterText(slide: Slide): { node: TextNode; path: NodePath } | null {
 }
 
 /** The first text box's words, when the person changed them from the layout's. */
-export function typedStarterText(slide: Slide, layout: LayoutId): TextNode | null {
-  const here = starterText(slide);
-  if (!here) return null;
-  const fresh = starterText(makeLayout(layout, slide.id));
-  return fresh && nodeText(here.node) === nodeText(fresh.node) ? null : here.node;
+export function typedStarterText(slide: Slide): TextNode | null {
+  const here = firstTextBox(slide);
+  return here && starterLeft(here.node) !== 'all' ? here.node : null;
 }
 
 /** Whether the person typed into the first text box (Blank is then no longer offered). */
-export function hasTypedStarterText(slide: Slide, layout: LayoutId): boolean {
-  const text = typedStarterText(slide, layout);
+export function hasTypedStarterText(slide: Slide): boolean {
+  const text = typedStarterText(slide);
   return text !== null && nodeText(text).trim() !== '';
 }
 
 /** The strip's layouts for the started slide. */
-export function changeLayoutChoices(slide: Slide, started: StartedSlide): LayoutId[] {
-  const typed = hasTypedStarterText(slide, started.layout);
+export function changeLayoutChoices(slide: Slide): LayoutId[] {
+  const typed = hasTypedStarterText(slide);
   return CHANGE_LAYOUTS.filter((layout) => !typed || layout !== 'blank');
 }
 
 /** The slide in another layout, with the typed words carried into its first text box. */
-export function slideInLayout(slide: Slide, from: LayoutId, to: LayoutId): Slide {
-  const next = { ...makeLayout(to, slide.id), hidden: slide.hidden, notes: slide.notes };
-  const typed = typedStarterText(slide, from);
-  const place = typed ? starterText(next) : null;
+export function slideInLayout(slide: Slide, to: LayoutId): Slide {
+  const next = { ...makeLayout(to, slide.id, uiText), hidden: slide.hidden, notes: slide.notes };
+  const typed = typedStarterText(slide);
+  const place = typed ? firstTextBox(next) : null;
   if (!typed || !place) return next;
   return replaceNodeAt(next, place.path, { ...place.node, runs: typed.runs });
 }

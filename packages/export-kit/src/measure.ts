@@ -63,6 +63,9 @@ export function isDrawn(element: Element, within: Element | null, cache: Map<Ele
   return result;
 }
 
+/** Whether a rect takes room: a line break leaves one next to nothing wide. */
+export const hasRoom = (rect: DOMRect): boolean => rect.width > 0.01 && rect.height > 0.01;
+
 interface Box {
   left: number;
   right: number;
@@ -122,7 +125,7 @@ export function wordsOfText(node: Text, range: Range, meta: { size: number; uppe
     const space = end < text.length;
     range.setStart(node, from);
     range.setEnd(node, end);
-    const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0 && r.height > 0);
+    const rects = Array.from(range.getClientRects()).filter(hasRoom);
     if (rects.length === 1) push(match[0], rects[0]!, space);
     else if (rects.length > 1) {
       // A word broken across lines: split it where its characters land.

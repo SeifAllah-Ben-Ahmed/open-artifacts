@@ -1,6 +1,8 @@
 /** Inspect settled, unscaled slide DOM. All coordinates in this module are CSS pixels. */
 import { uiText } from '../i18n/locale.ts';
-import { composite, contrastRatio, nodeAt, parsePathKey, pathKey, slideSourceLines, toRgba, type NodePath, type Slide } from '@openartifactsai/slides-core';
+import { awaitedFont } from '../lib/awaited-fonts.ts';
+import { drawnFormulaText } from '../services/export/formula-text.ts';
+import { composite, contrastRatio, nodeAt, parsePathKey, pathKey, slideNotShownParts, slideSourceLines, toRgba, type NodePath, type Slide } from '@openartifactsai/slides-core';
 
 export const LAYOUT_MESSAGES = {
   edge: uiText('Text is too close to the edge'),
@@ -12,6 +14,8 @@ export const LAYOUT_MESSAGES = {
   covered: uiText('An object covers the text'),
   crossed: uiText('A line or border runs through the text'),
   held: uiText('This slide could not be checked'),
+  unshown: uiText('Part of this slide can\u2019t be shown, but it\u2019s still saved.'),
+  fonts: uiText('A font has not loaded, so the text of this slide was not measured'),
   limit: uiText('Checking this slide took too long'),
 } as const;
 
@@ -29,6 +33,12 @@ export interface LayoutFinding {
   excerpt?: string;
   site: LayoutSite;
   other?: LayoutSite;
+}
+
+/** What was measured on a slide, after a word that there is more to it than was drawn. */
+export function withUnshown(slide: Slide, findings: LayoutFinding[]): LayoutFinding[] {
+  if (slideNotShownParts(slide).length === 0) return findings;
+  return [{ code: 'unshown', distance: 0, site: { path: [] } }, ...findings];
 }
 
 type Box = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>;
@@ -85,6 +95,23 @@ export function collectFinding(map: Map<string, LayoutFinding>, finding: LayoutF
   if (!old || old.distance < finding.distance) map.set(id, finding);
 }
 
+/** Text drawn as marks, and formulas, which are measured whole. */
+const NOT_WORDS = 'svg,script,style,math,[aria-hidden="true"]';
+
+/** What to say of a slide whose text is still without its fonts; null when all are here (`draws`). */
+export function missingFonts(root: HTMLElement, draws: (family: string) => boolean): LayoutFinding | null {
+  const awaited = new Set<string>();
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+    const el = text.parentElement;
+    if (!el || !text.nodeValue?.trim() || root.contains(el.closest(NOT_WORDS))) continue;
+    const { fontFamily, visibility } = getComputedStyle(el);
+    const family = visibility === 'visible' ? awaitedFont(fontFamily, draws) : null;
+    if (family) awaited.add(family);
+  }
+  return awaited.size ? { code: 'fonts', distance: 0, excerpt: [...awaited].join(', '), site: { path: [] } } : null;
+}
+
 /** Bound both text and pair work on large or malicious input. */
 export function inspectLayout(root: HTMLElement, slide: Slide, source: string, budgetMs = 250): LayoutFinding[] {
   const deadline = performance.now() + budgetMs;
@@ -131,7 +158,7 @@ export function inspectLayout(root: HTMLElement, slide: Slide, source: string, b
   const range = document.createRange();
   for (let text = walker.nextNode(); text; text = walker.nextNode()) {
     const el = text.parentElement;
-    if (!el || !el.closest(paint) || root.contains(el.closest('svg,script,style,[aria-hidden="true"]')) || style(el).visibility !== 'visible') continue;
+    if (!el || !el.closest(paint) || root.contains(el.closest(NOT_WORDS)) || style(el).visibility !== 'visible') continue;
     const owner = el.closest(cell) ?? el.closest(key);
     if (!owner) continue;
     for (const match of (text.nodeValue ?? '').matchAll(/[^\s\u2012\u2013\u2014\u00ad\u200b/-]+/gu)) {
@@ -151,6 +178,14 @@ export function inspectLayout(root: HTMLElement, slide: Slide, source: string, b
     }
   }
 
+  for (const math of root.querySelectorAll('math')) {
+    if (performance.now() > deadline || words.length >= 5000) return partial();
+    const owner = math.closest(cell) ?? math.closest(key);
+    const box = rect(math);
+    if (!owner || !math.closest(paint) || style(math).visibility !== 'visible' || box.width <= 1 || box.height <= 1) continue;
+    words.push({ element: math, owner, text: drawnFormulaText(math), box });
+  }
+
   const light = toRgba('#fff')!;
   const poorContrast = ({ element, owner, box }: Word): boolean => {
     const ink = toRgba(style(element).color);
@@ -166,7 +201,7 @@ export function inspectLayout(root: HTMLElement, slide: Slide, source: string, b
     // composite() expects an opaque backing. Start with paper, then paint in order.
     let ground = light;
     for (const p of layers) {
-      if (style(p).backgroundImage !== 'none' || p.matches('.open-artifacts-img,.open-artifacts-svg')) return false;
+      if (style(p).backgroundImage !== 'none' || p.matches('.open-artifacts-img,.open-artifacts-svg') || p.querySelector(':scope > [data-shape-paint]')) return false;
       const polygon = p.querySelector(':scope > [data-shape-face] > polygon,:scope > polygon');
       const fill = toRgba(polygon ? style(polygon).fill : style(p).backgroundColor);
       if (fill?.a) ground = composite(fill, ground);

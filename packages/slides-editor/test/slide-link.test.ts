@@ -12,8 +12,18 @@ describe('slide links', () => {
     assert.deepEqual(readSlideLink('#slide-~end.only.3.3'), { target: { id: 'end' }, only: true });
   });
 
+  it('reads a page number with or without the hyphen, and finds nothing past the last page', () => {
+    for (const hash of ['#slide3', '#slide-3', '#slide-03']) {
+      const link = readSlideLink(hash);
+      assert.ok(link, hash);
+      assert.equal(linkedSlide(link, order), 'end', hash);
+      assert.equal(linkedSlide(link, order.slice(0, 2)), null, hash);
+    }
+    assert.equal(linkedSlide(readSlideLink('#slide0')!, order), null);
+  });
+
   it('turns down what is not a slide link', () => {
-    for (const hash of ['', '#view-inline', '#slide-~a.b', '#slide-2.only', '#slide-~a.only.3', '#slide-~a.only.x.y', '#slide-~a.only.1.2.3']) {
+    for (const hash of ['', '#slide', '#slide~7', '#slide12345', '#slide3.only', '#slides-3', '#view-inline', '#slide-~a.b', '#slide-2.only', '#slide-~a.only.3', '#slide-~a.only.x.y', '#slide-~a.only.1.2.3']) {
       assert.equal(readSlideLink(hash), null, hash);
     }
   });

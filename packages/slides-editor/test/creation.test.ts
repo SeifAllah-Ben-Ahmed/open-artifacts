@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { CREATION_TIPS, plannedIds, turnAnnouncement, workingLine, workingText } from '../src/services/creation-plan.ts';
+import { CREATION_TIPS, cursorSpot, lineOnStage, plannedIds, turnAnnouncement, workingLine, workingText } from '../src/services/creation-plan.ts';
 
 describe('planned slides', () => {
   it('lists outline ids with no file, once, in outline order', () => {
@@ -34,6 +34,23 @@ describe('working status lines', () => {
     assert.equal(workingText('usual', 'Agent'), 'Usually a few minutes');
     assert.equal(workingText('late', 'Agent'), 'Taking longer than usual');
     assert.equal(workingText(0, 'Agent'), CREATION_TIPS[0]);
+  });
+});
+
+describe('a slide on the stage while the deck is written', () => {
+  it('ends the rotating tips', () => {
+    assert.equal(lineOnStage(3, 0), 3);
+    assert.equal(lineOnStage(3, 1), 'label');
+    assert.equal(lineOnStage('late', 1), 'label');
+  });
+
+  it('takes the agent\u2019s cursor to its corner', () => {
+    const stage = { width: 1000, height: 600 };
+    const title = { left: 400, top: 200, width: 200, height: 24 };
+    const slide = { left: 60, top: 80, width: 880, height: 495 };
+    assert.deepEqual(cursorSpot(stage, null, null), { by: 'middle', x: 500, y: 276 });
+    assert.deepEqual(cursorSpot(stage, title, null), { by: 'title', x: 396, y: 160 });
+    assert.deepEqual(cursorSpot(stage, title, slide), { by: 'slide', x: 72, y: 92 });
   });
 });
 

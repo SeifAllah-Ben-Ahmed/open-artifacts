@@ -9,6 +9,7 @@ import { uiFormat, uiLocale, uiText } from './language.ts';
 import { create } from 'zustand';
 import { type DownloadsCapability } from '@openartifactsai/runtime';
 import { assertMayExport, browserDownload, saveFile, type SavedFile } from './downloads.ts';
+import { typingIn } from './typing-focus.ts';
 
 /** Said when the host does not let this person download from the artifact. It is not a failure. */
 export const DOWNLOADS_WITHHELD_MESSAGE = uiText('Downloads aren\u2019t available to you for this artifact.');
@@ -259,10 +260,10 @@ export async function saveExport(downloads: DownloadsCapability | null | undefin
 
 /**
  * Leaves a file the host did not save with the person: a host with no save of its own gets the browser to download
- * it first; either way the "Export ready" dialog opens with it. A withheld file is not handed over: the person is
- * told {@link DOWNLOADS_WITHHELD_MESSAGE} instead.
+ * it first; either way the "Export ready" dialog opens with it, or waits behind a notice while the person is typing.
+ * A withheld file is not handed over: the person is told {@link DOWNLOADS_WITHHELD_MESSAGE} instead.
  */
-export function handOverExport(file: DeliveredFile & { refusal: Exclude<SaveRefusal, 'withheld'> }, keepMs?: number, defer = false): void {
+export function handOverExport(file: DeliveredFile & { refusal: Exclude<SaveRefusal, 'withheld'> }, keepMs?: number, defer = document.hasFocus() && typingIn(document)): void {
   if (useExportDelivery.getState().hostRefused) return;
   if (file.refusal === 'no_host_save') browserDownload(file.name, file.data, keepMs);
   useExportDelivery.getState().handOver(file, defer);

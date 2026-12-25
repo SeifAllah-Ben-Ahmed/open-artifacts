@@ -959,8 +959,6 @@
   "This video was shrunk to fit, but its sound couldn’t be kept. To keep the sound, trim or compress the file to under {1} MB and use that file instead.": "Deze video is verkleind om te passen, maar het geluid kon niet behouden worden. Om het geluid te behouden, knip of comprimeer het bestand tot onder {1} MB en gebruik dat bestand in plaats daarvan.",
   "Videos can be up to {1} MB.": "Video's kunnen tot {1} MB zijn.",
   "Videos over {1} MB can’t be added. Trim or compress this one first.": "Video's groter dan {1} MB kunnen niet worden toegevoegd. Knip of comprimeer deze eerst.",
-  "a minute": "een minuut",
-  "two and a half minutes": "twee en een half minuut",
   "under a minute": "minder dan een minuut",
   "{1} minutes": "{1} minuten",
   "{1} more videos waiting.": "{1} video's wachten.",
@@ -1068,5 +1066,10 @@
   "This artifact runs the queries you approved, using your access, so viewers don’t need their own connectors.": "Dit werk voert de query’s die je hebt goedgekeurd uit met jouw toegang, dus kijkers hebben geen eigen connectors nodig.",
   "{1} may still run the earlier query with your access. To change that, click Share or pick Their access in the sources panel.": "{1} voert de eerdere query mogelijk nog uit met jouw toegang. Klik op Delen of kies Hun toegang in het bronnenpaneel om dat te wijzigen.",
   "The latest content failed to load": "Laden van de nieuwste inhoud is mislukt",
-  "Light only": "Alleen licht"
+  "Light only": "Alleen licht",
+  "Search by title or paste a link": "Zoek op titel of plak een link",
+  "Paste a link to an artifact": "Plak een link naar een artefact",
+  "Search results": "Zoekresultaten",
+  "No matches. Try a link to the artifact.": "Geen resultaten. Probeer een link naar het artefact.",
+  "1 minute": "1 minuut"
 }

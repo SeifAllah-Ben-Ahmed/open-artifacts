@@ -22,8 +22,10 @@ import { watchDraftHere } from '../services/draft-here.ts';
 import { EndCard } from './EndCard.tsx';
 import { FormatBar } from './FormatBar.tsx';
 import { TextLinkCard } from './TextLinkCard.tsx';
-import { useView } from '../state/view.ts';
+import { useView, type ViewState } from '../state/view.ts';
+import { insetBox, type Box } from '../lib/reveal.ts';
 import { FootToolbar } from './FootToolbar.tsx';
+import { useElementSize } from '../render/SlideView.tsx';
 import { CardBar } from './CardBar.tsx';
 import { startCardInUse } from '../services/card-in-use.ts';
 import { FollowingPill, PresenceCard } from './Presence.tsx';
@@ -41,6 +43,19 @@ export const CHROME_TOP = CHROME_INSET + CHROME_CARD + 8;
 /** Room the bottom toolbar takes from the stage (gap, toolbar, inset), px. */
 export const CHROME_BOTTOM = 8 + CHROME_CARD + CHROME_INSET;
 
+/** Space left around the slide when it stands alone in a small card or above a phone's keyboard, px. */
+const ALONE = 8;
+
+/** What the floating cards cover at the top and the bottom of the stage, px. */
+export function chromeRoom({ smallCard, tightTyping, topExtra }: Pick<ViewState, 'smallCard' | 'tightTyping' | 'topExtra'>): { top: number; bottom: number } {
+  return { top: smallCard ? 0 : CHROME_TOP + topExtra, bottom: smallCard ? 0 : tightTyping ? ALONE : CHROME_BOTTOM };
+}
+
+/** The part of the stage the floating cards leave uncovered (client coordinates). */
+export function uncoveredStage(scroller: Element): Box {
+  return insetBox(scroller.getBoundingClientRect(), chromeRoom(useView.getState()));
+}
+
 /** Props of {@link FootRow}. */
 interface FootRowProps {
   editing: boolean;
@@ -51,10 +66,12 @@ interface FootRowProps {
 
 /** The bottom of the stage: the toolbar, centred. */
 function FootRow({ editing, ask, comment, insertBlocked }: FootRowProps): ReactNode {
+  const row = useRef<HTMLDivElement>(null);
+  const room = useElementSize(row);
   return (
-    <div data-open-artifacts-foot-row="" className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center px-3">
-      <div className="flex min-w-0 max-w-full">
-        <FootToolbar editing={editing} ask={ask} comment={comment} insertBlocked={insertBlocked} />
+    <div data-open-artifacts-foot-row="" className="pointer-events-none absolute inset-x-0 bottom-3 z-10 px-3">
+      <div ref={row} className="flex min-w-0 justify-center">
+        <FootToolbar editing={editing} ask={ask} comment={comment} insertBlocked={insertBlocked} limit={room?.w} />
       </div>
     </div>
   );
@@ -93,6 +110,7 @@ export function StageChrome({ onStage, startCard, emptyDeck = false }: StageChro
     return () => observer.disconnect();
   }, []);
   const editing = !readOnly && canChange();
+  const tightTyping = useView((s) => s.tightTyping);
   // Landing on the slide that holds the unsent comment says so.
   useEffect(() => (onStage ? watchDraftHere() : undefined), [onStage]);
   useEffect(() => (onStage ? startCardInUse() : undefined), [onStage]);
@@ -108,7 +126,7 @@ export function StageChrome({ onStage, startCard, emptyDeck = false }: StageChro
       <FollowingPill />
       {marking ? (
         <AnnotateToolbar comments={slidesComments} className="pointer-events-none absolute inset-x-3 bottom-3 z-10 flex justify-center" />
-      ) : onStage || emptyDeck ? (
+      ) : (onStage || emptyDeck) && !tightTyping ? (
         <FootRow editing={editing} ask={agentAvailable && !readOnly} comment={comment && onStage} insertBlocked={onStage ? undefined : EMPTY_DECK_INSERT} />
       ) : null}
       {onStage ? (

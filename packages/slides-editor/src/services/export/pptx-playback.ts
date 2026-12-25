@@ -3,6 +3,7 @@
  */
 
 import type { Slide, SlideAdvance, Transition, TransitionDetails } from '@openartifactsai/slides-core';
+import { timingOf } from '../builds.ts';
 import { buildSteps } from '../present.ts';
 
 export interface PptxAnimationStep {
@@ -83,6 +84,7 @@ export function buildTransitionXml(
  * single object can emit several shapes and have both an entry and an exit. */
 export function shapeAnimations(slide: Slide, shapes: ReadonlyMap<number, number[]>): PptxAnimationStep[] {
   const events: PptxAnimationStep[] = [];
+  const started = new Set<number>();
   for (const [index, step] of buildSteps(slide, { flow: false }).entries()) {
     const record = (child: number, exit: boolean): void => {
       const timing = slide.children[child]?.timing;
@@ -96,13 +98,44 @@ export function shapeAnimations(slide: Slide, shapes: ReadonlyMap<number, number
     };
     step.enter.forEach(child => record(child, false));
     step.exit.forEach(child => record(child, true));
+    // The file has no CSS animations: an object that plays its own fades the way it goes.
+    step.play?.forEach(child => record(child, Boolean(timingOf(slide.children[child]!)?.exit)));
+    // Parts of an object come in with the first of them.
+    for (const [child] of step.pieces ?? []) {
+      if (!started.has(child)) record(child, false);
+      started.add(child);
+    }
   }
   return events;
 }
 
-/** Writes PresentationML `<p:timing>` for click-ordered entrance/exit animations. */
-export function buildTimingXml(steps: readonly PptxAnimationStep[]): string {
-  if (steps.length === 0) return '';
+/** Plays or pauses a video when it is clicked, leaving the slide's own clicks alone. */
+function clickToPlayXml(shapeId: number, nextId: () => number): string {
+  const target = `<p:tgtEl><p:spTgt spid="${shapeId}"/></p:tgtEl>`;
+  const clicked = `<p:cond evt="onClick" delay="0">${target}</p:cond>`;
+  const held = (delay: number, inner: string): string =>
+    `<p:par><p:cTn id="${nextId()}" fill="hold"><p:stCondLst><p:cond delay="${delay}"/></p:stCondLst><p:childTnLst>${inner}</p:childTnLst></p:cTn></p:par>`;
+  const toggle =
+    `<p:par><p:cTn id="${nextId()}" presetID="2" presetClass="mediacall" presetSubtype="0" fill="hold" nodeType="clickEffect"><p:stCondLst><p:cond delay="0"/></p:stCondLst>` +
+    `<p:childTnLst><p:cmd type="call" cmd="togglePause"><p:cBhvr><p:cTn id="${nextId()}" dur="1" fill="hold"/>${target}</p:cBhvr></p:cmd></p:childTnLst></p:cTn></p:par>`;
+  return (
+    `<p:seq concurrent="1" nextAc="seek"><p:cTn id="${nextId()}" restart="whenNotActive" fill="hold" evtFilter="cancelBubble" nodeType="interactiveSeq">` +
+    `<p:stCondLst>${clicked}</p:stCondLst><p:endSync evt="end" delay="0"><p:rtn val="all"/></p:endSync>` +
+    `<p:childTnLst>${held(0, held(0, toggle))}</p:childTnLst></p:cTn><p:nextCondLst>${clicked}</p:nextCondLst></p:seq>`
+  );
+}
+
+/** A video's place in the slide's timeline: it waits to be started and plays once. */
+function videoNodeXml(shapeId: number, id: number): string {
+  return (
+    `<p:video><p:cMediaNode vol="80000"><p:cTn id="${id}" fill="hold" display="0"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst></p:cTn>` +
+    `<p:tgtEl><p:spTgt spid="${shapeId}"/></p:tgtEl></p:cMediaNode></p:video>`
+  );
+}
+
+/** Writes PresentationML `<p:timing>`: click-ordered entrance/exit animations, then the videos of the shapes in `videos`. */
+export function buildTimingXml(steps: readonly PptxAnimationStep[], videos: readonly number[] = []): string {
+  if (steps.length === 0 && videos.length === 0) return '';
   let ctnId = 1;
   const nextId = (): number => ctnId++;
 
@@ -146,12 +179,16 @@ export function buildTimingXml(steps: readonly PptxAnimationStep[]): string {
 
   const rootId = nextId();
   const seqId = nextId();
+  // A main sequence may not be empty.
+  const main = clickNodes.length
+    ? `<p:seq concurrent="1" nextAc="seek"><p:cTn id="${seqId}" dur="indefinite" nodeType="mainSeq">` +
+      `<p:childTnLst>${clickNodes.join('')}</p:childTnLst></p:cTn>` +
+      `<p:prevCondLst><p:cond evt="onPrev" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst>` +
+      `<p:nextCondLst><p:cond evt="onNext" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst></p:seq>`
+    : '';
+  const played = videos.map((shapeId) => clickToPlayXml(shapeId, nextId)).join('') + videos.map((shapeId) => videoNodeXml(shapeId, nextId())).join('');
   return (
     `<p:timing><p:tnLst><p:par><p:cTn id="${rootId}" dur="indefinite" restart="never" nodeType="tmRoot">` +
-    `<p:childTnLst><p:seq concurrent="1" nextAc="seek"><p:cTn id="${seqId}" dur="indefinite" nodeType="mainSeq">` +
-    `<p:childTnLst>${clickNodes.join('')}</p:childTnLst></p:cTn>` +
-    `<p:prevCondLst><p:cond evt="onPrev" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst>` +
-    `<p:nextCondLst><p:cond evt="onNext" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst>` +
-    `</p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>`
+    `<p:childTnLst>${main}${played}</p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>`
   );
 }

@@ -959,8 +959,6 @@
   "This video was shrunk to fit, but its sound couldn’t be kept. To keep the sound, trim or compress the file to under {1} MB and use that file instead.": "हे व्हिडिओ बसण्यासाठी लहान केले गेले, परंतु त्याचा आवाज राखता आला नाही. आवाज राखण्यासाठी फाईलला {1} MB च्या आत कापून किंवा संपादित करा आणि त्या फाईलचा वापर करा.",
   "Videos can be up to {1} MB.": "व्हिडिओ {1} MB पर्यंत असू शकतात.",
   "Videos over {1} MB can’t be added. Trim or compress this one first.": "{1} MB पेक्षा जास्त असलेल्या व्हिडिओ जोडता येत नाहीत. प्रथम हे कापून किंवा संपादित करा.",
-  "a minute": "एक मिनिट",
-  "two and a half minutes": "दोन आणि अर्धा मिनिट",
   "under a minute": "एका मिनिटापेक्षा कमी",
   "{1} minutes": "{1} मिनिटे",
   "{1} more videos waiting.": "आणखी {1} व्हिडिओ वाटत आहेत.",
@@ -1068,5 +1066,10 @@
   "This artifact runs the queries you approved, using your access, so viewers don’t need their own connectors.": "ही कलाकृती तुम्ही मंजूर केलेल्या क्वेरी तुमचा प्रवेश वापरून चालवते, त्यामुळे पाहणाऱ्यांना स्वतःचे कनेक्टर लागत नाहीत.",
   "{1} may still run the earlier query with your access. To change that, click Share or pick Their access in the sources panel.": "{1} अजूनही तुमच्या प्रवेशासह आधीची क्वेरी चालवू शकते. ते बदलण्यासाठी “शेअर करा” वर क्लिक करा किंवा स्रोत पॅनेलमध्ये “त्यांचा प्रवेश” निवडा.",
   "The latest content failed to load": "नवीन मजकूर लोड झाला नाही",
-  "Light only": "फक्त उजळ"
+  "Light only": "फक्त उजळ",
+  "Search by title or paste a link": "शीर्षकाने शोधा किंवा लिंक पेस्ट करा",
+  "Paste a link to an artifact": "आर्टिफॅक्टची लिंक पेस्ट करा",
+  "Search results": "शोध परिणाम",
+  "No matches. Try a link to the artifact.": "जुळणारे काही नाही. आर्टिफॅक्टची लिंक वापरून पहा.",
+  "1 minute": "1 मिनिट"
 }

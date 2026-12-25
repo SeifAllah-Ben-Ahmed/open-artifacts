@@ -86,6 +86,10 @@ export const API = {
   systemCopy: '_api/design/system-copy',
   /** `POST` {@link ArtifactInfoRequest} → {@link ArtifactInfoResponse}: the artifacts links on this one point at. */
   artifactInfo: '_api/artifact-info',
+  /** `POST` {@link ArtifactSearchRequest} → `ArtifactMatches`: the artifacts the person asking can open, by title. */
+  artifactSearch: '_api/artifact-search',
+  /** `POST` {@link ArtifactPictureRequest} → `image/png`: the artifact a link on this one points at, as a card shows it. */
+  artifactPicture: '_api/artifact-picture',
   mcpTools: '_api/mcp/tools',
   mcpCall: '_api/mcp/call',
   /**
@@ -221,6 +225,21 @@ export interface ArtifactInfoResponse {
   artifacts: Record<string, { title: string; type: string }>;
 }
 
+/** `POST _api/artifact-search` */
+export interface ArtifactSearchRequest {
+  query: string;
+  cursor?: string;
+}
+
+/** `POST _api/artifact-picture`: sizes in CSS pixels, `scale` device pixels for each. */
+export interface ArtifactPictureRequest {
+  link: string;
+  width: number;
+  height: number;
+  scale?: number;
+  timeoutMs?: number;
+}
+
 /** `GET _api/session` */
 export interface SessionResponse {
   artifact: { id: string; title: string; type: string };
@@ -235,6 +254,10 @@ export interface SessionResponse {
     systemCopy?: boolean;
     /** `_api/artifact-info` answers (the owner's, where a daemon knows the other artifacts). */
     artifactInfo?: boolean;
+    /** `_api/artifact-search` answers for this viewer. */
+    artifactSearch?: boolean;
+    /** `_api/artifact-picture` answers for this viewer. */
+    artifactPicture?: boolean;
     db?: boolean;
     comments?: boolean;
     history?: boolean;

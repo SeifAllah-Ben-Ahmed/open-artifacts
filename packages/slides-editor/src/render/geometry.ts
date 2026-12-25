@@ -5,7 +5,9 @@
 
 export { bendHandle, bendAt } from '@openartifactsai/slides-core';
 import {
+  CONNECTOR_WIDTH,
   bendHandle,
+  roundedCorners,
   routeTurnPoints,
   type ConnectorBend,
   type ConnectorHeadSize,
@@ -22,15 +24,25 @@ import {
 export type Point = readonly [number, number];
 
 /** Stroke width of a connector without `border-width`. */
-export const DEFAULT_STROKE = 2;
+export const DEFAULT_STROKE = CONNECTOR_WIDTH;
 /** Arrowhead length, in stroke widths. */
 const HEAD_LENGTH = 4;
 /** Half width of a filled head, in stroke widths. */
 const FILLED_HEAD_WIDTH = 2;
 /** Half width of an open head, in stroke widths. */
 const OPEN_HEAD_WIDTH = 1.7;
+/** Radius of a dot head, in stroke widths. */
+const DOT_RADIUS = 2.1;
 /** How far the shaft stops short of a filled tip, in stroke widths. */
 const SHAFT_INSET = 2;
+/** Room an arrowhead takes from a curved turn beside it, at least, in stroke widths. */
+const HEAD_ROOM = 4;
+
+/** How far the shaft stops short of a filled tip, in px: just inside a head of the given size. */
+function shaftInset(stroke: number, size: ConnectorHeadSize | undefined, curved: boolean): number {
+  if (!size) return SHAFT_INSET * stroke;
+  return stroke * (curved ? 0.7 * size.length : Math.min(size.length, size.length / size.width + 0.5));
+}
 
 /** Room kept around a flow connector's line so its heads are not cut off. */
 export function connectorInset(stroke = DEFAULT_STROKE): number {
@@ -78,7 +90,26 @@ export interface ConnectorPath {
   heads: ArrowHead[];
 }
 
-/** Routes a line between two points and places its heads. */
+/** Two points so close that no line shows between them. */
+const TOUCHING = 0.01;
+
+/** A turned route without the corners that sit on its ends, or under the head there (`room`, for a curved one). */
+function turnedRoute(a: Point, b: Point, turn: ConnectorTurn, room: readonly [number, number]): Point[] {
+  const corners = routeTurnPoints(a[0], a[1], b[0], b[1], turn);
+  const route = turn.curved ? roundedCorners(corners) : corners;
+  const clear = turn.curved ? room.map((r) => r || TOUCHING) : [TOUCHING, TOUCHING];
+  const beside = ([x, y]: Point, [tx, ty]: Point, distance: number): boolean => Math.hypot(x - tx, y - ty) <= distance;
+  return [a, ...route.slice(1, -1).filter((p) => !beside(p, a, clear[0]!) && !beside(p, b, clear[1]!)), b];
+}
+
+function direction(from: Point, to: Point): Point {
+  const dx = to[0] - from[0];
+  const dy = to[1] - from[1];
+  const length = Math.hypot(dx, dy) || 1;
+  return [dx / length, dy / length];
+}
+
+/** Routes a line between two points and places its heads. `headRoom` is the px each end's head needs. */
 export function routeConnector(
   start: Point,
   end: Point,
@@ -87,6 +118,7 @@ export function routeConnector(
   headEnd: HeadKind,
   bend?: ConnectorBend,
   turn?: ConnectorTurn,
+  headRoom: readonly [number, number] = [0, 0],
 ): ConnectorPath {
   const midX = (start[0] + end[0]) / 2;
   const midY = (start[1] + end[1]) / 2;
@@ -97,7 +129,7 @@ export function routeConnector(
   let points: Point[] = [a, b];
   const curve = route === 'straight' && !turn && bend?.across && (a[0] !== b[0] || a[1] !== b[1]);
   if (turn) {
-    points = routeTurnPoints(start[0], start[1], end[0], end[1], turn);
+    if (turn.stops || (!vertical && !horizontal)) points = turnedRoute(a, b, turn, headRoom);
   } else if (curve) {
     const [x, y] = bendHandle(a, b, bend);
     points = [a, [2 * x - midX, 2 * y - midY], b];
@@ -113,12 +145,6 @@ export function routeConnector(
       points = [a, [a[0], b[1]], b];
     }
   }
-  const direction = (from: Point, to: Point): Point => {
-    const dx = to[0] - from[0];
-    const dy = to[1] - from[1];
-    const length = Math.hypot(dx, dy) || 1;
-    return [dx / length, dy / length];
-  };
   const heads: ArrowHead[] = [];
   const n = points.length;
   if (headEnd !== 'none') heads.push({ tip: points[n - 1]!, dir: direction(points[n - 2]!, points[n - 1]!), kind: headEnd });
@@ -127,11 +153,11 @@ export function routeConnector(
 }
 
 /** The shaft's points, pulled back from filled tips so the line does not poke through. */
-export function shaftPoints(path: ConnectorPath, stroke: number): Point[] {
-  if (path.quadratic) return trimCurve(path, stroke);
+export function shaftPoints(path: ConnectorPath, stroke: number, size?: ConnectorHeadSize): Point[] {
+  if (path.quadratic) return trimCurve(path, shaftInset(stroke, size, true));
   const points = path.points.map(([x, y]): Point => [x, y]);
   const n = points.length;
-  const inset = SHAFT_INSET * stroke;
+  const inset = shaftInset(stroke, size, false);
   for (const head of path.heads) {
     if (head.kind !== 'filled') continue;
     const last = path.points[n - 1]!;
@@ -145,14 +171,12 @@ export function shaftPoints(path: ConnectorPath, stroke: number): Point[] {
   return points;
 }
 
-/** The two back corners of an arrowhead (respecting optional `headSize` multipliers). */
+/** The two back corners of an arrowhead; `size` is its width and length in stroke widths. */
 export function headWings(head: ArrowHead, stroke: number, size?: ConnectorHeadSize): [Point, Point] {
   const [tx, ty] = head.tip;
   const [dx, dy] = head.dir;
-  const scaleL = size ? size.length : 1;
-  const scaleW = size ? size.width : 1;
-  const length = HEAD_LENGTH * stroke * scaleL;
-  const half = (head.kind === 'open' ? OPEN_HEAD_WIDTH : FILLED_HEAD_WIDTH) * stroke * scaleW;
+  const length = stroke * (size?.length ?? HEAD_LENGTH);
+  const half = stroke * (size ? size.width / 2 : head.kind === 'open' ? OPEN_HEAD_WIDTH : FILLED_HEAD_WIDTH);
   const bx = tx - dx * length;
   const by = ty - dy * length;
   return [
@@ -161,18 +185,26 @@ export function headWings(head: ArrowHead, stroke: number, size?: ConnectorHeadS
   ];
 }
 
-/** SVG path data for a `diamond` arrowhead centered behind the tip. */
+/** SVG path data for a `diamond` arrowhead: behind the tip, or centered on it at a given size. */
 export function diamondHeadPath(head: ArrowHead, stroke: number, size?: ConnectorHeadSize): string {
   const [tx, ty] = head.tip;
   const [dx, dy] = head.dir;
-  const halfL = (HEAD_LENGTH * 0.65) * stroke * (size?.length ?? 1);
-  const halfW = (FILLED_HEAD_WIDTH * 1.1) * stroke * (size?.width ?? 1);
-  const cx = tx - dx * halfL;
-  const cy = ty - dy * halfL;
-  const tail: Point = [tx - dx * halfL * 2, ty - dy * halfL * 2];
+  const halfL = stroke * (size ? size.length / 2 : HEAD_LENGTH * 0.65);
+  const halfW = stroke * (size ? size.width / 2 : FILLED_HEAD_WIDTH * 1.1);
+  const back = size ? 0 : halfL;
+  const cx = tx - dx * back;
+  const cy = ty - dy * back;
+  const front: Point = [cx + dx * halfL, cy + dy * halfL];
+  const tail: Point = [cx - dx * halfL, cy - dy * halfL];
   const left: Point = [cx - dy * halfW, cy + dx * halfW];
   const right: Point = [cx + dy * halfW, cy - dx * halfW];
-  return `${polylineData([head.tip, left, tail, right])} Z`;
+  return `${polylineData([front, left, tail, right])} Z`;
+}
+
+/** The radii of a `dot` arrowhead along and across its line, and the line's angle in degrees. */
+export function dotHead(head: ArrowHead, stroke: number, size?: ConnectorHeadSize): { along: number; across: number; angle: number } {
+  const angle = (Math.atan2(head.dir[1], head.dir[0]) * 180) / Math.PI;
+  return size ? { along: (stroke * size.length) / 2, across: (stroke * size.width) / 2, angle } : { along: stroke * DOT_RADIUS, across: stroke * DOT_RADIUS, angle };
 }
 
 /** SVG path data of a polyline. */
@@ -184,24 +216,31 @@ function mix(a: Point, b: Point, t: number): Point {
   return [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
 }
 
+/** Where a curve comes within `amount` of its end at `from`, as a position along it, searching from there to `to`. */
+function curveStop([a, control, b]: Point[], amount: number, from: 0 | 1, to: 0 | 1): number {
+  const p = from === 0 ? a! : b!;
+  // Bound the search by a point near the tip, even on curves which double back.
+  let near: number = from;
+  let far: number = to;
+  for (let i = 0; i < 16; i++) {
+    const t = (near + far) / 2;
+    const q = curveAt([a!, control!, b!], t);
+    if (Math.hypot(q[0] - p[0], q[1] - p[1]) < amount) near = t;
+    else far = t;
+  }
+  return far;
+}
+
+function curveAt([a, control, b]: Point[], t: number): Point {
+  return mix(mix(a!, control!, t), mix(control!, b!, t), t);
+}
+
 /** Cut filled tips out of the curve, preserving the shape of the remaining segment. */
-function trimCurve(path: ConnectorPath, stroke: number): Point[] {
+function trimCurve(path: ConnectorPath, amount: number): Point[] {
   const [a, control, b] = path.points as [Point, Point, Point];
-  const at = (t: number): Point => mix(mix(a, control, t), mix(control, b, t), t);
-  const stop = (p: Point, from: number, to: number): number => {
-    if (!path.heads.some((h) => h.kind === 'filled' && h.tip === p)) return from;
-    // Bound the search by a point near the tip, even on curves which double back.
-    const amount = SHAFT_INSET * stroke;
-    let near = from;
-    let far = to;
-    for (let i = 0; i < 16; i++) {
-      const t = (near + far) / 2;
-      const q = at(t);
-      if (Math.hypot(q[0] - p[0], q[1] - p[1]) < amount) near = t;
-      else far = t;
-    }
-    return far;
-  };
+  const at = (t: number): Point => curveAt(path.points, t);
+  const stop = (p: Point, from: 0 | 1, to: 0 | 1): number =>
+    path.heads.some((h) => h.kind === 'filled' && h.tip === p) ? curveStop(path.points, amount, from, to) : from;
   const left = stop(a, 0, 1);
   const right = stop(b, 1, 0);
   if (left >= right) return [];
@@ -209,8 +248,8 @@ function trimCurve(path: ConnectorPath, stroke: number): Point[] {
 }
 
 /** The hit path includes both tips. Only the visible path needs shortening. */
-export function connectorData(path: ConnectorPath, stroke?: number): string {
-  const points = stroke === undefined ? path.points : shaftPoints(path, stroke);
+export function connectorData(path: ConnectorPath, stroke?: number, size?: ConnectorHeadSize): string {
+  const points = stroke === undefined ? path.points : shaftPoints(path, stroke, size);
   if (!path.quadratic || points.length !== 3) return polylineData(points);
   return points.map(([x, y], i) => `${['M', 'Q', ''][i]}${x.toFixed(2)} ${y.toFixed(2)}`).join(' ');
 }
@@ -226,7 +265,17 @@ export function connectorGeometry(node: ConnectorNode, width: number, height: nu
   } else {
     [start, end] = flowEndpoints(width, height, node.from, stroke);
   }
-  return routeConnector(start, end, node.route, node.headStart, node.headEnd, node.bend, node.turn);
+  const room = (head: HeadKind): number => (head === 'none' ? 0 : stroke * Math.max(HEAD_ROOM, node.headSize?.length ?? HEAD_LENGTH));
+  const path = routeConnector(start, end, node.route, node.headStart, node.headEnd, node.bend, node.turn, [room(node.headStart), room(node.headEnd)]);
+  if (!path.quadratic || !node.headSize) return path;
+  // A long arrowhead on a curve lies along the part it covers.
+  const covered = shaftInset(stroke, node.headSize, true);
+  const heads = path.heads.map((head): ArrowHead => {
+    if (head.kind === 'dot' || head.kind === 'diamond') return head;
+    const back = head.tip === path.points[0] ? curveStop(path.points, covered, 0, 1) : curveStop(path.points, covered, 1, 0);
+    return { ...head, dir: direction(curveAt(path.points, back), head.tip) };
+  });
+  return { ...path, heads };
 }
 
 /** Outlines of the polygon shapes in a 100×100 box. */

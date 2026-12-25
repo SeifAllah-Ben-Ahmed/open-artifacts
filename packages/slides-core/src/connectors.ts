@@ -1,5 +1,6 @@
 import { ID_PATTERN, SLIDE_HEIGHT, SLIDE_WIDTH } from './limits.ts';
 import type { ConnectorBend, ConnectorNode, ConnectorTarget, Coord } from './model.ts';
+import { scaleTurn } from './shape-geometry.ts';
 
 export function connectorBend(along: number, across: number): ConnectorBend | undefined {
   if (!Number.isFinite(along) || !Number.isFinite(across)) return;
@@ -41,6 +42,23 @@ export function targetValue(target: ConnectorTarget): string {
 }
 
 type Point = readonly [number, number];
+
+/** Where a line attaches to an element when it names no point of it, in percent of its box. */
+export const SIDE_CENTERS: readonly Point[] = [[0, 50], [100, 50], [50, 0], [50, 100]];
+
+/** Automatic sides choose the shortest route between the two sets of ports. */
+export function nearestPorts(starts: readonly Point[], ends: readonly Point[]): [Point, Point] {
+  let shortest = Infinity;
+  let result: [Point, Point] = [starts[0]!, ends[0]!];
+  for (const a of starts) for (const b of ends) {
+    const dist = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (dist < shortest - 0.5) {
+      shortest = dist;
+      result = [a, b];
+    }
+  }
+  return result;
+}
 
 /** Convert the stored fractional midpoint to the drawing plane. */
 export function bendHandle(a: Point, b: Point, bend?: ConnectorBend): Point {
@@ -88,13 +106,29 @@ export function connectorBounds(node: ConnectorNode, w = SLIDE_WIDTH, h = SLIDE_
   return { x, y, w: right - x, h: bottom - y };
 }
 
-/** Scale the midpoint with its group. With unlike axis factors the angle and the chord length both change. */
-export function stretchConnector(node: ConnectorNode, w: number, h: number, sx: number, sy: number): ConnectorNode {
+/**
+ * Scale the ends, the bend and the turn together. With unlike axis factors the bend's angle and the chord length
+ * both change. A percentage keeps meaning the host, which grows too; given `shift` the host stays, so the ends land
+ * in px, apart from an axis that did not move.
+ */
+export function stretchConnector(
+  node: ConnectorNode, w: number, h: number, sx: number, sy: number, shift?: { x: number; y: number },
+): ConnectorNode {
   const pair = endpoints(node, w, h);
   const p = node.points;
   if (!pair || !p) return node;
-  const scale = (n: Coord, k: number): Coord => n.unit === '%' ? n : { ...n, value: Math.round(n.value * k * 100) / 100 };
-  const next = { ...node, points: { x1: scale(p.x1, sx), x2: scale(p.x2, sx), y1: scale(p.y1, sy), y2: scale(p.y2, sy) } };
+  const round = (n: number): number => Math.round(n * 100) / 100;
+  const along = (a: Coord, b: Coord, axis: 0 | 1, k: number): [Coord, Coord] => {
+    if (!shift) return [a, b].map((n) => (n.unit === '%' ? n : { ...n, value: round(n.value * k) })) as [Coord, Coord];
+    const from = pair.map((point) => point[axis]);
+    const to = from.map((n) => round(n * k + (axis ? shift.y : shift.x)));
+    if (to.every((n, i) => Math.abs(n - from[i]!) < 0.01)) return [a, b];
+    return [{ value: to[0]!, unit: 'px' }, { value: to[1]!, unit: 'px' }];
+  };
+  const [x1, x2] = along(p.x1, p.x2, 0, sx);
+  const [y1, y2] = along(p.y1, p.y2, 1, sy);
+  const next: ConnectorNode = { ...node, points: { x1, y1, x2, y2 } };
+  if (node.turn) next.turn = scaleTurn(node.turn, sx, sy);
   if (node.bend && sx !== sy) {
     const at = ([x, y]: Point): Point => [x * sx, y * sy];
     const updated = bendAt(at(pair[0]), at(pair[1]), at(bendHandle(...pair, node.bend)));

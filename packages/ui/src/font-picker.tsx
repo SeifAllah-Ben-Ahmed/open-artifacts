@@ -435,7 +435,7 @@ function FontList({
                 setScrollTop(0);
               }}
               className={cn(
-                'h-6 rounded-full px-2 text-[11px] text-fg-muted outline-none hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-accent',
+                'h-6 rounded-full px-2 text-[11px] text-fg-muted outline-none hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-accent',
                 category === chip.value && 'bg-accent-soft text-accent hover:bg-accent-soft hover:text-accent',
               )}
             >

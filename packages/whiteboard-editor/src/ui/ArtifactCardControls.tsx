@@ -1,5 +1,6 @@
 import { uiText } from '../i18n/locale.ts';
 import { useRef } from 'react';
+import { CardControls } from '@openartifactsai/editor-kit/react';
 import { ARTIFACT_FRAME, artifactAddressParts, elementLayoutBox, isElementLocked, placeResizedLink, type LinkElement } from '@openartifactsai/whiteboard-core';
 import { canEditBoard, editElements } from '../services/actions.ts';
 import { LOCKED_MESSAGE } from '../services/announce.ts';
@@ -12,14 +13,17 @@ import { currentMeasures } from '../state/measures.ts';
 import { useLinkConnections } from '../state/link-connections.ts';
 import { ChromeButton, Tip, type ChromeSide } from './chrome.tsx';
 
-/** Types whose page lets people change its words in place with a double-click. */
-const WORDS_IN_PLACE = new Set(['slides', 'whiteboard', 'design']);
-
-/** What the edits switch says: whether people can edit the page here, and how. */
-function editsTip(editable: boolean, type: string | undefined): string {
-  if (!editable) return uiText('View only here');
-  return type !== undefined && WORDS_IN_PLACE.has(type) ? uiText('People with edit access can double-click text here to change it.') : uiText('People with edit access can edit it here.');
-}
+const WORDS = {
+  page: uiText('Show in page'),
+  card: uiText('Show as card'),
+  edits: uiText('Allow edits'),
+  editing: {
+    none: uiText('View only here'),
+    words: uiText('People with edit access can double-click text here to change it.'),
+    all: uiText('People with edit access can edit it here.'),
+  },
+};
+const MARKS = { display: 'data-wb-card-switch', edits: 'data-wb-card-edit' } as const;
 
 /** What the connect switch says when the page is connected, and when it is not. */
 const CONNECTED_TIP = (): string => uiText('This artifact can read and change this page. It can save or send what it reads, so people outside this board may see it.');
@@ -53,24 +57,25 @@ export function ArtifactCardControls({ link, side }: { link: LinkElement; side: 
       return box === undefined ? next : placeResizedLink(next, link.id, box, visibleArea(), measures);
     }, { label: uiText('Change link view') });
   };
-  const label = active ? uiText('Show as card') : uiText('Show in page');
   const connected = active?.page === true;
   const connects = active !== undefined && canShow !== undefined && offersConnection(link, info?.type, { asked, declined, isolated });
   return (
     <>
-      <Tip side={side} label={locked ? LOCKED_MESSAGE : active ? label : uiText('Show this artifact in the page?')}>
-        <ChromeButton data-wb-card-switch="" disabled={locked} onClick={() => change(active ? undefined : last.current ?? ARTIFACT_FRAME)}>
-          {label}
-        </ChromeButton>
-      </Tip>
-      {active && canShow && canEditInCard(info?.type, artifactAddressParts(link.href)?.place) && (
-        <Tip side={side} label={locked ? LOCKED_MESSAGE : editsTip(active.editable === true, info?.type)}>
-          <ChromeButton data-wb-card-edit="" disabled={locked} aria-pressed={active.editable} pressed={active.editable}
-            onClick={() => change({ ...active, editable: !active.editable })}>
-            {uiText("Allow edits")}
-          </ChromeButton>
-        </Tip>
-      )}
+      <CardControls
+        live={active !== undefined}
+        type={info?.type}
+        offersEdits={canShow !== undefined && canEditInCard(info?.type, artifactAddressParts(link.href)?.place)}
+        editable={active?.editable}
+        words={WORDS}
+        disabled={locked}
+        reason={locked ? LOCKED_MESSAGE : undefined}
+        displayTip={active ? WORDS.card : uiText('Show this artifact in the page?')}
+        side={side}
+        button={ChromeButton}
+        marks={MARKS}
+        onDisplay={() => change(active ? undefined : last.current ?? ARTIFACT_FRAME)}
+        onEdits={() => { if (active) change({ ...active, editable: !active.editable }); }}
+      />
       {connects && (
         <Tip side={side} label={locked ? LOCKED_MESSAGE : connected ? CONNECTED_TIP() : CONNECT_TIP()}>
           <ChromeButton data-wb-card-connect="" disabled={locked} aria-pressed={connected} pressed={connected}

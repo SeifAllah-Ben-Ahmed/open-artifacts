@@ -2,12 +2,12 @@
 import { uiFormat, uiText } from '../i18n/locale.ts';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ChevronRight } from 'lucide-react';
-import { Dialog } from '@openartifactsai/ui';
+import { Dialog, isFontAvailable } from '@openartifactsai/ui';
 import { deckOrder, slideText, useDeck } from '../state/deck.ts';
 import { useView } from '../state/view.ts';
 import { REVEAL_FOCUS_EVENT } from '../lib/reveal.ts';
 import { resolveSrc } from '../services/session.ts';
-import { inspectLayout, LAYOUT_MESSAGES, type LayoutFinding } from '../render/inspection.ts';
+import { inspectLayout, LAYOUT_MESSAGES, missingFonts, withUnshown, type LayoutFinding } from '../render/inspection.ts';
 
 interface Result extends LayoutFinding {
   id: string;
@@ -15,6 +15,13 @@ interface Result extends LayoutFinding {
 }
 
 const limit = 40;
+
+/** Whether text can be set in a family: the page loaded it, or the computer has it, as far as its name can be measured. */
+function fontDraws(family: string): boolean {
+  const name = family.toLowerCase();
+  const faces = [...document.fonts].filter((face) => face.family.replace(/^["']|["']$/g, '').toLowerCase() === name);
+  return faces.some((face) => face.status === 'loaded') || isFontAvailable(family) || (!faces.length && /[^ -~]/.test(family));
+}
 
 export function LayoutDialog({ onClose }: { onClose: () => void }): ReactNode {
   const slides = useDeck((s) => s.slides);
@@ -44,7 +51,8 @@ export function LayoutDialog({ onClose }: { onClose: () => void }): ReactNode {
           try {
             if (stopped) return;
             const html = (entry.slide === entry.saved && entry.savedText) || slideText(entry.slide, entry);
-            findings = inspectLayout(mounted.root, entry.slide, html);
+            const unmeasured = missingFonts(mounted.root, fontDraws);
+            findings = withUnshown(entry.slide, unmeasured ? [unmeasured] : inspectLayout(mounted.root, entry.slide, html));
           } finally {
             mounted.dispose();
           }

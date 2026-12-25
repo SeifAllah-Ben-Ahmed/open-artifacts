@@ -14,12 +14,15 @@
 
 import { useLayoutEffect, useEffect, useRef, type RefObject } from 'react';
 import { FIT_FLOOR, type FitMode } from '@openartifactsai/slides-core';
+import { withoutBleeds } from '../services/bleed.ts';
 
 /** The custom property every scaled font size multiplies by. */
 export const FIT_VAR = '--open-artifacts-fit';
 
 /** Remembers an element's own font size while fitting restates it. */
 const FONT_ATTR = 'data-open-artifacts-fs';
+/** The size fitting restated on an element. Another one there was drawn since, and stays. */
+const restated = new WeakMap<HTMLElement, string>();
 
 /** Slack in px under which content counts as fitting. */
 const EPSILON = 0.5;
@@ -27,7 +30,7 @@ const EPSILON = 0.5;
 const STEPS = 7;
 
 /** Height the element would take with its content laid out freely, at `scale`. */
-function naturalHeight(el: HTMLElement, scale: number): number {
+export function naturalHeight(el: HTMLElement, scale: number): number {
   if (scale === 1) el.style.removeProperty(FIT_VAR);
   else el.style.setProperty(FIT_VAR, String(scale));
   const saved = {
@@ -37,8 +40,11 @@ function naturalHeight(el: HTMLElement, scale: number): number {
     height: el.style.height,
     minHeight: el.style.minHeight,
     maxHeight: el.style.maxHeight,
+    bottom: el.style.bottom,
   };
   Object.assign(el.style, { flexGrow: '0', flexShrink: '0', flexBasis: 'auto', height: 'auto', minHeight: '0', maxHeight: 'none' });
+  // Pinned top and bottom, `height: auto` would still answer the distance between the two edges.
+  if (saved.bottom && el.style.top) el.style.bottom = 'auto';
   // Measure the unconstrained line boxes. scrollHeight includes glyph ink
   // outside a tight line-height and would shrink a heading that already fits.
   const height = el.clientHeight;
@@ -58,6 +64,10 @@ function baseFontSize(el: HTMLElement): number {
  * and whether it had to clip.
  */
 export function fitElement(el: HTMLElement): { scale: number; clipped: boolean } {
+  return withoutBleeds(el, () => fitToBox(el));
+}
+
+function fitToBox(el: HTMLElement): { scale: number; clipped: boolean } {
   el.removeAttribute('data-open-artifacts-clip');
   el.style.removeProperty(FIT_VAR);
   if (el.hasAttribute('data-open-artifacts-basis')) {
@@ -65,7 +75,7 @@ export function fitElement(el: HTMLElement): { scale: number; clipped: boolean }
     el.removeAttribute('data-open-artifacts-basis');
   }
   if (el.hasAttribute(FONT_ATTR)) {
-    el.style.fontSize = el.getAttribute(FONT_ATTR) ?? '';
+    if (el.style.fontSize === restated.get(el)) el.style.fontSize = el.getAttribute(FONT_ATTR) ?? '';
     el.removeAttribute(FONT_ATTR);
   }
   const available = el.clientHeight;
@@ -88,6 +98,7 @@ export function fitElement(el: HTMLElement): { scale: number; clipped: boolean }
   if (!el.style.fontSize.includes(FIT_VAR)) {
     el.setAttribute(FONT_ATTR, el.style.fontSize);
     el.style.fontSize = `calc(${base}px * var(${FIT_VAR}, 1))`;
+    restated.set(el, el.style.fontSize);
   }
   const floor = Math.min(1, Math.max(FIT_FLOOR.ratio, FIT_FLOOR.px / base));
   if (naturalHeight(el, floor) > available + EPSILON) {

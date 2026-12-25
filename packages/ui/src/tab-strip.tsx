@@ -31,7 +31,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
-import { watchPopupBack } from './android-back.ts';
+import { watchPopup } from './popup-back.ts';
 import { cn } from './cn.ts';
 import { MENU_ITEM_CLASS, MenuLabel, MenuSeparator, POPUP_CLASS } from './menu.tsx';
 import { closeGroups, dragLeft, dragOrder, fitTabs, moveTo, pickedPlace, sameFit, type Fit } from './tab-strip-layout.ts';
@@ -672,7 +672,7 @@ export function TabStrip(props: TabStripProps) {
         <BaseMenu.Portal>
           <BaseMenu.Positioner side="bottom" align="end" sideOffset={4} className="z-[1000]">
             <BaseMenu.Popup
-              ref={watchPopupBack}
+              ref={watchPopup}
               className={cn(POPUP_CLASS, SCROLLING_POPUP, 'max-h-[min(420px,var(--available-height))] w-[300px] select-none')}
               data-testid="tab-list"
               aria-label={words.moreTabs}
@@ -743,7 +743,7 @@ export function TabStrip(props: TabStripProps) {
           <BaseMenu.Portal>
             <BaseMenu.Positioner side="bottom" align="start" sideOffset={4} className="z-[1000]">
               <BaseMenu.Popup
-                ref={watchPopupBack}
+                ref={watchPopup}
                 className={cn(POPUP_CLASS, SCROLLING_POPUP, 'max-h-[min(520px,var(--available-height))] w-60')}
                 data-testid="tab-new-menu"
                 aria-label={words.newTab}
@@ -772,7 +772,7 @@ export function TabStrip(props: TabStripProps) {
             className="z-[1000]"
           >
             <BaseMenu.Popup
-              ref={watchPopupBack}
+              ref={watchPopup}
               className={cn(POPUP_CLASS, 'w-56')}
               data-testid="tab-menu"
               data-tab-menu={menuTab?.id}

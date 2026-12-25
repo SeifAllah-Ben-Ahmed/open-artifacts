@@ -11,7 +11,7 @@
 
 import { uiFormat } from '../i18n/locale.ts';
 import { isLockedObject, pageOf } from '@openartifactsai/design-core';
-import { askFullscreen, fullscreenElement, isApplePlatform, isTextField, leaveFullscreen, onFullscreenChange } from '@openartifactsai/editor-kit';
+import { askFullscreen, fullscreenElement, isApplePlatform, isTextField, keepAwake, leaveFullscreen, onFullscreenChange } from '@openartifactsai/editor-kit';
 import { isComposingKey } from '@openartifactsai/ui/keys';
 import { playsInPrototype } from '../lib/board-actions.ts';
 import { steppableArtboards, stepEndMessage } from '../lib/artboard-steps.ts';
@@ -26,7 +26,6 @@ import { frameOf } from './frames.ts';
 import { leaveFrame, noteExpandOpener } from './expand-return.ts';
 import { exitPrototype, fitScreen, openScreen, openScreenFromTitle, playScreen } from './prototype.ts';
 import { watchSwipes } from './swipe.ts';
-import { keepAwake } from './wake-lock.ts';
 
 /** The bar that stands in for the browser's own way out; its keys and clicks stay its own. */
 export const EXIT_BAR = '[data-testid="full-window-bar"]';

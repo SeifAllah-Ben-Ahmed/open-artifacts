@@ -9,9 +9,9 @@
  * space and the tools wait.
  */
 
-import { contextId, nodeAt, nodeLabel, nodeText, resolveContextId, SLIDE_HEIGHT, SLIDE_WIDTH, type NodePath, type Slide, type SlideNode } from '@openartifactsai/slides-core';
+import { commentElementId, nodeAt, nodeLabel, nodeText, SLIDE_HEIGHT, SLIDE_WIDTH, type NodePath, type Slide, type SlideNode } from '@openartifactsai/slides-core';
 import type { AnnotateSurface, AnnotationBox, AnnotationSpace, AnnotationTarget, CommentPlace } from '@openartifactsai/editor-kit';
-import { makeAnchor, type SlideAnchor } from '../lib/comment-anchor.ts';
+import { anchoredPath, makeAnchor, type SlideAnchor } from '../lib/comment-anchor.ts';
 import { deckOrder, useDeck } from '../state/deck.ts';
 import { useView } from '../state/view.ts';
 import { elementOf, measure } from '../components/stage/geometry.ts';
@@ -52,6 +52,12 @@ function onStage(): { stage: AnnotateStage; slide: Slide } | null {
   if (!(view.mode === 'edit' || view.canvasEdit) || view.current !== read.slideId) return null;
   const slide = useDeck.getState().slides[read.slideId]?.slide;
   return slide ? { stage: read, slide } : null;
+}
+
+/** How the slide `id` is drawn on stage, or null when it is not the one there. */
+export function stageOf(id: string): AnnotateStage | null {
+  const here = onStage();
+  return here?.slide.id === id ? here.stage : null;
 }
 
 /** A slide's place in the deck, from 1 (0 when it is gone). */
@@ -103,7 +109,7 @@ function match(a: AnnotationBox, b: readonly [number, number, number, number]): 
 /** An element of the slide as a target: the id the deck's files know it by, its kind, a label and its box now. */
 function targetOf(slide: Slide, path: NodePath, root: HTMLElement | null, scale: number): AnnotationTarget | null {
   const node = nodeAt(slide, path);
-  const id = node ? contextId(slide, path) : null;
+  const id = node ? commentElementId(slide, path) : null;
   if (!node || !id) return null;
   const el = root ? elementOf(root, path) : null;
   const box = el && root ? shownBox(root, el, scale) : null;
@@ -129,7 +135,7 @@ const contains = (outer: readonly [number, number, number, number], box: Annotat
 /** The box of an anchor on its slide now (slide px), or null when it does not resolve there. */
 export function anchorBox(anchor: SlideAnchor, slide: Slide, at: AnnotateStage | null): AnnotationBox | null {
   if (anchor.el) {
-    const path = resolveContextId(slide, anchor.el)?.path;
+    const path = anchoredPath(slide, anchor);
     const el = path && at ? elementOf(at.root, path) : null;
     if (!el || !at) return null;
     const box = measure(at.root, el, at.scale);
@@ -202,14 +208,12 @@ export function slidesPlace(anchor: SlideAnchor): CommentPlace {
   if (!anchor.slide) return {};
   const slide = useDeck.getState().slides[anchor.slide]?.slide;
   if (!slide) return {};
-  const here = onStage();
-  const at = here && here.slide.id === slide.id ? here.stage : null;
+  const at = stageOf(slide.id);
   const space = slideSpace(slide.id);
   if (anchor.el) {
-    const path = resolveContextId(slide, anchor.el)?.path;
+    const path = anchoredPath(slide, anchor);
     const target = path ? targetOf(slide, path, at?.root ?? null, at?.scale ?? 1) : null;
-    // The id the anchor names, whichever element it resolves to now.
-    if (target) return { target: { ...target, id: anchor.el }, space };
+    if (target) return { target, space };
   }
   if (anchor.x !== undefined && anchor.y !== undefined && anchor.w !== undefined && anchor.h !== undefined) {
     return { target: { id: slide.id, kind: 'area', bounds: [anchor.x, anchor.y, anchor.w, anchor.h] }, space };

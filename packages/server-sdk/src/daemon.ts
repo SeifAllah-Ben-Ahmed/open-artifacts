@@ -17,7 +17,9 @@ import {
   type PeerNames,
   type SampleLimits,
   type TypeApiArtifact,
+  type ArtifactMatches,
   type TypeApiArtifactInfo,
+  type TypeApiArtifactPictureRequest,
   type TypeApiSystemSource,
   type TypeApiEvent,
   type TypeApiPresence,
@@ -171,6 +173,11 @@ export class TypeApi {
     return this.call<TypeApiArtifactInfo>(TYPE_API_ROUTES.artifactInfo, { body: { id, links } });
   }
 
+  /** The artifacts on this computer by title, but `id`, the built-in editor's artifact that asks. */
+  artifactSearch(id: string, query: string, cursor?: string): Promise<ArtifactMatches> {
+    return this.call<ArtifactMatches>(TYPE_API_ROUTES.artifactSearch, { body: { id, query, ...(cursor ? { cursor } : {}) } });
+  }
+
   /** The design system a record of design or deck `id` names (`source`: the record's `artifact`). */
   systemSource(id: string, source: string): Promise<TypeApiSystemSource> {
     return this.call<TypeApiSystemSource>(TYPE_API_ROUTES.systemSource, { body: { id, source } });
@@ -305,6 +312,34 @@ export class TypeApi {
   /** How one of an artifact's stored files was made, or null. */
   mediaProvenance(id: string, ref: string): Promise<MediaProvenanceResponse> {
     return this.call<MediaProvenanceResponse>(TYPE_API_ROUTES.mediaProvenance, { query: { id, ref } });
+  }
+
+  /**
+   * A PNG of the artifact a link on `request.id` names, as a card of a built-in editor shows it. It starts a browser:
+   * `signal` says how long to wait, and gives up a picture the daemon has not started on.
+   */
+  async artifactPicture(request: TypeApiArtifactPictureRequest, signal: AbortSignal): Promise<Buffer> {
+    if (!this.available) throw new OpenArtifactsError('no_daemon', 'This server was not started by an Open Artifacts daemon.');
+    const name = `open-artifacts.type.${TYPE_API_ROUTES.artifactPicture}`;
+    let response: Response;
+    try {
+      response = await this.fetchApi(`${this.url}/api/${name}`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${this.token}`, 'content-type': 'application/json' },
+        body: JSON.stringify(request),
+        signal,
+      });
+      if (response.ok) return Buffer.from(await response.arrayBuffer());
+    } catch (error) {
+      if (signal.aborted) throw new OpenArtifactsError('timeout', 'The picture was not taken in time.', { status: 504 });
+      throw new OpenArtifactsError('daemon_failed', `The Open Artifacts daemon did not answer (${error instanceof Error ? error.message : String(error)}).`);
+    }
+    const out = (await response.json().catch(() => ({}))) as { code?: unknown; message?: unknown };
+    throw new OpenArtifactsError(
+      typeof out.code === 'string' ? out.code : 'daemon_failed',
+      typeof out.message === 'string' ? out.message : `${name}: HTTP ${response.status}`,
+      { status: response.status },
+    );
   }
 
   /** The daemon's connectors and their tools (all, or `server`), for this type's own editor. */

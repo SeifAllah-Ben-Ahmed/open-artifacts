@@ -24,7 +24,7 @@ Each face is one family, keyed by the family name lowercased with spaces as `-`:
 }
 ```
 
-- `family`: a letter, then letters, digits, spaces, `_` or `-`; 40 characters at most. It is the name
+- `family`: a letter, then letters (accented Latin ones too), digits, spaces, `_` or `-`; 40 characters at most. It is the name
   the slides write in `font-family`.
 - **A web font** (the normal case) takes `href`: a Google Fonts css2 link for that one family,
   `https://fonts.googleapis.com/css2?family=Name+With+Spaces:wght@…&display=swap`. Spaces in the name
@@ -37,10 +37,18 @@ Each face is one family, keyed by the family name lowercased with spaces as `-`:
   cannot be uploaded is not declared: use a Google Fonts or basic face instead, and say so.
 - A family with multiple weights, italics, or widths stays under one `faces` entry: `src` points to the
   regular file, and `files` (up to 24 items) lists each variant as `{"src": "...", "weight": 400, "style": "italic", "stretch": 75}`
-  (variable fonts accept ranges like `"weight": "300 800"`). If no file covers weight 600+, the browser synthesizes bold.
+  (variable fonts accept ranges like `"weight": "300 800"`; `unicodeRange` says which characters a file covers). A file
+  without a `weight` stands for 400 next to files that name theirs, else for every weight. If no file covers weight 600+,
+  the browser synthesizes bold.
   Declare fonts in `deck.json` only, never inside individual slides. The editor retries failed files independently.
   For offline HTML, keep the family's combined size within the export budget. Editable PowerPoint can
-  embed one permitted static TrueType cut per style. Review the download notes for missing cuts.
+  embed the permitted static TrueType cuts, each weight under its own name. Review the download notes for missing cuts.
+- **A font installed on a person's computer** is `installed`, written by the editor when they pick one:
+  `[{"src": "/_blob/<id>", "weight": "400", "style": "normal"}]`, up to 32 copies, each optionally with `local` (its
+  name on a computer that has it) and `letters` (the characters it holds). An empty list means that only people who have
+  the font see it. Keep it as it is.
+- Office font names (Calibri, Cambria and the like) stay in `font-family` without an entry. When a font is missing on
+  someone's computer, the editor offers to add its file or pick another before text in it is changed.
 
 Linked Google Fonts load from the network on the page, when presenting and in exports; offline, the
 text falls back to the next face in its stack.
@@ -48,7 +56,9 @@ text falls back to the next face in its stack.
 "PowerPoint, current fonts" carries Google Fonts with an open license (OFL, Apache, UFL) as static
 TrueType (regular and bold, italics when used; one script subset), up to 8 MB, most-used families
 first. An uploaded font file is carried only when it is TrueType and its own embedding bits allow
-it. Faces left out are named in the export notes; the next face in the stack shows instead.
+it. Carlito and Caladea are written as Calibri and Cambria, the Office faces they match in width, and
+are not embedded. Faces left out are named in the export notes; the next face in the stack shows instead. With basic fonts, letter
+spacing is added so that lines keep their length. Exported files carry the license notices of the fonts in them.
 "Slides as pictures" needs no embedded fonts and exports static images with slide text carried in each image's alt text.
 
 ## Using a typeface

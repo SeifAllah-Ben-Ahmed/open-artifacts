@@ -129,7 +129,12 @@ describe('slides playback and output', { skip: skipFor('slides') || browserOff |
       await to(2);
       const line = `${dialog}.querySelector('[data-testid="slides-download-warning"]')?.textContent`;
       assert.ok(await page.waitFor(`${dialog}.innerText && !${line}?.includes('Slide 3 has errors')`, 1800), option);
-      assert.ok(await page.evaluate(`${dialog}.textContent.includes('Range set to slides 1 to 2.')`));
+      assert.equal(await page.evaluate(`${dialog}.textContent.includes('Range set to')`), false);
+      // A number past the last slide is put right on leaving the field, and that is read out.
+      await page.evaluate(`${fields}[1].focus()`);
+      await to(99);
+      await page.evaluate(`${fields}[0].focus()`);
+      assert.ok(await page.waitFor(`${dialog}.textContent.includes('Range set to slides 1 to 3.')`), option);
       await to(3);
       assert.ok(await page.waitFor(`${line}?.includes('Slide 3 has errors')`));
       await page.press('Escape');
@@ -333,7 +338,10 @@ describe('slides playback and output', { skip: skipFor('slides') || browserOff |
     assert.ok(await saved.waitFor(`document.getAnimations().some(a => a.effect?.getTiming().duration === 1400 &&
       a.effect.getKeyframes().some(frame => frame.clipPath?.includes('inset')))`, 2500), 'expected a 1.4 s wipe');
     await checkAnimationPause(saved);
-    await saved.press('ArrowRight');
+    const finger = (type, ...at) => saved.cdp('Input.dispatchTouchEvent', { type, touchPoints: at.length ? [{ x: at[0], y: at[1], id: 1 }] : [] });
+    await finger('touchStart', 700, 400);
+    for (let x = 650; x >= 450; x -= 50) await finger('touchMove', x, 400);
+    await finger('touchEnd');
     assert.ok(await saved.waitFor(`document.querySelector('.open-artifacts-frame.open-artifacts-on')?.textContent.includes('Ocean')`));
     assert.deepEqual(await crashes(saved), []);
   });
@@ -349,7 +357,7 @@ describe('slides playback and output', { skip: skipFor('slides') || browserOff |
       return [r.x + r.width * 0.4, r.y + r.height * 0.4];
     })()`);
     await page.click(...center);
-    assert.ok(await page.waitFor(`document.querySelector('[data-open-artifacts-properties]')?.textContent.includes('Edit data')`, 3000));
+    assert.ok(await page.waitFor(`!!document.querySelector('[data-open-artifacts-properties] table[aria-label="Chart data"]')`, 3000));
     await page.press('Backspace');
     assert.ok(await page.waitFor(`!${chart}`, 2500), 'chart still present');
     assert.ok(await page.waitFor(`[...document.querySelectorAll('[role="status"]')].some(s => s.textContent.includes('Chart deleted'))`, 2000),
@@ -405,6 +413,52 @@ describe('slides playback and output', { skip: skipFor('slides') || browserOff |
     assert.ok(await page.waitFor(`!${audio}?.paused && ${label} === 'Pause sound: Welcome'`, 2000));
     assert.equal(await page.evaluate(`!!${button}.closest('[role="img"]')`), false);
     assert.deepEqual(await crashes(page), []);
+  });
+
+  it('keeps the display on during a show and lets it sleep again after', async t => {
+    const { page } = await deck(t, { start: caption });
+    await page.evaluate(`(() => {
+      window.lights = { asked: 0, released: 0 };
+      Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: async kind => {
+        window.lights.asked += kind === 'screen' ? 1 : 100;
+        return { addEventListener: () => undefined, release: async () => { window.lights.released += 1; } };
+      } } });
+    })()`);
+    await show(page);
+    assert.ok(await page.waitFor('window.lights?.asked === 1'));
+    assert.equal(await page.evaluate('window.lights.released'), 0);
+    await page.press('Escape');
+    assert.ok(await page.waitFor(`window.lights?.released === 1`));
+    assert.equal(await page.evaluate('window.lights.asked'), 1);
+    assert.deepEqual(page.problems, []);
+  });
+
+  it('sets the notes in their own window in a column of a readable width, in the middle', async t => {
+    const { page } = await deck(t, { start: `${caption}<aside>${'A long line of notes. '.repeat(20)}\n\n- Point</aside>` });
+    await page.evaluate(`{ const open = window.open; window.open = (...args) => (window.opened = open.apply(window, args)); }`);
+    await show(page);
+    const button = `document.querySelector('[data-present-controls] button[aria-label^="Show speaker notes"], button[aria-label^="Show speaker notes"]')`;
+    assert.ok(await page.waitFor(`!!${button}`));
+    const [x, y] = await page.evaluate(`(() => { const { left, top, width, height } = ${button}.getBoundingClientRect(); return [left + width / 2, top + height / 2]; })()`);
+    await page.click(x, y);
+    const field = `window.opened?.document.querySelector('[role="textbox"]')`;
+    assert.ok(await page.waitFor(`${field}?.children.length >= 2`, 5000), 'the notes window did not open');
+    const blocks = await page.evaluate(`(() => {
+      window.opened.resizeTo?.(1800, 900);
+      const field = ${field}, around = field.getBoundingClientRect();
+      return [...field.children].map(block => {
+        const { left, right, width } = block.getBoundingClientRect();
+        const style = window.opened.getComputedStyle(block);
+        return { tag: block.tagName, width, most: parseFloat(style.maxWidth), off: Math.abs(left - around.left - (around.right - right)), room: around.width };
+      });
+    })()`);
+    assert.ok(blocks.some(({ tag }) => tag === 'UL'), JSON.stringify(blocks));
+    for (const { width, most, off, room } of blocks) {
+      assert.ok(most > 300 && width <= most + 1, `${width} wide, over ${most}`);
+      assert.ok(off < 2, `off the middle by ${off} of ${room}`);
+    }
+    await page.evaluate('window.opened.close()');
+    assert.deepEqual(page.problems, []);
   });
 
   it('reports sound and CSS animation omitted from PowerPoint without describing audio as a video', async t => {

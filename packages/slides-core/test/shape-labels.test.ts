@@ -31,13 +31,18 @@ describe('text inside a shape', () => {
     }
   });
 
+  it('keeps the bold tag a label was written with', () => {
+    const file = serializeSlide(read(wrap('<p style="color:#334466"><b>Label</b></p>')).slide);
+    assert.match(file, /<p style="color:#334466[^>]*><b>Label<\/b><\/p>/);
+  });
+
   it('keeps text color separate from the face and restores automatic ink on reset', () => {
     const { slide } = read(wrap('Label', 'diamond'));
     const colored = patchNodeStyle(slide, [0], { color: '#334466', 'font-size': '29px', background: '#ffffdd' });
     const bold = updateNodeAt(colored, [0], (n) => toggleNodeMark(n, 'b'));
     const file = serializeSlide(bold);
     assert.match(file, /<x-shape[^>]*background:#ffffdd/);
-    assert.match(file, /<p[^>]*color:#334466[^>]*><b>Label<\/b>/);
+    assert.match(file, /<p[^>]*color:#334466[^>]*font-weight:700[^>]*>Label<\/p>/);
     assert.doesNotMatch(file, /data-ink/);
     const listed = updateNodeAt(bold, [0], (n) => changeList(n, 'ul'));
     assert.match(serializeSlide(listed), /<ul[^>]*font-size:29px/);

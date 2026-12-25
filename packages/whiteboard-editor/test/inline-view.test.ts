@@ -3,10 +3,8 @@ import { describe, it } from 'node:test';
 import { FIRST_PAGE_ID, normalizeElement, type BoardElement } from '@openartifactsai/whiteboard-core';
 import { boardToScreen, type Camera, type Rect } from '../src/lib/camera.ts';
 import {
-  asksAgain,
   dragPansBoard,
   fitInline,
-  frameHeight,
   frameShape,
   holdInFrame,
   inlineKeyAction,
@@ -42,34 +40,6 @@ describe('the frame an embedded board asks for', () => {
   it('has no shape without content', () => {
     assert.equal(frameShape(undefined, false), undefined);
     assert.equal(frameShape(box(4, 4, 0, 90), false), undefined);
-  });
-
-  it('is as tall as the content at the width it has', () => {
-    const at = (shape: number, width = 800) => frameHeight({ width, shape, screenHeight: 1000, margin: 0 });
-    assert.equal(at(0.5625), 450);
-    assert.equal(at(0.45), 360);
-    assert.equal(at(0.75), 600);
-    assert.equal(at(2000 / 600, 500), 500, 'a tall place gets a square');
-  });
-
-  it('counts the margin on both sides, and a bar under the board', () => {
-    assert.equal(frameHeight({ width: 800, shape: 0.5625, screenHeight: 1000 }), 492);
-    assert.equal(frameHeight({ width: 800, shape: 0.5625, screenHeight: 1000, foot: 44 }), 536);
-  });
-
-  it('stays between 120 and 720, and lower on a low screen', () => {
-    assert.equal(frameHeight({ width: 100, shape: 0.45, screenHeight: 1000 }), 120);
-    assert.equal(frameHeight({ width: 2000, shape: 0.75, screenHeight: 1400 }), 720);
-    assert.equal(frameHeight({ width: 2000, shape: 0.75, screenHeight: 900 }), 630);
-    assert.equal(frameHeight({ width: 2000, shape: 0.75, screenHeight: 0 }), 560);
-  });
-
-  it('asks again only when the width changed for real', () => {
-    assert.equal(asksAgain(undefined, 800), true);
-    assert.equal(asksAgain(800, 815), false);
-    assert.equal(asksAgain(800, 824), false);
-    assert.equal(asksAgain(800, 830), true);
-    assert.equal(asksAgain(800, 770), true);
   });
 });
 

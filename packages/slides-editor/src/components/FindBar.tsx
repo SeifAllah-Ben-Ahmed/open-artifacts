@@ -3,6 +3,7 @@ import { uiFormat, uiText } from '../i18n/locale.ts';
 import { useEffect, type ReactNode } from 'react';
 import { isComposingKey } from '@openartifactsai/ui';
 import { ChromeButton, FindBar as KitFindBar } from '@openartifactsai/editor-kit/react';
+import { installFindReturn } from '../services/find-return.ts';
 import { refreshSearch, replaceFound, setSearchOptions, useFind, useSearchOptions } from '../services/find.ts';
 import { useDeck } from '../state/deck.ts';
 import { useView } from '../state/view.ts';
@@ -18,6 +19,7 @@ function SearchCard(): ReactNode {
   useEffect(refreshSearch, [slides, order, current]);
   return (
     <div
+      data-open-artifacts-find=""
       className="contents"
       onClickCapture={(event) => landAfterDismissPress(event.nativeEvent, event.currentTarget)}
       onKeyDownCapture={(event) => {
@@ -41,7 +43,7 @@ function SearchCard(): ReactNode {
         focusEvent="open-artifacts-slides:focus-find"
         liveStatus
         literalSpaces
-        className="absolute right-3 top-[60px] z-20 w-[396px] max-w-[calc(100%-1.5rem)] flex-wrap px-2 py-1.5 [&>input]:w-12 [&>input]:flex-1"
+        className="absolute right-3 top-[60px] z-20 w-[max(380px,27em)] max-w-[calc(100%-1.5rem)] flex-wrap px-2 py-1.5 [&>input]:w-12 [&>input]:flex-1"
         query={query}
         count={matches.length}
         index={index}
@@ -49,7 +51,7 @@ function SearchCard(): ReactNode {
         onStep={step}
         onClose={close}
       >
-          <div className="flex w-full flex-col gap-1 border-t border-chrome-border pt-1">
+          <div className="flex w-full flex-col gap-1 border-t border-chrome-sep pt-1">
             <div className="flex flex-wrap items-center justify-between gap-0.5">
               <select
                 aria-label={uiText('Search in')}
@@ -94,5 +96,6 @@ function SearchCard(): ReactNode {
 
 export function FindBar(): ReactNode {
   const open = useView((s) => s.findOpen);
+  useEffect(installFindReturn, []);
   return open ? <SearchCard /> : null;
 }

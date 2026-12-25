@@ -122,7 +122,7 @@ export function ArtifactFrame({ item }: { item: LinkElement }) {
   return (
     <div ref={box} className="wb-linked-preview" data-plain-page={info.type === 'page' || undefined} data-entered={current || undefined}>
       <iframe
-        ref={shown} key={source.url} title={info.title} src={source.url} loading="lazy" referrerPolicy="no-referrer"
+        ref={shown} key={source.url} title={info.title} src={source.url} allow="fullscreen" loading="lazy" referrerPolicy="no-referrer"
         tabIndex={current ? 0 : -1} inert={!current || part.missing} aria-hidden={!current || part.missing}
         style={part.missing ? { visibility: 'hidden' } : undefined}
       />

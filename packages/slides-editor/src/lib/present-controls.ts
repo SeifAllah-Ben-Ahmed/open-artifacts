@@ -92,8 +92,36 @@ export function fullscreenLabel(state: { fullscreen: boolean; denied: boolean })
   return state.denied ? uiText('Full screen isn\u2019t available here') : uiText('Full screen (F)');
 }
 
+/** A control's label with its key, or without it while single-key shortcuts are off. */
+export function keyedLabel(label: string, singleKeys: boolean): string {
+  return singleKeys ? label : label.replace(/\s*[(\uff08]\s*\p{Lu}\s*[)\uff09]$/u, '');
+}
+
+/** What a show plays by itself, and whether that is paused. */
+export interface PauseState {
+  /** Slides that turn after a time. */
+  timed: boolean;
+  /** Animations that repeat without end. */
+  looping: boolean;
+  paused: boolean;
+}
+
+/** The pause button's label; null when the show has nothing to pause. */
+export function pauseLabel({ timed, looping, paused }: PauseState): string | null {
+  if (timed && looping) return paused ? uiText('Resume timed slides and looping animations (S)') : uiText('Pause timed slides and looping animations (S)');
+  if (timed) return paused ? uiText('Resume timed slides (S)') : uiText('Pause timed slides (S)');
+  if (looping) return paused ? uiText('Resume looping animations (S)') : uiText('Pause looping animations (S)');
+  return null;
+}
+
+/** Tells the person in the notes window how full screen comes back. */
+export const FULLSCREEN_HINT = uiText('Switch to the main window, then click the slide to go full screen.');
+
 /** The Exit button's label. */
 export const EXIT_LABEL = uiText('Exit (Esc)');
+
+/** The label of the button that shows every slide in a grid. */
+export const GRID_LABEL = uiText('Grid (G)');
 
 /** Below this height the in-page speaker view drops the slide thumbnails, px. */
 export const SPEAKER_THUMBS_MIN_HEIGHT = 440;

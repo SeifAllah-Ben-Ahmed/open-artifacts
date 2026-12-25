@@ -96,6 +96,7 @@ export function InlineLink({ note }: { note: CanvasNote }) {
         onLoad={() => setLoaded(source)}
         src={source}
         title={known.title}
+        allow="fullscreen"
         loading="lazy"
         referrerPolicy="no-referrer"
         inert={!enabled || part.missing}

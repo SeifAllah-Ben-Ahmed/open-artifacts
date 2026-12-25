@@ -1,6 +1,7 @@
 import { Tooltip as BaseTooltip } from '@base-ui/react/tooltip';
-import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
-import { onApplePlatform, spokenShortcut } from './key-chord.ts';
+import { cloneElement, useCallback, useEffect, useId, useRef, useState, type MouseEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
+import { useControlLabels } from './control-language.ts';
+import { onApplePlatform, shortcutHint, spokenShortcut } from './key-chord.ts';
 import { isComposingKey } from './keys.ts';
 
 /** Props of {@link Tooltip}. */
@@ -63,9 +64,30 @@ export function useTipClosesOnDialogEscape(): TipDialogEscape {
   return { actionsRef, triggerRef, onOpenChange: setOpen };
 }
 
+/**
+ * A tooltip's trigger that says its shortcut to a screen reader without the tip being open: hidden text such as
+ * "Bold (Command B)" describes it, after what already does. A trigger that can't be used says no shortcut.
+ */
+export function useShortcutHint(trigger: ReactElement<Record<string, unknown>>, label: ReactNode, shortcut: string | undefined): { trigger: ReactElement<Record<string, unknown>>; hint: ReactNode } {
+  const id = useId();
+  const { uiText } = useControlLabels();
+  const { disabled, 'aria-disabled': unavailable, 'aria-label': named, 'aria-describedby': described } = trigger.props;
+  if (!shortcut || disabled === true || unavailable === true || unavailable === 'true') return { trigger, hint: null };
+  const name = typeof label === 'string' ? label : typeof named === 'string' ? named : '';
+  return {
+    trigger: cloneElement(trigger, { 'aria-describedby': typeof described === 'string' ? `${described} ${id}` : id }),
+    hint: (
+      <span id={id} hidden>
+        {shortcutHint(name, shortcut, onApplePlatform(), uiText)}
+      </span>
+    ),
+  };
+}
+
 /** Wraps any element with a hover tooltip. Put one {@link TooltipProvider} near the app root. */
 export function Tooltip({ label, shortcut, description, side = 'bottom', children }: TooltipProps) {
   const escape = useTipClosesOnDialogEscape();
+  const { trigger, hint } = useShortcutHint(children, label, shortcut);
   const keys = shortcut ? (
     <>
       <span aria-hidden="true" className="ml-2 opacity-60">
@@ -76,7 +98,8 @@ export function Tooltip({ label, shortcut, description, side = 'bottom', childre
   ) : null;
   return (
     <BaseTooltip.Root actionsRef={escape.actionsRef} onOpenChange={escape.onOpenChange}>
-      <BaseTooltip.Trigger ref={escape.triggerRef} render={children} />
+      <BaseTooltip.Trigger ref={escape.triggerRef} render={trigger} />
+      {hint}
       <BaseTooltip.Portal>
         <BaseTooltip.Positioner side={side} sideOffset={6} collisionPadding={description ? 8 : undefined} className="z-[1000]">
           <BaseTooltip.Popup

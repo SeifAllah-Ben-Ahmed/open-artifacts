@@ -96,6 +96,13 @@ export interface ShellConnection {
   embedPart?(found: boolean): void;
   /** The height this page wants where another artifact shows it (CSS pixels); `null` leaves it to that artifact. */
   embedSize?(height: number | null): void;
+  /**
+   * What the page that shows this one gives it (`embed_input`), now and on each later word. The last input so far is
+   * heard at once. The Shell may say the same input twice.
+   */
+  onEmbedInput?(handler: (input: unknown) => void): () => void;
+  /** Tells the page that shows this one something (`embed_emit`, plain JSON). */
+  embedEmit?(data: unknown): void;
   copySlideLink(hash: string): void;
   /** Has the Shell copy the link to a whiteboard element (its address at `#element=<id>`). */
   copyElementLink(id: string): void;
@@ -151,6 +158,32 @@ export function shellArtifactId(href: string = location.href): string | null {
   return (params.get(SHELL_PARAMS.id) ?? params.get(LEGACY_SHELL_PARAMS.id))?.trim() || null;
 }
 
+type ShellWord = { openArtifacts: string; [field: string]: unknown };
+
+/** What the Shell at `origin` said in a window message, or `null` for anyone else's. */
+function shellSaid(event: MessageEvent, origin: string): ShellWord | null {
+  if (event.origin !== origin || event.source !== window.parent) return null;
+  const data = adoptLegacyEnvelope(event.data) as { openArtifacts?: unknown } | null;
+  return data && typeof data === 'object' && typeof data.openArtifacts === 'string' ? (data as ShellWord) : null;
+}
+
+let earlyInput: { heard: { input: unknown } | null; stop(): void } | null = null;
+
+/**
+ * Listens for `embed_input` from now on, for the {@link connectShell} still to come: the Shell says an input as the
+ * page has loaded, and a page that awaits its host first is not listening by then.
+ */
+export function keepEmbedInput(): void {
+  const origin = shellOrigin();
+  if (!origin || earlyInput) return;
+  const onMessage = (event: MessageEvent): void => {
+    const data = shellSaid(event, origin);
+    if (data?.openArtifacts === 'embed_input' && earlyInput) earlyInput.heard = { input: data.input };
+  };
+  window.addEventListener('message', onMessage);
+  earlyInput = { heard: null, stop: () => window.removeEventListener('message', onMessage) };
+}
+
 /** Connects to the Shell, or returns `null` when the page is standalone. */
 export function connectShell(): ShellConnection | null {
   const origin = shellOrigin();
@@ -167,6 +200,10 @@ export function connectShell(): ShellConnection | null {
   const helloHandlers = new Set<(draws: ReadonlySet<ChromeDraw>) => void>();
   const commandHandlers = new Set<(command: ChromeCommand) => ChromeExportItem[] | void>();
   const filesHandlers = new Set<(paths: string[]) => boolean>();
+  const inputHandlers = new Set<(input: unknown) => void>();
+  let embedInput = earlyInput?.heard ?? null;
+  earlyInput?.stop();
+  earlyInput = null;
 
   const post = (message: Record<string, unknown>): void => {
     // Both envelope keys: a Shell from before the rename reads `openArtifact`.
@@ -175,9 +212,8 @@ export function connectShell(): ShellConnection | null {
   const sendReport = () => post({ openArtifacts: 'chrome_report', protocol: SHELL_PROTOCOL, report: lastReport });
 
   const onMessage = (event: MessageEvent): void => {
-    if (event.origin !== origin || event.source !== window.parent) return;
-    const data = adoptLegacyEnvelope(event.data) as { openArtifacts?: unknown } | null;
-    if (!data || typeof data !== 'object' || typeof data.openArtifacts !== 'string') return;
+    const data = shellSaid(event, origin);
+    if (!data) return;
 
     switch (data.openArtifacts) {
       case 'chrome_hello': {
@@ -213,10 +249,15 @@ export function connectShell(): ShellConnection | null {
         break;
       }
       case 'files_changed': {
-        const paths = Array.isArray((data as { paths?: unknown }).paths) ? ((data as { paths: string[] }).paths) : [];
+        const paths = Array.isArray(data.paths) ? (data.paths as string[]) : [];
         let handled = false;
         for (const handler of filesHandlers) handled = handler(paths) || handled;
         if (handled) post({ openArtifacts: 'files_changed_ok' });
+        break;
+      }
+      case 'embed_input': {
+        embedInput = { input: data.input };
+        for (const handler of inputHandlers) handler(data.input);
         break;
       }
       default:
@@ -315,6 +356,14 @@ export function connectShell(): ShellConnection | null {
     embedSize(height) {
       post({ openArtifacts: 'embed_size', height });
     },
+    onEmbedInput(handler) {
+      inputHandlers.add(handler);
+      if (embedInput) handler(embedInput.input);
+      return () => inputHandlers.delete(handler);
+    },
+    embedEmit(data) {
+      post({ openArtifacts: 'embed_emit', data });
+    },
     currentSlide(hash) {
       post({ openArtifacts: 'current_slide', hash });
     },
@@ -337,6 +386,7 @@ export function connectShell(): ShellConnection | null {
       commandHandlers.clear();
       filesHandlers.clear();
       helloHandlers.clear();
+      inputHandlers.clear();
     },
   };
 }

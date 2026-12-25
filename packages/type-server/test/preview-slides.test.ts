@@ -38,6 +38,29 @@ describe('slide preview', () => {
     await assert.rejects(previewSlide(store, 5), { status: 400, code: 'no_page' });
   });
 
+  it('reads each slide the way it is written when the index has no format key', async (t) => {
+    const inline = '<section id="one"><p style="color:#111">Inline</p></section>';
+    const store = await deck(t, {
+      one: inline,
+      two: '<section id="two" data-deck-skip><h1 class="big">Skipped</h1></section>',
+      three: '<section id="three"><h1 class="big">Three</h1></section>',
+    });
+    const index = (extra: object) => store.publish({ 'project/deck.json': { content: JSON.stringify({ v: 5, order: ['two', 'one', 'three'], ...extra }) } });
+    await index({});
+    assert.equal((await previewSlide(store, 1)).count, 3, 'no sheet: the skip mark is not read');
+    await store.publish({ 'project/deck.css': { content: '.big { font-size: 90px }' } });
+    assert.deepEqual(await previewSlide(store, 1), { id: 'one', count: 2, title: 'Inline' });
+    assert.deepEqual(await previewSlide(store, 2), { id: 'three', count: 2, title: 'Three' });
+    await index({ format: { v: 2, shared: [] } });
+    assert.equal((await previewSlide(store, 1)).count, 3);
+  });
+
+  it('names a slide that is large for the pictures written into it', async (t) => {
+    const picture = `<img src="data:image/png;base64,${'A'.repeat(2 * 1024 * 1024)}" alt="Photo">`;
+    const store = await deck(t, { one: `<section id="one">${picture}<h1>Photos</h1></section>` }, ['one']);
+    assert.deepEqual(await previewSlide(store, 1), { id: 'one', count: 1, title: 'Photos' });
+  });
+
   it('uses every slide if the entire deck is skipped', async (t) => {
     const store = await deck(t, {
       one: '<section id="one" hidden></section>',

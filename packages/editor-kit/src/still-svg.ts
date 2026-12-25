@@ -24,6 +24,12 @@ export interface PictureOptions {
   poster?: boolean;
   /** How to handle ambiguous or partial SVG data. */
   onError?: 'keep' | 'blank';
+  /**
+   * Never-ending animations: `needed` keeps those that make something
+   * visible, `whole` keeps the picture as written unless it surely draws
+   * as much without them, `none` stops them all.
+   */
+  endless?: 'needed' | 'whole' | 'none';
 }
 
 /** Attributes whose animation, when it never ends, may be what makes its element visible. */
@@ -208,7 +214,9 @@ export function stillSvgText(svg: string, options: PictureOptions = {}): string 
   const endless = (animation: Tag): boolean =>
     animation.name !== 'set' && startsByItself(animation) && (animation.attributes.get('repeatCount') === 'indefinite' || animation.attributes.get('repeatDur') === 'indefinite');
 
-  const running = new Set(animations.filter((animation) => {
+  const stopped = options.endless === 'whole' || options.endless === 'none';
+  if (options.endless === 'whole' && !drawsWithout(svg, tags, animations.filter(endless))) return svg;
+  const running = new Set(stopped ? [] : animations.filter((animation) => {
     const target = targetOf(animation);
     return endless(animation) && target !== null && hiddenWithout(animation, target);
   }));
@@ -281,4 +289,105 @@ export function stillSvgDataUrl(url: string, options: PictureOptions = {}): stri
   } catch {
     return fail();
   }
+}
+
+/** Attributes that place a shape. */
+const PLACES = ['x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'points', 'd'];
+/** What may move in a loop without taking anything out of the drawing once the loop is gone. */
+const HARMLESS_IN_KEYFRAMES = new Set(['opacity', 'transform', 'rotate', 'scale', 'animation-timing-function']);
+const HARMLESS_IN_LOOPS = new Set(['opacity', 'fill-opacity', 'stroke-opacity', 'r', 'rx', 'ry', 'width', 'height']);
+
+const numbersIn = (text: string): number[] => (text.match(/-?\d*\.?\d+/g) ?? []).map(Number);
+
+interface Declaration {
+  property: string;
+  value: string;
+  /** Written in a `@keyframes` rule. */
+  keyframe: boolean;
+}
+
+/** The declarations of a style sheet or a `style` attribute. */
+function declarationsIn(css: string): Declaration[] {
+  const out: Declaration[] = [];
+  const blocks: string[] = [];
+  let text = '';
+  for (const ch of `${css.replace(/\/\*[\s\S]*?\*\//g, '')};`) {
+    if (ch !== '{' && ch !== '}' && ch !== ';') {
+      text += ch;
+      continue;
+    }
+    const part = text.trim();
+    text = '';
+    if (ch === '{') {
+      blocks.push(part.toLowerCase());
+      continue;
+    }
+    const colon = part.indexOf(':');
+    if (colon > 0) out.push({ property: part.slice(0, colon).trim().toLowerCase(), value: part.slice(colon + 1).trim().toLowerCase(), keyframe: blocks.some((block) => /^@(?:-\w+-)?keyframes\b/.test(block)) });
+    if (ch === '}') blocks.pop();
+  }
+  return out;
+}
+
+/** Whether a property with this value leaves its element, or some of it, undrawn. */
+function undraws(property: string, value: string): boolean {
+  const parts = value.split(/[\s,]+/).filter(Boolean);
+  switch (property) {
+    case 'visibility':
+      return value !== 'visible';
+    case 'display':
+      return value === 'none';
+    case 'clip-path':
+    case 'mask':
+      return value !== 'none';
+    case 'stroke-dashoffset':
+      return !isZero(value);
+    case 'stroke-dasharray':
+      return isZero(parts[0] ?? '');
+    case 'width':
+    case 'height':
+    case 'r':
+      return isZero(value);
+    case 'scale':
+      return parts.some(isZero);
+    case 'transform':
+      return value.split(')').some((call) => /scale\w*\s*\(/.test(call) && call.slice(call.indexOf('(') + 1).split(/[\s,]+/).some(isZero));
+    default:
+      return property.endsWith('opacity') && property !== 'stop-opacity' && isZero(value);
+  }
+}
+
+/** Whether a dropped loop only turned its element, or changed it between amounts that all show. */
+function changesOnlyLook(loop: Tag): boolean {
+  const timing = ['begin', 'dur', 'end'].map((name) => loop.attributes.get(name) ?? '');
+  if (timing.some((value) => /\.(?:begin|end)\b/i.test(value) || value.split(':').length > 2)) return false;
+  if (loop.attributes.get('type')?.startsWith('rotate')) return true;
+  if (!HARMLESS_IN_LOOPS.has(loop.attributes.get('attributeName') ?? '')) return false;
+  return !['values', 'from', 'to', 'by'].some((name) => (loop.attributes.get(name) ?? '').split(/[;\s]+/).some(isZero));
+}
+
+/**
+ * Whether a picture surely draws as much once its never-ending animations
+ * are gone: no part of it starts out hidden, undrawn or off the picture, and
+ * its loops only turn, grow or fade what shows anyway.
+ */
+function drawsWithout(svg: string, tags: readonly Tag[], loops: readonly Tag[]): boolean {
+  if (/<!DOCTYPE[^>[]*\[/i.test(svg)) return false;
+  const sheets = tags.filter((tag) => tag.name === 'style').map((tag) => svg.slice(tag.opened, tag.to).replace(/<[^<]*$/, ''));
+  const css = [...sheets, ...tags.map((tag) => tag.attributes.get('style') ?? '')].flatMap(declarationsIn);
+  if (loops.length === 0 && !css.some(({ property, value }) => property.startsWith('animation') && /\binfinite\b/.test(value))) return true;
+
+  if (!loops.every(changesOnlyLook)) return false;
+  for (const { property, value, keyframe } of css) {
+    if (property.startsWith('transition') || undraws(property, value)) return false;
+    if (keyframe && (!HARMLESS_IN_KEYFRAMES.has(property) || /translate|matrix/.test(value))) return false;
+  }
+  const drawing = tags.filter((tag) => !ANIMATIONS.has(tag.name));
+  if (drawing.some((tag) => tag.written.some(([name, value]) => undraws(name, value.trim().toLowerCase())))) return false;
+
+  const [left = -Infinity, top = -Infinity, width = Infinity, height = Infinity] = numbersIn(tags.find((tag) => tag.name === 'svg')?.attributes.get('viewBox') ?? '');
+  const from = Math.min(left, top);
+  const to = Math.max(left + width, top + height);
+  const places = drawing.flatMap((tag) => [...PLACES.map((name) => tag.attributes.get(name) ?? ''), ...[...(tag.attributes.get('transform') ?? '').matchAll(/translate\(([^)]*)/g)].map((move) => move[1]!)]);
+  return places.flatMap(numbersIn).every((at) => at >= from && at <= to);
 }

@@ -1,10 +1,15 @@
 /**
  * The row and column handles of a selected table: their words, which lines a
- * Shift- or Cmd-click picks, and where on the table a point falls.
+ * Shift- or Cmd-click picks, where on the table a point falls, and what the
+ * picked lines copy as.
  */
 
 import { uiFormat, uiText } from '../i18n/locale.ts';
-import type { TableMove } from '@openartifactsai/slides-core';
+import {
+  buildTableSpanGrid, gatherMoves, reorderTableLines, tableLineCount, takeTableLines, visualBoxOfCell, type TableMove, type TableNode,
+} from '@openartifactsai/slides-core';
+import { cellAfterChange, type TableChange } from './cell-reentry.ts';
+import { copyText, tableMarkup } from './table-paste.ts';
 
 export type LineAxis = 'row' | 'column';
 
@@ -33,6 +38,8 @@ export const lineWords = {
   remove: (row: boolean, n: number): string => uiFormat`Delete ${noun(row, n)}`,
   chosen: (row: boolean, n: number): string => uiFormat`${noun(row, n)} selected`,
   removed: (row: boolean, n: number): string => uiFormat`${noun(row, n)} deleted`,
+  removedOne: (row: boolean): string => (row ? uiText('Row deleted') : uiText('Column deleted')),
+  added: (row: boolean): string => (row ? uiText('Row added') : uiText('Column added')),
   header: uiText('Header row'),
   headerNow: (on: boolean): string => (on ? uiText('Header row on') : uiText('Header row off')),
   move: uiText('Move'),
@@ -94,4 +101,84 @@ export function lineRuns(lines: readonly number[]): [number, number][] {
     else runs.push([line, line]);
   }
   return runs;
+}
+
+/** Whether `lines` are some of the table's rows or columns but not all: with every one picked it is the table that is. */
+export function picksPart(table: TableNode, axis: LineAxis, lines: readonly number[]): boolean {
+  return lines.length > 0 && lines.length < tableLineCount(table, axis);
+}
+
+/** What copying picked rows or columns puts on the clipboard. */
+export interface CopiedLines {
+  /** A table holding only them. */
+  table: TableNode;
+  /** Its cells, tabs between them and a line for each row. */
+  text: string;
+  /** Its `<table>`, for other apps. */
+  markup: string;
+}
+
+/** Picked rows or columns as copied; null when none of the table or all of it is picked. */
+export function copyLines(table: TableNode, axis: LineAxis, lines: readonly number[], rtl: boolean): CopiedLines | null {
+  const part = picksPart(table, axis, lines) ? takeTableLines(table, axis, lines) : null;
+  return part && { table: part, text: copyText(part), markup: tableMarkup(part, rtl) };
+}
+
+/** The moves that gather `lines` at the edge before line `edge`: none when they are there, or a merged cell would come apart. */
+export function lineMoves(table: TableNode, axis: LineAxis, lines: readonly number[], edge: number): [number, number][] {
+  const moves = gatherMoves(lines, edge);
+  return reorderTableLines(table, axis, moves) === table ? [] : moves;
+}
+
+/** Names a table as its lines were picked in it: another slide, place or size is another table. */
+export function tableStamp(slideId: string, path: readonly number[], table: TableNode): string {
+  return `${slideId}:${path.join('.')}:${table.rows.length}x${tableLineCount(table, 'column')}`;
+}
+
+/** Where a cell, named by its place among its row's cells, lies on the table's grid. */
+export function cellBox(table: TableNode, cell: readonly [number, number]): { row: number; col: number; rowspan: number; colspan: number } {
+  return visualBoxOfCell(buildTableSpanGrid(table), cell[0], cell[1]) ?? { row: cell[0], col: cell[1], rowspan: 1, colspan: 1 };
+}
+
+/** The cell of `after` holding what `cell` of `before` held, once `change` happened at line `at` (see `cellAfterChange`). */
+export function cellAfterLineChange(before: TableNode, after: TableNode, cell: readonly [number, number], change: TableChange, at: number | undefined): [number, number] {
+  const box = cellBox(before, cell);
+  const grid = buildTableSpanGrid(after);
+  const [row, column] = cellAfterChange([box.row, box.col], change, at, { rows: grid.rows, columns: grid.cols });
+  const slot = grid.slots[row]?.[column];
+  return slot ? [slot.ownerRow, slot.ownerCol] : [row, column];
+}
+
+/** A cell that begins or ends at an edge between two lines. */
+export interface EdgeCell {
+  cell: [number, number];
+  side: 'start' | 'end';
+}
+
+/** For each edge, the first to the last, a cell to measure it by; undefined where merged cells reach over all of it. */
+export function edgeCells(table: TableNode, axis: LineAxis): (EdgeCell | undefined)[] {
+  const grid = buildTableSpanGrid(table);
+  const [count, across] = axis === 'row' ? [grid.rows, grid.cols] : [grid.cols, grid.rows];
+  const slot = (line: number, i: number) => (axis === 'row' ? grid.slots[line]?.[i] : grid.slots[i]?.[line]);
+  return Array.from({ length: count + 1 }, (_, edge) => {
+    for (let i = 0; i < across; i++) {
+      const before = slot(edge - 1, i);
+      const after = slot(edge, i);
+      if (after && (after.ownerRow !== before?.ownerRow || after.ownerCol !== before.ownerCol)) return { cell: [after.ownerRow, after.ownerCol], side: 'start' };
+      if (before && !after) return { cell: [before.ownerRow, before.ownerCol], side: 'end' };
+    }
+    return undefined;
+  });
+}
+
+/** Edges with the missing ones spread evenly between their neighbours; null without the first or the last. */
+export function spreadEdges(edges: readonly (number | undefined)[]): number[] | null {
+  if (edges[0] === undefined || edges.at(-1) === undefined) return null;
+  const out: number[] = [];
+  for (const [i, edge] of edges.entries()) {
+    const next = edges.findIndex((later, j) => j >= i && later !== undefined);
+    const last = out[i - 1] ?? 0;
+    out.push(edge ?? last + (edges[next]! - last) / (next - i + 1));
+  }
+  return out;
 }

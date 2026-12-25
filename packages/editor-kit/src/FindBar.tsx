@@ -1,11 +1,11 @@
 /**
  * The find bar: a search field, "n of m", previous / next and close. Enter
- * goes to the next match, ⇧Enter to the previous one, Escape closes. The
- * editor renders it while find is open and passes its find store's state.
+ * goes to the next match, ⇧Enter to the previous one, Escape and Android's Back
+ * close. The editor renders it while find is open and passes its find store's state.
  */
 
 import { ChevronDown, ChevronUp, Search, X } from 'lucide-react';
-import { isComposingKey } from '@openartifactsai/ui';
+import { androidBack, isComposingKey } from '@openartifactsai/ui';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Card, ChromeButton, Tip } from './chrome.tsx';
 
@@ -54,6 +54,10 @@ export function FindBar({ label, query, maxLength, count, index, onQuery, onStep
     window.addEventListener(focusEvent, focus);
     return () => window.removeEventListener(focusEvent, focus);
   }, [focusEvent]);
+
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => androidBack(window)?.(() => close.current()), []);
 
   const previous = words?.previous ?? 'Previous match';
   const next = words?.next ?? 'Next match';

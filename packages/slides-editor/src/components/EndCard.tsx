@@ -9,21 +9,24 @@ import { uiText } from '../i18n/locale.ts';
 import { Fragment, type ReactNode } from 'react';
 import { Menu } from '@base-ui/react/menu';
 import { AppWindow, ArrowDownToLine, Check, ChevronDown, ChevronLeft, ChevronRight, History, Maximize, Minus, Play, Plus, Rewind, SlidersHorizontal, SquareArrowOutUpRight } from 'lucide-react';
-import { cn, menuChordParts, swallowFollowUpClicks } from '@openartifactsai/ui';
+import { CARET_REACH, cn, menuChordParts, swallowFollowUpClicks } from '@openartifactsai/ui';
 import { zoomStep, zoomToSelection } from '../keyboard.ts';
 import { announce } from '@openartifactsai/editor-kit';
 import { useSingleKeys } from '../state/single-keys.ts';
 import { useUi } from '../state/ui.ts';
 import { playableSlides } from '../services/present.ts';
 import { deckHasNotes, fullscreenAvailable, startShow } from '../services/show.ts';
-import { useCoarsePointer } from '../services/pointer.ts';
+import { isPhone, useCoarsePointer } from '../services/pointer.ts';
+import { maxStageScale, minStageScale } from '../lib/stage-zoom.ts';
+import { readoutName } from '../lib/text-controls.ts';
 import { ALL_SKIPPED, PRESENT_TIP, notesUnavailable, touchPresentTip } from '../lib/present-start.ts';
 import { useDeck } from '../state/deck.ts';
 import { toolKeys } from './tool-keys.ts';
-import { propertiesWanted, maxStageScale, stageScale, useView } from '../state/view.ts';
+import { propertiesWanted, stageScale, useView } from '../state/view.ts';
 import { redo, stepSlide, undo } from '../services/commands.ts';
 import { slideHistory } from '../services/history.ts';
 import { retryNow } from '../services/sync.ts';
+import { useCardSaveTrouble } from '../services/card-surface.ts';
 import { useExportAllowed, Card, ChromeButton, ChromeDivider, ChromeMenu, ChromeMenuCheckboxItem, ChromeMenuItem, ChromeMenuLabel, ChromeMenuSeparator, MOD, SHIFT, Tip, TipButton, useShellDraw } from '@openartifactsai/editor-kit/react';
 import { session } from '../services/session.ts';
 import { exportFormats, hasSlidesToExport, menuLabel, requestExport, useExportUi } from '../services/shell.ts';
@@ -102,7 +105,7 @@ function PresentMenu(): ReactNode {
       align="end"
       tip={{ label: uiText('Ways to present') }}
       trigger={
-        <ChromeButton aria-label={uiText('Ways to present')} className="w-4 !px-0">
+        <ChromeButton aria-label={uiText('Ways to present')} className={cn(CARET_REACH, 'w-4 !px-0')}>
           <ChevronDown className="size-3" />
         </ChromeButton>
       }
@@ -189,7 +192,7 @@ function ZoomMenu(): ReactNode {
   const canRedo = useDeck((s) => s.redo.length > 0 && !s.readOnly);
   const readOnly = useDeck((s) => s.readOnly);
   const singleKeys = useSingleKeys((s) => s.on);
-  const minPercent = Math.round(fitScale * 100);
+  const minPercent = Math.round(minStageScale(fitScale, isPhone()) * 100);
   const maxPercent = Math.round(maxStageScale(fitScale) * 100);
   const percent = Math.round(scale * 100);
   const fullSize = zoomLimit(100, minPercent, maxPercent);
@@ -199,9 +202,9 @@ function ZoomMenu(): ReactNode {
       className="slides-zoom-menu"
       tip={{ label: uiText('Zoom'), shortcut: `${MOD}+ / ${MOD}\u2212 / ${MOD}0` }}
       trigger={
-        <ChromeButton aria-label={uiText('Zoom')} className="w-[66px] gap-1 aria-expanded:bg-chrome-selected">
+        <ChromeButton aria-label={readoutName(uiText('Zoom'), `${percent}%`, true)} className="w-[66px] gap-1 aria-expanded:bg-chrome-selected">
           <span className="min-w-[4ch] text-center text-[13px] tabular-nums">{percent}%</span>
-          <ChevronDown className="size-3 shrink-0 text-chrome-muted" strokeWidth={2} />
+          <ChevronDown className="size-3 shrink-0 not-in-disabled:text-chrome-muted" strokeWidth={2} />
         </ChromeButton>
       }
     >
@@ -257,8 +260,8 @@ function ZoomMenu(): ReactNode {
   );
 }
 
-/** The sync dot: saving, couldn't save (click to retry), or all saved. */
-function SyncDot(): ReactNode {
+/** The sync dot: saving, couldn't save (click to retry), or all saved. `words`: a failed save is said beside it, not only in its tip. */
+function SyncDot({ words }: { words: boolean }): ReactNode {
   const save = useDeck((s) => s.save);
   if (save === 'readonly') return null;
   const offline = save === 'offline';
@@ -271,7 +274,10 @@ function SyncDot(): ReactNode {
         aria-label={label}
         disabled={!offline}
         onClick={retryNow}
-        className="flex h-8 w-[22px] shrink-0 items-center justify-center rounded-[6px] outline-none enabled:hover:bg-chrome-hover focus-visible:ring-2 focus-visible:ring-chrome-accent"
+        className={cn(
+          'flex h-8 shrink-0 items-center justify-center rounded-[6px] outline-none enabled:hover:bg-chrome-hover focus-visible:ring-2 focus-visible:ring-chrome-accent',
+          words && offline ? 'gap-1.5 px-1.5 text-xs whitespace-nowrap' : 'w-[22px]',
+        )}
       >
         <span
           className={cn(
@@ -279,6 +285,7 @@ function SyncDot(): ReactNode {
             offline ? 'bg-danger' : busy ? 'animate-pulse bg-chrome-muted' : 'bg-success',
           )}
         />
+        {words && offline ? label : null}
       </button>
     </Tip>
   );
@@ -314,13 +321,18 @@ function SlidePager(): ReactNode {
 /** The top-right card. */
 export function EndCard({ onStage }: EndCardProps): ReactNode {
   const showProperties = useView(propertiesWanted);
+  const tightTyping = useView((s) => s.tightTyping);
   const readOnly = useDeck((s) => s.readOnly);
   const historyAvailable = slideHistory.store(s => s.available);
   const label = showProperties ? uiText('Hide the properties panel') : uiText('Show the properties panel');
   // In a Shell its Share panel's Export page lists the formats and its bar shows the save state.
   const shellSaved = useShellDraw(session().shell, 'saved');
+  const trouble = useCardSaveTrouble();
+  const small = useView((s) => s.smallCard);
+  const sync = shellSaved && !trouble ? null : <SyncDot words={small} />;
   return (
     <Card ref={toolKeys} role="toolbar" aria-label={uiText('Presentation controls')} data-open-artifacts-end-row="" className="h-9 px-1">
+      {small ? sync : null}
       {!session().shell && historyAvailable ? <Tip label={uiText('Version history')}>
         <ChromeButton square aria-label={uiText('Version history')} onClick={() => slideHistory.toggle(true)}><History {...ICON} /></ChromeButton>
       </Tip> : null}
@@ -339,13 +351,13 @@ export function EndCard({ onStage }: EndCardProps): ReactNode {
       {onStage ? (
         <>
           <ChromeDivider />
-          <div role="group" aria-label={uiText('Slides and zoom')} className="flex items-center">
-            <SlidePager />
+          <div role="group" aria-label={uiText('Slides and zoom')} data-open-artifacts-pager="" className="flex items-center">
+            {tightTyping ? null : <SlidePager />}
             <ZoomMenu />
           </div>
         </>
       ) : null}
-      {shellSaved ? null : <SyncDot />}
+      {small ? null : sync}
     </Card>
   );
 }

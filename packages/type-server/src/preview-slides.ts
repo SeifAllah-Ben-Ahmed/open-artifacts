@@ -1,8 +1,8 @@
 import { open, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import {
-  compileSlide, createSourceDeck, deckFormatKind, DECK_PATH, DECK_STYLESHEET_PATH, isFlatSlideHtml, LIMITS,
-  parseDeckIndex, readSourceSlide, resolveOrder, slideIdFromPath, slidePath, slideTitle, SLIDES_DIR,
+  deckFormatKind, DECK_PATH, deckReading, DECK_STYLESHEET_PATH, LIMITS,
+  parseDeckIndex, readDeckSlide, resolveOrder, slideIdFromPath, slidePath, slideTitle, SLIDES_DIR,
 } from '@openartifactsai/slides-core';
 import { HttpError } from './http.ts';
 import type { ArtifactStore } from './store.ts';
@@ -38,7 +38,7 @@ async function slideIds(store: ArtifactStore): Promise<string[]> {
 async function slideText(store: ArtifactStore, id: string, headerOnly: boolean): Promise<string> {
   const file = await open(store.resolve(slidePath(id)), 'r');
   try {
-    if ((await file.stat()).size > LIMITS.slideFileBytes) return `<section id="${id}"></section>`;
+    if ((await file.stat()).size > LIMITS.slideWithPicturesBytes) return `<section id="${id}"></section>`;
     if (headerOnly) {
       const { buffer, bytesRead } = await file.read(Buffer.alloc(1024), 0, 1024, 0);
       const start = /^\s*<section\b(?:[^>"']|"[^"]*"|'[^']*')*>/i.exec(buffer.toString('utf8', 0, bytesRead));
@@ -55,17 +55,19 @@ export async function previewSlide(store: ArtifactStore, page: number): Promise<
   if (!Number.isSafeInteger(page) || page < 1) throw new HttpError(400, 'invalid_argument', 'Slide page must be a positive integer.');
   const { index } = parseDeckIndex(await optionalText(store, DECK_PATH));
   const order = resolveOrder(index.order, await slideIds(store));
-  const source = deckFormatKind(index) === 'source'
-    ? createSourceDeck(await optionalText(store, DECK_STYLESHEET_PATH), index.size)
-    : undefined;
-  const parse = (id: string, html: string, position: number) => source && !isFlatSlideHtml(html)
-    ? readSourceSlide(html, source, { id, index: position, lints: false }).slide
-    : compileSlide(html, { id, lints: false }).slide;
+  const kind = deckFormatKind(index);
+  const css = kind === 'unknown' ? undefined : await optionalText(store, DECK_STYLESHEET_PATH);
+  // Without a `format` key, whether the sheet counts depends on what the slides hold.
+  const written = kind === 'none' && css !== undefined ? await Promise.all(order.map((id) => slideText(store, id, false))) : [];
+  const reading = deckReading(index, css, written);
+  const parse = (id: string, html: string, position: number) => readDeckSlide(html, reading, { id, index: position, lints: false }).slide;
 
   const visible: string[] = [];
   for (const [position, id] of order.entries()) {
-    const header = await slideText(store, id, true);
-    if (!/hidden|data-deck-skip/i.test(header) || !parse(id, header, position).hidden) visible.push(id);
+    let html = await slideText(store, id, true);
+    // Without that key, how a slide is read, and so whether it skips, takes its whole text.
+    if (kind === 'none' && /data-deck-skip/i.test(html)) html = await slideText(store, id, false);
+    if (!/hidden|data-deck-skip/i.test(html) || !parse(id, html, position).hidden) visible.push(id);
   }
   const pages = visible.length ? visible : order;
   const id = pages[page - 1];

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { pageBlocks, pageLinks, pageRuns, type TaggedBlock } from '../src/pdf-text.ts';
-import { turnIn } from '../src/tagged-measure.ts';
+import { shortenedAlt, turnIn } from '../src/tagged-measure.ts';
 import { groupLines, turnOf, type Word } from '../src/text-layer.ts';
 
 const box = (left: number, top: number, width: number, height: number) => ({ left, top, right: left + width, bottom: top + height });
@@ -37,7 +37,7 @@ describe('turned text', () => {
 
 describe('the way a text node reads', () => {
   /** A node laid out a character at a time, and the range that measures it: one box a line. */
-  const laidOut = (text: string, place: (index: number) => { line: number; rect: ReturnType<typeof box> }) => {
+  const laidOut = (text: string, place: (index: number) => { line: number; rect: ReturnType<typeof box> }, size?: number) => {
     let from = 0;
     let to = 0;
     const lines = () => {
@@ -55,7 +55,7 @@ describe('the way a text node reads', () => {
       getClientRects: lines,
       getBoundingClientRect: () => lines()[0],
     };
-    return turnIn({ nodeValue: text } as Text, range as unknown as Range);
+    return turnIn({ nodeValue: text } as Text, range as unknown as Range, size);
   };
 
   it('is level in a column narrow enough to be taller than wide', () => {
@@ -70,8 +70,26 @@ describe('the way a text node reads', () => {
     assert.equal(laidOut('Revenue', (index) => ({ line: 0, rect: box(10, 100 - index * 9, 16, 9) })), 'up');
   });
 
+  it('is told from a short word as well, where the size says how tall a level one would be', () => {
+    // "is" turned a quarter: wider across the line than it is long.
+    const turned = (index: number) => ({ line: 0, rect: box(100, 40 + index * 8, 38, 8) });
+    assert.equal(laidOut('is', turned, 32), 'down');
+    // The same letters level.
+    assert.equal(laidOut('is', (index) => ({ line: 0, rect: box(100 + index * 8, 40, 8, 38) }), 32), undefined);
+  });
+
   it('skips characters that take no room at the ends', () => {
     assert.equal(laidOut('\u200bTotal\u200b', (index) => ({ line: 0, rect: index === 0 || index === 6 ? box(10, index * 9, 16, 0) : box(10, index * 9, 16, 9) })), 'down');
+  });
+});
+
+describe('a description too long for a PDF', () => {
+  it('ends with a whole word where one ends close by', () => {
+    assert.equal(shortenedAlt('  A chart\n of sales '), 'A chart of sales');
+    assert.equal(shortenedAlt('a'.repeat(1000)), 'a'.repeat(1000));
+    assert.equal(shortenedAlt('a'.repeat(1001)), `${'a'.repeat(999)}\u2026`);
+    assert.equal(shortenedAlt(`${'a'.repeat(980)} ${'b'.repeat(40)}`), `${'a'.repeat(980)}\u2026`);
+    assert.equal(shortenedAlt(`${'a'.repeat(998)}\u{1f600}b`), `${'a'.repeat(998)}\u2026`);
   });
 });
 

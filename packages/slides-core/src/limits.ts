@@ -103,6 +103,10 @@ export const LIMITS = {
   faces: 32,
   /** Font files listed under one face entry. */
   faceFiles: 24,
+  /** Copies of one installed font. */
+  installedCopies: 32,
+  /** Characters listed for one copy of an installed font. */
+  installedLetters: 20_000,
   /** Saved slide layouts in one deck. */
   layouts: 40,
   /** Ruler guides per axis. */
@@ -117,10 +121,10 @@ export const LIMITS = {
   elements: 200,
   /** Elements on one slide, as the editor's hard limit. */
   elementsHard: 5000,
-  /** Nested `<div>`s (advisory for legacy/embedded decks). */
-  divDepth: 15,
-  /** Positioned children of one host (advisory for legacy/embedded decks). */
-  pinnedPerHost: 24,
+  /** Visual effects in one deck: looks with a shadow, a filter or a blend mode, plus further shadow layers. */
+  effects: 1000,
+  /** Elements nested in one another. */
+  nesting: 60,
   /** Table cells on one slide. */
   slideCells: 4000,
   /** Rows of one table. */
@@ -128,19 +132,19 @@ export const LIMITS = {
   /** Columns of one table. */
   tableColumns: 64,
   /** Characters of one text element. */
-  textChars: 20000,
+  textChars: 245760,
   /** Inline marks (b, i, u, a, span) of one text element. */
-  inlineMarks: 100,
+  inlineMarks: 2000,
   /** Characters of the speaker notes of one slide (soft cap; longer notes stay editable). */
   notes: 4000,
-  /** Characters of an image's alt text. */
-  alt: 500,
+  /** Characters of the description of a picture, drawing, icon, shape or embed. */
+  alt: 5000,
   /** Builds (entrance / exit effects) on one slide. */
   builds: 100,
   /** Highest build order number. */
   buildOrder: 50,
-  /** Elements in one group. */
-  group: 24,
+  /** Elements in one group: as many as a slide has. */
+  group: 200,
   /** Stops in one gradient. */
   gradientStops: 8,
   /** Vertices in one clip-path polygon. */
@@ -150,17 +154,21 @@ export const LIMITS = {
   /** Tracks of one grid template. */
   gridTracks: 24,
   /** Bytes of one inline `<svg>`. */
-  svgBytes: 500 * 1024,
+  svgBytes: 700 * 1024,
   /** Bytes of one `<x-embed>`. */
-  embedBytes: 16 * 1024,
+  embedBytes: 1024 * 1024,
+  /** Characters of one picture written into the slide as a `data:` address. */
+  inlinePictureBytes: 8 * 1024 * 1024,
   /** Embeds on one slide. */
   embedsPerSlide: 8,
   /** Bytes of one `<style>` block inside a source slide. */
   slideStyleBytes: 64 * 1024,
-  /** Bytes of one slide outside drawings and embeds. */
+  /** Bytes of one slide outside drawings, embeds and base64 pictures. */
   slideBodyBytes: 240 * 1024,
-  /** Bytes of one slide file; larger files are held read-only. */
+  /** Bytes of one slide file without its base64 pictures; larger files are held read-only. */
   slideFileBytes: 1024 * 1024,
+  /** Bytes of one slide file with its base64 pictures. */
+  slideWithPicturesBytes: 16 * 1024 * 1024,
   /** Maximum kilobytes for serialized chart data. */
   chartKb: 190,
   /** Bytes of one video upload. */
@@ -169,6 +177,8 @@ export const LIMITS = {
   playingVideos: 4,
   /** Seconds a self-starting clip may wait. */
   videoDelay: 60,
+  /** Maximum gap between the items of a list in px. */
+  listGap: 256,
   /** Maximum uniform border-radius in px. */
   borderRadius: 2048,
   /** Maximum per-corner varied border-radius in px. */
@@ -183,13 +193,25 @@ export const LIMITS = {
   contextSelection: 5,
   /** Bytes of the whole view context record. */
   contextBytes: 3072,
-  /** Images placed at once by one insert. */
-  insertImages: 6,
   /** Longest edge of an uploaded picture after downscaling. */
   imageEdge: 2560,
   /** Bytes of one file the host saves for a download. */
   downloadBytes: 16 * 1024 * 1024,
 } as const;
+
+/** What a slide should keep to. Its file may go past these, up to {@link FILE_LIMITS}, and is read whole. */
+export const ADVISED_LIMITS = {
+  elements: LIMITS.elements,
+  nesting: 16,
+  inlineMarks: 100,
+  textChars: 20000,
+  svgBytes: 500 * 1024,
+  embedBytes: 16 * 1024,
+  inlinePictureBytes: 70 * 1024,
+} as const;
+
+/** What is read of a slide's file. */
+export const FILE_LIMITS: Readonly<Record<keyof typeof ADVISED_LIMITS, number>> = { ...LIMITS, elements: LIMITS.elementsHard };
 
 /** Levels of a nested list (an item's `level` is 0 to this − 1). */
 export const LIST_LEVELS = 9;
@@ -202,7 +224,7 @@ export const LIST_LEVELS = 9;
 export const SOURCE_MARK = 'data-open-artifacts-src';
 
 /** Font size range in px. */
-export const FONT_SIZE_RANGE = { min: 8, max: 1000 } as const;
+export const FONT_SIZE_RANGE = { min: 2, max: 1000 } as const;
 /** Shrink-to-fit floor: a squeezed box never shrinks its text below these. */
 export const FIT_FLOOR = { ratio: 0.6, px: 8 } as const;
 
@@ -223,5 +245,5 @@ export const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 export const NAMESPACE_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 /** Grammar of an uploaded asset reference. */
 export const BLOB_PATTERN = /^\/_blob\/[0-9a-f]{32}$/;
-/** Grammar of a font family name the deck may declare. */
-export const FAMILY_PATTERN = /^[A-Za-z][A-Za-z0-9 _-]{0,39}$/;
+/** Grammar of a font family name the deck may declare: Latin letters, accented ones too, then digits, spaces, _ and -. */
+export const FAMILY_PATTERN = /^(?![\d _-])(?!.*[\u00D7\u00F7\u017F])[\w \u00C0-\u024F-]{1,40}$/;

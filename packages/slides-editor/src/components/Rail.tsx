@@ -11,31 +11,31 @@
  */
 
 import { uiFormat, uiText } from '../i18n/locale.ts';
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type UIEvent as ReactUIEvent } from 'react';
 import { AlertTriangle, EyeOff, MessageCircle } from 'lucide-react';
 import { cn } from '@openartifactsai/ui';
+import { markMoreEdges } from '@openartifactsai/editor-kit';
 import { SLIDE_HEIGHT, SLIDE_WIDTH } from '@openartifactsai/slides-core';
 import { useDeck } from '../state/deck.ts';
 import { useCommentCounts, useOrder, usePeersBySlide } from '../state/outline.ts';
 import { useView } from '../state/view.ts';
+import { COLUMN_ROOM, DEFAULT_THUMB, dropLineShift, SMALLEST_THUMB, stripScroll, thumbAcross, widestInColumn, widestInStrip, widthPerHeight, type SlideShape, type StripMoment } from '../lib/rail-strip.ts';
 import type { PeerView } from '../services/agent.ts';
-import { targetSlides } from '../services/commands.ts';
 import { setClipboardRegion } from '../services/clipboard.ts';
 import { ContextMenu } from './ContextMenu.tsx';
-import { SlideActions, SlideMenuItems } from './SlideMenu.tsx';
+import { menuSlides, SlideActions, ThumbMenuItems, type SlideMenuPlace } from './SlideMenu.tsx';
 import { SlideThumb } from './SlideThumb.tsx';
 import { RailPlanned, useArriving } from './Creation.tsx';
 import { RailHeader } from './StartCard.tsx';
 import { useSlideDrag } from './useSlideDrag.ts';
-
-/** Width of the rail, px. */
-const DEFAULT_WIDTH = 135;
-const SMALLEST = 124;
-/** Room beside a thumbnail in the rail's column: its number and the list's padding, px. */
-const SIDE_ROOM = 57;
+import { CarriedCard } from './CarriedCard.tsx';
+import { useStageGesture } from './stage/store.ts';
+import { LiveArtifactMark } from './LiveArtifactMark.tsx';
 
 /** Width of the edge lines' card holding the rail, px: a default thumbnail and its room. */
-export const RAIL_CARD_WIDTH = DEFAULT_WIDTH + SIDE_ROOM;
+export const RAIL_CARD_WIDTH = DEFAULT_THUMB + COLUMN_ROOM;
+
+const NONE_PICKED: readonly string[] = [];
 
 /** What the rail tells the card it is shown in (see `SlideEdgeLines`). */
 export interface RailInCard {
@@ -43,13 +43,6 @@ export interface RailInCard {
   onPicked(): void;
   /** The rail holds the card open while a menu, a drag or a sweep is in progress. */
   onHold(held: boolean): void;
-}
-
-function widthLimit(bottom: boolean): number {
-  const available = bottom
-    ? Math.min(innerHeight * 0.4, innerHeight - 200) - 48
-    : Math.min(360, innerWidth * 0.32) - 57;
-  return Math.max(SMALLEST, Math.floor(bottom ? Math.min(480, available * SLIDE_WIDTH / SLIDE_HEIGHT) : available));
 }
 
 /** Up to three presence dots, then a count. */
@@ -74,17 +67,20 @@ export function PeerDots({ peers }: { peers: readonly PeerView[] | undefined }):
 
 interface ThumbProps {
   id: string;
+  /** The element's id, by which the list names the current thumbnail. */
+  optionId: string;
   index: number;
   comments: number;
   peers: readonly PeerView[] | undefined;
   dragging: boolean;
+  place: SlideMenuPlace;
   onPointerDown: (event: ReactPointerEvent<HTMLElement>, id: string) => void;
   /** Told when one of the thumbnail's menus opens or closes (in the card, which it holds open). */
   onMenu?: (id: string, open: boolean) => void;
 }
 
 /** One rail thumbnail. */
-const RailThumb = memo(function RailThumb({ id, index, comments, peers, dragging, onPointerDown, onMenu }: ThumbProps): ReactNode {
+const RailThumb = memo(function RailThumb({ id, optionId, index, comments, peers, dragging, place, onPointerDown, onMenu }: ThumbProps): ReactNode {
   const entry = useDeck((s) => s.slides[id]);
   const current = useView((s) => s.current === id);
   const selected = useView((s) => s.slideSelection.includes(id) && s.slideSelection.length > 1);
@@ -103,14 +99,13 @@ const RailThumb = memo(function RailThumb({ id, index, comments, peers, dragging
   const problem = entry.held ?? (entry.conflict ? uiText('Changed elsewhere at the same time') : null);
   return (
     <ContextMenu
-      menu={<SlideMenuItems ids={useView.getState().slideSelection.includes(id) ? targetSlides() : [id]} />}
-      onOpen={() => {
-        if (!useView.getState().slideSelection.includes(id)) useView.getState().showSlide(id);
-      }}
+      menu={<ThumbMenuItems id={id} place={place} />}
+      slides={() => menuSlides(id)}
       onOpenChange={setContextOpen}
       className="mb-1 outline-none"
     >
       <div
+        id={optionId}
         data-slide-index={index}
         data-slide-id={id}
         role="option"
@@ -129,16 +124,17 @@ const RailThumb = memo(function RailThumb({ id, index, comments, peers, dragging
           data-thumb-box=""
           className={cn(
             'relative w-[var(--slide-thumb-width)] rounded-[4px] outline-3 outline-offset-2',
-            current ? 'outline-chrome-accent' : selected ? 'outline-chrome-accent/45' : 'outline-transparent',
+            current ? 'outline-chrome-accent' : selected ? 'outline-chrome-accent/45' : menuOpen ? 'outline-chrome-hover' : 'outline-transparent',
           )}
         >
           <div className={cn('overflow-hidden rounded-[4px] shadow-[0_0_0_1px_var(--chrome-line)]', entry.slide.hidden && 'opacity-50')}>
             <SlideThumb slide={entry.slide} virtual />
           </div>
-          <div className="pointer-events-none absolute bottom-1 left-1">
+          <div className="pointer-events-none absolute bottom-1 left-1 flex items-center gap-1">
+            <LiveArtifactMark slide={entry.slide} />
             <PeerDots peers={peers} />
           </div>
-          <SlideActions id={id} n={n} className="absolute bottom-1 right-1" onOpenChange={setActionsOpen} />
+          <SlideActions id={id} n={n} place={place} className="absolute bottom-1 right-1" onOpenChange={setActionsOpen} />
           {comments ? (
             <span className="pointer-events-none absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center gap-0.5 rounded-full bg-chrome-accent px-1 text-[10px] font-medium text-white">
               <MessageCircle className="size-2.5" />
@@ -159,24 +155,42 @@ export interface RailProps {
   card?: RailInCard;
 }
 
+/** Read as it is drawn: a deck has a size of its own. */
+const slideShape = (): SlideShape => ({ width: SLIDE_WIDTH, height: SLIDE_HEIGHT });
+
+function widestThumb(bottom: boolean, room: { width: number; height: number; strip: number }): number {
+  return bottom ? widestInStrip(room.height, room.strip, slideShape()) : widestInColumn(room.width);
+}
+
+/** The width of the rail's thumbnails, given the one the person last chose: what the window has room for. */
+export function railThumbWidth(bottom: boolean, preferred: number, limit = widestThumb(bottom, { width: innerWidth, height: innerHeight, strip: innerWidth })): number {
+  return Math.max(SMALLEST_THUMB, Math.min(limit, Math.round(preferred)));
+}
+
 /** The rail. */
 export function Rail({ bottom = false, card }: RailProps): ReactNode {
   useDeck((s) => s.index.size);
   const preferred = useView((s) => s.thumbWidth);
   const current = useView((s) => s.current);
-  const [limit, setLimit] = useState(() => widthLimit(bottom));
+  const [room, setRoom] = useState(() => ({ width: innerWidth, height: innerHeight, strip: innerWidth }));
+  const limit = widestThumb(bottom, room);
   const [preview, setPreview] = useState<number | null>(null);
-  const clamp = (w: number): number => Math.max(SMALLEST, Math.min(limit, Math.round(w)));
+  const clamp = (w: number): number => railThumbWidth(bottom, w, limit);
   // The card has a fixed width: its thumbnails keep the default size, whatever the rail was resized to.
-  const width = card ? DEFAULT_WIDTH : clamp(preview ?? preferred);
+  const asked = preview ?? preferred;
+  const width = card ? DEFAULT_THUMB : clamp(asked);
+  const drawn = bottom ? width * thumbAcross(slideShape()) : width;
   const save = (w: number): void => useView.getState().sizeThumbnails(clamp(w));
-  const press = useRef<{ start: number; width: number } | null>(null);
-  const coordinate = (e: ReactPointerEvent): number => bottom ? -e.clientY * SLIDE_WIDTH / SLIDE_HEIGHT : e.clientX;
+  const press = useRef<{ start: number; width: number; strip: StripMoment | null } | null>(null);
+  const coordinate = (e: ReactPointerEvent): number => bottom ? -e.clientY * widthPerHeight(slideShape()) : e.clientX;
   const order = useOrder();
   const counts = useCommentCounts();
   const peers = usePeersBySlide();
   const dropGap = useView((s) => s.dropGap);
+  // An artifact card dragged here from the stage.
+  const cardGap = useStageGesture((s) => s.carry?.gap ?? null);
   const scroller = useRef<HTMLDivElement>(null);
+  const listId = useId();
   const onPicked = card?.onPicked;
   const { drag, busy, onPointerDown, sweep } = useSlideDrag(scroller, bottom ? 'x' : 'y', { onPick: onPicked && (() => onPicked()) });
   const dragging = new Set(drag?.ids ?? []);
@@ -206,24 +220,61 @@ export function Rail({ bottom = false, card }: RailProps): ReactNode {
   };
 
   useLayoutEffect(() => {
-    const measure = (): void => setLimit(widthLimit(bottom));
-    window.addEventListener('resize', measure);
+    const list = scroller.current;
+    const measure = (): void => {
+      const next = { width: innerWidth, height: innerHeight, strip: list?.clientWidth ?? innerWidth };
+      setRoom((before) => (before.width === next.width && before.height === next.height && before.strip === next.strip ? before : next));
+    };
     measure();
-    return () => window.removeEventListener('resize', measure);
-  }, [bottom, SLIDE_HEIGHT, SLIDE_WIDTH]);
+    window.addEventListener('resize', measure);
+    const observer = new ResizeObserver(measure);
+    if (bottom && list) observer.observe(list);
+    return () => {
+      window.removeEventListener('resize', measure);
+      observer.disconnect();
+    };
+  }, [bottom]);
 
   useLayoutEffect(() => {
     if (!drag && current) scroller.current?.querySelector<HTMLElement>(`[data-slide-id="${CSS.escape(current)}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [width, current, bottom, drag]);
+  }, [bottom ? null : width, current, bottom, drag]);
+
+  // The strip as it was last seen, and the width asked for then: a new width keeps what is looked at in place.
+  const strip = useRef<StripMoment | null>(null);
+  const askedBefore = useRef(asked);
+  useLayoutEffect(() => {
+    const list = scroller.current;
+    const automatic = askedBefore.current === asked;
+    askedBefore.current = asked;
+    if (!bottom || !list) {
+      strip.current = null;
+      return;
+    }
+    const last = strip.current;
+    const now = { length: list.clientWidth, drawn };
+    if (last && (last.drawn !== now.drawn || last.length !== now.length)) {
+      list.scrollLeft = stripScroll(press.current?.strip ?? last, now, order.indexOf(current ?? ''), automatic);
+    }
+    strip.current = { ...now, scroll: list.scrollLeft };
+  }, [bottom, drawn, asked, room.strip]);
+  const onStripScroll = (event: ReactUIEvent<HTMLDivElement>): void => {
+    const { clientWidth, scrollLeft } = event.currentTarget;
+    if (strip.current?.length === clientWidth) strip.current = { ...strip.current, scroll: scrollLeft };
+  };
+
+  useEffect(() => (bottom && scroller.current ? markMoreEdges(scroller.current) : undefined), [bottom]);
 
   // Beside the stage every slide keeps a 4px gap above it, lit while a drag
   // would drop there; the gap after the last slide only exists during a drag.
   // The strip at the bottom draws a line in its wide gaps instead.
+  const picked = useView((s) => (drag && !bottom ? s.slideSelection : NONE_PICKED));
+  const isPicked = (id: string | undefined): boolean => id !== undefined && (id === current || picked.includes(id));
   const line = (gap: number): ReactNode => {
-    const lit = drag !== null && dropGap === gap;
+    const lit = drag !== null ? dropGap === gap : cardGap === gap;
     if (bottom) return lit ? <div className="-ml-1 mr-0.5 w-0.5 shrink-0 self-stretch rounded bg-chrome-accent" aria-hidden /> : null;
-    if (gap === order.length && !drag) return null;
-    return <div data-drop-gap="" className={cn('h-1 w-full shrink-0 rounded-sm', gap === order.length && '-mb-1', lit && 'bg-chrome-accent')} aria-hidden />;
+    if (gap === order.length && !drag && cardGap === null) return null;
+    const shift = drag ? dropLineShift(isPicked(order[gap - 1]), isPicked(order[gap])) : 0;
+    return <div data-drop-gap="" className={cn('relative h-1 w-full shrink-0 rounded-sm', gap === order.length && '-mb-1', lit && 'bg-chrome-accent')} style={{ top: shift }} aria-hidden />;
   };
 
   const list = (
@@ -234,28 +285,33 @@ export function Rail({ bottom = false, card }: RailProps): ReactNode {
       data-open-artifacts-thumbs
       onPointerDownCapture={sweep}
       aria-label={uiText('Slide thumbnails')}
+      aria-activedescendant={current && order.includes(current) ? `${listId}-${current}` : undefined}
       aria-orientation={bottom ? 'horizontal' : 'vertical'}
       // In the card the list takes the focus (the edge lines' keyboard path lands on it); its keys are the rail's.
       tabIndex={card ? 0 : undefined}
       onFocus={card ? () => setClipboardRegion('slides') : undefined}
       onKeyDown={card ? onListKeyDown : undefined}
+      onScroll={bottom ? onStripScroll : undefined}
       className={cn('flex min-h-0 items-end py-2 outline-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
+        // Beside the stage, F6 puts the focus on the list.
+        !card && 'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-chrome-focus focus-visible:outline-solid',
         bottom ? 'gap-8 overflow-x-auto pl-9 pr-4' : 'flex-1 flex-col overflow-y-auto px-3')}
     >
       {order.map((id, index) => (
         <div key={id} className={cn('flex shrink-0 items-end', !bottom && 'flex-col')}>
           {line(index)}
-          <RailThumb id={id} index={index} comments={counts.get(id) ?? 0} peers={peers.get(id)} dragging={dragging.has(id)} onPointerDown={onPointerDown} onMenu={card ? onMenu : undefined} />
+          <RailThumb id={id} optionId={`${listId}-${id}`} index={index} comments={counts.get(id) ?? 0} peers={peers.get(id)} dragging={dragging.has(id)} place={bottom ? 'strip' : 'column'} onPointerDown={onPointerDown} onMenu={card ? onMenu : undefined} />
         </div>
       ))}
       {line(order.length)}
       <RailPlanned first={order.length} column={!bottom} />
+      <CarriedCard />
     </div>
   );
 
   if (card) {
     return (
-      <div data-rail-card="" className="relative flex min-h-0 flex-col" style={{ '--slide-thumb-width': `${width}px` } as CSSProperties}>
+      <div data-rail-card="" className="relative flex min-h-0 flex-col" style={{ '--slide-thumb-width': `${drawn}px` } as CSSProperties}>
         {list}
       </div>
     );
@@ -264,8 +320,8 @@ export function Rail({ bottom = false, card }: RailProps): ReactNode {
   return (
     <aside
       data-rail-position={bottom ? 'bottom' : 'side'}
-      className={cn('relative flex shrink-0 flex-col border-chrome-sep bg-chrome text-chrome-fg', bottom ? 'border-t' : 'h-full border-r')}
-      style={{ width: bottom ? undefined : width + SIDE_ROOM, '--slide-thumb-width': `${width}px` } as CSSProperties}
+      className={cn('relative flex shrink-0 flex-col border-chrome-sep bg-chrome text-chrome-fg', bottom ? 'border-t pb-[env(safe-area-inset-bottom)]' : 'h-full border-r')}
+      style={{ width: bottom ? undefined : width + COLUMN_ROOM, '--slide-thumb-width': `${drawn}px` } as CSSProperties}
       aria-label={uiText('Slides')}
     >
       {bottom ? null : <RailHeader />}
@@ -274,7 +330,7 @@ export function Rail({ bottom = false, card }: RailProps): ReactNode {
         role="separator"
         aria-label={uiText('Resize slide thumbnails')}
         aria-orientation={bottom ? 'horizontal' : 'vertical'}
-        aria-valuemin={SMALLEST}
+        aria-valuemin={SMALLEST_THUMB}
         aria-valuemax={limit}
         aria-valuenow={width}
         aria-valuetext={uiFormat`${width} pixels wide`}
@@ -288,19 +344,19 @@ export function Rail({ bottom = false, card }: RailProps): ReactNode {
           switch (e.key) {
             case 'ArrowUp': case 'ArrowRight': save(width + step); break;
             case 'ArrowDown': case 'ArrowLeft': save(width - step); break;
-            case 'Home': save(SMALLEST); break;
+            case 'Home': save(SMALLEST_THUMB); break;
             case 'End': save(limit); break;
-            case 'Enter': save(DEFAULT_WIDTH); break;
+            case 'Enter': save(DEFAULT_THUMB); break;
             default: return;
           }
           e.preventDefault();
           e.stopPropagation();
         }}
-        onDoubleClick={() => save(DEFAULT_WIDTH)}
+        onDoubleClick={() => save(DEFAULT_THUMB)}
         onPointerDown={(e) => {
           if (e.button || !e.isPrimary) return;
           e.currentTarget.setPointerCapture(e.pointerId);
-          press.current = { start: coordinate(e), width };
+          press.current = { start: coordinate(e), width, strip: strip.current };
         }}
         onPointerMove={(e) => {
           if (e.isPrimary && press.current) setPreview(clamp(press.current.width + coordinate(e) - press.current.start));

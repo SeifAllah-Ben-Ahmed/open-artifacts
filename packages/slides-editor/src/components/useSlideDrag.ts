@@ -137,7 +137,7 @@ export function useSlideDrag(container: RefObject<HTMLElement | null>, axis: Dra
 
   const sweep = (event: ReactPointerEvent<HTMLElement>): void => {
     const target = event.target as Element;
-    if (event.button || event.pointerType === 'touch' || target.closest('button, a, input, textarea, [contenteditable], [data-section-label]')) return;
+    if (event.button || event.pointerType === 'touch' || target.closest('button, a, input, textarea, [contenteditable], [data-section-label], [data-tile-notes]')) return;
     const thumb = target.closest<HTMLElement>('[data-slide-index]');
     const add = event.altKey || event.shiftKey || event.ctrlKey || event.metaKey;
     if (thumb && !add) return;

@@ -101,7 +101,7 @@ export function Account({ cloud }: { cloud: Pick<HomeCloud, 'user' | 'signInUrl'
           type="button"
           aria-label={t('accountOf', { name: user.name })}
           title={user.email ? `${user.name} · ${user.email}` : user.name}
-          className="inline-flex size-8 shrink-0 items-center justify-center rounded-full outline-none hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent data-[popup-open]:bg-hover"
+          className="inline-flex size-8 shrink-0 items-center justify-center rounded-full outline-none hover:bg-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-accent data-[popup-open]:bg-hover"
         >
           <Avatar id={user.id} name={user.name} avatar={user.avatar} size={26} />
         </button>
